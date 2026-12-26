@@ -1915,21 +1915,29 @@ Questions and permissions are the highest-priority UI state.
   own queue behind a turn started since, so nothing is ever taken back or
   deleted. Enter is used instead only when the log shows the turn over with
   background shells running and no agent, the pane's busy row could be only
-  their wait (older Copilot cuts it to its key at 80 to 100 columns), and the
-  log, read again after the pane, still shows the turn over: Copilot holds
-  Ctrl+Q until shells finish.
+  their wait (older Copilot cuts it to its key at 80 to 100 columns), and a
+  second reading, the log and then the pane, chooses Enter again: Copilot
+  holds Ctrl+Q until shells finish. The pane is always the last thing read
+  before a key, so Enter never answers a dialog opened meanwhile.
 - The root session's log decides such a delivery, by the events logged after
   the last one read right before its key, never by clock time or file size;
   once that event has left the part of the log the hub still reads, only its
-  own message decides it. Its own message (the same text, but never one an
-  agent sent, an autopilot continuation or a steer) starts it, and the
+  own message decides it, and when the log couldn't be read before its key,
+  only its own message logged at or after its dispatch. Its own message (the
+  same text, but never one an agent sent, an autopilot continuation or,
+  behind Ctrl+Q, a steer) starts it, after either key, and no other message
+  does; the
   delivery lasts until that turn completes or Copilot shuts down or resumes;
   the session then takes the status its log shows, unless a question or
   permission is up, and the queue goes on. The confirming message is kept by
   its event ID, so a later message with the same text never stands in for it,
-  also after it has left the part of the log the hub still reads.
+  also after it has left the part of the log the hub still reads; then the
+  delivery is finished also when the log shows no root turn open and nothing
+  waiting.
 - A stop, or Copilot shutting down or resuming, before its message drops it
-  with Copilot's own queue, unless its own message follows. An abort, and a
+  with Copilot's own queue, unless its own message follows before the
+  process typed into ends (the same text typed after that is a new message).
+  An abort, and a
   resume no shutdown after its key preceded (a relaunched Copilot logs its
   resume only with the next input), are trusted after a short settle wait;
   the process ending decides at once. The
@@ -1937,8 +1945,8 @@ Questions and permissions are the highest-priority UI state.
   behind the agent's turn when that turn was stopped, so it was not sent."),
   the session takes the status its log shows, and the queue goes on when the
   session is idle.
-- It never expires while the log shows the root's turn running or waiting on
-  a card; a Ctrl+Q one also waits for background agents and attached shells
+- It never expires while the log shows the root's turn open or waiting on a
+  card (never by the session's overall status); a Ctrl+Q one also waits for background agents and attached shells
   (as Copilot does, never for a detached shell), and for
   any the pane still shows when their start has left the hub's view of the
   log (a pane that can't be read, or shows no live prompt, keeps waiting). Its
@@ -1962,14 +1970,17 @@ Questions and permissions are the highest-priority UI state.
   no live prompt, or a prompt that visibly is not the paste as its
   confirmation saw it: empty, the whole paste and anything more, a draft typed
   over or beside it however short, or an earlier line edited since, a changed
-  sign, symbol, accent or emoji included. A blank repaint is not a refusal:
+  sign, symbol, accent or emoji included, and an emoji's joiner its
+  confirmation drew. A blank repaint is not a refusal:
   the log and the pane are read again, briefly, before the send is refused.
   The prompt may show the paste's end scrolled into view, unless its
   confirmation saw all of it or its collapse marker; a marker it saw stays
   that marker or becomes the whole paste. A message is compared, on the screen
   and in the log, as Copilot draws it: escape codes as what they draw,
   control characters as nothing, a broken character as the replacement
-  character, every line break one line feed. Its confirmation waits for the
+  character, every line break one line feed; in the log its spaces count too,
+  each run of spaces or tabs as one space and each run holding a line break
+  as one line break, trimmed, so `a b` and `ab` differ. Its confirmation waits for the
   last line that draws anything. A prompt that shrinks between the
   confirmation and that last reading, its whole paste once seen and now only
   a part, is refused even when nobody typed. What it doesn't promise: a change of

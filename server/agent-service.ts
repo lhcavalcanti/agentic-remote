@@ -203,7 +203,7 @@ import {
   TERMINAL_PLAN_REQUEST_PREFIX,
   terminalOnlyApproval,
   assertTerminalMessageFits,
-  drawnText,
+  asDrawn,
   typedText,
   stripAnsi,
   type BackgroundShellsEvidence,
@@ -1218,7 +1218,6 @@ interface KeyMark {
   /** A resume: Copilot writes it only with the next input after a relaunch. */
   resume?: boolean
   /** Whether the transcript shows the message. */
-  shown?: boolean
   /** A digest of the message's text, as `deliveredTextDigest` takes it. */
   text?: string
   steering?: boolean
@@ -1363,7 +1362,7 @@ export class SessionEventProjection {
         if (shown !== undefined) {
           const data = recordValue(event.data)
           this.keyMarks.push({
-            index, kind: 'message', id: event.id, shown: shown !== '',
+            index, kind: 'message', id: event.id,
             text: deliveredTextDigest(event.data.content),
             steering: data.delivery === 'steering', continuation: data.isAutopilotContinuation === true,
           })
@@ -1482,21 +1481,31 @@ export class SessionEventProjection {
   }
 }
 
-/** A digest of a message's text as the prompt's last reading compares it: Copilot logs a message as it drew it. */
+/**
+ * A digest of a message's text as Copilot logs it: as drawn, composed
+ * canonically, without control (but tab and line feed), format and variation
+ * characters, as Copilot drops a vertical tab, with each run of whitespace one
+ * space or, holding a line break, one line break, and trimmed, as Copilot
+ * logs a tab as four spaces and trims. `a b` and `ab` differ.
+ */
 function deliveredTextDigest(content: string): string {
-  return createHash('sha256').update(drawnText(typedText(content))).digest('base64')
+  const text = asDrawn(typedText(content)).normalize('NFC')
+    .replace(/(?![\t\n])[\p{Cc}\p{Cf}\p{Variation_Selector}]/gu, '')
+    .replace(/\s*\n\s*/gu, '\n')
+    .replace(/\s+/gu, (run) => run.includes('\n') ? run : ' ')
+    .trim()
+  return createHash('sha256').update(text).digest('base64')
 }
 
 /**
  * How one event after a queue delivery's key bears on it. Its message started
- * if it is our text, or, after Enter, if the transcript shows it; never one an
- * agent sent (never kept), an autopilot continuation, or, behind Ctrl+Q, a
- * steer. A stop or the process ending drops it with Copilot's own queue.
+ * only if it is our text, after either key; never one an agent sent (never
+ * kept), an autopilot continuation, or, behind Ctrl+Q, a steer. A stop or the
+ * process ending drops it with Copilot's own queue.
  */
 function afterKey(mark: KeyMark, handoff: TerminalHandoff, own: string): 'started' | 'dropped' | undefined {
   if (mark.kind === 'stop') return 'dropped'
-  if (!candidateMessage(mark, handoff)) return undefined
-  return mark.text === own || (handoff.submitKey !== 'queue' && mark.shown) ? 'started' : undefined
+  return candidateMessage(mark, handoff) && mark.text === own ? 'started' : undefined
 }
 
 /** A message that may be a queue delivery's: not an autopilot continuation, nor, behind Ctrl+Q, a steer. */
@@ -1507,8 +1516,10 @@ function candidateMessage(mark: KeyMark, handoff: TerminalHandoff): boolean {
 /**
  * A queue delivery is decided by the first event that bears on it after the
  * last one logged before it was typed, by place in the log, never by time. A
- * stop is overruled by a later message with exactly our text, as what was
- * logged between that read and the key counts as after it.
+ * stop is overruled by a later message with exactly our text before the
+ * process typed into ends, as what was logged between that read and the key
+ * counts as after it. Only when the log could not be read before the key does
+ * time count: our text logged at or after the dispatch.
  */
 function deliveryOutcome(
   projection: SessionEventProjection,
@@ -1517,11 +1528,20 @@ function deliveryOutcome(
 ): { kind: 'started' | 'dropped'; index: number; id?: string; ended?: boolean } | undefined {
   if (handoff.submitKey === undefined) return undefined
   const own = deliveredTextDigest(handoff.content)
-  const place = handoff.keyAfter === undefined ? undefined : projection.placeOf(handoff.keyAfter, events)
+  const ours = (mark: KeyMark) => candidateMessage(mark, handoff) && mark.text === own
+  if (handoff.keyAfter === undefined) {
+    // The log couldn't be read before the key: our text counts only if it
+    // was logged at or after the dispatch.
+    const dispatchedAt = Date.parse(handoff.dispatchedAt)
+    const ran = projection.contiguousMarks().find((mark) =>
+      ours(mark) && Date.parse(events[mark.index]?.timestamp ?? '') >= dispatchedAt)
+    return ran && { kind: 'started', index: ran.index, id: ran.id }
+  }
+  const place = projection.placeOf(handoff.keyAfter, events)
   if (place === undefined) {
-    // What came first after the key is not in the window, or was never
-    // placed: only our own text is evidence.
-    const ran = projection.contiguousMarks().find((mark) => candidateMessage(mark, handoff) && mark.text === own)
+    // The window moved past the key: everything in its contiguous part came
+    // after it, but what came first is gone, so only our own text is evidence.
+    const ran = projection.contiguousMarks().find(ours)
     return ran && { kind: 'started', index: ran.index, id: ran.id }
   }
   const marks = projection.marksAfter(place)
@@ -1529,12 +1549,13 @@ function deliveryOutcome(
     const outcome = afterKey(mark, handoff, own)
     if (outcome === 'started') return { kind: 'started', index: mark.index, id: mark.id }
     if (outcome === 'dropped') {
-      const later = marks.slice(index + 1)
-      const ran = later.find((next) => candidateMessage(next, handoff) && next.text === own)
-      // A stop the process ending follows in the same read ends it too.
+      // Our text overrules the stop only until the process typed into ends:
+      // the same text typed again after that is a new message.
+      const end = marks.findIndex((next, at) => at >= index && endsProcess(next, at, marks))
+      const ran = marks.slice(index + 1, end === -1 ? undefined : end).find(ours)
       return ran
         ? { kind: 'started', index: ran.index, id: ran.id }
-        : { kind: 'dropped', index: mark.index, id: mark.id, ended: marks.slice(index).some(endsProcess) }
+        : { kind: 'dropped', index: mark.index, id: mark.id, ended: end !== -1 }
     }
   }
   return undefined
@@ -1572,7 +1593,8 @@ function handoffStarted(
  * the log. A confirmed message is found by its kept event ID, never read again
  * as an outcome a later repeat of its text could take; once it has left the
  * log's contiguous part, every event there came after it, and the records
- * carried in front of it never count.
+ * carried in front of it never count but to tell that no root turn is open,
+ * which with nothing waiting finishes it too.
  */
 function handoffFinished(
   projection: SessionEventProjection,
@@ -1581,7 +1603,11 @@ function handoffFinished(
 ): boolean {
   if (handoff.startedEventId !== undefined) {
     const echo = projection.messageLoggedAs(handoff.startedEventId)
-    return echo === undefined ? projection.endedInContiguousPart() : projection.endedAfter(echo)
+    if (echo !== undefined) return projection.endedAfter(echo)
+    // Its turn may have ended before the window too: no root turn open (the
+    // reader carries lifecycle events in front of it) and nothing waiting.
+    return projection.endedInContiguousPart() ||
+      (projection.status() !== 'waiting' && !foregroundTurnOpen(events, projection.metadataStart))
   }
   const outcome = deliveryOutcome(projection, handoff, events)
   return outcome?.kind === 'started' && projection.endedAfter(outcome.index)
@@ -11519,11 +11545,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   /**
-   * Whether the log shows Copilot holding a queue delivery: behind a turn that
-   * runs or waits on a card, or for a Ctrl+Q one behind background agents and
-   * attached shells too.
-   * Only the root's own turn holds an Enter one: the status also reads
-   * running while background agents work.
+   * Whether the log shows Copilot holding a queue delivery: behind a root
+   * turn that is open or waits on a card, or for a Ctrl+Q one behind live
+   * background agents and attached shells too. Never by the aggregate status,
+   * which reads running for an agent idled without completing.
    */
   private terminalHandoffHeld(
     handoff: TerminalHandoff,
@@ -11531,11 +11556,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     events: readonly SessionEvent[],
   ): boolean {
     if (handoff.submitKey === undefined) return false
-    const status = projection.status()
-    if (handoff.submitKey !== 'queue') {
-      return status === 'waiting' || foregroundTurnOpen(events, projection.metadataStart)
-    }
-    if (status === 'running' || status === 'waiting') return true
+    if (projection.status() === 'waiting' || foregroundTurnOpen(events, projection.metadataStart)) return true
+    if (handoff.submitKey !== 'queue') return false
     // Copilot waits for an attached shell, never for a detached one.
     const work = backgroundShellsEvidence(projection.tasks(Infinity).filter((task) => task.attachmentMode !== 'detached'), 'idle')
     return !work.turnOver || work.shellsRunning

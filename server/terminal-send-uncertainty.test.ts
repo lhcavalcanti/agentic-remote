@@ -300,6 +300,15 @@ describe('The last reading before a queued message is submitted', () => {
     expect(sent.submitted).toEqual([key])
   })
 
+  it('presses nothing when a dialog opens while the log is read again for Enter', async () => {
+    let logReads = 0
+    const shells = (content: string) => footer(content, ' ● Waiting for background shells ctrl+c interrupt')
+    const sent = await submitQueued(text, (content) => logReads >= 2 ? question : shells(content), undefined, undefined,
+      async () => { logReads += 1; return { turnOver: true, shellsRunning: true } })
+    expect(sent.result).toMatchObject({ error: { statusCode: 409, uncertainDelivery: true } })
+    expect(sent.keys).toEqual([])
+  })
+
   it('types a CRLF message with one break per line, so its collapse marker counts its lines', async () => {
     const lines = Array.from({ length: 12 }, (_, index) => `Synthetic line ${index + 1}`)
     const marker = () => composer('[Paste #1 - 12 lines]')
@@ -524,6 +533,9 @@ describe('queuedSubmitKey', () => {
     ['unread, now the whole text', composer(lines.split('\n').join('\n┃ ')), undefined, lines, 'queue'],
     ['unread, now its end', composer(lines.split('\n').slice(-3).join('\n┃ ')), undefined, lines, 'queue'],
     ['unread, now its marker', composer('[Paste #1 - 12 lines]'), undefined, lines, undefined],
+    // Seen whole, it keeps the joiners its confirmation drew.
+    ['seen whole with a joiner, now without it', composer('Synthetic 👩💻'), undefined, 'Synthetic 👩\u200d💻', undefined, seen('Synthetic 👩\u200d💻')],
+    ['a joiner missing from both drawings', composer('Synthetic 👩💻'), undefined, 'Synthetic 👩\u200d💻', 'queue', seen('Synthetic 👩💻')],
     ['no prompt drawn', ' ◉ Working ctrl+c interrupt\n', undefined, text, undefined],
     ['shell mode', marked(text, ' Shell · Allow All · ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue'), undefined, text, undefined],
   ])('%s', (_, pane, log, pasted, key, confirmed) => {

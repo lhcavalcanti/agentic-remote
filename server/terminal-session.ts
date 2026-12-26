@@ -102,8 +102,9 @@ export interface TerminalSendOptions {
    * Set only by the queue's own message deliveries. Right before the key,
    * `shellEvidence` and then the pane choose it: Enter while the turn is over
    * with only shells running and the pane shows nothing more than that wait,
-   * the turn still over when `shellEvidence` is read once more after the pane,
-   * otherwise Ctrl+Q at a live prompt holding this paste, otherwise nothing.
+   * by both that reading and a second one (the log, then the pane) taken
+   * after it, which decides; otherwise Ctrl+Q at a live prompt holding this
+   * paste, otherwise nothing.
    * Every other send keeps Enter after the checks above.
    */
   queueDelivery?: { shellEvidence: () => Promise<BackgroundShellsEvidence> }
@@ -3014,9 +3015,15 @@ export class TmuxTerminalSessionController
             // log was read: Copilot 1.0.122 at 80 to 100 columns, with a mode
             // hint and text in the prompt, cuts that wait's row to its bare
             // key, as it does a turn's. Requiring the row to name the wait
-            // left the message behind the shells; the log read again after
-            // the pane tells them apart.
-            if (key === 'Enter' && !(await queueDelivery.shellEvidence()).turnOver) key = 'queue'
+            // left the message behind the shells. So Enter reads the log and
+            // then the pane again, and that second reading decides: the pane
+            // is always the last thing read before a key, so Enter never
+            // answers a dialog opened meanwhile, and a turn begun after the
+            // second log read is only steered.
+            if (key === 'Enter') {
+              const again = await queueDelivery.shellEvidence()
+              key = queuedSubmitKey(await capturePane(target), again, content, paste.composer)
+            }
             if (key) {
               await pressSubmitKey(target, key, sameOwner)
               return key
@@ -6847,7 +6854,11 @@ export function composerContradictsPaste(
   const ownVisible = drawnText(pasted)
   if (!ownVisible) return drawn !== confirmed
   const drawnVisible = visible(drawn)
-  if (drawnVisible === ownVisible) return false
+  // Seen whole, it keeps the joiners its confirmation drew (tmux or Copilot
+  // may drop them from our text, so they are compared with that drawing).
+  if (drawnVisible === ownVisible) {
+    return confirmed !== undefined && visible(confirmed) === ownVisible && joiners(drawn) !== joiners(confirmed)
+  }
   // What the confirmation saw allows only its own continuation: seen whole or
   // as its marker, only that (or, for the marker, the whole text) is ours. A
   // part seen, or nothing read, may be a part of it now.
@@ -6868,6 +6879,10 @@ export function composerContradictsPaste(
  */
 function visible(value: string): string {
   return value.normalize('NFC').replace(/[\s\p{Cc}\p{Cf}\p{Variation_Selector}]/gu, '')
+}
+
+function joiners(value: string): number {
+  return value.split('\u200d').length - 1
 }
 
 const terminalEscape = String.fromCharCode(27)
@@ -6896,7 +6911,7 @@ export function stripAnsi(value: string): string {
  * surrogate as the replacement character (`String.prototype.toWellFormed`,
  * which the ES2023 library this builds against does not declare).
  */
-function asDrawn(value: string): string {
+export function asDrawn(value: string): string {
   return stripAnsi(value).replace(/\p{Cs}/gu, '\ufffd')
 }
 

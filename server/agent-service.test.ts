@@ -14086,12 +14086,14 @@ describe('AgentService deletion', () => {
         ['an erase-line code as nothing', 'Queued \u001b[Kwhile busy', 'Queued while busy'],
         ['a hyperlink code as its text', 'Queued \u001b]8;;https://example.invalid/\u001b\\while\u001b]8;;\u001b\\ busy', 'Queued while busy'],
         ['a line separator as a line break', 'Queued\u2028while busy', 'Queued\nwhile busy'],
-        ['a next-line control as a space', 'Queued\u0085while busy', 'Queued while busy'],
-        ['a vertical tab as a space', 'Queued\vwhile busy', 'Queued while busy'],
-        ['a form feed as a space', 'Queued\fwhile busy', 'Queued while busy'],
+        ['a next-line control as a line break', 'Queued\u0085while busy', 'Queued\nwhile busy'],
+        ['a vertical tab as nothing, as Copilot logs it', 'Queued \vwhile busy', 'Queued while busy'],
+        ['a form feed as nothing, as a vertical tab', 'Queued \fwhile busy', 'Queued while busy'],
         ['a NUL as nothing', 'Queued wh\0ile busy', 'Queued while busy'],
         ['a bell as nothing', 'Queued wh\u0007ile busy', 'Queued while busy'],
         ['CRLF line ends as line breaks', 'Queued\r\nwhile\r\nbusy', 'Queued\nwhile\nbusy'],
+        ['a tab as the four spaces Copilot logs', 'Queued\twhile busy', 'Queued    while busy'],
+        ['trailing spaces on a line trimmed', 'Queued while busy  \nnow', 'Queued while busy\nnow'],
       ])('overrules a stop by its own message, logged with %s', async (_case, content, logged) => {
         const { service, sessionId, current, log, endTurn } = await queuedForPrompt(ready, true, content)
         current.keyAt = Date.now() - 5_000
@@ -14107,6 +14109,21 @@ describe('AgentService deletion', () => {
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is not overruled by a message that differs from its text only by a space', async () => {
+        const { service, sessionId, current, log, endTurn } = await queuedForPrompt(ready, true, 'Queued while busy')
+        current.keyAt = Date.now() - 5_000
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: 'Queued while busy' })
+
+        log('abort', {}, current.keyAt + 1)
+        log('user.message', { content: 'Queuedwhile busy' }, current.keyAt + 1_000)
+        log('session.idle', {}, current.keyAt + 1_001)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toHaveLength(1)
       })
 
       it('is not confirmed by a message the transcript does not show', async () => {
@@ -14437,6 +14454,93 @@ describe('AgentService deletion', () => {
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is dropped at once when the same text is typed again after a shutdown and resume in one read', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('session.shutdown', {}, keyAt + 1_000)
+        log('session.resume', {}, keyAt + 1_001)
+        log('user.message', { content: prompt }, keyAt + 1_002)
+        log('assistant.turn_start', {}, keyAt + 1_003)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is not started by an older message with its text when the log could not be read before the key', async () => {
+        const harness = await queuedForPrompt(ready)
+        const { service, sessionId, current, log } = harness
+        log('user.message', { content: prompt }, Date.now() - 30_000)
+        log('assistant.turn_start', {}, Date.now() - 29_000)
+        current.keyAt = Date.now()
+        current.beforeReady = () => { current.logUnread = true }
+        current.beforeKey = () => { current.logUnread = false }
+        await harness.endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt, submitKey: 'queue' })
+        expect(service.store.terminalHandoff(sessionId)?.keyAfter).toBeUndefined()
+
+        log('assistant.turn_end', {}, Date.now() + 1_000)
+        log('session.idle', {}, Date.now() + 1_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(service.store.terminalHandoff(sessionId)?.startedEventId).toBeUndefined()
+      })
+
+      it('is not started by another visible message after Enter', async () => {
+        const harness = await queuedForPrompt(ready)
+        const keyAt = Date.now() - 5_000
+        harness.current.keyAt = keyAt
+        harness.current.key = 'Enter'
+        await harness.endTurn()
+        expect(harness.service.store.terminalHandoff(harness.sessionId)).toMatchObject({ submitKey: 'Enter' })
+
+        harness.log('user.message', { content: 'Another synthetic message' }, keyAt + 300)
+        harness.log('assistant.turn_start', {}, keyAt + 301)
+        harness.log('assistant.turn_end', {}, keyAt + 1_000)
+        harness.log('session.idle', {}, keyAt + 1_001)
+        await harness.service.refreshTranscripts()
+
+        expect(harness.service.store.terminalHandoff(harness.sessionId)).toMatchObject({ content: prompt })
+        expect(harness.service.store.terminalHandoff(harness.sessionId)?.startedEventId).toBeUndefined()
+      })
+
+      it('is finished once its message and completion left the window and no turn is open', async () => {
+        const { service, sessionId, log, keyAt, forget, logged } = await deliveredBehindTurn()
+        const aheadEnd = logged()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId))
+          .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+
+        // Both leave the window unread; the reader carries the lifecycle
+        // records in front, the completion last.
+        const completion = logged()
+        log('assistant.turn_end', {}, keyAt + 5_000)
+        log('tool.execution_complete', {}, keyAt + 6_000)
+        forget(completion + 1, [aheadEnd, aheadEnd + 2, completion])
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('expires when only a background agent idled without completing, its message never logged', async () => {
+        const { service, sessionId, log, keyAt, wait } = await deliveredBehindTurn()
+        log('subagent.started', { toolCallId: 'review-call', agentId: 'reviewer', agentName: 'reviewer', executionMode: 'background' }, keyAt + 200)
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        log('system.notification', { kind: { type: 'agent_idle', agentId: 'reviewer' } }, keyAt + 600)
+        await wait(65_000)
+        await wait(65_000)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.getSession(sessionId)?.failedPrompt).toMatchObject({ content: prompt, uncertain: true })
       })
 
       it.each([false, true])('is settled from the log before discovery finds its terminal gone and marks it interrupted (hub restarted: %s)', async (restarted) => {
@@ -14964,7 +15068,10 @@ describe('AgentService deletion', () => {
         expect(service.store.terminalHandoff(sessionId))
           .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
 
-        forget(logged())
+        // The reader carries the lifecycle records it leaves behind: the turn
+        // ahead's end and the turn the message opened.
+        const opened = logged() - 1
+        forget(logged(), [opened - 2, opened])
         log('tool.execution_complete', {}, keyAt + 2_000)
         await service.refreshTranscripts()
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })

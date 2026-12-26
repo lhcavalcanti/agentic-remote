@@ -9477,20 +9477,25 @@ describe('App', () => {
       expect(localStorage.getItem('agentic-remote:composer-declined:computer-1:cleared-session')).toBeNull()
     })
 
-    it('forgets a declined copy when its session is deleted for good', async () => {
+    it.each(['this window', 'another window, after this one loaded'])('forgets a copy declined in %s when its session is deleted for good', async (where) => {
+      const stored = 'agentic-remote:composer-declined:computer-1:session-1'
       vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
       holding(heldSession)
       render(<App />)
       const line = await screen.findByRole('group', { name: 'Queue on hold' })
       const box = screen.getByLabelText('Message')
       await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
-      fireEvent.change(box, { target: { value: '' } })
-      await waitFor(() => expect(buttons(line)).toEqual(['Send again', 'Skip it']))
-      expect(localStorage.getItem('agentic-remote:composer-declined:computer-1:session-1')).toBe('failure-1')
+      if (where === 'this window') {
+        fireEvent.change(box, { target: { value: '' } })
+        await waitFor(() => expect(buttons(line)).toEqual(['Send again', 'Skip it']))
+      } else {
+        localStorage.setItem(stored, 'failure-1')
+      }
+      expect(localStorage.getItem(stored)).toBe('failure-1')
       fireEvent.click(await findSessionAction('Close session'))
       confirmClose('Delete permanently')
       await waitFor(() => expect(deleteSession).toHaveBeenCalledWith('computer-1', 'session-1'))
-      await waitFor(() => expect(localStorage.getItem('agentic-remote:composer-declined:computer-1:session-1')).toBeNull())
+      await waitFor(() => expect(localStorage.getItem(stored)).toBeNull())
     })
 
     it.each(['a side question', 'a history preview'])('offers only Skip it while the copy waits behind %s', async (cover) => {

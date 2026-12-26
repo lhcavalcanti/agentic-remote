@@ -2265,10 +2265,10 @@ describe('Answers whose card was cleared before a refused send', () => {
   it.each(['free-text', 'form'] as const)(
     'queues the %s answer first when the tmux drain has just claimed an older prompt', async (site) => {
       const f = await clearedAnswerFixture(site)
-      await f.store.update(sessionId, (session) => {
-        session.queuedPrompts = structuredClone(older.slice(1))
+      await queueOlder(f, (session: { queuedPrompts: unknown[]; queuedCount: number; terminalQueueDispatch?: unknown }) => {
+        const [claimed] = session.queuedPrompts.splice(0, 1)
         session.queuedCount = 1
-        session.terminalQueueDispatch = { id: 'drain', startedAt: '2026-09-06T00:00:05.000Z', prompt: structuredClone(older[0]!) }
+        session.terminalQueueDispatch = { id: 'drain', startedAt: '2026-09-06T00:00:05.000Z', prompt: claimed }
       })
       stubWake(f)
 

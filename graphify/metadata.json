@@ -2040,7 +2040,7 @@
     "server/session-patches.ts": "633521f91df523724d866fbb30e3584b18261c5abc9511e42655265c2bd365f2",
     "server/session-provenance.test.ts": "58da9f34b5f0b220c39c821069fcdc63b727ef0f84ae3c03b72c0cb645a2ad00",
     "server/session-provenance.ts": "e5367af4390ae7233b17346c665c7dc06fbf520e70deeef57eef84ea8d52495a",
-    "server/session-reply-durability.test.ts": "f975648daf16e9532176e9c906bb9a7db3fee5320bf1b5fa55dabd7038e733da",
+    "server/session-reply-durability.test.ts": "208e8ceeb879d02bc40525825d4f7334b9f2fda52b7f4d3b85de437f334bf06f",
     "server/session-resource-cancellation.test.ts": "cda2bdb53d746f5062c123d18289a61b745fb1b9da5ee642c3142d01310b06a8",
     "server/session-resource-clear.test.ts": "7e17af8ab6d0a0319f0adc0e6d19693176ab2f37582f76d4b5560e8e1765f47c",
     "server/session-resource-providers.test.ts": "f37d050324717151b783d1d6cb75367a42bfc23faad66da6e6f22c84e22d3848",
@@ -3007,19 +3007,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "f8e1a63f1f585c320dbbebc178ae0b915196153d9f2cb200642d769c2b0ccd7c",
+    "GRAPH_REPORT.md": "72df565cd4d195a59d6a4cd5721ed2027367a8cddd6713e0d400606860ac1250",
     "communities.json": "2bbc79e6848ca2493cca15cc98f2e52481de83aaf53a43e95f8ad82b890c49f4",
-    "graph.html": "91edda554e60d45de565c66d7f7fe28ba0f0915fc4d04ca39689bfc693f2e233",
-    "graph.json": "8300b071e42dc519462c5c60e73015883871276ea53466e3ee093108d33ca0f5"
+    "graph.html": "55db2f732e436403395b537971fbc7c3ec68ed2be52ddf0ec4edf3d98705ebd7",
+    "graph.json": "80ace891043594fb004d8735eb34164607655201997c33102daeca1e0df7a7a8"
   },
   "schema_version": 1,
-  "source_commit": "5ca340ca1c49654046f2bdef189f2fc09635ad7e",
-  "source_fingerprint": "bef61761138b3c9551647667a11b174eb6be82d9db2e0a19318ed36327ee27b8",
+  "source_commit": "8da8e03264e4d8df07e6a2369605348ec23f542e",
+  "source_fingerprint": "2c49957e8d389f98caef38a8a0ffd35944557ec378404abae213145a52b61b07",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/agent-service.ts",
-    "server/queued-dispatch.ts",
-    "server/session-reply-durability.test.ts",
-    "server/session-store.ts"
+    "server/session-reply-durability.test.ts"
   ]
 }

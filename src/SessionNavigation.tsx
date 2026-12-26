@@ -34,6 +34,7 @@ import type {
   ManagedSession,
 } from '../shared/contracts'
 import { CLOSED_SESSION_RETENTION_DAYS } from '../shared/closed-sessions'
+import { forkUnsupported } from './session-fork'
 import { SessionActions as ActionDisclosure } from './SessionActions'
 import {
   computerTone,
@@ -88,6 +89,8 @@ type SessionActions = {
   closingSessions: ReadonlySet<string>
   /** `computerId:sessionId` of the sessions with a fork in flight from this browser. */
   forkingSessions?: ReadonlySet<string>
+  /** The last fork of each session from this browser, when refused (`retry`) or left unclear. */
+  forkProblems?: ReadonlyMap<string, { message: string, retry?: true }>
   /** `computerId:sessionId` of the sessions left out of the list. */
   hiddenSessions: ReadonlySet<string>
   /** `computerId:sessionId` of the sessions whose hide or show is being saved. */
@@ -98,6 +101,10 @@ type SessionActions = {
   /** `computerId:sessionId` of the sessions whose read state is being saved. */
   markingUnreadSessions: ReadonlySet<string>
   onToggleSessionUnread: (session: ManagedSession) => void
+  /** Opens Fork session for a row's session; rows offer it in UI v2. */
+  onForkSession?: (session: ManagedSession) => void
+  /** Why a session can't be forked now, as the header's Fork session… says. */
+  forkBlocked?: (session: ManagedSession) => string | undefined
 }
 
 export function SessionState({ presentation, activityTitle }: {
@@ -254,12 +261,15 @@ function SortableSessionItem({
   onCloseSession,
   closingSessions,
   forkingSessions,
+  forkProblems,
   hiddenSessions,
   hidingSessions,
   onToggleSessionHidden,
   unreadSessions,
   markingUnreadSessions,
   onToggleSessionUnread,
+  onForkSession,
+  forkBlocked,
   recoverableClose,
   showComputer = false,
 }: SessionActions & {
@@ -298,6 +308,9 @@ function SortableSessionItem({
   // serializes lifecycle work per session, so others can go at the same time.
   const closing = closingSessions.has(sessionKey(session))
   const closeUnavailable = !online || closing
+  // A computer that can't fork shows no Fork.
+  const forkReason = uiV2 && onForkSession && forkBlocked ? forkBlocked(session) : forkUnsupported
+  const forkReasonId = useId()
   // The hub keeps this, not the owning computer, so it works offline too.
   const hidden = hiddenSessions.has(sessionKey(session))
   const hiding = hidingSessions.has(sessionKey(session))
@@ -306,8 +319,12 @@ function SortableSessionItem({
   const markingUnread = markingUnreadSessions.has(sessionKey(session))
   // Anything asking for the reader wins over a fork in flight.
   const forking = Boolean(forkingSessions?.has(sessionKey(session))) && !presentation.needsAttention
+  const forkProblem = forking || presentation.needsAttention ? undefined : forkProblems?.get(sessionKey(session))
   const rowPresentation: SessionPresentation = forking
     ? { ...presentation, state: 'running', label: 'Forking…', description: 'Forking…' }
+    : forkProblem
+      ? { ...presentation, state: forkProblem.retry ? 'error' : 'unconfirmed',
+          label: forkProblem.retry ? 'Fork failed' : 'Check fork', description: forkProblem.message }
     : uiV2 && presentation.state === 'tasks'
       ? { ...presentation, state: 'running', label: 'Working', description: 'Working' }
       : presentation
@@ -511,6 +528,30 @@ function SortableSessionItem({
         >
           {unread ? <MailOpen aria-hidden="true" size={13} /> : <Mail aria-hidden="true" size={13} />}
         </button>
+        {forkReason !== forkUnsupported ? (
+          <>
+            {/* Held rather than disabled, as Try again is, so the focus the
+                dialog gives back here stays while the fork starts. */}
+            <button
+              aria-describedby={forkReason ? forkReasonId : undefined}
+              aria-disabled={forkReason ? true : undefined}
+              aria-label={`Fork ${session.title}`}
+              className="session-item__fork"
+              onClick={(event) => {
+                // A tap in Safari doesn't focus a button; the dialog returns
+                // the focus to what had it.
+                event.currentTarget.focus()
+                if (!forkReason) onForkSession?.(session)
+              }}
+              title={forkReason ?? 'Fork into a new session'}
+              type="button"
+            >
+              <GitFork aria-hidden="true" size={13} />
+            </button>
+            {/* A touch screen shows no tooltip, so the disclosure says why. */}
+            {forkReason ? <span className="session-item__fork-reason" id={forkReasonId}>{forkReason}</span> : null}
+          </>
+        ) : null}
       </div>
     </div>
   )

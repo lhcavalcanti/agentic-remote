@@ -481,6 +481,7 @@ import { useSessionPrefetch } from './use-session-prefetch'
 import { TRANSCRIPT_WINDOW } from '../shared/transcript-window'
 import { BackgroundTasksDialog } from './features/background-tasks/BackgroundTasksDialog'
 import { focusSessionActions, keepStatusRowFocus } from './session-actions-focus'
+import { forkBlockedReason, forkUnsupported } from './session-fork'
 import { backgroundTaskStopRequest } from './features/background-tasks/task-summary'
 import {
   PermissionCard,
@@ -1598,20 +1599,6 @@ const defaultStatusline: StatuslineSettings = {
 
 const timelineBottomThreshold = 48
 
-const forkUnsupported = 'This computer can’t fork sessions.'
-
-/** Why a session can't be forked now, for both the menu's Fork and Try again. */
-function forkBlockedReason(session: ManagedSession, { supported, online, closing, forking }:
-  { supported: boolean, online: boolean, closing: boolean, forking: boolean }) {
-  if (!supported) return forkUnsupported
-  if (forking) return 'A fork of this session is still starting.'
-  if (!online) return `${session.computerName} is offline.`
-  if (closing) return 'This session is closing.'
-  if (session.archivedAt) return 'This session is archived.'
-  if (session.interruption) return 'This session was interrupted.'
-  if (!session.isOpen) return 'This session isn’t open.'
-  return undefined
-}
 const keyboardFocusGapMs = 200
 
 /** Drops the side questions of the sessions `gone` names. */
@@ -6823,10 +6810,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     : undefined
   const selectedForking = Boolean(selected && forkingSessions.has(forkKey(selected)))
   const selectedForkOutcome = selected && !selectedForking ? forkOutcomes[forkKey(selected)] : undefined
-  const selectedForkBlocked = selected ? forkBlockedReason(selected, {
-    supported: (selected.provider ?? 'copilot') === 'copilot' && selectedProviderCapability?.supportsSessionFork === true,
-    online: selectedComputerOnline, closing: selectedClosing, forking: selectedForking,
-  }) : undefined
+  function sessionForkBlocked(session: ManagedSession) {
+    const computer = computers.find(({ id }) => id === session.computerId)
+    return forkBlockedReason(session, {
+      supported: (session.provider ?? 'copilot') === 'copilot' && computerProviders(computer)
+        .some((provider) => provider.id === 'copilot' && provider.supportsSessionFork === true),
+      online: computer?.online === true,
+      closing: closingSessions.has(sessionKey(session)),
+      forking: forkingSessions.has(forkKey(session)),
+    })
+  }
+  const selectedForkBlocked = selected ? sessionForkBlocked(selected) : undefined
   const selectedHasStaleInteraction =
     selected?.pendingPermission?.stale === true ||
     selected?.pendingUserInput?.stale === true
@@ -12366,6 +12360,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setError(undefined)
   }
 
+  // The header's Fork session…, its Try again, and a v2 row's Fork all open
+  // the one dialog, for whichever session they belong to.
+  function requestSessionFork(parent: ManagedSession) {
+    const computer = computersRef.current.find(({ id }) => id === parent.computerId)
+    if (computer) setForkRequest({ parent, computer })
+  }
+
   function closeForkSession() {
     setForkRequest(undefined)
   }
@@ -12455,11 +12456,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setForkOutcome(forkKey(parent))
     selectSession(current)
     settleForkFocus(childKey, true)
-  }
-
-  function retryFork(parent: ManagedSession) {
-    const computer = computersRef.current.find(({ id }) => id === parent.computerId)
-    if (computer) setForkRequest({ parent, computer })
   }
 
   function submitSessionFork(input: ForkSessionInput) {
@@ -16649,9 +16645,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       </span>
     </span>
   ) : null
-  const listedForkingSessions = new Set(computers.flatMap((computer) => [...forkingSessions]
-    .filter((key) => key.startsWith(`${computer.id}:`) && key.endsWith(`\n${computer.lifecycleGeneration ?? ''}`))
-    .map((key) => key.slice(0, key.lastIndexOf('\n')))))
+  // Fork state of each listed computer's current pairing, by session key.
+  const listedForkState = <T,>(entries: [string, T][]) => new Map(computers.flatMap((computer) => entries
+    .filter(([key]) => key.startsWith(`${computer.id}:`) && key.endsWith(`\n${computer.lifecycleGeneration ?? ''}`))
+    .map(([key, value]) => [key.slice(0, key.lastIndexOf('\n')), value] as const)))
+  const listedForkingSessions = new Set(listedForkState([...forkingSessions].map((key) => [key, true])).keys())
+  // A fork refused or left unclear, which the row says until its strip settles it.
+  const listedForkProblems = listedForkState(Object.entries(forkOutcomes).filter(([, outcome]) => !outcome.child))
   const headerSessionArchived = selected?.archivedAt && selectedComputerOnline
   const selectedHeaderPresentation = headerSession && selected && !headerSessionArchived
     ? sessionPresentation(selected, selectedBackgroundTasks, selectedComputerOnline)
@@ -16814,12 +16814,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 onSortChange={changeSessionSort}
                 closingSessions={closingSessions}
                 forkingSessions={listedForkingSessions}
+                forkProblems={listedForkProblems}
                 hiddenSessions={hiddenSessionKeys}
                 hidingSessions={hidingSessions}
                 onToggleSessionHidden={toggleSessionHidden}
                 unreadSessions={listedUnreadKeys}
                 markingUnreadSessions={markingUnreadKeys}
                 onToggleSessionUnread={toggleSessionUnread}
+                onForkSession={requestSessionFork}
+                forkBlocked={sessionForkBlocked}
                 recentlyClosedCount={recentlyClosed.sessions?.length}
                 onOpenRecentlyClosed={openRecentlyClosed}
                 categoryActions={categoryActions}
@@ -17359,10 +17362,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 <button className="session-action"
                   aria-describedby={selectedForkBlocked ? 'fork-session-blocked' : undefined}
                   disabled={Boolean(selectedForkBlocked)}
-                  onClick={() => {
-                    const computer = computers.find(({ id }) => id === selected.computerId)
-                    if (computer) setForkRequest({ parent: selected, computer })
-                  }}
+                  onClick={() => requestSessionFork(selected)}
                   type="button">
                   <GitFork aria-hidden="true" size={17} />
                   <span>
@@ -17773,7 +17773,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                     // Held rather than disabled, so focus stays on it while the reason shows.
                     <button aria-describedby={selectedForkBlocked ? 'fork-retry-blocked' : undefined}
                       aria-disabled={Boolean(selectedForkBlocked) || undefined} className="error-banner__retry"
-                      onClick={() => { if (!selectedForkBlocked) retryFork(selected) }} type="button">Try again</button>
+                      onClick={() => { if (!selectedForkBlocked) requestSessionFork(selected) }} type="button">Try again</button>
                   ) : null}
                   <button aria-label="Dismiss fork status" onClick={() => dismissForkOutcome(selected)} type="button">
                     <X size={16} />

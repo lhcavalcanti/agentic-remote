@@ -35998,6 +35998,90 @@ describe('App', () => {
       expect(forkStatus()).toBeNull()
     })
 
+    it('forks a session that isn’t open from its v2 row, leaving the open session and the focus where they are', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      // Wide enough that the docked panel leaves the list expanded.
+      const originalWidth = window.innerWidth
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+      onTestFinished(() => { Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth }) })
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      const rowFork = screen.getByRole('button', { name: 'Fork Second chat' })
+      const dialog = () => screen.queryByRole('dialog', { name: 'Fork session' })
+      // Held, with the header's reason, where the header's Fork session… is disabled.
+      emit({ type: 'computer.updated', computer: { ...forkComputer, online: false } })
+      expect(rowFork).toHaveAttribute('aria-disabled', 'true')
+      expect(rowFork).toHaveAccessibleDescription(`${sibling.computerName} is offline.`)
+      fireEvent.click(rowFork)
+      expect(dialog()).toBeNull()
+      emit({ type: 'computer.updated', computer: forkComputer })
+      expect(rowFork).not.toHaveAttribute('aria-disabled')
+
+      fireEvent.click(rowFork)
+      const form = within(await screen.findByRole('dialog', { name: 'Fork session' }))
+      expect(form.getByRole('textbox', { name: 'Name' })).toHaveValue('Second chat (fork)')
+      fireEvent.change(form.getByRole('textbox', { name: 'Name' }), { target: { value: 'Try a cache' } })
+      fireEvent.click(form.getByRole('button', { name: 'Fork' }))
+      await waitFor(() => expect(dialog()).toBeNull())
+      expect(forkSession).toHaveBeenCalledWith(computer.id, sibling.id, { title: 'Try a cache', workspace: 'same-folder' }, undefined)
+      await waitFor(() => expect(rowFork).toHaveFocus())
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page')
+      expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAccessibleName(expect.stringContaining('Forking…'))
+      expect(forkStatus()).toBeNull()
+      // A second fork of the same parent waits; the open session can still fork.
+      expect(rowFork).toHaveAccessibleDescription('A fork of this session is still starting.')
+      fireEvent.click(rowFork)
+      expect(dialog()).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
+      expect(screen.getByRole('button', { name: /^Fork session/ })).toBeEnabled()
+      fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
+
+      await fork.finish(child(sibling, 'Try a cache'))
+      await waitFor(() => expect(announcement()).toHaveTextContent('Forked Second chat as Try a cache.'))
+      expect(forkStatus()).toBeNull()
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page')
+      fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      await waitFor(() => expect(forkStatus()).toHaveTextContent('Forked as Try a cache.'))
+    })
+
+    it('says on the row of a parent that isn’t open when its fork is unclear or refused, until the strip settles it', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      const originalWidth = window.innerWidth
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+      onTestFinished(() => { Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth }) })
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      const row = () => screen.getByRole('button', { name: /^Second chat,/ })
+      const forkRow = async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Fork Second chat' }))
+        const form = within(await screen.findByRole('dialog', { name: 'Fork session' }))
+        fireEvent.click(form.getByRole('button', { name: 'Fork' }))
+      }
+      await forkRow()
+      await fork.fail(new TypeError('Failed to fetch'))
+      await waitFor(() => expect(row()).toHaveAccessibleName(expect.stringContaining('Check fork')))
+      expect(forkStatus()).toBeNull()
+      // Anything asking for the reader wins.
+      emit({ type: 'session.upserted', session: { ...sibling, status: 'waiting' } })
+      await waitFor(() => expect(row()).toHaveAccessibleName(expect.stringContaining('Waiting')))
+      expect(row()).not.toHaveAccessibleName(expect.stringContaining('Check fork'))
+      emit({ type: 'session.upserted', session: sibling })
+      await waitFor(() => expect(row()).toHaveAccessibleName(expect.stringContaining('Check fork')))
+
+      // A new fork says Forking…; refused, the row says so until Dismiss on the parent's strip.
+      const again = slowFork()
+      await forkRow()
+      await waitFor(() => expect(row()).toHaveAccessibleName(expect.stringContaining('Forking…')))
+      await again.fail(new SubmissionError('The parent folder is busy.', 409))
+      await waitFor(() => expect(row()).toHaveAccessibleName(expect.stringContaining('Fork failed')))
+      fireEvent.click(row())
+      await waitFor(() => expect(forkStatus()).toHaveTextContent('Couldn’t fork: The parent folder is busy.'))
+      fireEvent.click(within(forkStatus()!).getByRole('button', { name: 'Dismiss fork status' }))
+      await waitFor(() => expect(row()).not.toHaveAccessibleName(expect.stringContaining('Fork failed')))
+    })
+
     it.each(['while it runs', 'after it is refused'])('forgets a fork of an earlier pairing of the same computer (%s)', async (when) => {
       const fork = slowFork()
       render(<App />)

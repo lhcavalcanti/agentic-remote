@@ -6,9 +6,14 @@ current turn, and does not interrupt the parent.
 
 ## Interaction
 
-- **Fork session…** lives in the session header's actions. Show it for
-  Copilot sessions on a computer that advertises fork support. An unavailable
-  computer cannot accept a fork.
+- **Fork session…** lives in the session header's actions. In UI v2, a
+  session row's disclosure (touch screens and the phone layout) also offers
+  **Fork** for that row's session; the hover overlay a mouse reaches keeps its
+  three list actions. Show both for Copilot sessions on a computer that
+  advertises fork support. An unavailable computer cannot accept a fork. The
+  header, its **Try again** and the row open the one dialog for their own
+  session and share the eligibility check below; the row's fork starts in the
+  background like any other, keeping the reader in the list.
 - Default the name to `<parent> (fork)` and the model and effort to the
   parent's, and the context size to the parent's while its model is kept or
   the chosen model's standard size otherwise (#1022), labelled as in Change

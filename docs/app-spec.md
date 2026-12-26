@@ -727,6 +727,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   replaces it. While the request runs the parent's row MUST read **Forking…**
   unless it needs attention, which wins, and Fork MUST be disabled for that
   parent with the reason; forks of other parents MAY run at the same time.
+  After a refused or unclear fork the parent's row MUST say so, **Fork failed**
+  or **Check fork** with the strip's message, until its strip is dismissed or a
+  new fork starts, unless it needs attention, which wins.
   There is no header badge. The child MUST appear as the computer lists it, in
   its parent's category; the fork's reply MUST NOT add it to the list, since
   the hub lists it with its own event. **The strip is a record of the fork,
@@ -3518,6 +3521,22 @@ people sharing a hub share its profile. See
   from a disclosure on touch. A contrasting inset edge marks the open row
   instead of the outside selection marker. Hidden rows retain their hollow
   marker and accessible name but do not repeat the **Hidden** tag.
+- Where a v2 row's actions open from its disclosure (touch screens, and the
+  phone layout through 960 px), the row of a Copilot session whose computer can
+  fork it MUST offer **Fork** after **Mark as read**/**Mark as unread**. It
+  opens **Fork session** for that row's session, whether or not it is open in
+  the conversation, and is unavailable whenever the header's **Fork session…**
+  would be, with the same reason: offline, closing, archived, interrupted, not
+  open, or a fork of it still starting. It is held with `aria-disabled` rather
+  than disabled, so the focus the dialog gives back stays on it while the fork
+  runs. The fork runs in the background as one from the header: the reader
+  stays in the list, the open session stays open, and the parent keeps its
+  strip for when it is opened. The disclosure says why Fork is unavailable,
+  since a touch screen shows no tooltip, and its targets wrap rather than clip
+  in a narrow list. The overlay a
+  mouse reaches on a wider screen keeps its three list actions, since a fourth
+  target would cover the folder and the row's centre at the default 300 px
+  sidebar; there, the header's **Fork session…** forks.
 - The v2 phone bottom bar opens Sessions, Oracle, and Settings, replacing
   swipe-to-open Sessions and the floating Oracle bubble on phones. The
   adjacent **+** opens New session; it does not send or record anything.

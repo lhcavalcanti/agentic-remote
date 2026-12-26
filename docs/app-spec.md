@@ -2429,7 +2429,9 @@ it, and an untouched copy MUST go with it. Only that notice lets go of a copy
 bound to the failure, never the failure's absence alone.
 While an answer from the line is out, neither the line nor the box MUST send
 again, and the hub MUST NOT show the failure while a recovery claim on it is
-live; a refused Send again shows it again. A computer
+live; while it is hidden so, no window restores, clears or unbinds a copy of
+it, even into a box cleared meanwhile, and a refused Send again shows it
+again. A computer
 that does not advertise Skip it MUST NOT show it, and the line then MUST NOT
 mention skipping.
 

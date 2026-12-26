@@ -4533,8 +4533,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     new Map<string, { content: string; stamp: string }>(),
   )
   const restoredFailures = useRef(new Map<string, string>())
-  // #1052: the text each failure handed the box, by token, so a Skip can tell
-  // an untouched copy from an edited one whenever its answer arrives.
+  // #1052: the text each failure handed the box, by session and token (a
+  // token may be a timestamp), so a Skip can tell an untouched copy from an
+  // edited one whenever its answer arrives.
   const failureTexts = useRef(new Map<string, string>())
   // Which draft was put in the composer by a recovery, and for which failure.
   // Survives a reload beside the draft itself, because after one the text is
@@ -9823,7 +9824,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return
     }
     const stamp = failedAt || content
-    failureTexts.current.set(stamp, content)
+    failureTexts.current.set(`${key}\0${stamp}`, content)
+    // Hidden for a Send again that is out or still clearing: the next update
+    // says whether it is back, so nothing is offered meanwhile, not even into
+    // a box cleared since.
+    if (recoveryClaimLive(key)) return
     if (handledFailures.current.get(key) === stamp || acceptedSubmissionTokens.current.get(key)?.has(stamp)) {
       return
     }
@@ -9900,8 +9905,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // but no longer answers anything, so its Send is a new message.
   function dropSkippedFailure(key: string, failedAt: string) {
     if ((restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]) !== failedAt) return
-    const handed = failureTexts.current.get(failedAt)
-    failureTexts.current.delete(failedAt)
+    const handed = failureTexts.current.get(`${key}\0${failedAt}`)
+    failureTexts.current.delete(`${key}\0${failedAt}`)
     const existing = composerDraftsRef.current[key]
     const draft = existing && durableComposerDraft(key, existing)
     if (handed !== undefined && draft &&
@@ -9914,6 +9919,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     forgetRestoredDraft(key)
     restoredFailures.current.delete(key)
     handledFailures.current.delete(key)
+  }
+
+  function recoveryClaimLive(key: string): boolean {
+    return sessionsRef.current.some((session) =>
+      session.recoveryAcknowledgementPending && sessionKey(session) === key)
   }
 
   function submissionInFlight(key: string): boolean {
@@ -9934,6 +9944,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         if (failed?.content) unshownFailures.current.set(key, { content: failed.content, stamp: stamped })
         continue
       }
+      // Hidden while a Send again from somewhere is out or still clearing: it
+      // may come back under a new token, so nothing here restores, clears or
+      // unbinds until the hub says which.
+      if (session.recoveryAcknowledgementPending) continue
       // Skipped, says the notice that names it: only that lets go of a copy a
       // refused send bound to it. Its absence alone may be another window's
       // Send again on its way, which a refusal brings back.
@@ -9944,7 +9958,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (held !== undefined && skipped) {
         // A window that never saw the failure (a reload) has its text here.
         const quoted = skippedMessageText(skipped.content)
-        if (!failureTexts.current.has(held) && quoted !== undefined) failureTexts.current.set(held, quoted)
+        if (!failureTexts.current.has(`${key}\0${held}`) && quoted !== undefined) {
+          failureTexts.current.set(`${key}\0${held}`, quoted)
+        }
         dropSkippedFailure(key, held)
       }
       if (acceptedSubmissionTokens.current.get(key)?.has(stamped)) continue
@@ -9986,10 +10002,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
         continue
       }
-      // Hidden while a Send again from somewhere is out or still clearing: it
-      // may come back under a new token, so nothing here changes until the
-      // hub says which.
-      if (session.recoveryAcknowledgementPending) continue
       acceptedSubmissionTokens.current.delete(key)
       // A failed request's draft must keep its token even if a newer snapshot
       // no longer offers it. Otherwise the next retry becomes an anonymous send.
@@ -10018,6 +10030,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // went on holding the queue.
   useEffect(() => {
     for (const [key, pending] of unshownFailures.current) {
+      if (recoveryClaimLive(key)) continue
       const draft = composerDrafts[key]
       if (draft && (
         (draft.pendingSubmission && !draft.pendingSubmission.accepted) ||

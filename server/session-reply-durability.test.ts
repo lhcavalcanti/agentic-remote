@@ -2085,6 +2085,36 @@ describe('Answers queued with the clear of their question', () => {
   const queuedContents = (f: { store: SessionStore }) =>
     f.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.content)
 
+  // Copilot's log once the question's tool has completed, its turn going on;
+  // empty until `complete`. Reads wait for `gate`, so a pass can be held there.
+  function questionLog(f: { service: AgentService }, toolCallId: string) {
+    const at = (second: number) => `2026-09-06T00:00:${String(second).padStart(2, '0')}.000Z`
+    let open = () => {}
+    const log = {
+      events: [] as SessionEvent[],
+      gate: Promise.resolve(),
+      hold() { log.gate = new Promise<void>((resolve) => { open = resolve }) },
+      open: () => open(),
+      reader: vi.fn(async () => { await log.gate; return log.events }),
+      complete() {
+        log.events = [
+          { type: 'user.message', id: 'e1', parentId: null, timestamp: at(1), data: { content: 'Ask me' } },
+          { type: 'assistant.turn_start', id: 'e2', parentId: 'e1', timestamp: at(2), data: { turnId: '1' } },
+          { type: 'tool.execution_complete', id: 'e3', parentId: 'e2', timestamp: at(9), data: { toolCallId, success: true } },
+        ] as never
+      },
+    }
+    const internals = f.service as never as Record<'sessionEventReader' | 'sessionEventVersion', unknown>
+    internals.sessionEventReader = log.reader
+    internals.sessionEventVersion = async () => `events-v${log.events.length}`
+    f.service['externalSessionIds'].add(sessionId)
+    f.service['activePrompts'].delete(sessionId)
+    return log
+  }
+
+  const deliveredCopies = (f: { store: SessionStore, send: { mock: { calls: unknown[][] } } }, content: string) =>
+    [...queuedContents(f) ?? [], ...f.send.mock.calls.map((call) => call[1])].filter((text) => text === content).length
+
   it.each(['free-text', 'form'] as const)(
     'queues the %s answer first in the write that clears its card, and wakes the queue', async (site) => {
       const f = await clearedAnswerFixture(site)
@@ -2336,17 +2366,21 @@ describe('Answers queued with the clear of their question', () => {
     },
   )
 
-  it('queues the answer once when a refresh clears its question during the dismissal and the next write fails', async () => {
+  it('queues the answer once, by the next pass, when the reply\'s write after the dismissal fails', async () => {
     const f = await clearedAnswerFixture('free-text')
     await queueOlder(f)
     stubWake(f)
+    const log = questionLog(f, 'ask-call')
     f.dismiss.mockImplementationOnce(async () => {
-      await f.store.replaceTranscript(sessionId, (session) => session.messages, 'idle', undefined, undefined, undefined, false, null)
+      log.complete()
+      await f.service.refreshTranscripts()
       vi.mocked(rename).mockRejectedValueOnce(new Error('disk full'))
       return true
     })
 
     await Promise.allSettled([f.reply()])
+    expect(f.store.get(sessionId)?.pendingUserInput?.savedAnswer?.content).toBe(f.content)
+    await f.service.refreshTranscripts()
 
     expect(f.store.get(sessionId)?.pendingUserInput).toBeUndefined()
     expect(queuedContents(f)).toEqual([f.content, ...olderContents])
@@ -2388,24 +2422,6 @@ describe('Answers queued with the clear of their question', () => {
       .toThrow('only on a persisted terminal question')
     expect(f.store.get(sessionId)?.pendingUserInput?.savedAnswer).toBeUndefined()
   })
-
-  it.each(['free-text', 'form'] as const)(
-    'accepts the %s reply with one queued copy when the refresh clears the card before a refused dismissal withdraws it', async (site) => {
-      const f = await clearedAnswerFixture(site)
-      await queueOlder(f)
-      stubWake(f)
-      f.dismiss.mockImplementationOnce(async () => {
-        await f.store.replaceTranscript(sessionId, (session) => session.messages, 'idle', undefined, undefined, undefined, false, null)
-        return false
-      })
-      f.inputReady.mockResolvedValue(false)
-
-      await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
-
-      expect(queuedContents(f)).toEqual([f.content, ...olderContents])
-      expect(f.send).not.toHaveBeenCalled()
-    },
-  )
 
   it('withdraws the answer and keeps the question when it was not dismissed and the prompt is still showing', async () => {
     const f = await clearedAnswerFixture('free-text')
@@ -2474,58 +2490,150 @@ describe('Answers queued with the clear of their question', () => {
     expect(queuedContents(f)).toEqual([f.content])
   })
 
-  it('steers the answer into the turn that goes on after a declined form', async () => {
+  it('steers the answer into the turn that goes on after a declined form, once the pass after the reply takes it in', async () => {
     const f = await clearedAnswerFixture('form')
-    f.service['externalSessionIds'].add(sessionId)
-    // Declining completes the tool, so Copilot carries on with its turn.
+    const log = questionLog(f, 'form-call')
+    let atPass: SessionDetail | undefined
+    // Declining completes the tool and Copilot carries on with its turn; the
+    // watcher's pass meanwhile leaves the card to the reply.
     f.dismiss.mockImplementationOnce(async () => {
       f.capture.mockResolvedValue(workingComposer)
+      log.complete()
+      await f.service.refreshTranscripts()
+      atPass = structuredClone(f.store.get(sessionId))
       return true
     })
 
     await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+    expect(atPass?.pendingUserInput?.requestId).toBe(f.requestId)
     expect(f.store.get(sessionId)?.queuedPrompts?.[0]).toMatchObject({ content: f.content, steer: true })
 
-    // The log shows the turn running.
-    await f.store.update(sessionId, (session) => { session.status = 'running' })
-    f.service['resumeQueueAfterMutation'](sessionId, f.store.get(sessionId)!)
+    await f.service.refreshTranscripts()
     await vi.waitFor(() => expect(f.send).toHaveBeenCalledExactlyOnceWith(
       sessionId, f.content, false, { allowDuringAgentExecution: true },
     ), { timeout: 10_000 })
   })
 
-  it('steers the answer into the running turn when the refresh clears the card before the reply does', async () => {
-    const f = await clearedAnswerFixture('form')
-    f.service['externalSessionIds'].add(sessionId)
-    f.service['activePrompts'].delete(sessionId)
-    const at = (second: number) => `2026-09-06T00:00:${String(second).padStart(2, '0')}.000Z`
-    let events: SessionEvent[] = []
-    const internals = f.service as never as Record<'sessionEventReader' | 'sessionEventVersion', unknown>
-    internals.sessionEventReader = async () => events
-    internals.sessionEventVersion = async () => `events-v${events.length}`
-    let refreshed: SessionDetail | undefined
-    // Declining completes the tool; the watcher takes that in before the
-    // reply's own look, with the turn still going on.
+  it.each([
+    ['refresh', 'before'], ['refresh', 'during'], ['question', 'before'], ['question', 'during'],
+    ['permission', 'before'], ['permission', 'during'],
+  ] as const)('leaves the card to the reply when a %s pass starts %s it, and the next pass takes the change in', async (kind, when) => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    const log = questionLog(f, 'ask-call')
+    const shows = {
+      question: { requestId: 'terminal:ask', question: 'Which branch next?', choices: ['main'], allowFreeform: true },
+      permission: {
+        requestId: 'terminal-permission:request', title: 'Run the build', kind: 'terminal',
+        options: [{ optionId: 'terminal:allow', name: 'Yes', kind: 'allow_once' }],
+      },
+    }
+    let shown: typeof kind | undefined
+    let entered = false
+    const probe = (card: 'question' | 'permission') => vi.fn(async () => {
+      entered = true
+      await log.gate
+      return shown === card ? shows[card] : undefined
+    })
+    f.terminal.pendingUserInput = probe('question') as never
+    f.terminal.pendingPermission = probe('permission') as never
+    f.service['terminalApprovalRequests'] = vi.fn(async () => [])
+    const pass = () => kind === 'refresh' ? f.service.refreshTranscripts() : f.service['syncTerminalUserInput'](sessionId)
+    let running: Promise<void> | undefined
+    if (when === 'before') {
+      log.hold()
+      running = pass()
+      await vi.waitFor(() => expect(entered).toBe(true))
+    }
+    let atPass: SessionDetail | undefined
     f.dismiss.mockImplementationOnce(async () => {
-      f.capture.mockResolvedValue(workingComposer)
-      events = [
-        { type: 'user.message', id: 'e1', parentId: null, timestamp: at(1), data: { content: 'Ask me' } },
-        { type: 'assistant.turn_start', id: 'e2', parentId: 'e1', timestamp: at(2), data: { turnId: '1' } },
-        { type: 'tool.execution_complete', id: 'e3', parentId: 'e2', timestamp: at(9), data: { toolCallId: 'form-call', success: true } },
-      ] as never
-      await f.service.refreshTranscripts()
-      refreshed = structuredClone(f.store.get(sessionId))
+      log.complete()
+      f.complete.mockResolvedValue(true)
+      shown = kind
+      if (running) {
+        log.open()
+        await running
+      } else await pass()
+      atPass = structuredClone(f.store.get(sessionId))
       return true
     })
 
-    await f.reply().catch(() => undefined)
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
 
-    expect(refreshed).toMatchObject({ status: 'running', pendingUserInput: undefined })
-    expect(refreshed?.queuedPrompts?.[0]).toMatchObject({ content: f.content, steer: true })
+    expect(atPass).toMatchObject({ pendingUserInput: { requestId: f.requestId, savedAnswer: { content: f.content } } })
+    expect(atPass?.pendingPermission).toBeUndefined()
+    expect(deliveredCopies(f, f.content)).toBe(1)
+    // The pane is looked at again once its two-second pause is over.
+    f.service['terminalUserInputChecks'].delete(sessionId)
+    await pass()
+    if (kind === 'refresh') expect(f.service['eventLogVersions'].get(sessionId)).toBe('events-v3')
+    if (kind === 'question') expect(f.store.get(sessionId)?.pendingUserInput?.requestId).toBe('terminal:ask')
+    if (kind === 'permission') expect(f.store.get(sessionId)?.pendingPermission?.requestId).toBe('terminal-permission:request')
+    expect(deliveredCopies(f, f.content)).toBe(1)
+  })
 
-    await vi.waitFor(() => expect(f.send).toHaveBeenCalledExactlyOnceWith(
-      sessionId, f.content, false, { allowDuringAgentExecution: true },
-    ), { timeout: 10_000 })
+  it('queues the newest answer when a retry with other text finds the tool completed', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    await f.store.saveAnswer(sessionId, f.requestId, 'An earlier answer')
+    f.complete.mockResolvedValue(true)
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+
+    expect(queuedContents(f)).toEqual([f.content])
+    expect(f.dismiss).not.toHaveBeenCalled()
+  })
+
+  it('queues nothing when a refresh runs while Cancel withdraws a saved answer', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    const log = questionLog(f, 'ask-call')
+    await f.store.saveAnswer(sessionId, f.requestId, f.content)
+    const save = f.store.saveAnswer.bind(f.store)
+    vi.spyOn(f.store, 'saveAnswer').mockImplementationOnce(async (...args) => {
+      log.complete()
+      f.complete.mockResolvedValue(true)
+      await f.service.refreshTranscripts()
+      return save(...args)
+    })
+
+    await f.service.replyUserInput(sessionId, f.requestId, { answer: '', wasFreeform: false, action: 'cancel' })
+
+    expect(f.store.get(sessionId)?.pendingUserInput).toBeUndefined()
+    expect(queuedContents(f) ?? []).toEqual([])
+  })
+
+  it('presses no Escape when the tool completes while the free-text reply waits for the terminal', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    let pressed = false
+    f.dismiss.mockImplementationOnce((async (...args: unknown[]) => {
+      f.complete.mockResolvedValue(true)
+      const options = args[3] as { stillPending?: () => Promise<boolean> } | undefined
+      if (options?.stillPending && !(await options.stillPending())) return false
+      pressed = true
+      return true
+    }) as never)
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+
+    expect(pressed).toBe(false)
+    expect(queuedContents(f) ?? []).toEqual([])
+  })
+
+  it('drops the answer when nothing was dismissed and the tool completes while the prompt is probed', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    f.dismiss.mockResolvedValueOnce(false)
+    f.inputReady.mockImplementation(async () => {
+      f.complete.mockResolvedValue(true)
+      return true
+    })
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+
+    expect(queuedContents(f) ?? []).toEqual([])
+    expect(f.send).not.toHaveBeenCalled()
   })
 
   it('keeps a question whose answer is saved while the log still waits on it, whatever the pane shows', async () => {
@@ -2545,42 +2653,6 @@ describe('Answers queued with the clear of their question', () => {
     await f.service['syncTerminalUserInput'](sessionId)
     expect(f.store.get(sessionId)?.pendingUserInput?.requestId).toBe('terminal:ask')
     expect(queuedContents(f)).toEqual([f.content])
-  })
-
-  it.each(['free-text', 'form'] as const)(
-    'accepts the %s reply without pressing a key when a clear lands in the same write batch as the save', async (site) => {
-      const f = await clearedAnswerFixture(site)
-      stubWake(f)
-      const save = f.store.saveAnswer.bind(f.store)
-      let returned: { session: SessionDetail, owned: boolean } | undefined
-      vi.spyOn(f.store, 'saveAnswer').mockImplementationOnce(async (...args) => {
-        const saving = save(...args)
-        void f.store.replaceTranscript(sessionId, (session) => session.messages, 'idle', undefined, undefined, undefined, false, null)
-        returned = await saving
-        return returned
-      })
-
-      await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
-
-      expect(returned?.session.pendingUserInput).toBeUndefined()
-      expect(f.dismiss).not.toHaveBeenCalled()
-      expect(queuedContents(f)).toEqual([f.content])
-    },
-  )
-
-  it('keeps the card when its answer is saved while the pane probe runs', async () => {
-    const f = await clearedAnswerFixture('free-text')
-    stubWake(f)
-    f.terminal.pendingUserInput = vi.fn(async () => {
-      await f.store.saveAnswer(sessionId, f.requestId, f.content)
-      return { requestId: 'terminal:ask', question: 'Which branch?', choices: ['main'], allowFreeform: true }
-    }) as never
-    f.service['terminalApprovalRequests'] = vi.fn(async () => [])
-
-    await f.service['syncTerminalUserInput'](sessionId)
-
-    expect(f.store.get(sessionId)?.pendingUserInput).toMatchObject({ requestId: f.requestId, savedAnswer: { content: f.content } })
-    expect(queuedContents(f) ?? []).toEqual([])
   })
 
   it('queues a saved answer behind the permission that replaced its question and sends nothing while it shows', async () => {
@@ -2607,26 +2679,6 @@ describe('Answers queued with the clear of their question', () => {
     expect(queuedContents(f)).toEqual([f.content])
   })
 
-  it('reports the refusal and queues nothing when its withdrawal and a clear land in one write batch', async () => {
-    const f = await clearedAnswerFixture('free-text')
-    stubWake(f)
-    f.dismiss.mockResolvedValueOnce(false)
-    f.inputReady.mockResolvedValue(false)
-    const save = f.store.saveAnswer.bind(f.store)
-    vi.spyOn(f.store, 'saveAnswer').mockImplementation(async (...args) => {
-      const saving = save(...args)
-      if (args[2] === undefined) {
-        void f.store.replaceTranscript(sessionId, (session) => session.messages, 'idle', undefined, undefined, undefined, false, null)
-      }
-      return saving
-    })
-
-    await expect(f.reply()).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
-
-    expect(f.store.get(sessionId)?.pendingUserInput).toBeUndefined()
-    expect(queuedContents(f) ?? []).toEqual([])
-  })
-
   it.each([
     ['free-text', false], ['free-text', true], ['form', false], ['form', true],
   ] as const)('presses no key when the tool completes during the %s save (saved earlier: %s)', async (site, savedEarlier) => {
@@ -2647,19 +2699,10 @@ describe('Answers queued with the clear of their question', () => {
     expect(queuedContents(f) ?? []).toEqual(savedEarlier ? [f.content] : [])
   })
 
-  it('steers an answer queued behind a permission into the turn once the pane sync clears that permission', async () => {
+  it('steers an answer queued behind a permission into the turn once a pass clears that permission', async () => {
     const f = await clearedAnswerFixture('free-text')
-    f.service['externalSessionIds'].add(sessionId)
-    f.service['activePrompts'].delete(sessionId)
-    const at = (second: number) => `2026-09-06T00:00:${String(second).padStart(2, '0')}.000Z`
-    const events = [
-      { type: 'user.message', id: 'e1', parentId: null, timestamp: at(1), data: { content: 'Ask me' } },
-      { type: 'assistant.turn_start', id: 'e2', parentId: 'e1', timestamp: at(2), data: { turnId: '1' } },
-      { type: 'tool.execution_complete', id: 'e3', parentId: 'e2', timestamp: at(9), data: { toolCallId: 'ask-call', success: true } },
-    ]
-    const internals = f.service as never as Record<'sessionEventReader' | 'sessionEventVersion', unknown>
-    internals.sessionEventReader = async () => events
-    internals.sessionEventVersion = async () => `events-v${events.length}`
+    const log = questionLog(f, 'ask-call')
+    log.complete()
     await f.store.saveAnswer(sessionId, f.requestId, f.content)
     await f.store.update(sessionId, (session) => { session.status = 'running' })
     let permission: object | undefined = {
@@ -2674,8 +2717,8 @@ describe('Answers queued with the clear of their question', () => {
 
     permission = undefined
     f.capture.mockResolvedValue(workingComposer)
-    await f.service['syncTerminalUserInput'](sessionId)
-    expect(f.store.get(sessionId)).toMatchObject({ status: 'running', pendingPermission: undefined })
+    await f.service.refreshTranscripts()
+    expect(f.store.get(sessionId)?.pendingPermission).toBeUndefined()
 
     await vi.waitFor(() => expect(f.send).toHaveBeenCalledExactlyOnceWith(
       sessionId, f.content, false, { allowDuringAgentExecution: true },

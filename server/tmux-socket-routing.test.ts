@@ -823,6 +823,15 @@ it('dismisses the current non-approval overlay above an older approval frame', a
   expect(await keys()).toEqual([['Escape']])
 })
 
+it.each([true, false])('presses the free-text Escape only while the question is still pending (%s)', async (pending) => {
+  const { controller, keys } = await fakePermission('│ > Type a message…             │')
+  await expect(controller.dismissUserInput('fixture', undefined, undefined, {
+    stillPending: async () => pending,
+  })).resolves.toBe(pending)
+  // Nothing at all may reach tmux, which leaves its call log unwritten.
+  expect(await keys().catch(() => [])).toEqual(pending ? [['Escape']] : [])
+})
+
 it.each([
   ['model', [
     '❯ Auto                       —          —',

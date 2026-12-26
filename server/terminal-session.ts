@@ -66,6 +66,8 @@ export interface TerminalFormReplyOptions {
    * one answer can share it. Defaults to the form's field-scaled budget.
    */
   deadline?: number
+  /** Asked inside the terminal lock right before a free-text Escape; false sends nothing. */
+  stillPending?: () => Promise<boolean>
 }
 
 /** What Copilot's event log says of the work a finished turn left behind. */
@@ -1949,7 +1951,7 @@ export class TmuxTerminalSessionController
     }
     return this.serialize(sessionId, async () => {
       const owner = await this.boundOwner(sessionId)
-      if (!owner) {
+      if (!owner || (options?.stillPending && !(await options.stillPending()))) {
         return false
       }
       await execTmux([

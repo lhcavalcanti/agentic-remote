@@ -3898,25 +3898,18 @@ export class SessionStore {
    * Saves the answer on its question before any key can clear the question, so
    * whichever write clears it queues the answer. Without `content` it withdraws
    * the answer after a definite refusal; a question gone by then is a no-op.
-   * `owned` says whether this write found the card: the session returned is
-   * the whole write batch's, so a later write in it may already have cleared it.
    */
-  async saveAnswer(sessionId: string, requestId: string, content?: string): Promise<{ session: SessionDetail, owned: boolean }> {
+  async saveAnswer(sessionId: string, requestId: string, content?: string): Promise<SessionDetail> {
     if (!requestId.startsWith('persisted-user-input:')) {
       throw new Error('An answer can be saved only on a persisted terminal question')
     }
     const owns = (session: SessionDetail) => session.pendingUserInput?.requestId === requestId && !session.pendingPermission
-    let owned = false
-    const session = await this.mutate(sessionId, (session) => {
+    return this.mutate(sessionId, (session) => {
       if (content === undefined) delete session.pendingUserInput!.savedAnswer
       else if (!owns(session)) {
         throw Object.assign(new Error('The question changed before its answer was saved. Nothing was sent.'), { statusCode: 409, uncertainDelivery: false })
       } else session.pendingUserInput!.savedAnswer = { content, at: new Date().toISOString() }
-    }, (session) => {
-      owned = owns(session)
-      return content !== undefined || (owned && Boolean(session.pendingUserInput!.savedAnswer))
-    })
-    return { session, owned }
+    }, (session) => content !== undefined || (owns(session) && Boolean(session.pendingUserInput!.savedAnswer)))
   }
 
   async update(

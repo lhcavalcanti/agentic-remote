@@ -1870,37 +1870,37 @@ Questions and permissions are the highest-priority UI state.
   that question (the reply, a refresh, a newer question or permission, a
   recovery) puts the saved answer first in the queue as a steer, behind a
   failed head, so a turn that goes on after the dismissal receives it and an
-  idle prompt takes it normally; a refresh that observes the same question
-  keeps it saved, and one that sees a different pane question keeps the card
-  while the session log still shows the saved one pending, or when the answer
-  was saved during its probe. A permission that replaces the question queues
-  the answer, which waits until the permission is answered and then goes into
-  the turn that goes on. Closing the
-  session, or a stopping launch, discards it with the rest of the queue. The
-  reply wakes the queue and answers once the clear is written; if a clear in
-  the same write as the save already queued the answer, the reply is accepted
-  and no key is pressed. A tool that completes during the save is treated as
-  one that completed before it: no key is pressed and the clear queues only an
-  earlier attempt's answer. A refused or failed clear keeps the card and its
-  saved answer, so a retry dismisses again or, once the tool has completed,
-  queues it. A dismissal that throws keeps the answer saved and returns HTTP
-  409 with `uncertainDelivery: true` unless the tool then completes; such a
+  idle prompt takes it normally. While the reply runs it holds its card: no
+  transcript refresh or pane sync changes it, and the first pass after the
+  reply takes in what the log gained meanwhile. Outside a reply, a refresh
+  that observes the same question keeps the answer saved, and one that sees a
+  different pane question keeps the card while the session log still shows
+  the saved one pending. A permission that replaces the question queues the
+  answer, which waits until the permission is answered and then goes into the
+  turn that goes on. Closing the session, or a stopping launch, discards it
+  with the rest of the queue. The reply wakes the queue and answers once the
+  clear is written. A tool that completes before the dismissal key, during
+  the save or while a free-text Escape waits for the terminal, is treated as
+  one that completed before the reply: no key is pressed and the clear queues
+  only an earlier attempt's answer, replaced by the newest text when a retry
+  brings another. A refused or failed clear keeps the card and its saved
+  answer, so a retry dismisses again or, once the tool has completed, queues
+  it. A dismissal that throws keeps the answer saved and returns HTTP 409
+  with `uncertainDelivery: true` unless the tool then completes; such a
   session is claimed for recovery, so a Copilot started outside the app that
   discovery has classified still receives the answer once it closes. Two
   answers of one turn are queued in the order they were given, ahead of older
-  ordinary steers, and a steer that a refresh leaves at the head of a running
-  turn is typed into that turn. A terminal session whose owner is not found is
-  refused before anything is saved. A definite refusal (nothing dismissed, the
-  prompt still showing, a form typed directly, or a tool that completed
-  without the dismissal) withdraws the saved answer, in the same write as the
-  clear where there is one; if a refresh already cleared the card and queued
-  the answer, the reply is accepted instead, so one answer is never both
-  queued and handed back. That is decided at the withdrawal's own write, not
-  from the state after its write batch. Cancel and decline withdraw a saved answer that
-  nothing is delivering and go on. While an answer is saved a form is not
-  filled again, and an automatic SDK drain does not claim a queue a live
-  terminal owns; it is woken once discovery drops that owner. An automatic
-  drain claims only the queue's current head.
+  ordinary steers, and a steer left at the head of a running turn is typed
+  into that turn after the next pass. A terminal session whose owner is not
+  found is refused before anything is saved. A definite refusal (nothing
+  dismissed and the prompt still showing, or a form typed directly) withdraws
+  the saved answer; when nothing was dismissed, the prompt is probed before
+  the log is read, so a tool that completed meanwhile drops the answer rather
+  than queue it. Cancel and decline withdraw a saved answer that nothing is
+  delivering and go on. While an answer is saved a form is not filled again,
+  and an automatic SDK drain does not claim a queue a live terminal owns; it
+  is woken once discovery drops that owner. An automatic drain claims only
+  the queue's current head.
 - The saved answer does not promise: exactly one delivery when the service
   restarts between saving it and pressing the dismissal key, or when
   withdrawing it fails after a definite refusal (both can deliver it twice);
@@ -1920,10 +1920,13 @@ Questions and permissions are the highest-priority UI state.
   (both drains claim the head under one serialized claim, so it is sent once);
   or that Cancel or Decline after an uncertain form reply withdraws it: they
   stay refused, since a second Escape could interrupt the running turn, and
-  the answer can be removed from the queue once it is there; or that a
-  free-text dismissal waiting behind other terminal work looks at the log
-  again before its Escape, as on main: a tool completed in that wait can see
-  its turn interrupted.
+  the answer can be removed from the queue once it is there; or that an
+  Escape never meets a prompt Copilot has shown but not yet logged; or that a
+  dismissal Copilot does not log within 3 s keeps its question away: the
+  question may come back while its answer waits, visibly, in the queue; or
+  that a permission appearing during a reply shows before the reply ends
+  (normally seconds, at most the form's limit), the transcript of that
+  session waiting as long.
 - A persisted question whose form neither fills nor dismisses is stale only
   when a bounded, read-only probe sees an empty, input-ready composer. A probe
   that fails or outlives the reply budget MUST count as not ready, return

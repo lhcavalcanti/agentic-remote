@@ -2503,7 +2503,7 @@
     "src/shell.ts": "a6bfa749f260a7a00218161896fc36491a622f545cb4a23e693826fc61d9c52f",
     "src/side-question-command.test.ts": "1be636aeb04f2cfcfa5824f33343905fb7cdc187b58cbb5050008d0c35b8752c",
     "src/side-question-command.ts": "9395ad3d98ef416fca1c48c67fdea57257a8d7b0c52af35a49a7d6d54b75a232",
-    "src/theme-contrast.test.ts": "32256cb050b00f969ff35398a209979917fcab42204ce19c8dc8c1d737c0b985",
+    "src/theme-contrast.test.ts": "92b106c657a739c10a4cdf72ae2dabe5aba23afed47933a9f00cf593eb006dec",
     "src/ui/tokens/tokens.css": "3feb7c2cc772973ce4c757ec77f103aa71afcd10402dc7e3953f464f9ee9a81e",
     "src/ui/tokens/tokens.json": "763aed7e2cf54bc5d4c64f5276f0a2175a01deaf28ef77517fcc08664244bd23",
     "src/ui/tokens/tokens.test.ts": "6dde030eed587b825bc3c3c557da4ac84fd69d3961aa9ded27c6b4a117da0e95",
@@ -2997,13 +2997,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "2b1ca0c1b9d57b255045fe9c03e201a4ba60f024d58050b3c0133446330531b1",
+    "GRAPH_REPORT.md": "ad6f7aef9d4880dd918f9d26836b94e8a41bd9a38ea19303a1e101a8a078cdb2",
     "communities.json": "7874597b65a64a5f90364e7a13dc412795a80fad34e4439c2045efcaa1dce775",
-    "graph.html": "09a9fd654deabe5a69b742aa731878b7f9518284d5c18c508a1e8b8bb63a2c91",
-    "graph.json": "07cf6317a1a3a0b24710c56793cb8ed6b6a4678a169d577dce92fb115d83ecc2"
+    "graph.html": "8c909003c327619d90f10156fe94953ff00dd72521e64523f6543afb4a0bd9bc",
+    "graph.json": "2609a947917c9aa32b541cd869efbd793185ac251362efdafc9502dba1723337"
   },
   "schema_version": 1,
-  "source_commit": "051eeb1175ab2964d3856dad1f1cee203f0abd21",
-  "source_fingerprint": "7f38d28afd999dc03acc11933649965a036549f235b0c6374360d08f92ffe09a",
+  "source_commit": "7a4291df9b1d924e8cba40a7348ae960a3b70fa1",
+  "source_fingerprint": "bbf3ccf3b60beaf573e227026cf86538de06ea1a295524472d7cc27af549f5f8",
   "working_tree_changes": []
 }

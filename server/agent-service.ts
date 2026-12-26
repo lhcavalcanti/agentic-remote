@@ -2964,6 +2964,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private readonly terminalInputReplies = new Map<string, {
     input: UserInputReplyInput
     completion: Promise<SessionDetail>
+    since: number
   }>()
   private readonly terminalUserInputChecks = new Map<string, number>()
   private readonly terminalUpdateChecks = new Map<string, number>()
@@ -9780,7 +9781,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     const completion = this.replyUserInputInternal(sessionId, requestId, input)
       .finally(() => this.terminalInputReplies.delete(key))
-    this.terminalInputReplies.set(key, { input: structuredClone(input), completion })
+    this.terminalInputReplies.set(key, { input: structuredClone(input), completion, since: performance.now() })
     return this.publicSession(await completion)
   }
 
@@ -11988,11 +11989,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       !this.answering(sessionId))
   }
 
-  /** A running reply owns its card: no refresh or pane sync touches it. */
+  /**
+   * A running reply owns its card: no refresh or pane sync touches it. A hung
+   * tmux call must not freeze the transcript, so the hold lasts 90 s at most
+   * (the longest form reply takes 60 s).
+   */
   private answering(sessionId: string): boolean {
     if (!this.terminalInputReplies.size) return false
     const id = this.store.inspect(sessionId, (s) => s.pendingUserInput?.requestId)
-    return id !== undefined && this.terminalInputReplies.has(JSON.stringify([sessionId, id]))
+    const reply = id === undefined ? undefined : this.terminalInputReplies.get(JSON.stringify([sessionId, id]))
+    return reply !== undefined && performance.now() - reply.since < 90_000
   }
 
   /**

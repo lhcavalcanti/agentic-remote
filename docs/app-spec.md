@@ -1870,9 +1870,10 @@ Questions and permissions are the highest-priority UI state.
   that question (the reply, a refresh, a newer question or permission, a
   recovery) puts the saved answer first in the queue as a steer, behind a
   failed head, so a turn that goes on after the dismissal receives it and an
-  idle prompt takes it normally. While the reply runs it holds its card: no
-  transcript refresh or pane sync changes it, and the first pass after the
-  reply takes in what the log gained meanwhile. Outside a reply, a refresh
+  idle prompt takes it normally. While the reply runs it holds its card, for
+  at most 90 s: no transcript refresh or pane sync changes it, and the first
+  pass after the reply (or after those 90 s) takes in what the log gained
+  meanwhile. Outside a reply, a refresh
   that observes the same question keeps the answer saved, and one that sees a
   different pane question keeps the card while the session log still shows
   the saved one pending. A permission that replaces the question queues the
@@ -1926,7 +1927,10 @@ Questions and permissions are the highest-priority UI state.
   question may come back while its answer waits, visibly, in the queue; or
   that a permission appearing during a reply shows before the reply ends
   (normally seconds, at most the form's limit), the transcript of that
-  session waiting as long.
+  session waiting as long; or, for a refresh whose write is already being
+  stored when a reply starts, that a retry is not told "Nothing was sent" or
+  a Cancel does not succeed although the earlier answer was just queued: it
+  is visible in the queue.
 - A persisted question whose form neither fills nor dismisses is stale only
   when a bounded, read-only probe sees an empty, input-ready composer. A probe
   that fails or outlives the reply budget MUST count as not ready, return

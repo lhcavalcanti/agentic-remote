@@ -2572,6 +2572,39 @@ describe('Answers queued with the clear of their question', () => {
     expect(deliveredCopies(f, f.content)).toBe(1)
   })
 
+  it('stops holding the card after 90 s for a reply that never ends, and the next pass takes the log in', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    const log = questionLog(f, 'ask-call')
+    let now = 1_000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    let hung = false
+    let release!: () => void
+    f.dismiss.mockImplementationOnce(() => new Promise<boolean>((resolve) => {
+      hung = true
+      release = () => resolve(false)
+    }))
+    const reply = f.reply().catch(() => undefined)
+    await vi.waitFor(() => expect(hung).toBe(true))
+
+    try {
+      // Copilot logs the dismissal, but the reply's tmux call never returns.
+      log.complete()
+      now += 89_000
+      await f.service.refreshTranscripts()
+      expect(f.store.get(sessionId)?.pendingUserInput?.requestId).toBe(f.requestId)
+
+      now += 2_000
+      await f.service.refreshTranscripts()
+      expect(f.store.get(sessionId)?.pendingUserInput).toBeUndefined()
+      expect(f.service['eventLogVersions'].get(sessionId)).toBeDefined()
+      expect(deliveredCopies(f, f.content)).toBe(1)
+    } finally {
+      release()
+      await reply
+    }
+  })
+
   it('queues the newest answer when a retry with other text finds the tool completed', async () => {
     const f = await clearedAnswerFixture('free-text')
     stubWake(f)

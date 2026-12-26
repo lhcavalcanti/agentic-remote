@@ -8,10 +8,11 @@ export function sessionActionsButton(): HTMLElement | null {
 }
 
 /**
- * In a short v2 window a fork strip or a held queue's line hides the status
- * row (ui/v2/composer.css), so focus in it (its Tasks button) moves to Session
- * actions first: as the element appears in a short window, and as the window
- * becomes short, whose change event comes before the new styles apply.
+ * In a short v2 window a fork strip, a held queue's line or the notices' bar
+ * hides the status row (ui/v2/composer.css), so focus in it (its Tasks
+ * button) moves to Session actions first: as the element appears in a short
+ * window, and as the window becomes short, whose change event comes before
+ * the new styles apply.
  * Returns the cleanup.
  */
 export function keepStatusRowFocus(element: HTMLElement): (() => void) | undefined {

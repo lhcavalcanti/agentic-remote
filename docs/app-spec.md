@@ -203,7 +203,7 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   shows only counts, the focus goes to its header. If the hub refuses a keyboard
   move, the row MUST go back where it was and stay in sight there with the focus
   on its handle, unless the user has gone elsewhere since, and the list stays
-  open. The refusal is reported once, in a notice over the app that every
+  open. The refusal is reported once, in the notices bar that every
   layout shows, rather than as the conversation's error; a later committed
   change clears it, and dismissing it gives the focus to the row, its
   category, the list's Clear filters when a search or filter hides them, its
@@ -3516,8 +3516,9 @@ people sharing a hub share its profile. See
   reads **Working**; the Tasks action is in the session status line rather
   than the row. The status line's task count and **View background tasks**
   (`Alt+T`) open them; Session actions lists **Background tasks** while the
-  status line or its task count is turned off, and while a fork strip shows
-  (a short screen hides the status row for it). Row management actions overlay on hover or focus, or open
+  status line or its task count is turned off, and while a fork strip, a held
+  queue's line or the notices' bar shows (a short screen hides the status row
+  for each). Row management actions overlay on hover or focus, or open
   from a disclosure on touch. A contrasting inset edge marks the open row
   instead of the outside selection marker. Hidden rows retain their hollow
   marker and accessible name but do not repeat the **Hidden** tag.
@@ -3772,6 +3773,34 @@ Priority order:
 - Update checks SHOULD run at startup, foreground return, and on demand.
 - Update now MUST activate/reload the deployed release.
 - The prompt MAY be dismissed without discarding update availability.
+- The update prompt, a settings notice, and a refused category move's notice
+  MUST show in a bar of the app's own layout, never over its panes, so they
+  cover none of their controls and never hide the keyboard focus. A refused
+  move's notice comes first, in reading and Tab order. On a phone (960 px and
+  narrower) the bar takes the screen's width at the bottom, above the v2 phone
+  navigation and the on-screen keyboard, and the app lays out in the height
+  above it. On a desktop it lies under the workspace (the conversation and any
+  docked side panel) alone: the rail and session list keep their full height,
+  and floating Oracle ends above it. The bar is at most 40% of the window's
+  height and scrolls its notices beyond that.
+- On a short phone, on its side or above the keyboard, the bar MUST leave a
+  message box with nothing above it (no fork strip or held queue's line) and
+  Send in sight whenever the window has room for them without it, scrolling
+  its own notices instead. On a phone on its side (480 px high or less) the
+  keyboard leaves no room to share, so while it is open the bar waits at no
+  height, out of sight as it would be behind the keyboard: a notice that arrives
+  meanwhile MUST still be announced at once, its actions wait out of the tab
+  order, and the bar MUST return when the keyboard closes. In a short v2 window, keyboard closed, the bar
+  takes the session status row's room while it shows, as a held queue's line
+  does, moving focus from that row to Session actions, which MUST then list
+  Background tasks. A
+  conversation following its latest message MUST keep following it when the
+  bar appears or changes height.
+- While a dialog is open, in either UI, the notices MUST be hidden and out of
+  reach, and they MUST return when it closes. A dialog that saves a setting
+  while open (classic App settings, and the Status line dialog in either UI)
+  MUST therefore report a refused or conflicting setting itself, inside the
+  dialog and dismissible there, keeping the focus within the dialog.
 - A deployed UI change required to expose a newly available provider MUST
   trigger the main-shell update prompt; provider capability MUST NOT depend on
   visiting App settings to discover that an update exists.

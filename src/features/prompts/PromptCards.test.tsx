@@ -115,6 +115,13 @@ describe('agent question Markdown', () => {
     expect(container.querySelector('strong')).toHaveTextContent('Readable')
   })
 
+  it('opens an external link in a new tab, leaving the question in place', () => {
+    render(<UserInputCard request={{ ...request, question: 'Read [the notes](https://example.test/notes) first.' }} disabled={false} onReply={vi.fn()} />)
+    const link = screen.getByRole('link', { name: 'the notes' })
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
   it('identifies the MCP recipient without loading images in its Markdown', () => {
     const { container } = render(<UserInputCard request={{
       ...request,

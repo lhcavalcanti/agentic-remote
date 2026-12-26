@@ -11,6 +11,7 @@ import { createPortal } from 'react-dom'
 import { Check, CircleAlert, Code, Copy, Eye, Maximize2, ZoomIn, ZoomOut } from 'lucide-react'
 import { DialogFrame } from './components/DialogFrame'
 import { copyText } from './copy-text'
+import { externalLinkProps } from './external-link'
 
 /**
  * How long a source has to stop changing before it is worth drawing.
@@ -173,6 +174,7 @@ function drawDiagram(
 ): Promise<{
   svg: string
   bindFunctions?: (element: Element) => void
+  links?: Map<string, string>
   bound: () => void
 }> {
   let release = () => {}
@@ -193,8 +195,15 @@ function drawDiagram(
       // still being typed.
       suppressErrorRendering: true,
     })
+    // A Gantt task's links, as Mermaid parsed them. Read before rendering: a
+    // parse resets the diagram id Mermaid's own binding looks elements up by.
+    // Over the size limit, render draws its warning without parsing.
+    const db = /^\s*gantt\b/im.test(source) && source.length <= (mermaid.mermaidAPI.getConfig().maxTextSize ?? 50_000)
+      ? (await mermaid.mermaidAPI.getDiagramFromText(source)).db as { getLinks?: () => Map<string, string> }
+      : undefined
+    const links = db?.getLinks && new Map(db.getLinks())
     const result = await mermaid.render(id, source, measuringContainer())
-    return { ...result, bound: release }
+    return { ...result, links, bound: release }
   })
   drawing = next
     .then(() =>
@@ -274,6 +283,7 @@ function useMermaidDrawing(source: string) {
       id: string
       svg: string
       bind?: (element: Element) => void
+      links?: Map<string, string>
       bound?: () => void
     }
     | undefined
@@ -311,6 +321,7 @@ function useMermaidDrawing(source: string) {
               id,
               svg: result.svg,
               bind: result.bindFunctions,
+              links: result.links,
               bound: result.bound,
             })
             setFailed(false)
@@ -343,6 +354,21 @@ function useMermaidDrawing(source: string) {
       return
     }
     const element = host.current
+    for (const link of element?.querySelectorAll('a') ?? []) {
+      const props = externalLinkProps(link.getAttribute('href') ?? link.getAttribute('xlink:href') ?? undefined)
+      for (const [name, value] of Object.entries(props)) link.setAttribute(name, value)
+    }
+    // A Gantt task's link has no anchor: Mermaid binds a click that opens it in
+    // the app's tab. Ours runs first, in capture, and stops that one.
+    for (const [task, url] of element ? drawn.links ?? [] : []) {
+      if (!externalLinkProps(url).target) continue
+      for (const suffix of ['', '-text']) {
+        element!.querySelector(`#${CSS.escape(`${drawn.id}-${task}${suffix}`)}`)?.addEventListener('click', (event) => {
+          event.stopImmediatePropagation()
+          window.open(url, '_blank', 'noopener,noreferrer')
+        }, true)
+      }
+    }
     if (element && drawn.bind) {
       drawn.bind(element)
       // Binding appends Mermaid's node tooltip to the end of the page, where

@@ -5,8 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MermaidDiagram } from './MermaidDiagram.js'
 
 const render_ = vi.hoisted(() => vi.fn())
+const getDiagramFromText = vi.hoisted(() => vi.fn(async () => ({ db: { getLinks: () => new Map() } })))
 const mermaidModule = vi.hoisted(() => ({
-  default: { initialize: vi.fn(), render: render_ },
+  default: {
+    initialize: vi.fn(),
+    render: render_,
+    mermaidAPI: { getConfig: () => ({ maxTextSize: 50_000 }), getDiagramFromText },
+  },
 }))
 vi.mock('mermaid', () => mermaidModule)
 
@@ -227,6 +232,17 @@ describe('MermaidDiagram', () => {
     const node = container.querySelector('g.node')!
     const description = document.getElementById(node.getAttribute('aria-describedby') ?? '')
     expect(description?.textContent).toBe('Open the notes')
+  })
+
+  it('leaves a Gantt chart over Mermaid\'s size limit to Mermaid alone', async () => {
+    // Mermaid draws its size warning instead of parsing such a source.
+    getDiagramFromText.mockClear()
+    render_.mockResolvedValue({ svg: '<svg><title>Too big</title></svg>' })
+    const source = `gantt\n  Review :a, 2026-01-01, 1d\n%% ${'x'.repeat(50_000)}`
+    const { container } = render(<MermaidDiagram source={source} />)
+
+    await waitFor(() => expect(container.querySelector('.mermaid-diagram svg title')).toHaveTextContent('Too big'))
+    expect(getDiagramFromText).not.toHaveBeenCalled()
   })
 
   it('keeps the description out of the name a node takes from its content', async () => {

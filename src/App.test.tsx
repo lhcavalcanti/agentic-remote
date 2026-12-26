@@ -5296,6 +5296,26 @@ describe('App', () => {
     expect(screen.getByText('No readable time').closest('.message')?.querySelector('time')).toBeNull()
   })
 
+  it('opens an external link in an answer in a new tab, and an app link in place', async () => {
+    const linked = {
+      ...session,
+      messages: [{
+        id: 'a-links',
+        role: 'assistant' as const,
+        content: 'See [Docs](https://example.com/docs) or [Other](?computer=c&session=s2).',
+        createdAt: '2026-07-22T00:00:01.000Z',
+      }],
+    }
+    vi.mocked(listSessions).mockResolvedValue([linked])
+    vi.mocked(getSession).mockResolvedValue(linked)
+    render(<App />)
+
+    const external = await screen.findByRole('link', { name: 'Docs' })
+    expect(external).toHaveAttribute('target', '_blank')
+    expect(external).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(screen.getByRole('link', { name: 'Other' })).not.toHaveAttribute('target')
+  })
+
   it('collapses a long message you sent behind Show all, but never an agent reply', async () => {
     const steps = Array.from({ length: 14 }, (_, index) => `Step ${index + 1}: check the build output.`)
     const longSession = {
@@ -26912,7 +26932,7 @@ describe('App', () => {
         mimeType: 'text/markdown',
         size: 100,
         content: path === 'README.md'
-          ? '# Knowledge start\n\n[Open guide](guides/setup.md#r%C3%A9sum%C3%A9)'
+          ? '# Knowledge start\n\n[Open guide](guides/setup.md#r%C3%A9sum%C3%A9) and [Upstream](https://example.com/upstream)'
           : '# Setup\n\n## Resume\n\n## R\u00e9sum\u00e9\n\n[Missing file](../missing.md)',
       }
     })
@@ -26921,7 +26941,11 @@ describe('App', () => {
     const tree = await screen.findByRole('navigation', { name: 'Knowledge' })
     fireEvent.click(await within(tree).findByRole('treeitem', { name: /README.md/ }))
     const location = window.location.href
-    fireEvent.click(await screen.findByRole('link', { name: 'Open guide' }))
+    const upstream = await screen.findByRole('link', { name: 'Upstream' })
+    expect(upstream).toHaveAttribute('target', '_blank')
+    expect(upstream).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(screen.getByRole('link', { name: 'Open guide' })).not.toHaveAttribute('target')
+    fireEvent.click(screen.getByRole('link', { name: 'Open guide' }))
     const heading = await screen.findByRole('heading', { name: 'R\u00e9sum\u00e9' })
     await waitFor(() => expect(heading).toHaveFocus())
     expect(readKnowledgeFile).toHaveBeenLastCalledWith('root-1', 'guides/setup.md')

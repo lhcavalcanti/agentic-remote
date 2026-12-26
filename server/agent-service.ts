@@ -3954,14 +3954,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     } else if (performance.now() - atRest.since >= QUEUE_AT_REST_MS) {
       if (!(await this.terminalController.has(sessionId).catch(() => false))) {
         this.queuesAtRest.delete(sessionId)
-      } else if (await this.sessionEventVersion(sessionId) === this.eventLogVersions.get(sessionId)) {
-        const events = await this.sessionEventReader(sessionId)
-        const shutDown = events.findLast((event) => rootProcessStart(event) || isForegroundCompletionEvent(event))
-          ?.type === 'session.shutdown'
-        // The awaits above can change anything, so the head must still be at rest.
-        this.queuesAtRest.delete(sessionId)
-        if (!shutDown && this.queueAtRest(sessionId) === promptId) await this.drainTerminalQueue(sessionId)
+        return
       }
+      const events = await this.sessionEventReader(sessionId)
+      const shutDown = events.findLast((event) => rootProcessStart(event) || isForegroundCompletionEvent(event))
+        ?.type === 'session.shutdown'
+      // Anything logged before this comparison fails it, and the pass that takes it in decides;
+      // what comes after is the drain's own window, as for a message queued on an idle session.
+      if (await this.sessionEventVersion(sessionId) !== this.eventLogVersions.get(sessionId)) return
+      // The awaits above can change anything, so the head must still be at rest.
+      this.queuesAtRest.delete(sessionId)
+      if (!shutDown && this.queueAtRest(sessionId) === promptId) await this.drainTerminalQueue(sessionId)
     }
   }
 

@@ -1759,8 +1759,8 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "3963911633f4ed28ecacacd841f84580fc26135b256252a0ea1f089d1ff953ab",
     "server/agent-service-side-question.test.ts": "89f5c3ae391f010adcec80982de8749df2133b20243d016c8472224207ab7dec",
-    "server/agent-service.test.ts": "7a2a1b017950311d726880962d38f5e58ad21c49ac7a3b6b17fcf501d23f585b",
-    "server/agent-service.ts": "4847e49934002b51e3ac2367708173db37371c1c05f71cf19133acc53b560c7f",
+    "server/agent-service.test.ts": "3b5617c8574ccc21136f3fd762a38d68434c0a5bfdee6f823e83666e0a46ffdf",
+    "server/agent-service.ts": "d3819c21430ecde4b6c9150a8808fce98f94a2b84d01c0bee4035f9474a6488e",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -2999,16 +2999,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "b3931d5e8bf4045bd3886e71b19c895a5bd15dd536179fe8783683d8521d041a",
+    "GRAPH_REPORT.md": "775ab858798fe25527a5fcc0c22190199231596366016f6053f1d5af26095cb9",
     "communities.json": "e4f1345110a07aeb0d90226be1d87a06a1aa4b0574de3776a2f16ff7d4d08178",
-    "graph.html": "162d7f486a58246b0287cb4b5ba553e58ca1a3f3f5bcbc07d1a6999d4473ad5e",
-    "graph.json": "0e0ee8bc7062155aa0098ef00778f23548f7a64eae8cac5e62cf8942e4fb9667"
+    "graph.html": "628f6b85ccbc92c002e334ef544754929c5e43c392ade3422c173f4281a79de3",
+    "graph.json": "505a1a9ec041bbe33b6221c41ae95626e400769d1c466a2d1c42f1b0a687b1ce"
   },
   "schema_version": 1,
-  "source_commit": "4b344dfd4ad313a6c67d3cc9b87dffa1a1fc2215",
-  "source_fingerprint": "985b52572ac826147c1b7ea00bc7fc1ef700ac03ebe4f1737cc8d4e5e39a48b5",
+  "source_commit": "8563dde657255b0bec4b20af67d20dc0ed23bc8f",
+  "source_fingerprint": "a7b6773ed9027368bb804266d8016f2cd12b97d12745e4620f3b44759c066b0c",
   "working_tree_changes": [
-    "docs/architecture.md",
     "server/agent-service.test.ts",
     "server/agent-service.ts"
   ]

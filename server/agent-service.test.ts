@@ -13056,12 +13056,18 @@ describe('AgentService deletion', () => {
           paneBusy ? ' ◉ Working · esc interrupt' : ' / commands',
         ].join('\n')),
       }
+      let duringRead: (() => void) | undefined
       const service = new AgentService(
         new SessionStore(path.join(directory, 'state')),
         client,
         async () => [{ id: sessionId, cwd: directory, title: 'Active Copilot session', updatedAt: new Date().toISOString() }],
         async () => undefined,
-        async () => events,
+        async () => {
+          const read = events
+          duringRead?.()
+          duringRead = undefined
+          return read
+        },
         async () => eventVersion,
         terminal,
       )
@@ -13106,7 +13112,9 @@ describe('AgentService deletion', () => {
         drainHeld = true
         service['drainingSessions'].add(sessionId)
       }
-      return { service, sessionId, terminal, log, sent, passes, settle, setPaneBusy, holdDrain }
+      // Something logged while the next read of the log is under way.
+      const logDuringRead = (append: () => void) => { duringRead = append }
+      return { service, sessionId, terminal, log, sent, passes, settle, setPaneBusy, holdDrain, logDuringRead }
     }
 
     it('sends a message queued after the logged end of the turn within 3 s', async () => {
@@ -13309,6 +13317,41 @@ describe('AgentService deletion', () => {
         await settle()
 
         expect(sent()).toEqual(['queued after the end'])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('leaves a due head queued when a turn starts while the check reads the log', async () => {
+      const { service, sessionId, terminal, log, sent, passes, settle, logDuringRead } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.sendMessage(sessionId, 'queued after the end', true)
+        await service.refreshTranscripts()
+        // The due check's read of the log is the first one after the terminal answers.
+        const before = terminal.has.mock.calls.length
+        terminal.has.mockImplementationOnce(async () => {
+          logDuringRead(() => {
+            log('user.message', Date.now(), { content: 'typed in the pane' })
+            log('assistant.turn_start', Date.now(), { turnId: '1' })
+          })
+          return true
+        })
+        let checks = 0
+        while (terminal.has.mock.calls.length === before) {
+          if ((checks += 1) > 10) throw new Error('The head never fell due')
+          await passes(750)
+        }
+        vi.advanceTimersByTime(750)
+        await service.refreshTranscripts()
+        await settle()
+
+        expect(service.store.get(sessionId)?.status).not.toBe('idle')
+        expect(sent()).toEqual([])
+        const [queued] = service.store.get(sessionId)?.queuedPrompts ?? []
+        expect(queued).toMatchObject({ content: 'queued after the end' })
+        await service.updateQueuedPrompt(sessionId, queued!.id, 'edited while the turn runs')
+        expect(service.store.get(sessionId)?.queuedPrompts?.[0]).toMatchObject({ content: 'edited while the turn runs' })
       } finally {
         await service.stop()
       }

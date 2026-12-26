@@ -1217,7 +1217,6 @@ interface KeyMark {
   ended?: boolean
   /** A resume: Copilot writes it only with the next input after a relaunch. */
   resume?: boolean
-  /** Whether the transcript shows the message. */
   /** A digest of the message's text, as `deliveredTextDigest` takes it. */
   text?: string
   steering?: boolean

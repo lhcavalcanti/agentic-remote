@@ -13726,8 +13726,8 @@ describe('AgentService deletion', () => {
         capture: vi.fn(async () => current.pane),
         cancel: vi.fn(async () => true),
       }
-      const service = new AgentService(
-        new SessionStore(path.join(directory, 'state')),
+      const build = (store: SessionStore) => new AgentService(
+        store,
         client,
         async () => current.listed ? [{
           id: sessionId, cwd: directory, title: 'Active Copilot session',
@@ -13743,6 +13743,14 @@ describe('AgentService deletion', () => {
         async () => undefined,
         async () => undefined,
       )
+      const service = build(new SessionStore(path.join(directory, 'state')))
+      // The hub restarted: a new store read from the same file, and a service on it.
+      const reopen = async () => {
+        await service.stop()
+        const next = build(new SessionStore(path.join(directory, 'state')))
+        await next.start()
+        return next
+      }
       const published: Array<SessionDetail['queueState']> = []
       service.on('event', (event: ServerEvent) => {
         if (event.type === 'session.upserted' && event.session.id === sessionId) {
@@ -13785,7 +13793,7 @@ describe('AgentService deletion', () => {
         version = `events-v${serial}-from-${count}`
       }
       const logged = () => events.length
-      return { service, terminal, current, sessionId, published, log, endTurn, wait, shown, forget, logged }
+      return { service, terminal, current, sessionId, published, log, endTurn, wait, shown, forget, logged, reopen }
     }
 
     it.each([
@@ -14129,8 +14137,8 @@ describe('AgentService deletion', () => {
       it('is not confirmed by a message the transcript does not show', async () => {
         const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
 
-        log('user.message', { content: 'Synthetic agent message', source: 'agent-synthetic' }, keyAt + 500)
-        log('user.message', { content: '<skill-context>Synthetic context</skill-context>' }, keyAt + 600)
+        log('user.message', { content: prompt, source: 'agent-synthetic' }, keyAt + 500)
+        log('user.message', { content: `<skill-context>${prompt}</skill-context>` }, keyAt + 600)
         log('abort', {}, keyAt + 1_000)
         log('session.idle', {}, keyAt + 1_001)
         await stopSettled(service)
@@ -14559,10 +14567,16 @@ describe('AgentService deletion', () => {
       })
 
       it.each([false, true])('is settled from the log before discovery finds its terminal gone and marks it interrupted (hub restarted: %s)', async (restarted) => {
-        const { service, sessionId, current, log, keyAt } = await deliveredBehindTurn()
+        const harness = await deliveredBehindTurn()
+        const { sessionId, current, log, keyAt } = harness
         log('session.shutdown', {}, keyAt + 1_000)
         current.listed = false
-        // A hub restart marks a running session interrupted as it loads.
+        const before = harness.service.store.terminalHandoff(sessionId)
+        expect(before).toMatchObject({ submitKey: 'queue', keyAfter: expect.any(String), dispatchedAt: expect.any(String) })
+        // A hub restart reads the store back from its file; a discovered
+        // session is not open by the hub, so it is marked interrupted here.
+        const service = restarted ? await harness.reopen() : harness.service
+        expect(service.store.terminalHandoff(sessionId)).toEqual(before)
         if (restarted) await service.store.markInterrupted(sessionId, 'restart')
 
         await service.refreshDiscovery()
@@ -14570,6 +14584,7 @@ describe('AgentService deletion', () => {
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([droppedNotice])
+        if (restarted) await service.stop()
       })
 
       it('is left to its own timeout when its terminal goes before its key was pressed', async () => {

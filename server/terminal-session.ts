@@ -6835,7 +6835,8 @@ export function queuedSubmitKey(
  * unchanged since the confirmation drew it. Unread means the confirmation
  * found the paste in the pane but could not read a prompt, so nothing it saw
  * narrows the part. A paste without any must be drawn as its confirmation
- * drew it.
+ * drew it. Zero-width joiners count, in place, in every comparison once the
+ * confirmation drew ours where we wrote them.
  */
 export function composerContradictsPaste(
   composer: string | undefined,
@@ -6851,19 +6852,19 @@ export function composerContradictsPaste(
   if (own && drawn.includes(own)) return drawn !== own
   const markers = drawnPlaceholders(drawn, pasted)
   if (markers.length) return !(markers.length === 1 && markers[0][0] === drawn && drawn === confirmed)
-  const ownVisible = drawnText(pasted)
+  // Joiners count once the confirmation drew ours where we wrote them; tmux
+  // or Copilot may drop them, and then they never count.
+  const keepJoiners = confirmed?.includes('\u200d') === true &&
+    visible(asDrawn(pasted), true).includes(visible(confirmed, true))
+  const ownVisible = visible(asDrawn(pasted), keepJoiners)
   if (!ownVisible) return drawn !== confirmed
-  const drawnVisible = visible(drawn)
-  // Seen whole, it keeps the joiners its confirmation drew (tmux or Copilot
-  // may drop them from our text, so they are compared with that drawing).
-  if (drawnVisible === ownVisible) {
-    return confirmed !== undefined && visible(confirmed) === ownVisible && joiners(drawn) !== joiners(confirmed)
-  }
+  const drawnVisible = visible(drawn, keepJoiners)
+  if (drawnVisible === ownVisible) return false
   // What the confirmation saw allows only its own continuation: seen whole or
   // as its marker, only that (or, for the marker, the whole text) is ours. A
   // part seen, or nothing read, may be a part of it now.
   const saw = confirmed === undefined ? 'unread'
-    : visible(confirmed) === ownVisible ? 'whole'
+    : visible(confirmed, keepJoiners) === ownVisible ? 'whole'
       : drawnPlaceholders(confirmed, pasted).length ? 'marker'
         : 'part'
   if (saw === 'whole' || saw === 'marker') return true
@@ -6875,14 +6876,12 @@ export function composerContradictsPaste(
  * What every drawing of a text keeps: everything a person sees, accents and
  * symbols included (tmux gives them back as they are), composed canonically.
  * Only whitespace (the prompt wraps lines), control and format characters
- * and variation selectors go.
+ * and variation selectors go; zero-width joiners stay with `keepJoiners`.
  */
-function visible(value: string): string {
-  return value.normalize('NFC').replace(/[\s\p{Cc}\p{Cf}\p{Variation_Selector}]/gu, '')
-}
-
-function joiners(value: string): number {
-  return value.split('\u200d').length - 1
+function visible(value: string, keepJoiners = false): string {
+  return value.normalize('NFC').replace(keepJoiners
+    ? /(?!\u200d)[\s\p{Cc}\p{Cf}\p{Variation_Selector}]/gu
+    : /[\s\p{Cc}\p{Cf}\p{Variation_Selector}]/gu, '')
 }
 
 const terminalEscape = String.fromCharCode(27)

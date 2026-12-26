@@ -377,6 +377,7 @@ describe('queuedSubmitKey', () => {
   const lines = Array.from({ length: 12 }, (_, index) => `Synthetic line ${index + 1}`).join('\n')
   const scrolled = ['First synthetic line', 'Second synthetic line', 'Third synthetic line'].join('\n')
   const signed = ['Raise the synthetic limit by +100', 'Then rerun the synthetic check'].join('\n')
+  const joined = `${lines}\nSynthetic final line of the queued check with 👩\u200d💻 at its end`
   const tail = scrolled.split('\n').slice(-2).join('\n┃ ')
   const shells = { turnOver: true, shellsRunning: true }
   const agentsRow = ' Autopilot · Allow All · ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue'
@@ -533,9 +534,14 @@ describe('queuedSubmitKey', () => {
     ['unread, now the whole text', composer(lines.split('\n').join('\n┃ ')), undefined, lines, 'queue'],
     ['unread, now its end', composer(lines.split('\n').slice(-3).join('\n┃ ')), undefined, lines, 'queue'],
     ['unread, now its marker', composer('[Paste #1 - 12 lines]'), undefined, lines, undefined],
-    // Seen whole, it keeps the joiners its confirmation drew.
+    // Joiners the confirmation drew where we wrote them count, in place.
     ['seen whole with a joiner, now without it', composer('Synthetic 👩💻'), undefined, 'Synthetic 👩\u200d💻', undefined, seen('Synthetic 👩\u200d💻')],
+    ['seen whole with a joiner, now moved to another emoji', composer('Synthetic 👩💻 and 👨\u200d🚀'), undefined, 'Synthetic 👩\u200d💻 and 👨🚀', undefined, seen('Synthetic 👩\u200d💻 and 👨🚀')],
+    ['a scrolled tail seen with its joiner, now without it', composer(joined.split('\n').slice(-2).join('\n┃ ').replace('\u200d', '')), undefined, joined, undefined, seen(joined.split('\n').slice(-2).join(''))],
+    ['a scrolled tail seen with its joiner, unchanged', composer(joined.split('\n').slice(-2).join('\n┃ ')), undefined, joined, 'queue', seen(joined.split('\n').slice(-2).join(''))],
+    ['a scrolled tail seen with its joiner, now scrolled to its exact end', composer(joined.split('\n').at(-1)!), undefined, joined, 'queue', seen(joined.split('\n').slice(-2).join(''))],
     ['a joiner missing from both drawings', composer('Synthetic 👩💻'), undefined, 'Synthetic 👩\u200d💻', 'queue', seen('Synthetic 👩💻')],
+    ['a scrolled tail a terminal drew without its joiner', composer(joined.split('\n').at(-1)!.replace('\u200d', '')), undefined, joined, 'queue', seen(joined.split('\n').slice(-2).join('').replace('\u200d', ''))],
     ['no prompt drawn', ' ◉ Working ctrl+c interrupt\n', undefined, text, undefined],
     ['shell mode', marked(text, ' Shell · Allow All · ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue'), undefined, text, undefined],
   ])('%s', (_, pane, log, pasted, key, confirmed) => {

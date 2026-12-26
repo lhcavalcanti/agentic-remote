@@ -2098,9 +2098,9 @@
     "server/terminal-process-roots.test.ts": "4dcb5e7333623e53d543a590b06e88712837ba887caa1bf7f04246697a56ce15",
     "server/terminal-question.test.ts": "e4bf8e38b3659a4688d772e0f83170c10c057acb9a5a5a1feb1a07a4c7ebf49a",
     "server/terminal-queue-delivery.test.ts": "135b2fad6419ae1c8399cc437d9ee304808370940840f7d351eb4ec008c2e54e",
-    "server/terminal-send-uncertainty.test.ts": "812e037a7d9f9faabf246545d3a9c3e9495f2b03db74c9c7f5f5bfe015fc1845",
+    "server/terminal-send-uncertainty.test.ts": "d77710dc918ad312a3d507435a6c5e31bdddc2d60f405860cd261aee93719d78",
     "server/terminal-session.test.ts": "66f777c47e73d39faff69d5629e168ba3213624228a24418e26b68eeb8d171f6",
-    "server/terminal-session.ts": "7816e8ee127405216c650ca932b292f5daac15d6b16a3bfeb23b5b93344636b1",
+    "server/terminal-session.ts": "b944d5e10b61c12de55970bbb642362f5e3ded4ae2bf26d1456afd586a541a78",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "b82a5329307a08ca3cdab03f6931904843bc6b42e819ea14d2b623fa3be9dd69",
     "server/terminal-test-fixtures.ts": "4cdf35b6a303104cbec608edebb9fa8fcbdc912dbb1bfb5ab1a5cd3038402576",
@@ -2997,13 +2997,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "0caa0ca9569aaed5350b544fe365add4c4786baef1f7e85f0dab807f411ae70a",
+    "GRAPH_REPORT.md": "800ee086447f4b198d8c924e15484163a7655c0818599ac1065bcf67fb9f4fd1",
     "communities.json": "1b22eb72cadfd31b26fe03c078e39defa59cd698fb6bf47af192db508d454fb4",
-    "graph.html": "523024bc24a4bca4d03b2d7d7a2ba5148ddb5310c78ea50d7b37d902818531df",
-    "graph.json": "5b63e15e37d2742469244915d002549c1ea5bd38ba0d94f3d1615c14ff70e526"
+    "graph.html": "442a098a9b8fb4169cac4c5c762891768ed53048bc622acd6f9c9801d237a10e",
+    "graph.json": "46df7b98d64c6aa8f7969edcd4dbd77fec4ea60da9ebe9942b739725cba8d784"
   },
   "schema_version": 1,
-  "source_commit": "4cebd02490c5d3d91ce6d46c3103df5a0589141f",
-  "source_fingerprint": "64a40ea89658fca5f8b2f10438c48c56cd7759448e10a7a35d1d2314cb63a0ba",
+  "source_commit": "8ae166d0d0f7b9077fbd10b59c3dcec52c0f938d",
+  "source_fingerprint": "9e2481eadbba411eb1ce17ba9d513d94671bce48d3308d5984846990c525233d",
   "working_tree_changes": []
 }

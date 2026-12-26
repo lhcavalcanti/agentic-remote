@@ -686,6 +686,14 @@ function recordingDuration(seconds: number): string {
 }
 
 const uncertainDeliveryWarning = 'This message may still be in the terminal. Check there before sending it again.'
+const previewDeliveryWarning = 'Your message from history may already have been sent. Check the conversation before sending it again. It\'s still in Sent messages.'
+
+// The box looks the same after a sent and a refused history preview, so the
+// refusal says whose words it means and where they still are.
+function previewRefusal(reason: string): string {
+  const sentence = /[.!?]$/.test(reason.trim()) ? reason.trim() : `${reason.trim()}.`
+  return `Your message from history wasn't sent: ${sentence} It's still in Sent messages.`
+}
 
 const pendingSessionPrefix = 'pending-session-'
 // Unique to this page, so nothing a previous page kept under a starting
@@ -13526,6 +13534,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         message: caught instanceof Error ? caught.message : String(caught),
         uncertain: deliveryUncertaintyFromError(caught) ?? true,
       }
+      // The box shows the parked draft, not the words that failed, so a
+      // banner about them says whose words it means.
+      let message = refusal.message
       if (!removedSessions.current.has(liveKey) || clearingSessions.current.has(liveKey) || awaitingReplacement) {
         if (receipt?.accepted) {
           acknowledgedStamp = submission.acknowledgesFailure
@@ -13568,10 +13579,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             return writeComposerContent({ ...current, [liveKey]: remaining }, liveKey, remaining)
           })
           outcome = refusal
-        } else if (preview) {
-          // #1147: a history preview's words are still in history, one ArrowUp
-          // away. Put back into the box they would mix with the draft parked
-          // behind the preview, so that draft stays as it was, binding included.
+        } else if (preview && preview.draft) {
+          // #1147: a history preview's words are still in Sent messages. Put
+          // back into the box they would mix with the draft parked behind the
+          // preview, so that draft stays as it was, binding included. With
+          // nothing parked they come back as on main.
           updateComposerDrafts([], (current) => {
             const draft = current[liveKey]
             if (draft?.pendingSubmission?.id !== submission.id) {
@@ -13580,6 +13592,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             const { pendingSubmission: _refused, ...remaining } = draft
             return writeComposerContent({ ...current, [liveKey]: remaining }, liveKey, remaining)
           })
+          message = refusal.uncertain ? previewDeliveryWarning : previewRefusal(refusal.message)
         } else {
           // A refusal of a Send that carried no token names the failure whose
           // resend is still open. While a queue waits behind that failure,
@@ -13621,7 +13634,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             (!selectedRef.current && selectedKey === liveKey)
           )
         ) {
-          setError(caught instanceof Error ? caught.message : String(caught))
+          setError(message)
         }
       } else if (held) {
         // Its session is gone, and its queue with it.

@@ -657,6 +657,7 @@ test.describe('Mermaid viewer links in the expanded dialog', () => {
       const app = page.url()
       const [popup] = await Promise.all([page.waitForEvent('popup'), inline.click()])
       await expect.poll(() => popup.url()).toBe('https://example.com/review')
+      expect(await popup.evaluate(() => window.opener)).toBeNull()
       await popup.close()
       expect(page.url()).toBe(app)
 
@@ -670,7 +671,20 @@ test.describe('Mermaid viewer links in the expanded dialog', () => {
   })
 
   test('opens a Gantt task\'s external link once in a new tab, leaving the app in place', async ({ page, baseURL }) => {
-    const gantt = ['gantt', '  dateFormat YYYY-MM-DD', '  section Release', '  Review :a, 2026-01-01, 3d', '  click a href "https://example.com/gantt"'].join('\n')
+    const gantt = [
+      'gantt',
+      '  dateFormat YYYY-MM-DD',
+      // Only a description: Mermaid links nothing for it.
+      '  accDescr {',
+      '    click b href "https://example.com/gantt"',
+      '  }',
+      '  section Release',
+      '  Review :a, 2026-01-01, 3d',
+      '  Hold :b, 2026-01-04, 3d',
+      '  Ship :c, 2026-01-07, 3d',
+      '  click a href "https://example.com/gantt"',
+      '  CLICK c HREF "https://example.com/gantt"',
+    ].join('\n')
     const fixture = await openConversation(page, baseURL!, { uiV2: false, content: fence(gantt) })
     try {
       await page.context().route('https://example.com/**', (route) => route.fulfill({ body: 'Gantt page' }))
@@ -681,13 +695,25 @@ test.describe('Mermaid viewer links in the expanded dialog', () => {
       await expect(bar).toHaveCount(1, { timeout: 30_000 })
       const app = page.url()
       // The bar's label covers its middle, so the edge reaches the bar itself.
-      const clicks = [() => bar.click({ position: { x: 4, y: 4 } }), () => viewer.locator('.mermaid-diagram svg text[id$="-a-text"]').click()]
+      const task = (id: string) => viewer.locator(`.mermaid-diagram svg rect[id$="-${id}"]`)
+      const clicks = [
+        () => bar.click({ position: { x: 4, y: 4 } }),
+        () => viewer.locator('.mermaid-diagram svg text[id$="-a-text"]').click(),
+        () => task('c').click({ position: { x: 4, y: 4 } }),
+      ]
       for (const [index, click] of clicks.entries()) {
         const [popup] = await Promise.all([page.waitForEvent('popup'), click()])
         await expect.poll(() => popup.url()).toBe('https://example.com/gantt')
         expect(page.url()).toBe(app)
         expect(popups).toHaveLength(index + 1)
       }
+      const [none] = await Promise.all([
+        page.waitForEvent('popup', { timeout: 2_000 }).catch(() => null),
+        task('b').click({ position: { x: 4, y: 4 } }),
+      ])
+      expect(none).toBeNull()
+      expect(popups).toHaveLength(clicks.length)
+      expect(page.url()).toBe(app)
     } finally {
       fixture.assertHealthy()
     }

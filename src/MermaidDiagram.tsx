@@ -167,13 +167,6 @@ function keepTooltipInView(node: Element | null) {
   }
 }
 
-/** A Gantt chart's `click <ids> ... href "<url>"` lines, as (task id, url) pairs. */
-function ganttLinks(source: string): [string, string][] {
-  if (!/^\s*gantt\b/m.test(source)) return []
-  return [...source.matchAll(/^\s*click\s+(\S+)\s.*?\bhref\s+"([^"]*)"/gm)]
-    .flatMap(([, ids, url]) => ids.split(',').map((id): [string, string] => [id, url]))
-}
-
 function drawDiagram(
   id: string,
   source: string,
@@ -181,6 +174,7 @@ function drawDiagram(
 ): Promise<{
   svg: string
   bindFunctions?: (element: Element) => void
+  links?: Map<string, string>
   bound: () => void
 }> {
   let release = () => {}
@@ -201,8 +195,14 @@ function drawDiagram(
       // still being typed.
       suppressErrorRendering: true,
     })
+    // A Gantt task's links, as Mermaid parsed them. Read before rendering: a
+    // parse resets the diagram id Mermaid's own binding looks elements up by.
+    const db = /^\s*gantt\b/im.test(source)
+      ? (await mermaid.mermaidAPI.getDiagramFromText(source)).db as { getLinks?: () => Map<string, string> }
+      : undefined
+    const links = db?.getLinks && new Map(db.getLinks())
     const result = await mermaid.render(id, source, measuringContainer())
-    return { ...result, bound: release }
+    return { ...result, links, bound: release }
   })
   drawing = next
     .then(() =>
@@ -282,6 +282,7 @@ function useMermaidDrawing(source: string) {
       id: string
       svg: string
       bind?: (element: Element) => void
+      links?: Map<string, string>
       bound?: () => void
     }
     | undefined
@@ -319,6 +320,7 @@ function useMermaidDrawing(source: string) {
               id,
               svg: result.svg,
               bind: result.bindFunctions,
+              links: result.links,
               bound: result.bound,
             })
             setFailed(false)
@@ -357,7 +359,7 @@ function useMermaidDrawing(source: string) {
     }
     // A Gantt task's link has no anchor: Mermaid binds a click that opens it in
     // the app's tab. Ours runs first, in capture, and stops that one.
-    for (const [task, url] of element ? ganttLinks(source) : []) {
+    for (const [task, url] of element ? drawn.links ?? [] : []) {
       if (!externalLinkProps(url).target) continue
       for (const suffix of ['', '-text']) {
         element!.querySelector(`#${CSS.escape(`${drawn.id}-${task}${suffix}`)}`)?.addEventListener('click', (event) => {

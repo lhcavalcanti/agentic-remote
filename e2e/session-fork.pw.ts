@@ -648,6 +648,50 @@ for (const viewport of [
         })
       }
 
+      // #1052: Skip it stays at the line's right edge when Send again goes,
+      // wrapped under the text on a phone or beside it on a desktop.
+      for (const [width, height] of [[320, 568], [1280, 800]] as const) {
+        test(`${ui}: at ${width}x${height} a held queue's Skip it keeps its place when Send again goes`, async ({ page, baseURL }) => {
+          test.skip(viewport.hasTouch !== (width === 320), 'One phone and one desktop width')
+          const state = createWorkspaceFixtureState()
+          if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+          const held = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+          const content = 'Synthetic held message'
+          Object.assign(held, {
+            status: 'idle',
+            activity: undefined,
+            failedPrompt: { content, failedAt: 'synthetic-hold', uncertain: true },
+            queuedPrompts: [{ id: 'synthetic-q1', content: 'Synthetic queued message one', createdAt: FIXTURE_NOW }],
+            queuedCount: 1,
+          })
+          const fixture = await setupWorkspaceFixture(page, {
+            baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true, skipFailedPrompt: true,
+          })
+          const line = page.getByRole('group', { name: 'Queue on hold' })
+          const skip = line.getByRole('button', { name: 'Skip it', exact: true })
+          const edges = async () => {
+            await afterPaint(page)
+            const [own, outer] = await Promise.all([skip.boundingBox(), line.boundingBox()])
+            return { skip: Math.round(own!.x + own!.width), line: Math.round(outer!.x + outer!.width) }
+          }
+          try {
+            await page.setViewportSize({ width, height })
+            await page.goto(fixture.url)
+            const message = page.getByLabel('Message', { exact: true })
+            // The box holds the copy: Skip it alone.
+            await expect(message).toHaveValue(content)
+            await expect(line.getByRole('button')).toHaveText(['Skip it'])
+            const alone = await edges()
+            // Emptied: Send again comes back beside it.
+            await message.fill('')
+            await expect(line.getByRole('button')).toHaveText(['Send again', 'Skip it'])
+            const both = await edges()
+            expect(Math.abs(both.skip - alone.skip)).toBeLessThanOrEqual(1)
+            expect(alone.line - alone.skip).toBeLessThan(24)
+          } finally { fixture.assertHealthy() }
+        })
+      }
+
       // The open keyboard hides either line; what a held queue's line stood
       // for, the box's note then says instead, and the page's red warning
       // stays away; both go when it closes.

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { keepStatusRowFocus } from '../session-actions-focus'
 import { queueHoldConsequences, queueHoldReason, queueHoldReasonParts, type QueueHold } from '../queue-hold'
 
@@ -39,6 +39,11 @@ export function QueueHoldLine({ hold, quote, disabled, skipAvailable, inBox, hid
   const root = useRef<HTMLDivElement>(null)
   const focusLost = useRef(onFocusLost)
   focusLost.current = onFocusLost
+  const skip = useRef<HTMLButtonElement>(null)
+  const sendAgainLeft = useCallback(() => {
+    if (skip.current) skip.current.focus()
+    else focusLost.current?.()
+  }, [])
   // A layout cleanup runs before the line leaves the document, while its
   // button may still have focus.
   useLayoutEffect(() => {
@@ -80,19 +85,17 @@ export function QueueHoldLine({ hold, quote, disabled, skipAvailable, inBox, hid
       <span>{parts.before}{parts.quote !== undefined ? <bdi className="queue-hold__quote">{parts.quote}</bdi> : null}{parts.after} <span id={`${id}-consequences`}>{queueHoldConsequences(hold, { skip: skipAvailable, inBox })}</span></span>
       <div className="queue-hold__actions">
         {inBox ? null : (
-          <button
-            aria-describedby={`${id}-consequences`}
-            aria-disabled={disabled || undefined}
-            className="queued-edit-banner__save"
+          <SendAgain
+            describedBy={`${id}-consequences`}
+            disabled={disabled}
             onClick={answer('send')}
             onKeyDown={keyDown}
-            type="button"
-          >
-            Send again
-          </button>
+            onLeaveWithFocus={sendAgainLeft}
+          />
         )}
         {skipAvailable ? (
           <button
+            ref={skip}
             aria-describedby={`${id}-consequences`}
             aria-disabled={disabled || undefined}
             className="queued-edit-banner__save"
@@ -109,6 +112,40 @@ export function QueueHoldLine({ hold, quote, disabled, skipAvailable, inBox, hid
       {announcement}
     </span>
     </>
+  )
+}
+
+/**
+ * Send again leaves while the line stays, when the message box takes the
+ * copy. A layout cleanup runs before its button leaves the document, so focus
+ * it held goes on to Skip rather than falling to the page.
+ */
+function SendAgain({ describedBy, disabled, onClick, onKeyDown, onLeaveWithFocus }: {
+  describedBy: string
+  disabled: boolean
+  onClick: () => void
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void
+  onLeaveWithFocus: () => void
+}) {
+  const button = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    const own = button.current
+    return () => {
+      if (own && own === document.activeElement) onLeaveWithFocus()
+    }
+  }, [onLeaveWithFocus])
+  return (
+    <button
+      aria-describedby={describedBy}
+      aria-disabled={disabled || undefined}
+      className="queued-edit-banner__save"
+      onClick={onClick}
+      onKeyDown={onKeyDown}
+      ref={button}
+      type="button"
+    >
+      Send again
+    </button>
   )
 }
 

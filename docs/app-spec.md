@@ -1864,6 +1864,22 @@ Questions and permissions are the highest-priority UI state.
   The running service MUST retain the original answer continuation across late
   dismissal confirmation and refuse conflicting retries or replay after an
   uncertain send. A receipt for an earlier question MUST NOT clear a newer one.
+- An answer typed as a message after its card was cleared (a free-text or
+  fallback answer, or the retained form continuation) has nowhere else to
+  wait. A refusal of that send that typed none of it (`uncertainDelivery:
+  false` and no receipt that says accepted: older prompts waiting, the drain
+  claiming an older prompt, a Send now that started meanwhile, or a recovery
+  attempt still awaiting its receipt) MUST put the answer first in the queue
+  and wake the queue, so the next wake sends it before the older prompts. A
+  failed queue head stays in front, with the answer directly behind it. A send
+  that may have been typed MUST NOT be queued, so the answer is never both sent
+  and queued. If the queue refuses the answer too, the send's own refusal is
+  reported. As on main, this does not promise delivery when the hub stops or
+  its write fails between the dismissal and the send; when the log refresh or
+  the pane sync clears or replaces the card while a reply runs; or within a
+  form reply's limit when the reply waits behind a Send now. An uncertain send
+  is never queued, and a session interrupted during the reply keeps the
+  answer in its queue until it is reopened.
 - A persisted question whose form neither fills nor dismisses is stale only
   when a bounded, read-only probe sees an empty, input-ready composer. A probe
   that fails or outlives the reply budget MUST count as not ready, return

@@ -8,6 +8,7 @@ import { createSessionForkWorktree } from './session-fork-worktree.js'
 import {
   deliveryUncertaintyFromError,
   SubmissionError,
+  submissionReceiptFromError,
   terminalDraftConflictFromError,
 } from '../shared/submission-error.js'
 import { hasActiveBackgroundTasks } from '../shared/background-tasks.js'
@@ -7418,7 +7419,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             answers,
             priority,
           )
-        : await this.store.enqueuePrompt(sessionId, prompt, false, folderTrust)
+        : await this.store.enqueuePrompt(sessionId, prompt, priority, folderTrust)
       if (delivery) delivery.accepted = true
       this.admissions.markCommitted(sessionId)
       if (!folderTrust) {
@@ -9904,6 +9905,40 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return this.settleSdkReply(sessionId, requestId, choice)
   }
 
+  /**
+   * Types an answer whose question card is already cleared, so the card can no
+   * longer hold it (#1083). A definite refusal that no receipt marks accepted
+   * queues it first, behind a failed queue head. Send and queue share one
+   * admission, and the queue wakes only once the answer is in it. A send that
+   * may have been typed is reported as it is, so the answer is never both sent
+   * and queued. If the queue refuses it too, the send's refusal is reported as
+   * definite, so the answer can be retried.
+   */
+  private async sendClearedAnswer(sessionId: string, content: string): Promise<SessionDetail> {
+    let queued: SessionDetail | undefined
+    try {
+      return await this.admissions.run(sessionId, async () => {
+        try {
+          return this.publicSession(await this.sendAdmittedMessage(sessionId, content, false))
+        } catch (error) {
+          if (deliveryUncertaintyFromError(error) !== false || submissionReceiptFromError(error)?.accepted) throw error
+          const boundary: DeliveryBoundary = { accepted: false }
+          try {
+            queued = await this.enqueuePrompt(sessionId, content.trim(), false, undefined, boundary, false, true)
+          } catch {
+            if (!boundary.accepted) throw Object.assign(error as Error, { uncertainDelivery: false })
+            // Queued, but publishing it failed: a retry must not queue it again.
+            queued = await this.store.readAfterWrites(sessionId)
+          }
+          return this.publicSession(queued)
+        }
+      })
+    } finally {
+      if (queued) this.resumeQueueAfterMutation(sessionId, queued)
+      this.wakeDeferredQueue(sessionId)
+    }
+  }
+
   private async continueTerminalFormReply(
     sessionId: string, requestId: string, input: UserInputReplyInput,
   ): Promise<SessionDetail> {
@@ -9952,7 +9987,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.publish(cleared)
     let sent: SessionDetail
     try {
-      sent = await this.sendMessage(sessionId, receipt.content, false)
+      sent = await this.sendClearedAnswer(sessionId, receipt.content)
     } catch (error) {
       if (error instanceof SubmissionError && error.submission?.accepted) {
         receipt.sendError = error
@@ -10393,12 +10428,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         sessionId, 'pendingUserInput', requestId, { status: 'idle' },
       )
       this.publish(cleared)
-      return this.sendMessage(
+      return this.sendClearedAnswer(
         sessionId,
         request.form
           ? persistedFormAnswer(request, input.values || {})
           : answer,
-        false,
       )
     } else {
       if (!this.terminalController.replyUserInput) {
@@ -14383,7 +14417,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         this.pendingTerminalPromptDispatches.has(sessionId)) {
       throw Object.assign(
         new Error('A queued prompt is still awaiting durable delivery confirmation. Wait before sending more work.'),
-        { statusCode: 409 },
+        { statusCode: 409, uncertainDelivery: false },
       )
     }
   }

@@ -18,7 +18,6 @@ import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
 import type { QueueHoldAction } from './composer/QueueHoldLine'
 import { queueHold } from './queue-hold'
-import { skippedFailure, skippedMessageText } from '../shared/skipped-message'
 import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
 import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import {
@@ -4533,10 +4532,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     new Map<string, { content: string; stamp: string }>(),
   )
   const restoredFailures = useRef(new Map<string, string>())
-  // #1052: the text each failure handed the box, by session and token (a
-  // token may be a timestamp), so a Skip can tell an untouched copy from an
-  // edited one whenever its answer arrives.
-  const failureTexts = useRef(new Map<string, string>())
   // Which draft was put in the composer by a recovery, and for which failure.
   // Survives a reload beside the draft itself, because after one the text is
   // all that is left and identical text is not proof of where it came from.
@@ -9824,7 +9819,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return
     }
     const stamp = failedAt || content
-    failureTexts.current.set(`${key}\0${stamp}`, content)
     // Hidden for a Send again that is out or still clearing: the next update
     // says whether it is back, so nothing is offered meanwhile, not even into
     // a box cleared since.
@@ -9897,30 +9891,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     )
   }
 
-  // #1052: a failure somebody skipped, from this window or another; the
-  // answer and the notice both land here, and the second finds nothing. Its
-  // copy goes with it, even one a refused send bound to it: still the text it
-  // was handed (the draft parked behind a history preview, never the
-  // preview), it would read as waiting to be sent; edited, it keeps its words
-  // but no longer answers anything, so its Send is a new message.
-  function dropSkippedFailure(key: string, failedAt: string) {
-    if ((restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]) !== failedAt) return
-    const handed = failureTexts.current.get(`${key}\0${failedAt}`)
-    failureTexts.current.delete(`${key}\0${failedAt}`)
-    const existing = composerDraftsRef.current[key]
-    const draft = existing && durableComposerDraft(key, existing)
-    if (handed !== undefined && draft &&
-      expandComposerPastes(draft.text, activeComposerPastes(draft.text, draft.pastes || [])) === handed) {
-      // Cleared outright: an uncertain send leaves the copy marked uncertain,
-      // which the recovery cleanup would keep.
-      setComposerForKey(key, '')
-      return
-    }
-    forgetRestoredDraft(key)
-    restoredFailures.current.delete(key)
-    handledFailures.current.delete(key)
-  }
-
   function recoveryClaimLive(key: string): boolean {
     return sessionsRef.current.some((session) =>
       session.recoveryAcknowledgementPending && sessionKey(session) === key)
@@ -9948,21 +9918,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // may come back under a new token, so nothing here restores, clears or
       // unbinds until the hub says which.
       if (session.recoveryAcknowledgementPending) continue
-      // Skipped, says the notice that names it: only that lets go of a copy a
-      // refused send bound to it. Its absence alone may be another window's
-      // Send again on its way, which a refusal brings back.
-      const held = restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]
-      const skipped = held === undefined
-        ? undefined
-        : session.messages.find((message) => message.role === 'notice' && skippedFailure(message.id) === held)
-      if (held !== undefined && skipped) {
-        // A window that never saw the failure (a reload) has its text here.
-        const quoted = skippedMessageText(skipped.content)
-        if (!failureTexts.current.has(`${key}\0${held}`) && quoted !== undefined) {
-          failureTexts.current.set(`${key}\0${held}`, quoted)
-        }
-        dropSkippedFailure(key, held)
-      }
       if (acceptedSubmissionTokens.current.get(key)?.has(stamped)) continue
       const protectedDraft = Boolean(
         composerDrafts[key] &&
@@ -13490,7 +13445,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             receipt?.failedAt ??
             acknowledgedFailure ??
             submittedRecoveryToken
-          if (token) {
+          // #1052: a refusal of a token nothing answers to any more releases
+          // it: the words stay, and the next Send is a new message rather
+          // than the same refusal again. Somebody answered that failure,
+          // perhaps by sending it, so the copy says it may already have
+          // arrived. A lost answer keeps the token.
+          const spent = token !== undefined && !receipt &&
+            caught instanceof SubmissionError && caught.statusCode === 409 &&
+            !recoveryClaimLive(liveKey) && failureStampFor(liveKey) !== token
+          if (spent) {
+            forgetRestoredDraft(liveKey)
+            restoredFailures.current.delete(liveKey)
+          } else if (token) {
             rememberRestoredDraft(liveKey, token, displayContent, true)
             handledFailures.current.set(liveKey, token)
             restoredFailures.current.set(liveKey, token)
@@ -13499,7 +13465,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           restoreComposerSubmission(
             targetKey,
             submission,
-            deliveryUncertaintyFromError(caught) ?? true,
+            spent || (deliveryUncertaintyFromError(caught) ?? true),
           )
         }
         if (
@@ -14874,7 +14840,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       let updated: ManagedSession
       if (action === 'skip') {
         updated = await skipFailedPrompt(target.computerId, target.id, failedAt)
-        dropSkippedFailure(key, failedAt)
+        dropSkippedCopy(key, failedAt, failed.content)
       } else {
         const content = failed.content
         const { isCommand, command, appLocal } = readSend(content)
@@ -14902,6 +14868,30 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     } finally {
       setSending(false)
     }
+  }
+
+  // #1052: this window's copy of the failure it skipped goes with it, read
+  // as the text it holds now: behind a history preview, the parked draft,
+  // cleared there so the preview stays open. Untouched, it would read as
+  // waiting to be sent; edited, it keeps its words but answers nothing.
+  function dropSkippedCopy(rawKey: string, failedAt: string, content: string) {
+    const key = followReplacementsRef.current(rawKey)
+    if ((restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]) !== failedAt) return
+    forgetRestoredDraft(key)
+    restoredFailures.current.delete(key)
+    handledFailures.current.delete(key)
+    const existing = composerDraftsRef.current[key]
+    if (!existing) return
+    const draft = durableComposerDraft(key, existing)
+    if (expandComposerPastes(draft.text, activeComposerPastes(draft.text, draft.pastes || [])) !== content) return
+    const history = composerHistoryRef.current[key]
+    if (!history) {
+      setComposerForKey(key, '')
+      return
+    }
+    composerHistoryRef.current[key] = { ...history, draft: '', draftPastes: [] }
+    const { deliveryUncertain: _copy, ...preview } = existing
+    updateComposerDrafts([], (current) => ({ ...current, [key]: preview }))
   }
 
   // Focus the hold line no longer has, through an answer here or a change from

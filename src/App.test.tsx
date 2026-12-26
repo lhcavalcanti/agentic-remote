@@ -31,7 +31,6 @@ import type {
   WorkspaceListing,
 } from '../shared/contracts'
 import App from './App'
-import { skippedMessageNotice, skippedMessageNoticeId } from '../shared/skipped-message'
 import { defaultHubFeatureFlags } from '../shared/feature-flags'
 import { scheduleProposalSchema } from '../shared/schedule-proposals'
 import { scheduleSchema } from '../shared/schedules'
@@ -9457,60 +9456,109 @@ describe('App', () => {
       }
     }
 
-    it.each([
-      ['untouched', 'Ship the synthetic report', ''],
-      ['edited', 'Ship the edited synthetic report', 'Ship the edited synthetic report'],
-    ])('lets go of the %s copy bound to a failure another window skipped', async (_kind, typed, left) => {
-      const { box, emit } = await boundCopy(typed)
-      const skipped = {
-        ...heldSession, failedPrompt: undefined, queuedPrompts: [],
-        messages: [...heldSession.messages, {
-          id: skippedMessageNoticeId('failure-1', 'synthetic'), role: 'notice' as const, createdAt: '2026-07-22T00:00:05.000Z',
-          content: skippedMessageNotice('Ship the synthetic report', false),
-        }],
-      }
-      holding(skipped)
-      emit({ type: 'session.upserted', session: skipped })
-      await waitFor(() => expect(box).toHaveValue(left))
-      await waitFor(() => expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}'))
-        .not.toHaveProperty(['computer-1:session-1']))
-      // A second update with the same notice changes nothing.
-      emit({ type: 'session.upserted', session: skipped })
-      expect(box).toHaveValue(left)
-      if (!left) return
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('button', { name: 'Send message' })).toBeEnabled())
-      fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Send message' }))
+    const failures = () => JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}')
+    const sendButton = () => within(screen.getByRole('main')).getByRole('button', { name: 'Send message' })
+    // The hub's answer to a token nothing answers to any more: 409, no receipt.
+    const spentToken = () => new SubmissionError('This message was already answered.', 409)
+
+    it('sends the copy of a skipped, renamed failure as a new message after one refusal', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      const { box, emit } = await boundCopy('Ship the edited synthetic report')
+      // A Send again elsewhere (or here, its answer lost) renames the failure,
+      // and that one is skipped.
+      emit({ type: 'session.upserted', session: { ...heldSession, failedPrompt: undefined, recoveryAcknowledgementPending: true } })
+      const renamed = { ...heldSession, failedPrompt: { content: 'Ship the synthetic report', failedAt: 'resend:synthetic', uncertain: true } }
+      emit({ type: 'session.upserted', session: renamed })
+      await screen.findByRole('group', { name: 'Queue on hold' })
+      emit({ type: 'session.upserted', session: { ...heldSession, failedPrompt: undefined, queuedPrompts: [] } })
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument())
+      expect(box).toHaveValue('Ship the edited synthetic report')
+      expect(failures()).toHaveProperty(['computer-1:session-1'], 'failure-1')
+
+      vi.mocked(sendMessage).mockRejectedValueOnce(spentToken())
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      fireEvent.click(sendButton())
       await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
-      expect(vi.mocked(sendMessage).mock.calls[1][2]).toMatchObject({ content: left })
-      expect(vi.mocked(sendMessage).mock.calls[1][2].acknowledgesFailure).toBeUndefined()
+      expect(vi.mocked(sendMessage).mock.calls[1][2]).toMatchObject({ acknowledgesFailure: 'failure-1' })
+      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
+        .toHaveTextContent('This message was already answered.'))
+      await waitFor(() => expect(box).toHaveValue('Ship the edited synthetic report'))
+      expect(failures()).not.toHaveProperty(['computer-1:session-1'])
+      expect(screen.getByText(/Delivery could not be confirmed/)).toBeInTheDocument()
+
+      vi.mocked(sendMessage).mockResolvedValueOnce({ ...heldSession, failedPrompt: undefined, queuedPrompts: [] })
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      fireEvent.click(sendButton())
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(3))
+      expect(vi.mocked(sendMessage).mock.calls[2][2]).toMatchObject({ content: 'Ship the edited synthetic report' })
+      expect(vi.mocked(sendMessage).mock.calls[2][2].acknowledgesFailure).toBeUndefined()
     })
 
-    it('lets go of an edited copy parked behind a sent message that reads as the skipped one', async () => {
-      const sent = { id: 'sent-1', role: 'user' as const, content: 'Ship the synthetic report', createdAt: '2026-07-22T00:00:01.000Z' }
-      const { box, emit } = await boundCopy('Ship the edited synthetic report', [...heldSession.messages, sent])
-      fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
+    it('keeps the token of a copy whose Send again lost its answer, and lets go once that is refused', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      holding(heldSession)
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      const box = screen.getByLabelText('Message')
       await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
-      const skipped = {
-        ...heldSession, messages: [...heldSession.messages, sent, {
-          id: skippedMessageNoticeId('failure-1', 'synthetic'), role: 'notice' as const, createdAt: '2026-07-22T00:00:05.000Z',
-          content: skippedMessageNotice('Ship the synthetic report', false),
-        }], failedPrompt: undefined, queuedPrompts: [],
+      vi.mocked(sendMessage).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      fireEvent.click(within(line).getByRole('button', { name: 'Send again' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(failures()).toHaveProperty(['computer-1:session-1'], 'failure-1'))
+      expect(box).toHaveValue('Ship the synthetic report')
+      // The hub took it after all and renamed the failure; this window skips that one.
+      const emit = (event: unknown) => act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify(event),
+      } as MessageEvent))
+      const renamed = { ...heldSession, failedPrompt: { content: 'Ship the synthetic report', failedAt: 'resend:synthetic', uncertain: true } }
+      holding(renamed)
+      emit({ type: 'session.upserted', session: renamed })
+      vi.mocked(skipFailedPrompt).mockResolvedValue({ ...heldSession, failedPrompt: undefined, queuedPrompts: [] })
+      const again = await screen.findByRole('group', { name: 'Queue on hold' })
+      await waitFor(() => expect(within(again).getByRole('button', { name: 'Skip it' })).toBeEnabled())
+      fireEvent.click(within(again).getByRole('button', { name: 'Skip it' }))
+      await waitFor(() => expect(skipFailedPrompt).toHaveBeenCalledExactlyOnceWith('computer-1', 'session-1', 'resend:synthetic'))
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument())
+      expect(box).toHaveValue('Ship the synthetic report')
+
+      vi.mocked(sendMessage).mockRejectedValueOnce(spentToken())
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      fireEvent.click(sendButton())
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(failures()).not.toHaveProperty(['computer-1:session-1']))
+      expect(box).toHaveValue('Ship the synthetic report')
+      expect(screen.getByText(/Delivery could not be confirmed/)).toBeInTheDocument()
+
+      vi.mocked(sendMessage).mockResolvedValueOnce({ ...heldSession, failedPrompt: undefined, queuedPrompts: [] })
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      fireEvent.click(sendButton())
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(3))
+      expect(vi.mocked(sendMessage).mock.calls[2][2].acknowledgesFailure).toBeUndefined()
+    })
+
+    it.each([
+      ['its failure is still shown', false],
+      ['a Send again is out', true],
+    ] as const)('keeps a refused copy\'s token while %s', async (_kind, claim) => {
+      const { box, emit } = await boundCopy('Ship the edited synthetic report')
+      if (claim) {
+        emit({ type: 'session.upserted', session: { ...heldSession, failedPrompt: undefined, recoveryAcknowledgementPending: true } })
       }
-      holding(skipped)
-      emit({ type: 'session.upserted', session: skipped })
-      await waitFor(() => expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}'))
-        .not.toHaveProperty(['computer-1:session-1']))
-      fireEvent.keyDown(box, { key: 'ArrowDown' })
+      vi.mocked(sendMessage).mockRejectedValueOnce(spentToken())
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      fireEvent.click(sendButton())
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
       await waitFor(() => expect(box).toHaveValue('Ship the edited synthetic report'))
+      expect(failures()).toHaveProperty(['computer-1:session-1'], 'failure-1')
     })
 
     it.each([
       ['untouched', 'Ship the synthetic report', ''],
       ['edited', 'Ship the edited synthetic report', 'Ship the edited synthetic report'],
-    ])('decides the %s copy parked behind a history preview when Skip\'s answer comes before its notice', async (_kind, typed, left) => {
+    ])('decides the %s copy parked behind a history preview when Skip is answered, leaving the preview open', async (_kind, typed, left) => {
       vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
       const earlier = { id: 'sent-1', role: 'user' as const, content: 'Synthetic earlier message', createdAt: '2026-07-22T00:00:01.000Z' }
-      const { box, emit } = await boundCopy(typed, [...heldSession.messages, earlier])
+      const { box } = await boundCopy(typed, [...heldSession.messages, earlier])
       vi.mocked(skipFailedPrompt).mockResolvedValue({
         ...heldSession, messages: [...heldSession.messages, earlier], failedPrompt: undefined, queuedPrompts: [],
       })
@@ -9518,22 +9566,26 @@ describe('App', () => {
       await waitFor(() => expect(box).toHaveValue('Synthetic earlier message'))
       fireEvent.click(await within(screen.getByRole('group', { name: 'Queue on hold' })).findByRole('button', { name: 'Skip it' }))
       await waitFor(() => expect(skipFailedPrompt).toHaveBeenCalledTimes(1))
-      await waitFor(() => expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}'))
-        .not.toHaveProperty(['computer-1:session-1']))
-      // The notice after the answer finds nothing left to do.
-      const skipped = {
-        ...heldSession, failedPrompt: undefined, queuedPrompts: [], messages: [...heldSession.messages, earlier, {
-          id: skippedMessageNoticeId('failure-1', 'synthetic'), role: 'notice' as const, createdAt: '2026-07-22T00:00:05.000Z',
-          content: skippedMessageNotice('Ship the synthetic report', false),
-        }],
-      }
-      holding(skipped)
-      emit({ type: 'session.upserted', session: skipped })
-      if (left) {
-        expect(box).toHaveValue('Synthetic earlier message')
-        fireEvent.keyDown(box, { key: 'ArrowDown' })
-      }
+      await waitFor(() => expect(failures()).not.toHaveProperty(['computer-1:session-1']))
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument())
+      expect(box).toHaveValue('Synthetic earlier message')
+      fireEvent.keyDown(box, { key: 'ArrowDown' })
       await waitFor(() => expect(box).toHaveValue(left))
+    })
+
+    it('keeps an edited copy parked behind a preview that reads as the skipped text', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      const sent = { id: 'sent-1', role: 'user' as const, content: 'Ship the synthetic report', createdAt: '2026-07-22T00:00:01.000Z' }
+      const { box } = await boundCopy('Ship the edited synthetic report', [...heldSession.messages, sent])
+      vi.mocked(skipFailedPrompt).mockResolvedValue({
+        ...heldSession, messages: [...heldSession.messages, sent], failedPrompt: undefined, queuedPrompts: [],
+      })
+      fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      fireEvent.click(await within(screen.getByRole('group', { name: 'Queue on hold' })).findByRole('button', { name: 'Skip it' }))
+      await waitFor(() => expect(failures()).not.toHaveProperty(['computer-1:session-1']))
+      fireEvent.keyDown(box, { key: 'ArrowDown' })
+      await waitFor(() => expect(box).toHaveValue('Ship the edited synthetic report'))
     })
 
     it.each([
@@ -9541,7 +9593,6 @@ describe('App', () => {
       ['untouched', false, 'accepted'], ['edited', true, 'accepted'],
     ] as const)('leaves the %s copy (edited: %s) alone while another window\'s Send again is out, until it is %s', async (_kind, edited, outcome) => {
       const typed = edited ? 'Ship the edited synthetic report' : 'Ship the synthetic report'
-      const failures = () => JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}')
       let emit: (event: unknown) => void
       let box: HTMLElement
       if (edited) {
@@ -9574,27 +9625,6 @@ describe('App', () => {
       emit({ type: 'session.upserted', session: { ...heldSession, failedPrompt: undefined, queuedPrompts: [] } })
       // As before the claim: an untouched copy goes, an edited one stays.
       await waitFor(() => expect(box).toHaveValue(edited ? typed : ''))
-    })
-
-    it('tells an edited copy from another session\'s failure under the same token', async () => {
-      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
-      const mine = { ...heldSession, failedPrompt: { ...heldSession.failedPrompt, uncertain: false } }
-      const other = {
-        ...mine, id: 'session-2', title: 'Other synthetic chat', updatedAt: '2026-07-21T00:00:00.000Z',
-        failedPrompt: { content: 'Synthetic other text', failedAt: 'failure-1', uncertain: false },
-      }
-      vi.mocked(listSessions).mockResolvedValue([mine, other])
-      vi.mocked(getSession).mockImplementation(async (_computerId, id) => id === other.id ? other : mine)
-      vi.mocked(skipFailedPrompt).mockResolvedValue({ ...mine, failedPrompt: undefined, queuedPrompts: [] })
-      render(<App />)
-      const line = await screen.findByRole('group', { name: 'Queue on hold' })
-      const box = screen.getByLabelText('Message')
-      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
-      fireEvent.change(box, { target: { value: 'Synthetic other text' } })
-      fireEvent.click(await within(line).findByRole('button', { name: 'Skip it' }))
-      await waitFor(() => expect(skipFailedPrompt).toHaveBeenCalledTimes(1))
-      await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument())
-      expect(box).toHaveValue('Synthetic other text')
     })
 
     it('restores nothing while another window\'s Send again is out, even into a box cleared meanwhile', async () => {

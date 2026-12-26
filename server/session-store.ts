@@ -23,7 +23,7 @@ import { resolveDataDirectory } from './paths.js'
 import { isNativeTerminalApproval, permissionActivity } from './terminal-approval-events.js'
 import { canArchiveSession, mergeSessionRetention, sessionRetentionSchema } from './session-retention.js'
 import { closedSessionContext, isClosedSessionContext } from '../shared/closed-sessions.js'
-import { skippedMessageNotice, skippedMessageNoticeId, skippedMessageNoticePrefix } from '../shared/skipped-message.js'
+import { skippedMessageNotice, skippedMessageNoticePrefix } from '../shared/skipped-message.js'
 import {
   pageTranscript, transcriptMoved, windowTranscript,
   type SessionReadOptions, type TranscriptPage, type TranscriptPageQuery, type TranscriptReader,
@@ -3380,7 +3380,7 @@ export class SessionStore {
       }
       const createdAt = new Date(now).toISOString()
       stored.messages.push({
-        id: skippedMessageNoticeId(failed.failedAt, randomUUID()), role: 'notice', createdAt,
+        id: `${skippedMessageNoticePrefix}${randomUUID()}`, role: 'notice', createdAt,
         content: skippedMessageNotice(failed.content, failed.uncertain === true),
       })
       stored.failedPrompt = undefined

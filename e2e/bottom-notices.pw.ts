@@ -727,6 +727,30 @@ for (const ui of ['classic', 'v2'] as const) {
   })
 }
 
+// A short desktop uses the phone's rule: the bar keeps room for a one-line
+// message box and Send, and scrolls its notices in what is left.
+for (const ui of ['classic', 'v2'] as const) {
+  test.describe('on a desktop 320 px high', () => {
+    test.use({ hasTouch: false, viewport: { width: 1280, height: 320 } })
+
+    test(`keeps Send in sight beside two notices, scrolling them, in ${ui}`, async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, withReviewsCategory)
+      await refuseCategoryMoves(page)
+      try {
+        await page.getByRole('textbox', { name: 'Message', exact: true }).fill('One line.')
+        await stackNotices(page, ui)
+        const send = page.getByRole('button', { name: 'Send message', exact: true })
+        await expectInSight(send, 'Send beside two notices', true)
+        await expectClearOfNotices(page, send, 'Send beside two notices')
+        expect(await page.locator('.bottom-notices').evaluate((bar) => bar.scrollHeight > bar.clientHeight),
+          'the bar scrolls its two notices').toBe(true)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  })
+}
+
 // Over 420 px high a v2 phone keeps its status row, so the bar leaves room for
 // that row too, scrolling a second notice rather than pushing Send out.
 test.describe('on a v2 phone on its side, 460 px high', () => {

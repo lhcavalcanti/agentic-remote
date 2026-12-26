@@ -9396,7 +9396,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           // it again. Left behind, the text of a prompt that failed stayed in
           // this browser's storage for good.
           forgetRestoredDraft(removedKey)
-          if (declinedFailures.current.delete(removedKey)) storeDeclinedFailure(removedKey)
+          // Another window may have stored it after this one loaded.
+          declinedFailures.current.delete(removedKey)
+          storeDeclinedFailure(removedKey)
           handledFailures.current.delete(removedKey)
           restoredFailures.current.delete(removedKey)
           unshownFailures.current.delete(removedKey)
@@ -15653,7 +15655,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return remaining
       })
       forgetRestoredDraft(closedKey)
-      if (declinedFailures.current.delete(closedKey)) storeDeclinedFailure(closedKey)
+      declinedFailures.current.delete(closedKey)
+      storeDeclinedFailure(closedKey)
       handledFailures.current.delete(closedKey)
       restoredFailures.current.delete(closedKey)
       unshownFailures.current.delete(closedKey)

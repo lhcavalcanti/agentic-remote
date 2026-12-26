@@ -49,6 +49,8 @@ test.describe('a touch screen at desktop width', () => {
     })
     const offline = state.sessions.find(({ id }) => id === OFFLINE_SESSION_ID)!
     const name = 'Travellaptopwithaverylongunbrokenname'
+    // The reason names the session's computer, as the header's does.
+    offline.computerName = name
     // This replaces the fixture's own answer, so it keeps fork support too.
     await page.route('**/api/computers', (route) => route.fulfill({
       json: { computers: fixtureComputers.map((computer) => ({

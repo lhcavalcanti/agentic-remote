@@ -35976,6 +35976,10 @@ describe('App', () => {
 
     it('forks a session that isn’t open from its v2 row, leaving the open session and the focus where they are', async () => {
       seedHubSettings({ previewFeatures: { uiV2: true } })
+      // Wide enough that the docked panel leaves the list expanded.
+      const originalWidth = window.innerWidth
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+      onTestFinished(() => { Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth }) })
       const fork = slowFork()
       render(<App />)
       await screen.findByText('Hello agent')

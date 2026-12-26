@@ -1904,17 +1904,29 @@ export function createBackgroundTaskProjector(
         if (!id) {
           continue
         }
-        const previous = tasks.get(id)
+        // Work seen before by the agent's ID alone is this task's: it becomes
+        // the task, or its activity joins the one already there.
+        const orphan =
+          toolCallId && eventAgentId && eventAgentId !== id
+            ? tasks.get(eventAgentId)
+            : undefined
+        if (orphan) tasks.delete(eventAgentId!)
+        const known = tasks.get(id)
+        const previous = known || (orphan && { ...orphan, id })
+        if (previous && !known) tasks.set(id, previous)
         const current =
           event.type === 'subagent.started' &&
             previous &&
             isTerminalTaskStatus(previous.status)
             ? eventTask(id, event.timestamp, data, assumeBackground)
             : previous || eventTask(id, event.timestamp, data, assumeBackground)
+        if (orphan && known) {
+          for (const line of orphan.progress?.recentActivity || []) {
+            addActivity(current, line.message, line.timestamp)
+          }
+        }
         if (eventAgentId) {
           aliases.set(eventAgentId, id)
-          // Work seen before by the agent's ID alone is this task's.
-          if (toolCallId && eventAgentId !== id) tasks.delete(eventAgentId)
         }
         if (toolCallId) {
           aliases.set(toolCallId, id)

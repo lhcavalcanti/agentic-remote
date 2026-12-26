@@ -1919,7 +1919,14 @@ export function createBackgroundTaskProjector(
             ? eventTask(id, event.timestamp, data, assumeBackground)
             : previous || eventTask(id, event.timestamp, data, assumeBackground)
         if (orphan) {
-          if (!previous) current.startedAt = orphan.startedAt
+          // What this event leaves out comes from the orphan, all but its mode.
+          if (!previous) {
+            current.startedAt = orphan.startedAt
+            if (current.description === 'Background agent') current.description = orphan.description
+            current.agentType ||= orphan.agentType
+            current.model ||= orphan.model
+            current.prompt ||= orphan.prompt
+          }
           // In time order, so the newest lines survive the cap.
           const lines = [
             ...(orphan.progress?.recentActivity || []),

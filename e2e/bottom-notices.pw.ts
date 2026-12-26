@@ -568,6 +568,29 @@ for (const ui of ['classic', 'v2'] as const) {
         fixture.assertHealthy()
       }
     })
+
+    if (ui === 'classic') test('starts floating Oracle under the sign-in notice, not lower, beside the bar, in classic', async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: true })
+      try {
+        await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()
+        const oracle = page.locator('#oracle-panel')
+        await expect(oracle).not.toHaveAttribute('data-placement', 'docked')
+        await showUpdate(page)
+        // Cloudflare Access's answer once its session has lapsed.
+        await page.route('**/api/**', (route) => route.fulfill({
+          status: 401,
+          headers: { 'www-authenticate': 'Cloudflare-Access resource_metadata="https://hub.example/.well-known/cloudflare-access-protected-resource/api"' },
+        }))
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--signed-out/)
+        const band = await page.locator('.app-shell').evaluate((shell) => parseFloat(getComputedStyle(shell).paddingTop))
+        expect(band).toBeGreaterThan(0)
+        await expect.poll(async () => Math.round((await bounds(oracle)).y), 'Oracle starts right under the band').toBe(Math.round(band))
+        expectAbove(await bounds(oracle), await barBounds(page), 'floating Oracle')
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
   })
 
   test.describe('on a narrow desktop with a wide list', () => {
@@ -704,6 +727,24 @@ for (const ui of ['classic', 'v2'] as const) {
   })
 }
 
+// Over 420 px high a v2 phone keeps its status row, so the bar leaves room for
+// that row too, scrolling a second notice rather than pushing Send out.
+test.describe('on a v2 phone on its side, 460 px high', () => {
+  test.use({ hasTouch: true, viewport: { width: 667, height: 460 } })
+
+  test('keeps Send and the status row in sight beside two notices', async ({ page }, testInfo) => {
+    const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, 'v2', withReviewsCategory)
+    await refuseCategoryMoves(page)
+    try {
+      await stackNotices(page, 'v2')
+      await expect(page.locator('.conversation > :is(.phone-statusline, .web-statusline)')).toBeVisible()
+      await expectClearOfNotices(page, page.getByRole('button', { name: 'Send message', exact: true }), 'Send beside two notices')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
 // A short v2 window has no room for both, so the bar takes the status row's
 // room, as a held queue's line does, and focus on its Tasks button moves to
 // Session actions rather than to the page.
@@ -727,6 +768,10 @@ for (const shape of [
         await expect(page.locator('.conversation-header')
           .getByRole('button', { name: 'Session actions', exact: true })).toBeFocused()
         await expectInSight(page.getByRole('button', { name: 'Send message', exact: true }), 'Send beside the notice', true)
+        // The row's Tasks button is gone, so Session actions lists Background tasks.
+        await page.keyboard.press('Enter')
+        await expect(page.getByRole('button', { name: 'Background tasks', exact: true })).toBeVisible()
+        await page.keyboard.press('Escape')
         await page.getByRole('button', { name: 'Dismiss update', exact: true }).click()
         await expect(page.locator('.update-toast')).toHaveCount(0)
         await expect(statusRow).toBeVisible()

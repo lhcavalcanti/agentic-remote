@@ -304,8 +304,18 @@
      row below it; the layers end above the bar instead. */
   :root[data-ui="v2"] .app-shell--bottom-notices {
     --v2-phone-nav-inset: 0px;
+    /* The navigation's own row takes the safe area under it. */
+    --bottom-notices-safe-area: 0px;
     /* Header 77 + message box and its action row 131 + 4 slack. */
     --bottom-notices-reserve: 212px;
+  }
+
+  @media (min-height: 421px) {
+    :root[data-ui="v2"] .app-shell--bottom-notices {
+      /* Header 77 + status row 52 + message box and its action row 131 + 4 slack;
+         a shorter window gives the status row to the bar. */
+      --bottom-notices-reserve: 264px;
+    }
   }
 
   @media (max-height: 480px) {
@@ -314,16 +324,10 @@
     }
   }
 
-  :root[data-ui="v2"] .app-shell--bottom-notices:not(.app-shell--keyboard-open) > .bottom-notices {
-    --bottom-notices-safe-area: 0px;
-  }
-
-  /* Settings hides the navigation until it can leave the page. */
-  :root[data-ui="v2"] .app-shell--bottom-notices[data-settings-page]:not(:has(> .v2-phone-nav[data-settings-active])) {
+  /* Settings hides the navigation until it can leave the page, so the bar
+     takes the safe area, unless the keyboard covers it. */
+  :root[data-ui="v2"] .app-shell--bottom-notices[data-settings-page]:not(.app-shell--keyboard-open, :has(> .v2-phone-nav[data-settings-active])) {
     --v2-phone-nav-space: 0px;
-  }
-
-  :root[data-ui="v2"] .app-shell--bottom-notices[data-settings-page]:not(:has(> .v2-phone-nav[data-settings-active])) > .bottom-notices {
     --bottom-notices-safe-area: var(--app-safe-area-bottom);
   }
 

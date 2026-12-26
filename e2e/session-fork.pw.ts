@@ -556,6 +556,211 @@ for (const viewport of [
         } finally { fixture.assertHealthy() }
       })
 
+      // #1052: a held queue's line sits outside the context's scroll, so
+      // neither a fork strip nor the queue can push it out of sight; in a
+      // short v2 window it takes the status row's room. Copilot's own wait
+      // (#1127) says so in the same place, and leaves the row.
+      for (const kind of ['answers', 'wait'] as const) for (const [width, height] of [[844, 390], [320, 568]] as const) {
+        test(`${ui}: at ${width}x${height} a ${kind === 'answers' ? 'held queue keeps both answers' : 'background-command wait keeps Send'} in reach, also beside a failed fork`, async ({ page, baseURL }) => {
+          test.skip(!viewport.hasTouch, 'The phone layouts the hold line was measured in')
+          const state = createWorkspaceFixtureState()
+          if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+          const held = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+          // The longest quote: an unbroken URL, cut at 30 graphemes.
+          const content = 'https://synthetic.example.invalid/a/long/unbroken/path'
+          Object.assign(held, kind === 'answers' ? {
+            status: 'idle',
+            activity: undefined,
+            failedPrompt: { content, failedAt: 'synthetic-hold', uncertain: true },
+            queuedPrompts: [
+              { id: 'synthetic-q1', content: 'Synthetic queued message one', createdAt: FIXTURE_NOW },
+              { id: 'synthetic-q2', content: 'Synthetic queued message two', createdAt: FIXTURE_NOW },
+            ],
+            queuedCount: 2,
+          } : {
+            status: 'idle',
+            activity: undefined,
+            deliveryHeldBy: 'background-commands',
+          })
+          const fixture = await setupWorkspaceFixture(page, {
+            baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true, skipFailedPrompt: true,
+          })
+          await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
+            route.fulfill({ status: 409, json: { error: 'The parent folder is busy with another checkout.' } }))
+          const line = page.getByRole('group', { name: kind === 'answers' ? 'Queue on hold' : 'Message held' })
+          const statusRow = page.locator('.conversation > :is(.phone-statusline, .web-statusline)')
+          // Every corner of each, not just its centre, reaches it rather than
+          // something drawn over it: the point nearest each corner that lies
+          // inside the rounded shape, since hit testing follows the radius.
+          const fully = (target: Locator) => target.evaluate((element) => {
+            const { left, right, top, bottom } = element.getBoundingClientRect()
+            const inset = parseFloat(getComputedStyle(element).borderTopLeftRadius) * (1 - Math.SQRT1_2) + 2
+            return [[left + inset, top + inset], [right - inset, top + inset], [left + inset, bottom - inset], [right - inset, bottom - inset]]
+              .every(([x, y]) => { const hit = document.elementFromPoint(x, y); return Boolean(hit && element.contains(hit)) })
+          })
+          const inReach = async (answers: readonly string[] = kind === 'answers' ? ['Send again', 'Skip it'] : []) => {
+            await afterPaint(page)
+            expect(await fully(line)).toBe(true)
+            for (const name of answers) {
+              const button = line.getByRole('button', { name, exact: true })
+              expect(await fully(button), name).toBe(true)
+              expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(40)
+            }
+            expect(await tappable(page.getByRole('button', { name: 'Send message', exact: true }).first())).toBe(true)
+            // The message box's bottom row, with the restored copy above it.
+            expect(await fully(page.getByLabel('Message', { exact: true }))).toBe(true)
+            // The quote wraps inside the line; it never widens it.
+            expect(await line.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+          }
+          try {
+            await page.setViewportSize({ width, height })
+            await page.goto(fixture.url)
+            await expect(line).toBeVisible()
+            if (kind === 'answers') {
+              // The restored copy is in the box, so the line points there and
+              // offers only Skip it; it says what the red warning would have.
+              const message = page.getByLabel('Message', { exact: true })
+              await expect(message).toHaveValue(content)
+              await expect(page.getByText(/may still be in the terminal/)).toHaveCount(0)
+              await expect(line).toContainText('2 messages are waiting behind the one in the message box, which may not have arrived. Sending it again may deliver it twice: send it from the message box, or skip it.')
+              await expect(line.locator('bdi')).toHaveCount(0)
+              await expect(line.getByRole('button')).toHaveText(['Skip it'])
+              await inReach(['Skip it'])
+              // Emptied, the box no longer holds it: the quote and both answers.
+              await message.fill('')
+              await expect(line.locator('bdi')).toHaveText('https://synthetic.example.inva…')
+            } else {
+              await expect(line).toHaveText('Copilot is holding the last message sent from the queue until its background commands end.')
+            }
+            await inReach()
+            // Only a line with answers takes the short v2 window's status row.
+            if (await statusRow.count()) {
+              if (ui === 'v2' && height <= 420 && kind === 'answers') await expect(statusRow).toBeHidden()
+              else await expect(statusRow).toBeVisible()
+            }
+            await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+            await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+            await page.getByRole('dialog', { name: 'Fork session', exact: true })
+              .getByRole('button', { name: 'Fork', exact: true }).click()
+            await expect(page.locator('.fork-status')).toContainText('busy with another checkout')
+            await inReach()
+          } finally { fixture.assertHealthy() }
+        })
+      }
+
+      // #1052: Skip it stays at the line's right edge when Send again goes,
+      // wrapped under the text on a phone or beside it on a desktop.
+      for (const [width, height] of [[320, 568], [1280, 800]] as const) {
+        test(`${ui}: at ${width}x${height} a held queue's Skip it keeps its place when Send again goes`, async ({ page, baseURL }) => {
+          test.skip(viewport.hasTouch !== (width === 320), 'One phone and one desktop width')
+          const state = createWorkspaceFixtureState()
+          if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+          const held = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+          const content = 'Synthetic held message'
+          Object.assign(held, {
+            status: 'idle',
+            activity: undefined,
+            failedPrompt: { content, failedAt: 'synthetic-hold', uncertain: true },
+            queuedPrompts: [{ id: 'synthetic-q1', content: 'Synthetic queued message one', createdAt: FIXTURE_NOW }],
+            queuedCount: 1,
+          })
+          const fixture = await setupWorkspaceFixture(page, {
+            baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true, skipFailedPrompt: true,
+          })
+          const line = page.getByRole('group', { name: 'Queue on hold' })
+          const skip = line.getByRole('button', { name: 'Skip it', exact: true })
+          const edges = async () => {
+            await afterPaint(page)
+            const [own, outer] = await Promise.all([skip.boundingBox(), line.boundingBox()])
+            return { skip: Math.round(own!.x + own!.width), line: Math.round(outer!.x + outer!.width) }
+          }
+          try {
+            await page.setViewportSize({ width, height })
+            await page.goto(fixture.url)
+            const message = page.getByLabel('Message', { exact: true })
+            // The box holds the copy: Skip it alone.
+            await expect(message).toHaveValue(content)
+            await expect(line.getByRole('button')).toHaveText(['Skip it'])
+            const alone = await edges()
+            // Emptied: Send again comes back beside it.
+            await message.fill('')
+            await expect(line.getByRole('button')).toHaveText(['Send again', 'Skip it'])
+            const both = await edges()
+            expect(Math.abs(both.skip - alone.skip)).toBeLessThanOrEqual(1)
+            expect(alone.line - alone.skip).toBeLessThan(24)
+          } finally { fixture.assertHealthy() }
+        })
+      }
+
+      // The open keyboard hides either line; what a held queue's line stood
+      // for, the box's note then says instead, and the page's red warning
+      // stays away; both go when it closes.
+      for (const kind of ['answers', 'wait'] as const) {
+        test(`${ui}: with the keyboard open the ${kind === 'answers' ? 'held queue' : 'background-command wait'} line waits, leaving its warning to the box's note`, async ({ page, baseURL }) => {
+          test.skip(!viewport.hasTouch, 'Phone sizes and an on-screen keyboard')
+          const state = createWorkspaceFixtureState()
+          if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+          const held = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+          const content = 'Ship the synthetic report'
+          Object.assign(held, kind === 'answers' ? {
+            status: 'idle',
+            activity: undefined,
+            failedPrompt: { content, failedAt: 'synthetic-hold', uncertain: true },
+            queuedPrompts: [
+              { id: 'synthetic-q1', content: 'Synthetic queued message one', createdAt: FIXTURE_NOW },
+            ],
+            queuedCount: 1,
+          } : {
+            status: 'idle',
+            activity: undefined,
+            deliveryHeldBy: 'background-commands',
+          })
+          // The app's keyboard focus gap expires by the clock, so the clock has to run.
+          const fixture = await setupWorkspaceFixture(page, {
+            baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true, skipFailedPrompt: true, realClock: true,
+          })
+          const shell = page.locator('.app-shell')
+          const message = page.getByRole('textbox', { name: 'Message', exact: true })
+          const lines = page.locator('.queue-hold')
+          const line = page.getByRole('group', { name: kind === 'answers' ? 'Queue on hold' : 'Message held' })
+          const warning = page.getByText(/may still be in the terminal/)
+          const note = page.getByText(/Delivery could not be confirmed/)
+          try {
+            await page.setViewportSize({ width: 390, height: 844 })
+            await page.goto(fixture.url)
+            await expect(line).toBeVisible()
+            if (kind === 'answers') await expect(message).toHaveValue(content)
+            await expect(warning).toHaveCount(0)
+            await expect(note).toHaveCount(0)
+            for (const [width, height] of [[390, 470], [320, 300]] as const) {
+              await message.blur()
+              await page.setViewportSize({ width, height: 844 })
+              await message.focus()
+              await page.setViewportSize({ width, height })
+              await expect(shell).toHaveClass(/app-shell--keyboard-open/)
+              await afterPaint(page)
+              for (const each of await lines.all()) await expect(each).toBeHidden()
+              await expect(warning).toHaveCount(0)
+              if (kind === 'answers') await expect(note).toBeVisible()
+              else await expect(note).toHaveCount(0)
+              // A red banner above the box pushes v2's Send below a 320x300
+              // keyboard window; main does the same without a hold, so only
+              // the line is held to it here.
+              if (!(ui === 'v2' && width === 320 && kind === 'answers')) {
+                await expect(page.getByRole('button', { name: 'Send message', exact: true }).first()).toBeInViewport()
+              }
+              await message.blur()
+              await page.setViewportSize({ width, height: 844 })
+              await expect(shell).not.toHaveClass(/app-shell--keyboard-open/)
+              await afterPaint(page)
+              await expect(line).toBeVisible()
+              await expect(warning).toHaveCount(0)
+              await expect(note).toHaveCount(0)
+            }
+          } finally { fixture.assertHealthy() }
+        })
+      }
+
       test(`${ui}: in a short window beside a docked panel, the strip fills the taller status row`, async ({ page, baseURL }) => {
         test.skip(ui !== 'v2' || viewport.hasTouch, 'The v2 desktop status row beside a docked panel')
         const state = createWorkspaceFixtureState()
@@ -643,6 +848,84 @@ for (const viewport of [
           await page.keyboard.press('Escape')
           await expect(dialog).toBeHidden()
           await expect(sessionActions).toBeFocused()
+        } finally { fixture.assertHealthy() }
+      })
+
+      test(`${ui}: a held queue's line that hides the status row moves focus off its Tasks button`, async ({ page, baseURL }) => {
+        test.skip(ui !== 'v2' || viewport.hasTouch, 'The v2 desktop status row and its Tasks button')
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true }
+        const session = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+        })
+        let revision = (session.revision ?? 1) + 100
+        const hold = (held: boolean) => fixture.emit({ type: 'session.upserted', session: {
+          ...structuredClone(session), status: 'idle', activity: undefined, revision: ++revision,
+          ...(held ? {
+            failedPrompt: { content: 'Synthetic held message', failedAt: `synthetic-hold-${revision}`, uncertain: true },
+            queuedPrompts: [{ id: 'synthetic-q1', content: 'Synthetic queued message', createdAt: FIXTURE_NOW }],
+            queuedCount: 1,
+          } : {}),
+        } })
+        const statusRow = page.locator('.conversation > .web-statusline')
+        const tasks = statusRow.locator('.web-statusline__tasks')
+        const line = page.getByRole('group', { name: 'Queue on hold' })
+        const sessionActions = page.getByRole('button', { name: 'Session actions', exact: true })
+        try {
+          // The line appears in a short window.
+          await page.setViewportSize({ width: 1200, height: 400 })
+          await page.goto(fixture.url)
+          await expect(statusRow).toBeVisible()
+          await tasks.focus()
+          await expect(tasks).toBeFocused()
+          hold(true)
+          await expect(line).toBeVisible()
+          await expect(statusRow).toBeHidden()
+          await expect(sessionActions).toBeFocused()
+
+          // The window becomes short while the line shows.
+          await page.setViewportSize({ width: 1200, height: 700 })
+          await expect(statusRow).toBeVisible()
+          await tasks.focus()
+          await expect(tasks).toBeFocused()
+          await page.setViewportSize({ width: 1200, height: 400 })
+          await expect(statusRow).toBeHidden()
+          await expect(sessionActions).toBeFocused()
+        } finally { fixture.assertHealthy() }
+      })
+
+      test(`${ui}: Copilot's own wait leaves the status row and its Tasks button's focus alone`, async ({ page, baseURL }) => {
+        test.skip(ui !== 'v2' || viewport.hasTouch, 'The v2 desktop status row and its Tasks button')
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true }
+        const session = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+        })
+        let revision = (session.revision ?? 1) + 100
+        const wait = (held: boolean) => fixture.emit({ type: 'session.upserted', session: {
+          ...structuredClone(session), status: 'idle', activity: undefined, revision: ++revision,
+          ...(held ? { deliveryHeldBy: 'background-commands' } : {}),
+        } })
+        const statusRow = page.locator('.conversation > .web-statusline')
+        const tasks = statusRow.locator('.web-statusline__tasks')
+        const line = page.getByRole('group', { name: 'Message held' })
+        try {
+          await page.setViewportSize({ width: 1200, height: 400 })
+          await page.goto(fixture.url)
+          await expect(statusRow).toBeVisible()
+          await tasks.focus()
+          wait(true)
+          await expect(line).toBeVisible()
+          await expect(statusRow).toBeVisible()
+          await expect(tasks).toBeFocused()
+          await page.setViewportSize({ width: 1200, height: 700 })
+          await page.setViewportSize({ width: 1200, height: 400 })
+          await expect(tasks).toBeFocused()
+          wait(false)
+          await expect(line).toBeHidden()
+          await expect(tasks).toBeFocused()
         } finally { fixture.assertHealthy() }
       })
 

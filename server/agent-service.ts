@@ -2301,6 +2301,11 @@ function backgroundShellsEvidence(
   }
 }
 
+/** The log's work a Ctrl+Q delivery waits for. Copilot waits for an attached shell, never for a detached one. */
+function attachedWork(projection: SessionEventProjection): BackgroundShellsEvidence {
+  return backgroundShellsEvidence(projection.tasks(Infinity).filter((task) => task.attachmentMode !== 'detached'), 'idle')
+}
+
 function recordValue(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object'
     ? (value as Record<string, unknown>)
@@ -3119,8 +3124,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private readonly terminalDropsSeen = new Map<string, { key: string; at: number }>()
   // By session: since when, in monotonic time, nothing was seen holding its
   // handoff, and whether the last pass saw the log, or the last look the
-  // pane, hold it. In memory only: a restart starts the start timeout again.
-  private readonly terminalHandoffQuiet = new Map<string, { id: string; since: number; held: boolean; paneHeld: boolean }>()
+  // pane, hold it, and whether the log showed Copilot holding a Ctrl+Q one not
+  // yet started only for its background shells (#1127). In memory only: a
+  // restart starts the start timeout again.
+  private readonly terminalHandoffQuiet = new Map<string, {
+    id: string; since: number; held: boolean; paneHeld: boolean; shells?: boolean
+  }>()
   private externalSessionIds = new Set<string>()
   private readonly launchingTerminalSessionIds = new Set<string>()
   private readonly movingSdkToTerminal = new Set<string>()
@@ -3205,6 +3214,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         supportsSessionRetention: true,
         supportsRecoverableClose: true,
         supportsSideQuestions: true,
+        supportsSkipFailedPrompt: true,
         supportsSessionFork: true,
         supportsForkContextTier: true,
         supportsActivityDetails: true,
@@ -6074,12 +6084,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         { sessionId, failedAt: stored.failedAt, accepted: false },
       )
     }
-    if (acknowledged !== undefined && stored?.failedAt !== acknowledged) {
+    // A name this message had before a resend renamed it: the same message,
+    // sent again meanwhile, answered with its current name and never sent.
+    const renamed = acknowledged !== undefined && stored?.failedAt !== acknowledged &&
+      stored?.replaces?.includes(acknowledged) === true
+    if (acknowledged !== undefined && stored?.failedAt !== acknowledged && !renamed) {
       throw Object.assign(
         new Error(
           'That recovery decision has already been used. Review the current recovered prompt before sending it again.',
         ),
-        { statusCode: 409 },
+        // Refused before anything was handed over: a definite no.
+        { statusCode: 409, uncertainDelivery: false },
+      )
+    }
+    if (renamed) {
+      // Nothing is written for an old name: the current one decides, as any
+      // Send that carries it.
+      throw new SubmissionError(
+        "This message was sent again meanwhile. Nothing was sent now: check the conversation, then send it again only if it's needed.",
+        409, { sessionId, failedAt: stored.failedAt, accepted: false }, { uncertainDelivery: true },
       )
     }
     if (!stored) {
@@ -6128,6 +6151,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.claimedFailures.delete(key)
       this.claimedFailures.delete(replacementKey)
       this.recoveryClaims.delete(failedAt)
+      // Hidden while it was out; a refused resend has to show again.
+      const current = this.store.get(this.recoverySessionId(sessionId))
+      if (current) {
+        try {
+          this.publish(current)
+        } catch {
+          // The caller's own error says what happened to the resend.
+        }
+      }
     }
     const claim: RecoveryResendClaim = { failedAt, accepted: false, release }
     let claimed: SessionDetail
@@ -6172,11 +6204,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): void {
     const attempt = this.store.recoveryResend(sessionId)
     if (!attempt || attempt.accepted || acknowledged !== undefined) return
+    // Checked before anything of this message is claimed or written: a
+    // definite no. Its receipt names the open attempt, which the browser
+    // binds the words to unless a queue waits behind that failure.
     throw new SubmissionError(
       'A recovery attempt is still awaiting a durable delivery receipt. Resolve it before sending other work.',
       409,
       { sessionId, failedAt: attempt.failedAt, accepted: false },
-      { uncertainDelivery: true },
+      { uncertainDelivery: false },
     )
   }
 
@@ -7998,6 +8033,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
     }
     return cleared
+  }
+
+  /**
+   * Skip it on a held queue (#1052): drops the failure `failedAt` names and
+   * lets the queue behind it go on. Refused while that failure is being sent
+   * again, from here or another window.
+   */
+  async skipFailedPrompt(sessionId: string, failedAt: string): Promise<SessionDetail> {
+    if (this.recoveryClaims.has(failedAt)) {
+      throw Object.assign(new Error('That message is being sent again. Wait for the answer.'), { statusCode: 409 })
+    }
+    const terminal = this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal'
+    const skipped = await this.store.skipFailedPrompt(sessionId, failedAt, !terminal && this.activePrompts.has(sessionId))
+    this.publish(skipped)
+    if (skipped.queuedPrompts?.length) {
+      if (terminal) this.wakeTerminalQueue(sessionId)
+      else this.wakeSdkQueue(sessionId)
+    }
+    return this.publicSession(skipped)
   }
 
   async executeCommand(
@@ -11618,22 +11672,33 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   /**
-   * Whether the log shows Copilot holding a queue delivery: behind a root
-   * turn that is open or waits on a card, or for a Ctrl+Q one behind live
-   * background agents and attached shells too. Never by the aggregate status,
-   * which reads running for an agent idled without completing.
+   * What the log shows Copilot holding a queue delivery for: a root turn that
+   * is open or waits on a card, or, for a Ctrl+Q one, live background agents,
+   * or, with its turn over, only attached shells (#1127). Never the aggregate
+   * status, which reads running for an agent idled without completing.
    */
-  private terminalHandoffHeld(
+  private terminalHandoffHeldBy(
     handoff: TerminalHandoff,
     projection: SessionEventProjection,
     events: readonly SessionEvent[],
-  ): boolean {
-    if (handoff.submitKey === undefined) return false
-    if (projection.status() === 'waiting' || foregroundTurnOpen(events, projection.metadataStart)) return true
-    if (handoff.submitKey !== 'queue') return false
-    // Copilot waits for an attached shell, never for a detached one.
-    const work = backgroundShellsEvidence(projection.tasks(Infinity).filter((task) => task.attachmentMode !== 'detached'), 'idle')
-    return !work.turnOver || work.shellsRunning
+  ): 'turn' | 'agents' | 'shells' | undefined {
+    if (handoff.submitKey === undefined) return undefined
+    if (projection.status() === 'waiting' || foregroundTurnOpen(events, projection.metadataStart)) return 'turn'
+    if (handoff.submitKey !== 'queue') return undefined
+    const work = attachedWork(projection)
+    return !work.turnOver ? 'agents' : work.shellsRunning ? 'shells' : undefined
+  }
+
+  /** Records whether Copilot holds this handoff for its shells alone, and publishes a change. */
+  private showTerminalHandoffShellHold(sessionId: string, handoffId: string, shells: boolean): void {
+    const quiet = this.terminalHandoffQuiet.get(sessionId)
+    const current = quiet?.id === handoffId ? quiet : undefined
+    if ((current?.shells === true) === shells) return
+    this.terminalHandoffQuiet.set(sessionId, current
+      ? { ...current, shells }
+      : { id: handoffId, since: performance.now(), held: true, paneHeld: false, shells })
+    const session = this.store.get(sessionId)
+    if (session) this.publish(session)
   }
 
   /**
@@ -11684,6 +11749,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return detail
     }
     if (handoffStarted(projection, handoff, events)) {
+      this.showTerminalHandoffShellHold(sessionId, handoff.id, false)
       if (handoff.submitKey === undefined) {
         await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed)
         return settled()
@@ -11713,6 +11779,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return finished
     }
     const outcome = deliveryOutcome(projection, handoff, events)
+    const heldBy = this.terminalHandoffHeldBy(handoff, projection, events)
+    // A question or permission open in the log holds it, not the shells; this
+    // publish can run before the sync has stored that input on the session.
+    this.showTerminalHandoffShellHold(sessionId, handoff.id, !ownerGone && outcome?.kind !== 'dropped' &&
+      handoff.startedEventId === undefined && heldBy === 'shells' &&
+      projection.pendingUserInput() === undefined && projection.terminalPermissionRequestIds().length === 0)
     if (ownerGone) {
       // Its process and queue went with the terminal: nothing can start it
       // now. Not sent only if the log shows a stop or the process ending after
@@ -11748,9 +11820,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const now = performance.now()
       const same = this.terminalHandoffQuiet.get(sessionId)
       const quiet = same?.id === handoff.id ? same : undefined
-      const held = this.terminalHandoffHeld(handoff, projection, events)
+      const held = heldBy !== undefined
       const since = !quiet || held || quiet.held ? now : quiet.since
-      this.terminalHandoffQuiet.set(sessionId, { id: handoff.id, since, held, paneHeld: !held && quiet?.paneHeld === true })
+      this.terminalHandoffQuiet.set(sessionId, {
+        id: handoff.id, since, held, paneHeld: !held && quiet?.paneHeld === true, shells: quiet?.shells,
+      })
       if (now < since + TERMINAL_HANDOFF_START_TIMEOUT_MS) {
         this.terminalHandoffRechecks.set(sessionId, since + TERMINAL_HANDOFF_START_TIMEOUT_MS)
         return
@@ -11769,7 +11843,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // look after one that saw work held only starts the timeout again.
       const restarted = this.terminalHandoffQuiet.get(sessionId)?.paneHeld === true
       if (paneHeld || (pane !== undefined && restarted && terminalInputReady(pane, true))) {
-        this.terminalHandoffQuiet.set(sessionId, { id: handoff.id, since: performance.now(), held: false, paneHeld })
+        this.terminalHandoffQuiet.set(sessionId, { id: handoff.id, since: performance.now(), held: false, paneHeld, shells: false })
       }
       if (pane === undefined || paneHeld || restarted || !terminalInputReady(pane, true)) {
         this.terminalHandoffRechecks.set(sessionId, performance.now() + TERMINAL_HANDOFF_START_TIMEOUT_MS)
@@ -14795,12 +14869,24 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       : session.queueState
         ? { ...session, queueState: undefined }
         : session
+    const quiet = this.terminalHandoffQuiet.get(session.id)
+    const handoff = quiet?.shells ? this.store.terminalHandoff(session.id) : undefined
+    // A question or permission still open is what the session waits on,
+    // whatever the log's status says once the turn is over.
+    if (
+      handoff !== undefined && handoff.id === quiet?.id && handoff.startedEventId === undefined &&
+      !session.pendingUserInput && !session.pendingPermission
+    ) {
+      session = { ...session, deliveryHeldBy: 'background-commands' }
+    }
     const failed = session.failedPrompt
     if (!failed) return session
     const current = this.store.failedPrompt(session.id)
     const receipt = this.store.recoveryResend(session.id)
     const obsolete = !current || current.failedAt !== failed.failedAt || current.content !== failed.content
-    const accepted = this.recoveryClaims.get(failed.failedAt)?.accepted ||
+    // A resend still out is hidden too: shown under its new token, the line
+    // would flip to a different failure mid-send and lose its button.
+    const accepted = this.recoveryClaims.has(failed.failedAt) ||
       (receipt && receipt.failedAt === failed.failedAt && receipt.accepted)
     return obsolete
       ? { ...session, failedPrompt: undefined }

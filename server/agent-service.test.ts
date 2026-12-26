@@ -11990,7 +11990,50 @@ describe('AgentService deletion', () => {
     // the prompt a second time.
     await expect(
       service.sendMessage(created.id, 'the one that failed', true, failedAt),
-    ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('already been used') })
+    ).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false, message: expect.stringContaining('already been used') })
+  })
+
+  describe('Skip it on a held queue (#1052)', () => {
+    async function heldQueue() {
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-skip-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      const service = new AgentService(
+        new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+      )
+      await service.start()
+      const created = await service.createSession(directory, false)
+      const failedAt = new Date().toISOString()
+      await service.store.update(created.id, (stored) => {
+        stored.failedPrompt = { content: 'synthetic failed', failedAt }
+        stored.queuedPrompts = [{ id: 'behind', content: 'synthetic behind', createdAt: failedAt }]
+        stored.queuedCount = 1
+      })
+      return { client, service, id: created.id, failedAt }
+    }
+
+    it('lets the queue behind the skipped message go on', async () => {
+      const { client, service, id, failedAt } = await heldQueue()
+      const skipped = await service.skipFailedPrompt(id, failedAt)
+      expect(skipped.failedPrompt).toBeUndefined()
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['synthetic behind']))
+      expect(client.session.sentPrompts).not.toContain('synthetic failed')
+      await service.stop()
+    })
+
+    it('takes only one answer when Send again and Skip it race from two windows', async () => {
+      const { client, service, id, failedAt } = await heldQueue()
+      const results = await Promise.allSettled([
+        service.sendMessage(id, 'synthetic failed', true, failedAt),
+        service.skipFailedPrompt(id, failedAt),
+      ])
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+      expect(results.find((result) => result.status === 'rejected')).toMatchObject({ reason: { statusCode: 409 } })
+      const resent = results[0].status === 'fulfilled'
+      await vi.waitFor(() => expect(client.session.sentPrompts[0]).toBe(resent ? 'synthetic failed' : 'synthetic behind'))
+      expect(service.store.get(id)?.messages.some((message) => message.id.startsWith('skipped-message:'))).toBe(!resent)
+      await service.stop()
+    })
   })
 
   it.each([
@@ -12033,8 +12076,12 @@ describe('AgentService deletion', () => {
       const recovery = service.store.get(client.session.sessionId)!.failedPrompt!
       expect(recovery).toMatchObject({ content: 'Recovered prompt', uncertain: true })
       expect(recovery.failedAt).not.toBe(failedAt)
+      // The name it had before is this message, refused with its current name.
       await expect(service.sendMessage(client.session.sessionId, 'Recovered prompt', false, failedAt))
-        .rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('already been used') })
+        .rejects.toMatchObject({
+          statusCode: 409, uncertainDelivery: true, message: expect.stringContaining('sent again meanwhile'),
+          submission: { failedAt: recovery.failedAt, accepted: false },
+        })
       expect(terminal.send).toHaveBeenCalledOnce()
       if (acknowledgement) expect(acknowledgement).not.toHaveBeenCalled()
       acknowledgement?.mockRestore()
@@ -15176,6 +15223,66 @@ describe('AgentService deletion', () => {
         ])
       })
 
+      it('says Copilot holds it for background commands only while the turn is over and they run', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        const held: Array<SessionDetail['deliveryHeldBy']> = []
+        service.on('event', (event: ServerEvent) => {
+          if (event.type === 'session.upserted' && event.session.id === sessionId) held.push(event.session.deliveryHeldBy)
+        })
+        log('system.notification', { kind: { type: 'shell_started', shellId: '7' } }, keyAt + 100)
+        await service.refreshTranscripts()
+        // The turn ahead of it is open: that, not the shell, holds it.
+        expect(service.getSession(sessionId)?.deliveryHeldBy).toBeUndefined()
+
+        log('assistant.turn_end', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.getSession(sessionId)?.deliveryHeldBy).toBe('background-commands')
+        expect(held.at(-1)).toBe('background-commands')
+
+        log('system.notification', { kind: { type: 'shell_completed', shellId: '7', exitCode: 0 } }, keyAt + 80_000)
+        await service.refreshTranscripts()
+        expect(service.getSession(sessionId)?.deliveryHeldBy).toBeUndefined()
+        expect(held.at(-1)).toBeUndefined()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+      })
+
+      it('does not say background commands hold it while a question still waits on the person', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        // Every one published, including any before the sync stores the question.
+        const held: Array<SessionDetail['deliveryHeldBy']> = []
+        service.on('event', (event: ServerEvent) => {
+          if (event.type === 'session.upserted' && event.session.id === sessionId) held.push(event.session.deliveryHeldBy)
+        })
+        log('system.notification', { kind: { type: 'shell_started', shellId: '7' } }, keyAt + 100)
+        log('tool.execution_start', {
+          toolCallId: 'synthetic-ask', toolName: 'ask_user', arguments: { question: 'Synthetic question?', choices: ['Yes'] },
+        }, keyAt + 500)
+        log('assistant.turn_end', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.getSession(sessionId)?.pendingUserInput).toBeDefined()
+        expect(service.getSession(sessionId)?.deliveryHeldBy).toBeUndefined()
+        expect(held.length).toBeGreaterThan(0)
+        expect(held.filter(Boolean)).toEqual([])
+      })
+
+      it('stops saying Copilot holds it once its message starts a turn', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        log('system.notification', { kind: { type: 'shell_started', shellId: '7' } }, keyAt + 100)
+        log('assistant.turn_end', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.getSession(sessionId)?.deliveryHeldBy).toBe('background-commands')
+
+        log('user.message', { content: prompt }, keyAt + 2_000)
+        log('assistant.turn_start', {}, keyAt + 2_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)?.startedEventId).toEqual(expect.any(String))
+        expect(service.getSession(sessionId)?.deliveryHeldBy).toBeUndefined()
+      })
+
       it('is not held by a detached shell, as Copilot does not wait for one', async () => {
         const { service, sessionId, current, log, endTurn, wait } = await queuedForPrompt(ready)
         current.keyAt = Date.now() - 5_000
@@ -15708,6 +15815,8 @@ describe('AgentService deletion', () => {
         log('system.notification', { kind: { type: 'shell_started', shellId: '7' } }, Date.now() - 30_000)
         await endTurn()
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt, submitKey: 'Enter' })
+        // Copilot holds only a Ctrl+Q message for its shells.
+        expect(service.getSession(sessionId)?.deliveryHeldBy).toBeUndefined()
         current.pane = `${composer}\n ● Waiting for background shells ctrl+c interrupt`
 
         await wait(55_000)

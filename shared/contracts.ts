@@ -28,6 +28,8 @@ export interface AgentProviderCapability {
   supportsRecoverableClose?: boolean
   /** Answers side questions about a session without prompting it. */
   supportsSideQuestions?: boolean
+  /** Skips the failed message a queue waits behind (#1052). */
+  supportsSkipFailedPrompt?: boolean
   supportsSessionFork?: boolean
   /** A fork can be given its own context size (`contextTier`). */
   supportsForkContextTier?: boolean
@@ -509,6 +511,13 @@ export interface SessionSummary {
   queuedPrompts?: QueuedPrompt[]
   /** A claimed terminal queue head is still awaiting a safe delivery outcome. */
   terminalQueueDispatchPending?: boolean
+  /** A queued message is being admitted to the SDK session. */
+  sdkQueueAdmissionPending?: boolean
+  /**
+   * Derived, never stored: Copilot holds the hub's Ctrl+Q delivery, not yet
+   * started, until the background commands its finished turn left end (#1127).
+   */
+  deliveryHeldBy?: 'background-commands'
   /**
    * An accepted recovery resend is still clearing its marker. The marker stays
    * hidden so it cannot be sent twice, but queued work waits until it clears.
@@ -539,6 +548,11 @@ export interface SessionSummary {
      * where a bare draft looks like anything else waiting to be sent.
      */
     uncertain?: boolean
+    /**
+     * The tokens this same message had before, oldest first: a resend renames
+     * its failure, and a copy in a message box follows the new name.
+     */
+    replaces?: string[]
   }
   activity?: string
   runtime?: SessionRuntimeInfo

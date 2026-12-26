@@ -2264,6 +2264,13 @@ Questions and permissions are the highest-priority UI state.
   replacement. A confirmed accepted submission MUST NOT be restored as an unsent
   draft. Missing error metadata MUST retain the original binding rather than
   silently turning a retry into an independent message.
+- A failed message the hub reports MUST NOT be restored into, or cleared from,
+  a message box while a queued message is being rewritten in it or dictation
+  into it is listening or finishing; dictation that is still connecting does
+  not count. A restore waits until that is over. When
+  the failure goes away meanwhile, the box keeps its text and only loses the
+  failure's token, as an edited copy does. The person's own send that the
+  computer refuses still comes back into the box at once.
 - HTTP session results serialized before an observed recovery event MUST NOT
   overwrite that event's recovery marker or pending acknowledgement at an equal
   or older durable revision.
@@ -2407,6 +2414,112 @@ and consume that recovery, including retries requested while idle. Replayed or s
 MUST NOT dispatch or enqueue another copy, or clear a newer recovery. Unrelated
 ordinary sends MUST NOT consume recovery. A new uncertain provider-start outcome
 MUST remain explicitly uncertain; the supplied token is not proof of delivery.
+
+A failed prompt with messages queued behind it, and no delivery or recovery in
+progress, MUST show as a held queue: a line above the message box quoting the
+failed message's first 30 graphemes (cut at a space among the last 10 when
+there is one) and how many messages wait, with Send again and Skip it. The
+session row's status MUST be "Queue held", or Working while a turn runs. While
+the hold exists, the red "may still be in the terminal" warning for the same
+failure MUST NOT show. While the line is on screen, neither does the "Delivery
+could not be confirmed" note for a copy of that failure in the box. The open
+on-screen keyboard hides the line (and the #1127 line), and the note MUST then
+show for a copy of an uncertain failure. The line MUST NOT write the message
+box and reads one thing from it: whether the box holds this failure's copy,
+that is, whether the session's draft (the parked one behind a history preview)
+is not empty, is not a queued edit, and carries this failure's token. While it
+does, the line MUST NOT quote the message or offer Send again, since the box's
+own Send is that answer; it says "2 messages are waiting behind the one in the
+message box, which may not have arrived. Sending it again may deliver it
+twice: send it from the message box, or skip it." (or "which wasn't sent. Send
+it from the message box, or skip it.") and offers Skip it only. During a
+hold, a session's draft (the parked one behind an open history preview) that
+is empty, with no queued edit open and no dictation listening or finishing
+into it, MUST carry no failure token, however it was emptied (typing, a
+dictation that leaves nothing, a deleted history preview), and the copy of
+the failure the token answers (by its current or an earlier name) MUST NOT be
+put back, not even after a later Send while the failure still holds, nor after
+a reload (a renamed failure may be offered again), so words typed after it are
+a new message. A different failure that arrived meanwhile is not declined, and
+its copy is offered. Selecting the copy and
+typing over it never empties the box, so that stays an edited copy. A box
+emptied by its own Send on its way is not empty here, since that Send's answer
+decides about the token. After a reload, the unconfirmed Send's text comes
+back with the token of the failure still shown; once no failure is shown, it
+comes back with its "Delivery could not be confirmed" warning and no token. A
+copy in the box keeps the token it was handed: a failure renamed by a resend
+(its claim or a prepared decision) MUST list the tokens it had before
+(`replaces`, the last eight), and a new failure lists none. The line and the
+box treat a copy whose token is among them as this failure's copy while the
+box has text, and nothing in the browser is re-stamped. The hub MUST answer a
+Send carrying one of those earlier tokens without sending or writing anything:
+a 409 that may not have been delivered (`uncertainDelivery: true`) with a
+receipt naming the current token, so the box's next Send answers the current
+name. An older computer that renames without `replaces` behaves as before:
+the copy is treated as another failure's. The hub's refusal of other work
+while a recovery's resend awaits its receipt is decided before anything of
+this message is claimed or written: it MUST be a definite 409
+(`uncertainDelivery: false`) whose receipt names that recovery's failure. A
+refusal of a Send that carried no token (a history preview's Send carries
+none, and the copy parked behind it keeps its own binding, also when that Send
+is accepted; a refused one returns its text to the draft parked behind it, as
+before, so both are in the box before the next Send, which answers the failure
+with what the box then shows), while messages still wait behind the
+session's failure, binds nothing, since the line answers that failure: the
+words come back as the person's own, without a token or a warning. With
+nothing waiting there is no line, and the words take the receipt's token, so
+the next Send answers that failure. A declined copy belongs to its session's
+line: when /clear replaces the session the decline is dropped, and the new
+session offers the copy again; a deleted session's decline is forgotten. This does not promise anything more for older
+paired computers: one that renames without `replaces`, or that names an open
+resend while nothing waits, behaves as before this change; with messages
+waiting, own words stay unbound with them too. Otherwise Send
+again MUST send
+the original with the failure's token, classified as the box classifies it,
+refuse one this app would answer itself, and leave the box, and any dictation
+or recording into it, as it is. Both answers MUST be disabled only while a
+send from the box or this window's dispatch of a queued item is on its way;
+saving, removing or reordering a queued item, an upload or a transcript into
+the box does not affect them. Skip it
+MUST be refused with 409
+unless the token still matches, while the session is retained, and while a
+delivery or recovery is pending; otherwise it clears the failure, settles an
+error status, leaves a notice quoting its text, and wakes the queue. Skip is a
+hub call only: the box's copy goes, or loses its token, by the rule for a
+failure that goes away. A copy this window's own refused Send bound to the
+failure therefore keeps its text, warning and token after Skip until the next
+Send is refused once. A box Send carrying the
+token of the failure its copy answers that is refused with 409, no receipt and
+a whole body confirming nothing was handed over, while no recovery claim is
+live and the session's failure no longer answers to that token, MUST let go of
+the token, keep the text and the "Delivery could not be confirmed" warning, so
+the next Send is a new message (a token among the current failure's earlier
+names still answers it, and is kept); a lost answer, or a 409 whose body is
+missing, cut or unreadable, keeps the token. The hub's refusal of a recovery
+token that has already been used (and, for Claude, of a recovery the session
+changed before admitting) is decided before anything is handed over or stored,
+so it MUST say so (`uncertainDelivery: false`); an older computer that omits
+it keeps the token, as before.
+While an answer from the line is out, neither the line nor the box MUST send
+again, and the hub MUST NOT show the failure while a recovery claim on it is
+live; while it is hidden so, no window restores, clears or unbinds a copy of
+it, even into a box cleared meanwhile, and a refused Send again shows it
+again. A computer
+that does not advertise Skip it MUST NOT show it, and the line then MUST NOT
+mention skipping. Skip it MUST stay at the line's right edge whether or not
+Send again is beside it, and Send again leaving while it has focus (the box
+takes the copy) MUST hand focus to Skip it.
+
+While the hub's own Ctrl+Q delivery has not started, and the event log shows
+the turn over, no card waiting, no question or permission pending in the log
+or on the session, no background agent and an attached
+background shell running, the same place MUST say "Copilot is holding the last
+message sent from the queue until its background commands end.", with nothing
+to answer, until the message starts or those shells end. It is derived on each
+read of the log and never stored; a held queue shows instead when both apply
+(#1127). In a short UI v2 window the held queue's line takes the status row's
+place and Session actions MUST then list Background tasks; this line leaves
+the row in place, since its task count leads to those commands.
 
 If provider lookup fails before a query is registered, its unstarted queued
 admission MUST be restored before completion cleanup can erase it. Refused
@@ -2659,6 +2772,10 @@ This does not change the app's upload limits on other access paths.
   browser's saved drafts before dictation ends; logs MAY carry stream IDs,
   counters, durations, and outcomes. Live dictation MUST NOT submit anything
   to Oracle on its own or synthesize speech.
+- A Send or Enter pressed during dictation sends once its final words are in.
+  If another message from that box is still being sent by then, it MUST NOT
+  be deferred or dropped silently: it is announced as "Not sent: another
+  message is still being sent. Your words are in the message box."
 - Live dictation MUST decode with the transcription computer's Parakeet worker,
   and a live pass MUST run only while that worker is idle, so recordings never
   wait behind it. A worker that has not started, or has stopped and can start
@@ -2685,8 +2802,9 @@ This does not change the app's upload limits on other access paths.
 - Opening another session MUST stop dictation and put its final text in the
   draft of the session it started in.
 - Ending dictation MUST keep changes the saved draft received meanwhile, such
-  as a failed send's restored words, adding the dictated text instead of
-  replacing them. Side questions and queued-message editing MUST wait until
+  as the person's own refused send coming back, adding the dictated text
+  instead of replacing them. A failed message the hub reports waits until
+  dictation in that box has ended. Side questions and queued-message editing MUST wait until
   dictation ends.
 - Losing the microphone, backgrounding or locking the page, or an audio
   interruption MUST end dictation visibly and keep the confirmed words. A

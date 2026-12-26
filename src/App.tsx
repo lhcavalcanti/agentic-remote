@@ -16,6 +16,8 @@ import { SessionStatusline } from './composer/SessionStatusline'
 import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
+import type { QueueHoldAction } from './composer/QueueHoldLine'
+import { queueHold } from './queue-hold'
 import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
 import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import {
@@ -378,6 +380,7 @@ import {
   transcribeAudio,
   getTranscriptionOwner,
   uploadSessionFile,
+  skipFailedPrompt,
 } from './api'
 import {
   HUB_SIGN_IN_EXPIRED_MESSAGE,
@@ -476,7 +479,7 @@ import { prefetchCandidates } from './session-prefetch'
 import { useSessionPrefetch } from './use-session-prefetch'
 import { TRANSCRIPT_WINDOW } from '../shared/transcript-window'
 import { BackgroundTasksDialog } from './features/background-tasks/BackgroundTasksDialog'
-import { focusSessionActions } from './session-actions-focus'
+import { focusSessionActions, keepStatusRowFocus } from './session-actions-focus'
 import { backgroundTaskStopRequest } from './features/background-tasks/task-summary'
 import {
   PermissionCard,
@@ -567,15 +570,6 @@ function fillStatusRow(strip: HTMLDivElement | null) {
   if (!strip || !conversation || typeof ResizeObserver !== 'function'
     || typeof MutationObserver !== 'function') return
   let row: Element | null = null
-  // That swap hides the row, so focus in it (its Tasks button) moves to Session
-  // actions first: as the window becomes short, whose change event comes before
-  // the new styles apply, and as the strip appears in a short window.
-  const short = typeof window.matchMedia === 'function' ? window.matchMedia('(max-height: 420px)') : undefined
-  const keepFocusVisible = () => {
-    const active = document.activeElement
-    if (short?.matches && document.documentElement.dataset.ui === 'v2' &&
-      !strip.closest('.app-shell--keyboard-open') && active && row?.contains(active)) focusSessionActions()
-  }
   const sizes = new ResizeObserver(() => {
     if (row) strip.style.setProperty('--fork-status-row-size', `${row.getBoundingClientRect().height}px`)
   })
@@ -590,12 +584,11 @@ function fillStatusRow(strip: HTMLDivElement | null) {
   const rows = new MutationObserver(followRow)
   rows.observe(conversation, { childList: true })
   followRow()
-  keepFocusVisible()
-  short?.addEventListener('change', keepFocusVisible)
+  const stopKeepingFocus = keepStatusRowFocus(strip)
   return () => {
     sizes.disconnect()
     rows.disconnect()
-    short?.removeEventListener('change', keepFocusVisible)
+    stopKeepingFocus?.()
   }
 }
 
@@ -691,6 +684,8 @@ function recordingDuration(seconds: number): string {
   const minutes = Math.floor(seconds / 60)
   return `${minutes}:${String(seconds % 60).padStart(2, '0')}`
 }
+
+const uncertainDeliveryWarning = 'This message may still be in the terminal. Check there before sending it again.'
 
 const pendingSessionPrefix = 'pending-session-'
 // Unique to this page, so nothing a previous page kept under a starting
@@ -816,6 +811,32 @@ function clearStored(key: string): void {
   } catch {
     // As above.
   }
+}
+
+const declinedFailurePrefix = 'agentic-remote:composer-declined:'
+
+function readDeclinedFailures(): Map<string, string> {
+  const declined = new Map<string, string>()
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const name = localStorage.key(index)
+      const stamp = name?.startsWith(declinedFailurePrefix) ? localStorage.getItem(name) : null
+      if (name && stamp) declined.set(name.slice(declinedFailurePrefix.length), stamp)
+    }
+  } catch {
+    // Unreadable storage remembers nothing, as with the other records.
+  }
+  return declined
+}
+
+// #1052: a token answers a failure under its current name or under one the
+// hub says it had before a resend renamed it.
+function answersFailure(
+  token: string | undefined,
+  failed: { content: string, failedAt?: string, replaces?: string[] } | undefined,
+): boolean {
+  if (token === undefined || !failed) return false
+  return token === (failed.failedAt || failed.content) || failed.replaces?.includes(token) === true
 }
 
 type CapturedTranscriptionOwner = { owner: AudioOwnerPin | undefined } | { error: unknown }
@@ -4537,6 +4558,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     new Map<string, { content: string; stamp: string }>(),
   )
   const restoredFailures = useRef(new Map<string, string>())
+  // #1052: the failure whose copy the person emptied out of the box during a
+  // hold. It is not put back for that failure; stamps are unique, so a renamed
+  // one may be offered again.
+  // Kept across a reload beside the other recovery records, one item per
+  // session, so windows never write each other's.
+  const [declinedAtLoad] = useState(readDeclinedFailures)
+  const declinedFailures = useRef(declinedAtLoad)
+  function storeDeclinedFailure(key: string, stamp?: string) {
+    if (stamp === undefined) clearStored(declinedFailurePrefix + key)
+    else writeStored(declinedFailurePrefix + key, stamp)
+  }
   // Which draft was put in the composer by a recovery, and for which failure.
   // Survives a reload beside the draft itself, because after one the text is
   // all that is left and identical text is not proof of where it came from.
@@ -5412,6 +5444,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // the reader is when its final text arrives.
   const [dictationTarget, setDictationTarget] = useState<string>()
   const dictationTargetRef = useRef<string | undefined>(undefined)
+  const dictationStatusRef = useRef<string>('idle')
   // Enter, Send or Queue while listening stops dictation; its final words are
   // then sent, queued, or saved back into the queued message being rewritten,
   // from the session they were dictated into.
@@ -6580,6 +6613,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     selectedKey === dictationTarget
   // What the text box shows: while dictating here, the draft with the words in it.
   const composerShown = dictationHere && liveDictation.draft !== undefined ? liveDictation.draft : composer
+  // The one thing that hides a held queue's line (#1052) or #1127's while it
+  // is there: the open on-screen keyboard. Whatever leaves its saying to the
+  // line reads this too.
+  const holdLineHidden = keyboardOpen
 
   // Opening another session finishes dictation into the one it started in, and
   // drops a send waiting on its words, even if the reader comes back before
@@ -6603,9 +6640,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       announceCategory('Not sent: another session is open')
       return
     }
+    // Not deferred: Send would refuse it silently while another one is out.
+    if (sending && dictationSend.action !== 'save-edit') {
+      announceCategory('Not sent: another message is still being sent. Your words are in the message box.')
+      return
+    }
     if (dictationSend.action === 'save-edit') void saveQueuedPromptEdit()
     else void submitMessage(dictationSend.action === 'queue')
-  }, [dictationSend, dictationHere, selectedKey, submitMessage, saveQueuedPromptEdit])
+  }, [dictationSend, dictationHere, selectedKey, sending, submitMessage, saveQueuedPromptEdit])
 
   const selectedAttachments = selectedKey
     ? composerAttachments[selectedKey] || []
@@ -7533,6 +7575,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // reader position and loaders without re-running on each of them.
   useEffect(() => {
     knowledgePositionsRef.current = knowledgePositions
+    dictationStatusRef.current = liveDictation.status
     // The offset is applied when the restore that asked for it finishes, so it
     // lands on the branch it belongs to rather than on a loading placeholder.
     applyKnowledgeScrollRef.current = (key: string) => {
@@ -9353,6 +9396,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           // it again. Left behind, the text of a prompt that failed stayed in
           // this browser's storage for good.
           forgetRestoredDraft(removedKey)
+          // Another window may have stored it after this one loaded.
+          declinedFailures.current.delete(removedKey)
+          storeDeclinedFailure(removedKey)
           handledFailures.current.delete(removedKey)
           restoredFailures.current.delete(removedKey)
           unshownFailures.current.delete(removedKey)
@@ -9804,6 +9850,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return current?.failedPrompt?.failedAt || current?.failedPrompt?.content
   }
 
+  function liveSessionFor(key: string): ManagedSession | undefined {
+    return sessionsRef.current.find((session) => sessionKey(session) === followReplacementsRef.current(key))
+  }
+
   function reofferFailedPrompt(key: string) {
     key = followReplacementsRef.current(key)
     const failed = sessionsRef.current.find((session) => sessionKey(session) === key)?.failedPrompt
@@ -9824,6 +9874,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return
     }
     const stamp = failedAt || content
+    if (declinedFailures.current.get(key) === stamp) {
+      unshownFailures.current.delete(key)
+      return
+    }
+    // Hidden for a Send again that is out or still clearing: the next update
+    // says whether it is back, so nothing is offered meanwhile, not even into
+    // a box cleared since.
+    if (recoveryClaimLive(key)) return
     if (handledFailures.current.get(key) === stamp || acceptedSubmissionTokens.current.get(key)?.has(stamp)) {
       return
     }
@@ -9832,7 +9890,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (
       submissionInFlight(key) ||
       (composerDraftsRef.current[key]?.pendingSubmission &&
-        !composerDraftsRef.current[key]?.pendingSubmission?.accepted)
+        !composerDraftsRef.current[key]?.pendingSubmission?.accepted) ||
+      boxBusyWriting(key)
     ) {
       // Kept rather than dropped: if that submission then fails, nothing else
       // comes back to this, and the text would stay invisible while its
@@ -9883,13 +9942,43 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (
       (draft.pendingSubmission && !draft.pendingSubmission.accepted) ||
       draft.deliveryUncertain ||
-      draft.text !== handed
+      draft.text !== handed ||
+      // The same words in a rewrite are that queued message, and under live
+      // dictation they are what the spoken words join. The copy stays,
+      // without its token, as an edited one does.
+      boxBusyWriting(key)
     ) {
       return
     }
-    updateComposerDrafts([key], (current) =>
-      writeComposerContent(current, key, { text: '', pastes: [] }),
-    )
+    // Cleared where it is: behind a history preview that is really open, in
+    // the parked draft, so the preview stays; otherwise in the box.
+    const history = composerHistoryRef.current[key]
+    if (!history || history.index >= history.messages.length) {
+      updateComposerDrafts([key], (current) =>
+        writeComposerContent(current, key, { text: '', pastes: [] }),
+      )
+      return
+    }
+    composerHistoryRef.current[key] = { ...history, draft: '', draftPastes: [] }
+    updateComposerDrafts([], (current) => current[key] ? { ...current } : current)
+  }
+
+  // A queued message being rewritten, or dictation listening or finishing,
+  // whose words are on screen but not yet stored. A failed message the hub
+  // reports is neither put into this box nor taken out of it until that is
+  // over. Connecting shows nothing yet and may never start, so it does not count.
+  function boxBusyWriting(rawKey: string): boolean {
+    const key = followReplacementsRef.current(rawKey)
+    const dictating = dictationTargetRef.current
+    return Boolean(composerDraftsRef.current[key]?.queuedEdit) ||
+      (dictating !== undefined &&
+        (dictationStatusRef.current === 'listening' || dictationStatusRef.current === 'finishing') &&
+        followReplacementsRef.current(dictating) === key)
+  }
+
+  function recoveryClaimLive(key: string): boolean {
+    return sessionsRef.current.some((session) =>
+      session.recoveryAcknowledgementPending && sessionKey(session) === key)
   }
 
   function submissionInFlight(key: string): boolean {
@@ -9897,6 +9986,38 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       followReplacementsRef.current(submittedKey) === key,
     )
   }
+
+  // #1052: during a hold, a session's own draft (the one parked behind an
+  // open history preview) that is empty, with nothing writing into it,
+  // carries no failure token, however it was emptied, so the next words are
+  // a new message, not the failure's copy. handledFailures stays, so the
+  // copy is not put back. It runs before the sync effect below, so a copy
+  // cleared under an earlier name is declined before that effect offers it.
+  useEffect(() => {
+    for (const session of sessions) {
+      if (!queueHold(session)) continue
+      const key = sessionKey(session)
+      if (!restoredFailures.current.has(key) && !(key in restoredDraftStamps.current)) continue
+      const draft = composerDraftsRef.current[key]
+      if (draft?.queuedEdit || boxBusyWriting(key)) continue
+      // A Send on its way empties the box; its answer decides about the token.
+      if (submissionInFlight(key) || draft?.pendingSubmission) continue
+      const history = composerHistoryRef.current[key]
+      const text = history && history.index < history.messages.length ? history.draft : draft?.text ?? ''
+      if (text) continue
+      const token = restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]
+      forgetRestoredDraft(key)
+      restoredFailures.current.delete(key)
+      // Only the failure this copy answers is declined: one that arrived
+      // meanwhile has not been seen, and the sync effect offers it.
+      if (!answersFailure(token, session.failedPrompt)) continue
+      const declined = session.failedPrompt?.failedAt || session.failedPrompt?.content
+      if (declined && declinedFailures.current.get(key) !== declined) {
+        declinedFailures.current.set(key, declined)
+        storeDeclinedFailure(key, declined)
+      }
+    }
+  }, [sessions, sending, composerDrafts, dictationTarget, dictationStatus])
 
   // A browser that was not listening when the send failed learns about it from
   // the session itself. The event covers the connected case; this covers the
@@ -9910,6 +10031,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         if (failed?.content) unshownFailures.current.set(key, { content: failed.content, stamp: stamped })
         continue
       }
+      // Hidden while a Send again from somewhere is out or still clearing: it
+      // may come back under a new token, so nothing here restores, clears or
+      // unbinds until the hub says which.
+      if (session.recoveryAcknowledgementPending) continue
       if (acceptedSubmissionTokens.current.get(key)?.has(stamped)) continue
       const protectedDraft = Boolean(
         composerDrafts[key] &&
@@ -9922,7 +10047,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // screen has an offline tab resending it when it comes back.
         const held = restoredDraftStamps.current[key]
         const stamp = failed.failedAt || failed.content
-        if (held !== undefined && held !== stamp && !protectedDraft) {
+        // A copy of the same message under a name it had before (#1052)
+        // keeps that name while the box has text: the hub answers it with
+        // the current one.
+        const draft = composerDrafts[key]
+        const answering = answersFailure(held, failed) && Boolean(draft && durableComposerDraft(key, draft).text)
+        if (held !== undefined && held !== stamp && !protectedDraft && !answering) {
           const handed = restoredDraftContents.current[key]
           if (handed !== undefined) {
             removeUntouchedRecovery(key, handed)
@@ -9939,16 +10069,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // Only for the conversation the reader is looking at. Said for one
         // they are not, it was consumed on their behalf: selecting that
         // session cleared the banner, and this would not say it again.
-        if (
-          failed.uncertain &&
-          selectedRef.current &&
-          sessionKey(selectedRef.current) === key &&
-          warnedUncertain.current.get(key) !== stamped
-        ) {
+        const reading = Boolean(selectedRef.current && sessionKey(selectedRef.current) === key)
+        if (failed.uncertain && reading && queueHold(session)) {
+          // The hold says it instead (#1052): its line, or, while the keyboard
+          // hides that, the box's note. Not again here each time it opens.
+          setError((current) => current === uncertainDeliveryWarning ? undefined : current)
+        } else if (failed.uncertain && reading && warnedUncertain.current.get(key) !== stamped) {
           warnedUncertain.current.set(key, stamped)
-          setError(
-            'This message may still be in the terminal. Check there before sending it again.',
-          )
+          setError(uncertainDeliveryWarning)
         }
         continue
       }
@@ -9971,6 +10099,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       handledFailures.current.delete(key)
       restoredFailures.current.delete(key)
       unshownFailures.current.delete(key)
+      if (declinedFailures.current.delete(key)) storeDeclinedFailure(key)
       forgetRestoredDraft(key)
     }
   }, [sessions, sending, composerDrafts])
@@ -9980,6 +10109,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // went on holding the queue.
   useEffect(() => {
     for (const [key, pending] of unshownFailures.current) {
+      if (boxBusyWriting(key) || recoveryClaimLive(key)) continue
       const draft = composerDrafts[key]
       if (draft && (
         (draft.pendingSubmission && !draft.pendingSubmission.accepted) ||
@@ -9990,7 +10120,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       handledFailures.current.delete(key)
       restoreFailedPromptRef.current(key, pending.content, pending.stamp)
     }
-  }, [composerDrafts])
+  }, [composerDrafts, dictationTarget, dictationStatus])
 
   function rememberRestoredDraft(key: string, stamp: string, content: string, submitted = false) {
     restoredDraftStamps.current = {
@@ -10059,10 +10189,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const handled = handledFailures.current.get(fromKey)
     const restored = restoredFailures.current.get(fromKey)
     const unshown = unshownFailures.current.get(fromKey)
+    // A decline answers the old session's line; the new one has none yet,
+    // and offers the copy, so the decline's handled stamp stays behind too.
+    const declined = declinedFailures.current.delete(fromKey)
+    if (declined) storeDeclinedFailure(fromKey)
     handledFailures.current.delete(fromKey)
     restoredFailures.current.delete(fromKey)
     unshownFailures.current.delete(fromKey)
-    if (handled !== undefined && !handledFailures.current.has(toKey)) {
+    if (handled !== undefined && !declined && !handledFailures.current.has(toKey)) {
       handledFailures.current.set(toKey, handled)
     }
     if (
@@ -13122,11 +13256,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // A pasted command longer than the threshold is shown as a placeholder, so
     // reading the display meant it was never recognised as a command and went
     // as an ordinary message.
-    const trimmedContent = content.trim()
-    const isCommand = trimmedContent.startsWith('/')
-    const commandName = isCommand
-      ? trimmedContent.slice(1).split(/\s+/, 1)[0].toLowerCase()
-      : ''
+    const {
+      trimmedContent, isCommand, commandName, command, effectiveCommandName, appLocal: appLocalCommand,
+    } = readSend(content, Boolean(held))
     const resourceCommand = sessionResourceCommand(content)
     if (resourceCommand) {
       consumeLocalCommand()
@@ -13167,24 +13299,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       await control.ask(oraclePrompt.prompt, { answerOnly: true })
       return
     }
-    const command = isCommand && !held
-      ? sessionCommands.find(
-          (candidate) =>
-            candidate.name.toLowerCase() === commandName ||
-            slashShortcut(candidate.name) === commandName ||
-            candidate.aliases?.some(
-              (alias) => alias.toLowerCase() === commandName,
-            ),
-        )
-      : undefined
-    const effectiveCommandName = command?.name || commandName
-    const appLocalCommand =
-      Boolean(resourceCommand) ||
-      ['statusline', 'clear', 'restart'].includes(effectiveCommandName) ||
-      (
-        commandName === 'cwd' &&
-        !trimmedContent.slice(commandName.length + 1).trim()
-      )
     if (effectiveCommandName === 'statusline') {
       const input = trimmedContent.slice(commandName.length + 1).trim().toLowerCase()
       if (input === 'off') {
@@ -13430,7 +13544,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           })
           retireAttachments(submittedAttachments)
           const tokens = acceptedSubmissionTokens.current.get(liveKey) ?? new Set<string>()
-          if (submittedRecoveryToken) tokens.add(submittedRecoveryToken)
+          if (acknowledgedFailure) tokens.add(acknowledgedFailure)
           if (receipt.failedAt) tokens.add(receipt.failedAt)
           acceptedSubmissionTokens.current.set(liveKey, tokens)
           const handed = restoredDraftStamps.current[liveKey]
@@ -13455,11 +13569,30 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           })
           outcome = refusal
         } else {
-          const token =
-            receipt?.failedAt ??
-            acknowledgedFailure ??
-            submittedRecoveryToken
-          if (token) {
+          // A refusal of a Send that carried no token names the failure whose
+          // resend is still open. While a queue waits behind that failure,
+          // its line answers it, so the words stay the person's own (and a
+          // copy parked behind a preview keeps its own binding); with nothing
+          // waiting there is no line, and they take it on.
+          const othersFailure = acknowledgedFailure === undefined &&
+            receipt?.failedAt !== undefined && Boolean(liveSessionFor(liveKey)?.queuedPrompts?.length)
+          const token = othersFailure ? undefined : receipt?.failedAt ?? acknowledgedFailure
+          // #1052: a refusal of a token nothing answers to any more releases
+          // it: the words stay, and the next Send is a new message rather
+          // than the same refusal again. Somebody answered that failure,
+          // perhaps by sending it, so the copy says it may already have
+          // arrived. A lost answer keeps the token, and so does a 409 whose
+          // body did not confirm the refusal, or a send that did not carry
+          // the copy's token, such as one from a history preview.
+          const copyToken = restoredFailures.current.get(liveKey) ?? restoredDraftStamps.current[liveKey]
+          const spent = acknowledgedFailure !== undefined && acknowledgedFailure === copyToken &&
+            !receipt && caught instanceof SubmissionError && caught.statusCode === 409 &&
+            caught.uncertainDelivery === false &&
+            !recoveryClaimLive(liveKey) && !answersFailure(acknowledgedFailure, liveSessionFor(liveKey)?.failedPrompt)
+          if (spent) {
+            forgetRestoredDraft(liveKey)
+            restoredFailures.current.delete(liveKey)
+          } else if (token) {
             rememberRestoredDraft(liveKey, token, displayContent, true)
             handledFailures.current.set(liveKey, token)
             restoredFailures.current.set(liveKey, token)
@@ -13468,7 +13601,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           restoreComposerSubmission(
             targetKey,
             submission,
-            deliveryUncertaintyFromError(caught) ?? true,
+            spent || (deliveryUncertaintyFromError(caught) ?? true),
           )
         }
         if (
@@ -14775,6 +14908,119 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
 
+  function sessionCommandNamed(commandName: string) {
+    return sessionCommands.find(
+      (candidate) =>
+        candidate.name.toLowerCase() === commandName ||
+        slashShortcut(candidate.name) === commandName ||
+        candidate.aliases?.some(
+          (alias) => alias.toLowerCase() === commandName,
+        ),
+    )
+  }
+
+  // How the message box reads the text it sends. `appLocal` is a command this
+  // app answers itself, which is never handed to the session.
+  function readSend(content: string, held = false) {
+    const trimmedContent = content.trim()
+    const isCommand = trimmedContent.startsWith('/')
+    const commandName = isCommand ? trimmedContent.slice(1).split(/\s+/, 1)[0].toLowerCase() : ''
+    const command = isCommand && !held ? sessionCommandNamed(commandName) : undefined
+    const effectiveCommandName = command?.name || commandName
+    const appLocal = Boolean(sessionResourceCommand(content)) ||
+      Boolean(selectedSupportsSideQuestions && sideQuestionCommand(content)) ||
+      Boolean(oracleCommand(content)) ||
+      ['statusline', 'clear', 'restart'].includes(effectiveCommandName) ||
+      (commandName === 'cwd' && !trimmedContent.slice(commandName.length + 1).trim())
+    return { trimmedContent, isCommand, commandName, command, effectiveCommandName, appLocal }
+  }
+
+  // #1052: the message box holds the copy of the failure a queue is held by,
+  // so the box's own Send is that answer: the session's draft (the one parked
+  // behind a history preview) has text, is not a queued message being
+  // rewritten, and carries the failure's token, current or one the hub says
+  // it had before. The line reads only this.
+  function boxHoldsFailure(session: ManagedSession | undefined): boolean {
+    const failed = session?.failedPrompt
+    if (!session || !failed) return false
+    const key = sessionKey(session)
+    const draft = composerDrafts[key]
+    if (!draft || draft.queuedEdit) return false
+    if (!answersFailure(restoredFailures.current.get(key) ?? restoredDraftStamps.current[key], failed)) return false
+    const history = composerHistoryRef.current[key]
+    const text = history && history.index < history.messages.length ? history.draft : draft.text
+    return Boolean(text.trim())
+  }
+
+  // #1052: answer the failure a queue waits behind, from its line. It is the
+  // same answer as from another tab: it names the failure, so the hub refuses
+  // it once somebody else has answered. Send again sends the original; the
+  // line offers it only while the message box does not hold the copy. Neither
+  // answer touches the box: when the failure goes, the box's own rule clears
+  // or unbinds its copy. Focus moves only through the line's own report that
+  // it went away holding focus; a refused answer moves nothing.
+  async function answerQueueHold(action: QueueHoldAction, failedAt: string) {
+    const target = selected
+    const failed = target?.failedPrompt
+    if (!target || failed?.failedAt !== failedAt || selectedRetained) return
+    // An answer is a send: the message box waits for it, as it waits for its
+    // own, or its Send would meet this failure's refusal and take its token.
+    // Nothing else in the box matters to it, since it never touches the box.
+    if (sending) return
+    const key = sessionKey(target)
+    setSending(true)
+    setError(undefined)
+    try {
+      let updated: ManagedSession
+      if (action === 'skip') {
+        updated = await skipFailedPrompt(target.computerId, target.id, failedAt)
+      } else {
+        const content = failed.content
+        const { isCommand, command, appLocal } = readSend(content)
+        if (appLocal) {
+          throw new Error('This message is a command for this app, not for the session. Run it from the message box.')
+        }
+        const sendOptions = terminalSendOptions({
+          status: target.status,
+          provider: target.provider,
+          executionMode: target.executionMode,
+          enqueue: target.status === 'running' && isCommand && !command?.allowDuringAgentExecution,
+          appLocalCommand: false,
+        })
+        updated = await (isCommand
+          ? executeCommand(target.computerId, target.id, { acknowledgesFailure: failedAt, command: content, ...sendOptions })
+          : sendMessage(target.computerId, target.id, { acknowledgesFailure: failedAt, content, ...sendOptions }))
+      }
+      const current = currentSessionResponse(updated)
+      if (stillListed(current)) setSessions((sessions) => upsertSession(sessions, current))
+    } catch (caught) {
+      // Said only over the session it was for; the reader may have moved on.
+      if (selectedRef.current && sessionKey(selectedRef.current) === key) {
+        setError(caught instanceof Error ? caught.message : String(caught))
+      }
+    } finally {
+      setSending(false)
+    }
+  }
+
+  // Focus the hold line no longer has, through an answer here or a change from
+  // another window, goes where the fork strip sends it: to the message box on
+  // a desktop with nothing to answer, otherwise to Session actions. Only while
+  // it is still lost; focus the user has since put somewhere stays there.
+  function refocusLostQueueHold() {
+    const lost = () => {
+      const active = document.activeElement
+      return !active || active === document.body || !active.isConnected
+    }
+    window.requestAnimationFrame(() => {
+      if (!lost()) return
+      const current = selectedRef.current
+      const waiting = current?.pendingUserInput || current?.pendingPermission
+      if (desktopLayout && current && !waiting && focusComposer(sessionKey(current))) return
+      focusSessionActions()
+    })
+  }
+
   async function manageQueuedPrompt(promptId: string, edit: boolean) {
     if (!selected || queueActionId || selectedRetained) {
       return
@@ -15409,6 +15655,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return remaining
       })
       forgetRestoredDraft(closedKey)
+      declinedFailures.current.delete(closedKey)
+      storeDeclinedFailure(closedKey)
       handledFailures.current.delete(closedKey)
       restoredFailures.current.delete(closedKey)
       unshownFailures.current.delete(closedKey)
@@ -17148,9 +17396,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 </button>
               ) : null}
               {/* The status line's task count opens them; while it's hidden, this does. A v2 short
-                  screen gives the status row to a fork strip, so the strip lists them here too. */}
+                  screen gives the status row to a fork strip or a held queue's line, so either
+                  lists them here too. */}
               {selectedSupportsBackgroundTasks && (!(statusline.enabled && statusline.backgroundTasks) ||
-                (uiV2 && (selectedForking || selectedForkOutcome))) ? (
+                (uiV2 && (selectedForking || selectedForkOutcome || Boolean(selected && queueHold(selected))))) ? (
                 <button className="session-action" onClick={openBackgroundTasks} type="button">
                   <ListTodo aria-hidden="true" size={17} />
                   <span>Background tasks</span>
@@ -17573,6 +17822,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             supportsQueuedPromptDispatch={selectedProviderCapability?.supportsQueuedPromptDispatch === true}
             providerCapability={selectedProviderCapability}
             queueActionId={queueActionId}
+            queuedDispatching={Boolean(queueActionId && selectedKey &&
+              queuedDispatchInFlight.current.get(selectedKey) === queueActionId)}
             // Holding a message for a session that is starting waits for nothing.
             sending={selected ? sending : false}
             editingQueuedPromptId={editingQueuedPromptId}
@@ -17581,7 +17832,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             expandedComposer={terminalDraftExpandedContent}
             uploadingFile={uploadingFile}
             transcribing={transcribing}
-            deliveryUncertain={Boolean(selectedKey && composerDrafts[selectedKey]?.deliveryUncertain)}
+            // A held queue's line says its copy in the box may not have
+            // arrived; while the keyboard hides the line, this note does, for
+            // a restored copy of an uncertain failure too (#1052).
+            deliveryUncertain={selected && queueHold(selected) && boxHoldsFailure(selected)
+              ? holdLineHidden && Boolean(selected.failedPrompt?.uncertain ||
+                composerDrafts[sessionKey(selected)]?.deliveryUncertain)
+              : Boolean(selectedKey && composerDrafts[selectedKey]?.deliveryUncertain)}
+            holdLineHidden={holdLineHidden}
             composerStorageError={composerStorageError}
             acceptanceReceiptMissing={acceptanceReceiptMissing}
             missingAcceptanceOwners={missingAcceptanceOwners}
@@ -17640,6 +17898,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             onDiscardUnconfirmed={() => {
               if (selected?.queuedDispatch) void manageQueuedPrompt(selected.queuedDispatch.promptId, false)
             }}
+            onResolveQueueHold={(action, failedAt) => void answerQueueHold(action, failedAt)}
+            onQueueHoldFocusLost={refocusLostQueueHold}
+            queueHoldSkip={selectedProviderCapability?.supportsSkipFailedPrompt === true}
+            queueHoldInBox={boxHoldsFailure(selected)}
             onSaveQueuedPromptEdit={() => void saveQueuedPromptEdit()}
             onCancelQueuedPromptEdit={cancelQueuedPromptEdit}
             // A file is for the session; while the bar asks aside it would

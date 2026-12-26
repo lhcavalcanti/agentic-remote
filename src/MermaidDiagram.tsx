@@ -11,6 +11,7 @@ import { createPortal } from 'react-dom'
 import { Check, CircleAlert, Code, Copy, Eye, Maximize2, ZoomIn, ZoomOut } from 'lucide-react'
 import { DialogFrame } from './components/DialogFrame'
 import { copyText } from './copy-text'
+import { externalLinkProps } from './external-link'
 
 /**
  * How long a source has to stop changing before it is worth drawing.
@@ -343,6 +344,10 @@ function useMermaidDrawing(source: string) {
       return
     }
     const element = host.current
+    for (const link of element?.querySelectorAll('a') ?? []) {
+      const props = externalLinkProps(link.getAttribute('href') ?? link.getAttribute('xlink:href') ?? undefined)
+      for (const [name, value] of Object.entries(props)) link.setAttribute(name, value)
+    }
     if (element && drawn.bind) {
       drawn.bind(element)
       // Binding appends Mermaid's node tooltip to the end of the page, where

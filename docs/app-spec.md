@@ -3039,6 +3039,10 @@ computer. See [the design](design/speech-to-text-models.md).
 - Relative Markdown document links MUST open through the owning workspace or
   Knowledge root without navigating away from the app. Section links MUST stay
   inside the displayed document, with unique anchors for repeated headings.
+- An `http(s)` link to another origin in a session's messages, Oracle's
+  answers, a document, or a Mermaid diagram MUST open in a new tab
+  (`target="_blank"`, `rel="noopener noreferrer"`), never in the app's own
+  view; an installed app leaves it to the system's browser view.
 - Refused links, missing documents, and missing section anchors MUST report an
   explicit error without discarding the current document or conversation draft.
 - Text previews MUST be limited to 2 MiB.

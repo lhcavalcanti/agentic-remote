@@ -646,6 +646,29 @@ const LINKED = ['graph LR', '  Draft --> Review', '  click Review href "https://
 test.describe('Mermaid viewer links in the expanded dialog', () => {
   test.use({ viewport: uiViewports[0].viewport })
 
+  test('opens a diagram\'s external link in a new tab, inline and expanded, leaving the app in place', async ({ page, baseURL }) => {
+    const fixture = await openConversation(page, baseURL!, { uiV2: false, content: fence(LINKED) })
+    try {
+      await page.context().route('https://example.com/**', (route) => route.fulfill({ body: 'Review page' }))
+      const viewer = page.locator('.timeline').getByRole('group', { name: 'Mermaid diagram' })
+      const inline = viewer.locator('.mermaid-diagram svg a')
+      await expect(inline).toHaveAttribute('target', '_blank', { timeout: 30_000 })
+      await expect(inline).toHaveAttribute('rel', 'noopener noreferrer')
+      const app = page.url()
+      const [popup] = await Promise.all([page.waitForEvent('popup'), inline.click()])
+      await expect.poll(() => popup.url()).toBe('https://example.com/review')
+      await popup.close()
+      expect(page.url()).toBe(app)
+
+      await viewer.getByRole('button', { name: 'Expand diagram' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' })
+      await expect.poll(() => dialog.locator('.mermaid-diagram > svg').getAttribute('id')).toMatch(/^mermaid-.*\d$/)
+      await expect(dialog.locator('.mermaid-diagram svg a')).toHaveAttribute('target', '_blank')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
   test('Tab reaches a link in the drawing before it wraps to Close', async ({ page, baseURL }) => {
     const fixture = await openConversation(page, baseURL!, { uiV2: false, content: fence(LINKED) })
     try {

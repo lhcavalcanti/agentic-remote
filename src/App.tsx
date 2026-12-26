@@ -169,6 +169,7 @@ import ReactMarkdown from 'react-markdown'
 import { DocumentViewControls } from './DocumentViewControls'
 import { HtmlPreview } from './HtmlPreview'
 import { MarkdownCodeBlock } from './MarkdownCodeBlock'
+import { MarkdownLink } from './external-link'
 import { WorkspaceFileIcon } from './WorkspaceFileIcon'
 import { KnowledgeRootSelector } from './KnowledgeRootSelector'
 import {
@@ -3046,6 +3047,7 @@ function fencedSource(children: ReactNode): string {
 }
 
 const mermaidComponents = {
+  a: MarkdownLink,
   // Replacing the fenced block at the `pre` level, not the `code` level: an
   // override on `code` leaves React Markdown's own `<pre>` around the result,
   // which boxes the diagram in a code block and doubles the one the source

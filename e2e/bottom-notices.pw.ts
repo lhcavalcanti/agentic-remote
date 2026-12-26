@@ -751,6 +751,38 @@ for (const ui of ['classic', 'v2'] as const) {
   })
 }
 
+// The Status line dialog reports a refused save itself; in a short desktop
+// window it then scrolls rather than growing past the window.
+test.describe('on a desktop 500 px high', () => {
+  test.use({ hasTouch: false, viewport: { width: 1280, height: 500 } })
+
+  test('keeps a refused save and the last choice of the Status line dialog in reach, in classic', async ({ page }, testInfo) => {
+    const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, 'classic')
+    try {
+      const message = page.getByRole('textbox', { name: 'Message', exact: true })
+      await message.fill('/statusline')
+      await message.press('Enter')
+      const dialog = page.getByRole('dialog', { name: 'Status line', exact: true })
+      await page.route('**/api/settings', (route) => route.request().method() === 'PATCH'
+        ? route.fulfill({ status: 400, json: { error: 'The hub refused it' } })
+        : route.fallback())
+      await dialog.getByRole('checkbox', { name: 'Working directory' }).click()
+      const notice = dialog.getByRole('status').filter({ hasText: 'Status line wasn’t saved: The hub refused it' })
+      await expect(notice).toBeVisible()
+      const box = await bounds(dialog)
+      expect(box.y, 'the dialog\'s top').toBeGreaterThanOrEqual(0)
+      expect(box.y + box.height, 'the dialog\'s bottom').toBeLessThanOrEqual(500)
+      const last = dialog.getByRole('checkbox').last()
+      await last.scrollIntoViewIfNeeded()
+      await expect(last).toBeInViewport({ ratio: 1 })
+      await notice.scrollIntoViewIfNeeded()
+      await expect(notice).toBeInViewport({ ratio: 1 })
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
 // Over 420 px high a v2 phone keeps its status row, so the bar leaves room for
 // that row too, scrolling a second notice rather than pushing Send out.
 test.describe('on a v2 phone on its side, 460 px high', () => {

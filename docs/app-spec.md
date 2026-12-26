@@ -3768,8 +3768,10 @@ Priority order:
   leave a one-line message box with nothing above it (no fork strip or held
   queue's line) and Send in sight as long as the window also fits one notice
   row (48 px), scrolling its own notices instead. In a window too short for
-  all of it, one notice row stays: hiding it would lose the notice; Send comes
-  back when it is dismissed, and a notice covered Send there before. A longer draft can still push Send under the bar,
+  all of it (a v2 phone on its side at 300 px has 204 px above the navigation,
+  and the header and message box alone need 208), one notice row stays: hiding
+  it would lose the notice. Send is then mostly out of sight until the notice
+  is dismissed; with a keyboard and mouse, Enter still sends. A longer draft can still push Send under the bar,
   where a notice covered it before; dismissing the notice brings it back. In a
   short v2 window, the bar
   takes the session status row's room while it shows, as a held queue's line

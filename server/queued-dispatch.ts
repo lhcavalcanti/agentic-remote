@@ -213,9 +213,10 @@ export class QueuedDispatches {
   assertAvailable(sessionId: string, attemptId?: string): void {
     const claim = this.store.get(sessionId)?.queuedDispatch
     if (claim && claim.attemptId !== attemptId) {
-      throw queueConflict(
+      // Refused before anything is typed (#1083).
+      throw Object.assign(queueConflict(
         'A queued dispatch is unconfirmed. Check the provider and discard that queue item before sending more work.',
-      )
+      ), { uncertainDelivery: false })
     }
   }
 

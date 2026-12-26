@@ -12939,17 +12939,27 @@ describe('AgentService deletion', () => {
   })
 
   describe('a message queued around the end of a turn (#1130)', () => {
+    const question = { requestId: 'terminal:question', question: 'Choose a color', choices: ['Red', 'Blue'], allowFreeform: false }
+
+    afterEach(() => { vi.useRealTimers() })
+
     async function runningTerminal() {
+      // Only the passes a row runs itself read the log.
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
       const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
       directories.push(directory)
       const client = new FakeCopilotClient()
+      client.models = [configurableModel()]
       const sessionId = client.session.sessionId
       let eventVersion = 'events-v0'
       let events: SessionEvent[] = []
+      let asking: typeof question | undefined
       const terminal = {
         has: vi.fn(async () => true),
         send: vi.fn(async (_sessionId: string, _content: string): Promise<boolean> => true),
         cancel: vi.fn(async () => true),
+        pendingUserInput: vi.fn(async () => asking),
+        replyUserInput: vi.fn(async () => true),
       }
       const service = new AgentService(
         new SessionStore(path.join(directory, 'state')),
@@ -12970,7 +12980,21 @@ describe('AgentService deletion', () => {
         eventVersion = `events-v${events.length}`
       }
       const sent = () => terminal.send.mock.calls.map(([, content]) => content)
-      return { service, sessionId, log, sent }
+      const ask = async () => {
+        asking = question
+        await service.store.update(sessionId, (session) => {
+          session.pendingUserInput = question
+          session.status = 'waiting'
+        })
+      }
+      const answered = () => { asking = undefined }
+      // vi.waitFor would advance the faked intervals, and with them the log
+      // watcher; the queue's own wakes are awaited instead.
+      const queueWakes = async () => {
+        const wakes: Map<string, Promise<void>> = service['terminalQueueWakeups']
+        while (wakes.size) await Promise.all(wakes.values())
+      }
+      return { service, sessionId, terminal, log, sent, ask, answered, queueWakes }
     }
 
     it('sends a message queued after the turn’s end once the hub reads that end', async () => {
@@ -13019,7 +13043,9 @@ describe('AgentService deletion', () => {
           // Only the status write lands inside the enqueue; the pass's own
           // drain runs beside it, as it would in the hub.
           pass = service.refreshTranscripts()
-          await vi.waitFor(() => expect(service.store.get(sessionId)?.status).toBe('idle'))
+          while (service.store.get(sessionId)?.status !== 'idle') {
+            await new Promise((resolve) => setImmediate(resolve))
+          }
           return queued
         })
 
@@ -13027,35 +13053,71 @@ describe('AgentService deletion', () => {
         await pass
         // Whichever drain lost the race to the send's own dispatch left a
         // claim retry, which the next pass after it takes.
-        vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 1_000 })
+        vi.setSystemTime(Date.now() + 1_000)
         await service.refreshTranscripts()
         await service.refreshTranscripts()
 
         expect(sent()).toEqual(['queued before the end'])
       } finally {
-        vi.useRealTimers()
         await service.stop()
       }
     })
 
-    it('leaves a queue behind a held failure when a session that was already idle takes in its log', async () => {
+    it('sends a runnable head when a session that was already idle takes in a later log change', async () => {
       const { service, sessionId, log, sent } = await runningTerminal()
       try {
         log('session.idle', Date.now() - 1_000)
         await service.refreshTranscripts()
         expect(service.store.get(sessionId)?.status).toBe('idle')
-        await service.store.update(sessionId, (session) => {
-          session.failedPrompt = { content: 'Lint it', failedAt: new Date().toISOString() }
+        // Left by a wake that never came, as #1130's lost one was.
+        await service.store.enqueuePrompt(sessionId, {
+          id: 'left-queued', content: 'left queued', createdAt: new Date().toISOString(),
         })
-        await service.sendMessage(sessionId, 'queued behind the failure', true)
-        log('assistant.message', Date.now() - 500, { content: 'Done.' })
+        log('assistant.message', Date.now() + 500, { content: 'Done.' })
 
         await service.refreshTranscripts()
 
-        expect(sent()).toEqual([])
-        expect(service.store.get(sessionId)).toMatchObject({
-          status: 'idle', queuedPrompts: [{ content: 'queued behind the failure' }],
+        expect(sent()).toEqual(['left queued'])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('sends a queued message once the answer to a question ends the turn', async () => {
+      const { service, sessionId, terminal, log, sent, ask, answered, queueWakes } = await runningTerminal()
+      try {
+        await ask()
+        terminal.replyUserInput.mockImplementationOnce(async () => {
+          log('assistant.turn_end', Date.now(), { turnId: 'turn-1' })
+          // The hub reads that end while the card is still stored, and the
+          // message is queued after it: only the reply's own write turns the
+          // session idle.
+          await service.refreshTranscripts()
+          await service.sendMessage(sessionId, 'queued during the question', true)
+          expect(service.store.get(sessionId)?.status).toBe('waiting')
+          answered()
+          return true
         })
+
+        await service.replyUserInput(sessionId, question.requestId, { answer: 'Blue', wasFreeform: false })
+        await queueWakes()
+
+        expect(sent()).toEqual(['queued during the question'])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('sends a queued message once a status check reads the logged end of the turn', async () => {
+      const { service, sessionId, log, sent, queueWakes } = await runningTerminal()
+      try {
+        await service.sendMessage(sessionId, 'queued during the turn', true)
+        log('assistant.turn_end', Date.now() + 500, { turnId: 'turn-1' })
+
+        await expect(service.runtimeOptions(sessionId)).resolves.toMatchObject({ status: 'idle' })
+        await queueWakes()
+
+        expect(sent()).toEqual(['queued during the turn'])
       } finally {
         await service.stop()
       }

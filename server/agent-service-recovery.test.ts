@@ -2149,6 +2149,44 @@ describe('PR167 reviewed-parent composition', () => {
     )
   })
 
+  it('leaves a message queued after a logged shutdown for Reopen when the hub reads the log first (#1130)', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      const f = await fixture()
+      f.ownership.aggregateError = undefined
+      f.ownership.owners.add('pending')
+      const now = Date.now()
+      const event = (type: string, offset: number, data: Record<string, unknown> = {}) =>
+        ({ id: type, parentId: null, timestamp: new Date(now + offset).toISOString(), type, data }) as unknown as SessionEvent
+      let events = [event('user.message', -3_000, { content: 'Work' }), event('assistant.turn_start', -2_000, { turnId: 't' })]
+      f.readEvents.mockImplementation(async () => events)
+      f.eventVersion.mockImplementation(async () => `v${events.length}`)
+      f.terminal.send.mockResolvedValue(false)
+      await f.service.start()
+      await f.service.refreshDiscovery()
+      await f.service.refreshTranscripts()
+      expect(f.store.get('pending')?.status).toBe('running')
+
+      events = [...events, event('session.shutdown', -1_000, { shutdownType: 'routine' })]
+      await f.service.sendMessage('pending', 'After the shutdown', true)
+      await f.service.refreshTranscripts()
+
+      expect(f.terminal.send).not.toHaveBeenCalled()
+      expect(f.store.get('pending')).toMatchObject({ queuedPrompts: [{ content: 'After the shutdown' }] })
+      expect(f.store.get('pending')?.queueState).toBeUndefined()
+
+      f.ownership.owners.delete('pending')
+      await f.service.refreshDiscovery()
+      f.terminal.send.mockResolvedValue(true)
+      f.terminal.capture.mockResolvedValue(emptyComposer)
+      await expect(f.service.activateSession('pending')).resolves.toMatchObject({ queuedPrompts: [] })
+      expect(f.terminal.reopen).toHaveBeenCalledOnce()
+      expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'After the shutdown', false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('does not let the new queue pump bypass a still-deferred per-session probe', async () => {
     const f = await fixture()
     await f.store.enqueuePrompt('pending', prompt('Deliver after recovery settles'))

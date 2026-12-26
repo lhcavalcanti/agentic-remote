@@ -2307,8 +2307,41 @@ describe('Answers whose card was cleared before a refused send', () => {
     },
   )
 
-  it('does not queue an SDK follow-up answer whose receipt was lost when recording the failure fails', async () => {
+  it('keeps the answer queued while discovery is pending, and the terminal types it once discovery finds the tmux owner', async () => {
     const f = await clearedAnswerFixture('free-text')
+    const admitted = f.service as never as AdmittedSend
+    const send = admitted.sendAdmittedMessage.bind(f.service)
+    vi.spyOn(admitted, 'sendAdmittedMessage').mockImplementationOnce(async (...args) => {
+      await prechecks['terminal discovery has not settled'](f)
+      return send(...args)
+    })
+    const drainSdk = vi.spyOn(f.service as never as { drainSdkQueue: (id: string) => Promise<void> }, 'drainSdkQueue')
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+    await new Promise((resolve) => setImmediate(resolve))
+
+    expect(drainSdk).not.toHaveBeenCalled()
+    expect(f.send).not.toHaveBeenCalled()
+    expect(queuedContents(f)).toEqual([f.content])
+
+    // Discovery confirms the tmux owner; a later transcript pass drains the queue.
+    f.service['terminalRecoveryStates']!.set(sessionId, 'settled')
+    f.service['externalSessionIds'].add(sessionId)
+    await vi.waitFor(async () => {
+      await f.service['syncTranscriptFor'](sessionId)
+      expect(f.send).toHaveBeenCalledWith(sessionId, f.content, false)
+    }, { timeout: 10_000, interval: 100 })
+    expect(f.send).toHaveBeenCalledOnce()
+    expect(drainSdk).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])('does not queue an SDK follow-up answer whose receipt was lost when recording the failure fails (its report throws: %s)', async (reportThrows) => {
+    const f = await clearedAnswerFixture('free-text')
+    if (reportThrows) {
+      f.service.on('event', (event: { type: string }) => {
+        if (event.type === 'error') throw new Error('Synthetic listener failure')
+      })
+    }
     // No tmux owner: the terminal declines it and the live SDK turn takes it.
     f.terminal.has = vi.fn(async () => false)
     f.send.mockResolvedValue(false)

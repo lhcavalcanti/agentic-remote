@@ -36021,6 +36021,43 @@ describe('App', () => {
       await waitFor(() => expect(forkStatus()).toHaveTextContent('Forked as Try a cache.'))
     })
 
+    it('says on the row of a parent that isn’t open when its fork is unclear or refused, until the strip settles it', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      const originalWidth = window.innerWidth
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+      onTestFinished(() => { Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth }) })
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      const row = () => screen.getByRole('button', { name: /^Second chat,/ })
+      const forkRow = async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Fork Second chat' }))
+        const form = within(await screen.findByRole('dialog', { name: 'Fork session' }))
+        fireEvent.click(form.getByRole('button', { name: 'Fork' }))
+      }
+      await forkRow()
+      await fork.fail(new TypeError('Failed to fetch'))
+      await waitFor(() => expect(row()).toHaveAccessibleName(expect.stringContaining('Check fork')))
+      expect(forkStatus()).toBeNull()
+      // Anything asking for the reader wins.
+      emit({ type: 'session.upserted', session: { ...sibling, status: 'waiting' } })
+      await waitFor(() => expect(row()).toHaveAccessibleName(expect.stringContaining('Waiting')))
+      expect(row()).not.toHaveAccessibleName(expect.stringContaining('Check fork'))
+      emit({ type: 'session.upserted', session: sibling })
+      await waitFor(() => expect(row()).toHaveAccessibleName(expect.stringContaining('Check fork')))
+
+      // A new fork says Forking…; refused, the row says so until Dismiss on the parent's strip.
+      const again = slowFork()
+      await forkRow()
+      await waitFor(() => expect(row()).toHaveAccessibleName(expect.stringContaining('Forking…')))
+      await again.fail(new SubmissionError('The parent folder is busy.', 409))
+      await waitFor(() => expect(row()).toHaveAccessibleName(expect.stringContaining('Fork failed')))
+      fireEvent.click(row())
+      await waitFor(() => expect(forkStatus()).toHaveTextContent('Couldn’t fork: The parent folder is busy.'))
+      fireEvent.click(within(forkStatus()!).getByRole('button', { name: 'Dismiss fork status' }))
+      await waitFor(() => expect(row()).not.toHaveAccessibleName(expect.stringContaining('Fork failed')))
+    })
+
     it.each(['while it runs', 'after it is refused'])('forgets a fork of an earlier pairing of the same computer (%s)', async (when) => {
       const fork = slowFork()
       render(<App />)

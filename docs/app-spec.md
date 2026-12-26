@@ -727,6 +727,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   replaces it. While the request runs the parent's row MUST read **Forking…**
   unless it needs attention, which wins, and Fork MUST be disabled for that
   parent with the reason; forks of other parents MAY run at the same time.
+  After a refused or unclear fork the parent's row MUST say so, **Fork failed**
+  or **Check fork** with the strip's message, until its strip is dismissed or a
+  new fork starts, unless it needs attention, which wins.
   There is no header badge. The child MUST appear as the computer lists it, in
   its parent's category; the fork's reply MUST NOT add it to the list, since
   the hub lists it with its own event. **The strip is a record of the fork,

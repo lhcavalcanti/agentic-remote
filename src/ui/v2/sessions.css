@@ -898,11 +898,6 @@
     justify-content: flex-end;
   }
 
-  /* Four targets wrap rather than clip in a narrow list. */
-  :root[data-ui="v2"] .session-item__controls > button {
-    flex: 0 0 auto;
-  }
-
   :root[data-ui="v2"] .session-item__fork-reason {
     flex: 1 1 100%;
     min-inline-size: 0;

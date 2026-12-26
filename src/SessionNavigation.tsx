@@ -89,6 +89,8 @@ type SessionActions = {
   closingSessions: ReadonlySet<string>
   /** `computerId:sessionId` of the sessions with a fork in flight from this browser. */
   forkingSessions?: ReadonlySet<string>
+  /** The last fork of each session from this browser, when refused (`retry`) or left unclear. */
+  forkProblems?: ReadonlyMap<string, { message: string, retry?: true }>
   /** `computerId:sessionId` of the sessions left out of the list. */
   hiddenSessions: ReadonlySet<string>
   /** `computerId:sessionId` of the sessions whose hide or show is being saved. */
@@ -259,6 +261,7 @@ function SortableSessionItem({
   onCloseSession,
   closingSessions,
   forkingSessions,
+  forkProblems,
   hiddenSessions,
   hidingSessions,
   onToggleSessionHidden,
@@ -316,8 +319,12 @@ function SortableSessionItem({
   const markingUnread = markingUnreadSessions.has(sessionKey(session))
   // Anything asking for the reader wins over a fork in flight.
   const forking = Boolean(forkingSessions?.has(sessionKey(session))) && !presentation.needsAttention
+  const forkProblem = forking || presentation.needsAttention ? undefined : forkProblems?.get(sessionKey(session))
   const rowPresentation: SessionPresentation = forking
     ? { ...presentation, state: 'running', label: 'Forking…', description: 'Forking…' }
+    : forkProblem
+      ? { ...presentation, state: forkProblem.retry ? 'error' : 'unconfirmed',
+          label: forkProblem.retry ? 'Fork failed' : 'Check fork', description: forkProblem.message }
     : uiV2 && presentation.state === 'tasks'
       ? { ...presentation, state: 'running', label: 'Working', description: 'Working' }
       : presentation

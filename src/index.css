@@ -10489,15 +10489,12 @@ button {
 .session-item:hover .session-item__close,
 .session-item:hover .session-item__unread,
 .session-item:hover .session-item__hide,
-.session-item:hover .session-item__fork,
 .session-item:focus-within .session-item__close,
 .session-item:focus-within .session-item__unread,
 .session-item:focus-within .session-item__hide,
-.session-item:focus-within .session-item__fork,
 .session-item__close:focus-visible,
 .session-item__unread:focus-visible,
-.session-item__hide:focus-visible,
-.session-item__fork:focus-visible {
+.session-item__hide:focus-visible {
   opacity: 1;
 }
 
@@ -10515,8 +10512,7 @@ button {
 
 .session-item__close:focus-visible,
 .session-item__unread:focus-visible,
-.session-item__hide:focus-visible,
-.session-item__fork:focus-visible {
+.session-item__hide:focus-visible {
   outline: 2px solid var(--accent-foreground);
   outline-offset: 2px;
 }
@@ -10540,8 +10536,7 @@ button {
 .session-item:focus-within .session-item__fork[aria-disabled="true"],
 .session-item__close:disabled:focus-visible,
 .session-item__unread:disabled:focus-visible,
-.session-item__hide:disabled:focus-visible,
-.session-item__fork[aria-disabled="true"]:focus-visible {
+.session-item__hide:disabled:focus-visible {
   opacity: 0.35;
 }
 
@@ -10551,8 +10546,7 @@ button {
 @media (hover: none) {
   .session-item__close,
   .session-item__unread,
-  .session-item__hide,
-  .session-item__fork {
+  .session-item__hide {
     opacity: 1;
     width: 40px;
     height: 40px;
@@ -10560,8 +10554,7 @@ button {
 
   .session-item__close:disabled,
   .session-item__unread:disabled,
-  .session-item__hide:disabled,
-  .session-item__fork[aria-disabled="true"] {
+  .session-item__hide:disabled {
     opacity: 0.3;
   }
 

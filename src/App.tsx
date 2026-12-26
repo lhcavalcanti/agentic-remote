@@ -16643,9 +16643,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       </span>
     </span>
   ) : null
-  const listedForkingSessions = new Set(computers.flatMap((computer) => [...forkingSessions]
-    .filter((key) => key.startsWith(`${computer.id}:`) && key.endsWith(`\n${computer.lifecycleGeneration ?? ''}`))
-    .map((key) => key.slice(0, key.lastIndexOf('\n')))))
+  // Fork state of each listed computer's current pairing, by session key.
+  const listedForkState = <T,>(entries: [string, T][]) => new Map(computers.flatMap((computer) => entries
+    .filter(([key]) => key.startsWith(`${computer.id}:`) && key.endsWith(`\n${computer.lifecycleGeneration ?? ''}`))
+    .map(([key, value]) => [key.slice(0, key.lastIndexOf('\n')), value] as const)))
+  const listedForkingSessions = new Set(listedForkState([...forkingSessions].map((key) => [key, true])).keys())
+  // A fork refused or left unclear, which the row says until its strip settles it.
+  const listedForkProblems = listedForkState(Object.entries(forkOutcomes).filter(([, outcome]) => !outcome.child))
   const headerSessionArchived = selected?.archivedAt && selectedComputerOnline
   const selectedHeaderPresentation = headerSession && selected && !headerSessionArchived
     ? sessionPresentation(selected, selectedBackgroundTasks, selectedComputerOnline)
@@ -16808,6 +16812,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 onSortChange={changeSessionSort}
                 closingSessions={closingSessions}
                 forkingSessions={listedForkingSessions}
+                forkProblems={listedForkProblems}
                 hiddenSessions={hiddenSessionKeys}
                 hidingSessions={hidingSessions}
                 onToggleSessionHidden={toggleSessionHidden}

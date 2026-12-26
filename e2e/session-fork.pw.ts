@@ -257,6 +257,29 @@ for (const viewport of [
           fixture.assertHealthy()
         }
       })
+      for (const { outcome, label, message } of [
+        { outcome: 'refused', label: 'Fork failed', message: 'Couldn’t fork: The parent folder is busy.' },
+        { outcome: 'unclear', label: 'Check fork', message: 'Couldn’t confirm the fork. Check the session list before trying again.' },
+      ] as const) {
+        test(`says on the row when its fork is ${outcome}, and the strip says why once it is opened`, async ({ page, baseURL }) => {
+          const { fixture, row, fork } = await openRow(page, baseURL)
+          await page.route((url) => url.pathname.endsWith('/fork'), (route) => outcome === 'refused'
+            ? route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } })
+            : route.abort('connectionreset'))
+          try {
+            const rowButton = row.getByRole('button', { name: new RegExp(`^${rowTitle},`) })
+            await row.getByRole('button', { name: `Session actions for ${rowTitle}`, exact: true }).click()
+            await fork.click()
+            await page.getByRole('dialog', { name: 'Fork session', exact: true }).getByRole('button', { name: 'Fork', exact: true }).click()
+            await expect(row.locator('.session-state')).toHaveText(label)
+            await expect(rowButton).toHaveAccessibleName(new RegExp(label))
+            await rowButton.click()
+            const status = page.locator('.fork-status')
+            await expect(status).toContainText(message)
+            await expect(status.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(outcome === 'refused' ? 1 : 0)
+          } finally { fixture.assertHealthy() }
+        })
+      }
     } else {
       test('keeps Fork out of the row actions a mouse reaches, beside the labels', async ({ page, baseURL }) => {
         const { fixture, row, fork } = await openRow(page, baseURL)

@@ -10088,21 +10088,23 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (!dismissed && error instanceof TerminalFormReplyError) receipt.dismissalError = error
       if (!dismissed) return this.continueTerminalFormReply(sessionId, requestId, input)
     }
-    // Nothing was dismissed: the answer is typed directly or refused, so the
-    // saved copy is withdrawn first and a later clear queues nothing.
-    if (!dismissed) {
-      await this.store.saveAnswer(sessionId, requestId).catch((error: unknown) => {
-        this.terminalFormContinuations.delete(key)
-        this.answeredPersistedInputs.delete(sessionId)
-        throw error
-      })
-    }
-    if (!dismissed && await this.terminalHasEmptyReadyComposer(sessionId, deadline)) {
-      return this.continueStaleTerminalFormReply(sessionId, requestId, input, receipt)
-    }
-    if (!dismissed) {
+    // Nothing was dismissed. As for free text, the probe comes first and the log
+    // decides: closed queues only an earlier attempt's answer; open withdraws it.
+    const forget = () => {
       this.terminalFormContinuations.delete(key)
       this.answeredPersistedInputs.delete(sessionId)
+    }
+    if (!dismissed) {
+      const ready = await this.terminalHasEmptyReadyComposer(sessionId, deadline)
+      const closed = await this.isToolCallComplete(sessionId, requestId.slice('persisted-user-input:'.length))
+        .catch((error: unknown) => { forget(); throw error })
+      if (closed) {
+        forget()
+        return this.releaseQuestion(sessionId, requestId, true, undefined, !request.savedAnswer)
+      }
+      await this.store.saveAnswer(sessionId, requestId).catch((error: unknown) => { forget(); throw error })
+      if (ready) return this.continueStaleTerminalFormReply(sessionId, requestId, input, receipt)
+      forget()
       throw Object.assign(new Error(
         'The agent is still showing its prompt, so the answer was not sent. Try again.',
       ), { statusCode: 409, uncertainDelivery: false })
@@ -10123,13 +10125,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const started = Date.now()
     if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.get(sessionId)) {
       throw new Error('Session is no longer available')
-    }
-    const card = this.store.get(sessionId)!
-    if (card.pendingPermission && card.pendingUserInput?.requestId === requestId && requestId.startsWith('persisted-user-input:')) {
-      // Nothing is pressed beside a permission: the keys would reach the permission prompt.
-      const saved = card.pendingUserInput.savedAnswer && (input.action ?? 'accept') !== 'accept'
-      if (saved) await this.store.saveAnswer(sessionId, requestId)
-      throw Object.assign(new Error(`Answer the permission first.${saved ? ' Your saved answer was withdrawn.' : ''}`), { statusCode: 409, uncertainDelivery: false })
     }
     if (this.terminalFormContinuations.has(JSON.stringify([sessionId, requestId]))) {
       return this.continueTerminalFormReply(sessionId, requestId, input)
@@ -12140,13 +12135,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (stored.permissionId === permission.requestId && stored.terminalOnly === permission.answerInTerminal) {
         return
       }
-      // A question with a saved answer stays beside the permission until the
-      // log closes it, as it would before a newer question; so does one saved during the probe.
-      const closed = stored.savedAnswer && await this.isToolCallComplete(sessionId, stored.userInputId!.slice('persisted-user-input:'.length))
+      // One card at a time: the permission waits for a question with a saved
+      // answer until the log closes it, as a newer question does.
+      if (stored.savedAnswer && !(await this.isToolCallComplete(sessionId, stored.userInputId!.slice('persisted-user-input:'.length)))) return
       const updated = await this.store.updateIf(sessionId, (session) => {
         if (session.pendingPermission?.requestId !== stored.permissionId || currentEventReply() || this.answering(sessionId)) return false
+        if (session.pendingUserInput?.savedAnswer && !stored.savedAnswer) return false
         session.pendingPermission = permission
-        if (!session.pendingUserInput?.savedAnswer || closed) replaceQuestion(session)
+        replaceQuestion(session)
         session.status = 'waiting'
         session.activity = permissionActivity(permission)
         return true
@@ -12171,8 +12167,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             this.terminalAdmissionOperations.has(sessionId) &&
             this.answeredTerminalPermissions.get(sessionId)?.requestId === permission.requestId) return false
         session.pendingPermission = undefined
-        session.status = session.pendingUserInput ? 'waiting' : continuation.status
-        session.activity = session.pendingUserInput?.question ?? continuation.activity
+        session.status = continuation.status
+        session.activity = continuation.activity
         return true
       })
       if (updated) this.publish(updated)

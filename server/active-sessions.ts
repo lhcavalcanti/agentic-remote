@@ -43,6 +43,7 @@ async function findActiveProcesses(
   try {
     const result = await execFileAsync('ps', ['-eo', 'pid=,ppid=,args='], {
       maxBuffer: 4 * 1024 * 1024,
+      timeout: 2_000,
     })
     output = result.stdout
   } catch (error) {

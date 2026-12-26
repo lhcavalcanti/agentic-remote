@@ -1873,23 +1873,19 @@ Questions and permissions are the highest-priority UI state.
   idle prompt takes it normally. While the reply runs it holds its card: no
   transcript refresh or pane sync changes it, and the first pass after the
   reply takes in what the log gained meanwhile. A free-text reply ends 90 s
-  after it starts, as a form reply ends at its budget: at that deadline it
+  after it starts and a last look at the log of about 3 s, as a form reply
+  ends at its budget: at that deadline it
   returns HTTP 409 with `uncertainDelivery: true`, the answer stays saved, and
   a dismissal that gets the terminal later presses nothing. Its Escape is
   bounded like the other tmux calls, so a hanging tmux ends in that 409
   within seconds. Outside a reply, a refresh
   that observes the same question keeps the answer saved, and one that sees a
   different pane question keeps the card while the session log still shows
-  the saved one pending, or when the answer was saved during its probe. A
-  permission keeps such a question beside it by the same rule: both cards
-  show, the permission first, nothing is typed while either is open, and the
-  clear that follows once the log closes the question queues the answer.
-  Any reply to a persisted question while a permission is pending presses
-  nothing and returns HTTP 409 with `uncertainDelivery: false`: an answer or
-  retry is refused with "Answer the permission first.", and Cancel or Decline
-  also withdraws a saved answer and says so, after a restart too. A
-  permission that replaces a closed question queues the answer, which waits
-  until the permission is answered and then goes into the turn that goes on. Closing the session, or a stopping launch, discards it
+  the saved one pending, or when the answer was saved during its probe. One
+  card shows at a time: a permission waits by the same rule, and replaces the
+  question once the log closes it, which queues the answer; nothing is typed
+  while the permission is open, and the answer then goes into the turn that
+  goes on. Closing the session, or a stopping launch, discards it
   with the rest of the queue. The reply wakes the queue and answers once the
   clear is written. A tool that completes before the dismissal key, during
   the save or while a free-text Escape waits for the terminal, is treated as
@@ -1906,9 +1902,10 @@ Questions and permissions are the highest-priority UI state.
   into that turn after the next pass. A terminal session whose owner is not
   found is refused before anything is saved. A definite refusal (nothing
   dismissed and the prompt still showing, or a form typed directly) withdraws
-  the saved answer; when nothing was dismissed, the prompt is probed before
-  the log is read, so a tool that completed meanwhile drops the answer rather
-  than queue it. Cancel and decline withdraw a saved answer that nothing is
+  the saved answer; when nothing was dismissed, free text or a form, the
+  prompt is probed before the log is read, so a tool that completed meanwhile
+  drops the answer rather than queue it, unless an earlier attempt saved one,
+  which is queued. Cancel and decline withdraw a saved answer that nothing is
   delivering and go on. While an answer is saved a form is not filled again,
   and an automatic SDK drain does not claim a queue a live terminal owns; it
   is woken once discovery drops that owner. An automatic drain claims only
@@ -1942,8 +1939,10 @@ Questions and permissions are the highest-priority UI state.
   stored when a reply starts, that a retry is not told "Nothing was sent" or
   a Cancel does not succeed although the earlier answer was just queued: it
   is visible in the queue; or that a hung local file read (the session log or
-  the owner lookup in /proc) ends the reply: its limit and the tmux call
-  timeouts cover the terminal, not the disk.
+  the owner lookup in /proc) ends the reply: its limit and the tmux and ps
+  call timeouts cover the terminal, not the disk; or that a permission the
+  pane shows while an answered question is still closing appears at once: it
+  shows a moment later, once the log closes the question.
 - A persisted question whose form neither fills nor dismisses is stale only
   when a bounded, read-only probe sees an empty, input-ready composer. A probe
   that fails or outlives the reply budget MUST count as not ready, return

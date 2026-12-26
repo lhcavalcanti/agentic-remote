@@ -2033,11 +2033,6 @@ describe('Reply continuation ownership', () => {
 // #1083: write-ahead. The answer is saved on its question before the dismissal,
 // and whichever write clears the question puts it first in the queue, which
 // delivers it; nothing is sent directly.
-const beside = {
-  requestId: 'terminal-permission:request', title: 'Run the build', kind: 'terminal',
-  options: [{ optionId: 'terminal:allow', name: 'Yes', kind: 'allow_once' }],
-} as const
-
 describe('Answers queued with the clear of their question', () => {
   const older = [
     { id: 'queued-1', content: 'First queued follow-up', createdAt: '2026-09-06T00:00:01.000Z' },
@@ -2613,7 +2608,7 @@ describe('Answers queued with the clear of their question', () => {
     expect(deliveredCopies(f, f.content)).toBe(1)
   })
 
-  it('keeps a saved answer on its question beside a permission until the log closes the question', async () => {
+  it('shows a permission only once the log closes a question whose answer is saved, which queues the answer', async () => {
     const f = await clearedAnswerFixture('free-text')
     stubWake(f)
     const log = questionLog(f, 'ask-call')
@@ -2626,16 +2621,14 @@ describe('Answers queued with the clear of their question', () => {
 
     await f.service['syncTerminalUserInput'](sessionId)
 
-    expect(f.store.get(sessionId)).toMatchObject({
-      status: 'waiting',
-      pendingPermission: { requestId: 'terminal-permission:request' },
-      pendingUserInput: { requestId: f.requestId, savedAnswer: { content: f.content } },
-    })
+    expect(f.store.get(sessionId)?.pendingPermission).toBeUndefined()
+    expect(f.store.get(sessionId)?.pendingUserInput).toMatchObject({ requestId: f.requestId, savedAnswer: { content: f.content } })
     expect(queuedContents(f) ?? []).toEqual([])
 
     log.complete()
     f.complete.mockResolvedValue(true)
     await f.service.refreshTranscripts()
+    await f.service['syncTerminalUserInput'](sessionId)
 
     expect(f.store.get(sessionId)).toMatchObject({
       status: 'waiting', pendingUserInput: undefined, pendingPermission: { requestId: 'terminal-permission:request' },
@@ -2644,31 +2637,7 @@ describe('Answers queued with the clear of their question', () => {
     expect(f.send).not.toHaveBeenCalled()
   })
 
-  it('stays waiting when the pane sync clears a permission beside a question that remains', async () => {
-    const f = await clearedAnswerFixture('free-text')
-    stubWake(f)
-    questionLog(f, 'ask-call')
-    await f.store.saveAnswer(sessionId, f.requestId, f.content)
-    let permission: object | undefined = {
-      requestId: 'terminal-permission:request', title: 'Run the build', kind: 'terminal',
-      options: [{ optionId: 'terminal:allow', name: 'Yes', kind: 'allow_once' }],
-    }
-    f.terminal.pendingPermission = vi.fn(async () => permission) as never
-    f.service['terminalApprovalRequests'] = vi.fn(async () => [])
-    f.service['terminalContinuationState'] = vi.fn(async () => ({ status: 'running', activity: 'Continuing' })) as never
-    await f.service['syncTerminalUserInput'](sessionId)
-
-    permission = undefined
-    await f.service['syncTerminalUserInput'](sessionId)
-
-    expect(f.store.get(sessionId)).toMatchObject({
-      status: 'waiting', pendingPermission: undefined,
-      pendingUserInput: { requestId: f.requestId, savedAnswer: { content: f.content } },
-    })
-    expect(f.store.get(sessionId)?.activity).toBe(f.store.get(sessionId)?.pendingUserInput?.question)
-  })
-
-  it('keeps a question beside the permission when its answer is saved while the permission probe runs', async () => {
+  it('holds a permission back when the question\'s answer is saved while the permission probe runs', async () => {
     const f = await clearedAnswerFixture('free-text')
     stubWake(f)
     questionLog(f, 'ask-call')
@@ -2683,10 +2652,8 @@ describe('Answers queued with the clear of their question', () => {
 
     await f.service['syncTerminalUserInput'](sessionId)
 
-    expect(f.store.get(sessionId)).toMatchObject({
-      pendingPermission: { requestId: 'terminal-permission:request' },
-      pendingUserInput: { requestId: f.requestId, savedAnswer: { content: f.content } },
-    })
+    expect(f.store.get(sessionId)?.pendingPermission).toBeUndefined()
+    expect(f.store.get(sessionId)?.pendingUserInput).toMatchObject({ requestId: f.requestId, savedAnswer: { content: f.content } })
     expect(queuedContents(f) ?? []).toEqual([])
   })
 
@@ -2716,63 +2683,6 @@ describe('Answers queued with the clear of their question', () => {
     await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
 
     expect(queuedContents(f)).toEqual([f.content])
-    expect(f.dismiss).not.toHaveBeenCalled()
-  })
-
-  it('withdraws a saved answer on Cancel beside a permission, so the completed tool queues nothing', async () => {
-    const f = await clearedAnswerFixture('free-text')
-    stubWake(f)
-    const log = questionLog(f, 'ask-call')
-    await f.store.saveAnswer(sessionId, f.requestId, f.content)
-    await f.store.update(sessionId, (session) => { session.pendingPermission = structuredClone(beside) })
-
-    await expect(f.service.replyUserInput(sessionId, f.requestId, { answer: '', wasFreeform: false, action: 'cancel' }))
-      .rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false, message: 'Answer the permission first. Your saved answer was withdrawn.' })
-    expect(f.dismiss).not.toHaveBeenCalled()
-    expect(f.store.get(sessionId)?.pendingUserInput?.savedAnswer).toBeUndefined()
-    log.complete()
-    f.complete.mockResolvedValue(true)
-    await f.service.refreshTranscripts()
-
-    expect(f.store.get(sessionId)?.pendingUserInput).toBeUndefined()
-    expect(queuedContents(f) ?? []).toEqual([])
-  })
-
-  it('withdraws and presses nothing when a saved form is declined beside a permission after a restart', async () => {
-    const f = await clearedAnswerFixture('form')
-    stubWake(f)
-    // Restored state: the answer and the permission are on record, no reply in memory.
-    await f.store.saveAnswer(sessionId, f.requestId, f.content)
-    await f.store.update(sessionId, (session) => { session.pendingPermission = structuredClone(beside) })
-
-    await expect(f.service.replyUserInput(sessionId, f.requestId, { ...f.input, action: 'decline' }))
-      .rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false, message: 'Answer the permission first. Your saved answer was withdrawn.' })
-
-    expect(f.dismiss).not.toHaveBeenCalled()
-    expect(f.store.get(sessionId)?.pendingUserInput).toMatchObject({ requestId: f.requestId })
-    expect(f.store.get(sessionId)?.pendingUserInput?.savedAnswer).toBeUndefined()
-  })
-
-  it('asks for the permission first when a form reply is retried beside it', async () => {
-    const f = await clearedAnswerFixture('form')
-    stubWake(f)
-    f.wait.mockResolvedValue(false)
-    await f.reply().catch(() => undefined)
-    const presses = f.dismiss.mock.calls.length
-    await f.store.update(sessionId, (session) => { session.pendingPermission = structuredClone(beside) })
-
-    await expect(f.reply()).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false, message: 'Answer the permission first.' })
-    expect(f.dismiss).toHaveBeenCalledTimes(presses)
-  })
-
-  it('asks for the permission first when the question is answered again beside it', async () => {
-    const f = await clearedAnswerFixture('free-text')
-    stubWake(f)
-    questionLog(f, 'ask-call')
-    await f.store.saveAnswer(sessionId, f.requestId, f.content)
-    await f.store.update(sessionId, (session) => { session.pendingPermission = structuredClone(beside) })
-
-    await expect(f.reply()).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false, message: 'Answer the permission first.' })
     expect(f.dismiss).not.toHaveBeenCalled()
   })
 
@@ -2825,6 +2735,23 @@ describe('Answers queued with the clear of their question', () => {
     await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
 
     expect(queuedContents(f) ?? []).toEqual([])
+    expect(f.send).not.toHaveBeenCalled()
+  })
+
+  it('queues a saved form answer when a retry after a restart presses nothing and the tool completes while the prompt is probed', async () => {
+    const f = await clearedAnswerFixture('form')
+    stubWake(f)
+    // Restored state: an earlier attempt's answer is on record, no reply in memory.
+    await f.store.saveAnswer(sessionId, f.requestId, f.content)
+    f.dismiss.mockResolvedValueOnce(false)
+    f.inputReady.mockImplementation(async () => {
+      f.complete.mockResolvedValue(true)
+      return false
+    })
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+
+    expect(queuedContents(f)).toEqual([f.content])
     expect(f.send).not.toHaveBeenCalled()
   })
 

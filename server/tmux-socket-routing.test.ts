@@ -832,6 +832,14 @@ it.each([true, false])('presses the free-text Escape only while the question is 
   expect(await keys().catch(() => [])).toEqual(pending ? [['Escape']] : [])
 })
 
+it.skipIf(process.platform !== 'linux')('ends a terminal owner lookup whose process listing does not answer within its timeout', async () => {
+  await fakeTmux()
+  await writeFile(path.join(roots.at(-1)!, 'ps'), '#!/bin/sh\nexec /bin/sleep 12\n', { mode: 0o700 })
+  const lookup = new TmuxTerminalSessionController().has('fixture').then(() => 'answered', (error: Error) => error.message)
+  const hung = new Promise((resolve) => setTimeout(() => resolve('hung'), 10_000))
+  expect(await Promise.race([lookup, hung])).toMatch(/^Unable to list processes/)
+}, 20_000)
+
 it('ends a terminal owner lookup that tmux does not answer within the call timeouts', async () => {
   await fakeTmux()
   vi.stubEnv('FAKE_TMUX_DELAY_MS', '12000')

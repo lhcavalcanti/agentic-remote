@@ -5412,6 +5412,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // the reader is when its final text arrives.
   const [dictationTarget, setDictationTarget] = useState<string>()
   const dictationTargetRef = useRef<string | undefined>(undefined)
+  const dictationStatusRef = useRef<string>('idle')
   // Enter, Send or Queue while listening stops dictation; its final words are
   // then sent, queued, or saved back into the queued message being rewritten,
   // from the session they were dictated into.
@@ -7533,6 +7534,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // reader position and loaders without re-running on each of them.
   useEffect(() => {
     knowledgePositionsRef.current = knowledgePositions
+    dictationStatusRef.current = liveDictation.status
     // The offset is applied when the restore that asked for it finishes, so it
     // lands on the branch it belongs to rather than on a loading placeholder.
     applyKnowledgeScrollRef.current = (key: string) => {
@@ -9832,7 +9834,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (
       submissionInFlight(key) ||
       (composerDraftsRef.current[key]?.pendingSubmission &&
-        !composerDraftsRef.current[key]?.pendingSubmission?.accepted)
+        !composerDraftsRef.current[key]?.pendingSubmission?.accepted) ||
+      boxBusyWriting(key)
     ) {
       // Kept rather than dropped: if that submission then fails, nothing else
       // comes back to this, and the text would stay invisible while its
@@ -9883,13 +9886,38 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (
       (draft.pendingSubmission && !draft.pendingSubmission.accepted) ||
       draft.deliveryUncertain ||
-      draft.text !== handed
+      draft.text !== handed ||
+      // The same words in a rewrite are that queued message, and under live
+      // dictation they are what the spoken words join. The copy stays,
+      // without its token, as an edited one does.
+      boxBusyWriting(key)
     ) {
       return
     }
-    updateComposerDrafts([key], (current) =>
-      writeComposerContent(current, key, { text: '', pastes: [] }),
-    )
+    // Cleared where it is: behind a history preview that is really open, in
+    // the parked draft, so the preview stays; otherwise in the box.
+    const history = composerHistoryRef.current[key]
+    if (!history || history.index >= history.messages.length) {
+      updateComposerDrafts([key], (current) =>
+        writeComposerContent(current, key, { text: '', pastes: [] }),
+      )
+      return
+    }
+    composerHistoryRef.current[key] = { ...history, draft: '', draftPastes: [] }
+    updateComposerDrafts([], (current) => current[key] ? { ...current } : current)
+  }
+
+  // A queued message being rewritten, or dictation listening or finishing,
+  // whose words are on screen but not yet stored. A failed message the hub
+  // reports is neither put into this box nor taken out of it until that is
+  // over. Connecting shows nothing yet and may never start, so it does not count.
+  function boxBusyWriting(rawKey: string): boolean {
+    const key = followReplacementsRef.current(rawKey)
+    const dictating = dictationTargetRef.current
+    return Boolean(composerDraftsRef.current[key]?.queuedEdit) ||
+      (dictating !== undefined &&
+        (dictationStatusRef.current === 'listening' || dictationStatusRef.current === 'finishing') &&
+        followReplacementsRef.current(dictating) === key)
   }
 
   function submissionInFlight(key: string): boolean {
@@ -9980,6 +10008,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // went on holding the queue.
   useEffect(() => {
     for (const [key, pending] of unshownFailures.current) {
+      if (boxBusyWriting(key)) continue
       const draft = composerDrafts[key]
       if (draft && (
         (draft.pendingSubmission && !draft.pendingSubmission.accepted) ||
@@ -9990,7 +10019,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       handledFailures.current.delete(key)
       restoreFailedPromptRef.current(key, pending.content, pending.stamp)
     }
-  }, [composerDrafts])
+  }, [composerDrafts, dictationTarget, dictationStatus])
 
   function rememberRestoredDraft(key: string, stamp: string, content: string, submitted = false) {
     restoredDraftStamps.current = {

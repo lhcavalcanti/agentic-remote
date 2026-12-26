@@ -5,8 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MermaidDiagram } from './MermaidDiagram.js'
 
 const render_ = vi.hoisted(() => vi.fn())
+// Mermaid's one Gantt store, which a render fills with the chart's links.
+const ganttLinks = vi.hoisted(() => new Map<string, string>())
 const mermaidModule = vi.hoisted(() => ({
-  default: { initialize: vi.fn(), render: render_ },
+  default: {
+    initialize: vi.fn(),
+    render: render_,
+    mermaidAPI: { getDiagramFromText: async () => ({ db: { getLinks: () => ganttLinks } }) },
+  },
 }))
 vi.mock('mermaid', () => mermaidModule)
 
@@ -227,6 +233,21 @@ describe('MermaidDiagram', () => {
     const node = container.querySelector('g.node')!
     const description = document.getElementById(node.getAttribute('aria-describedby') ?? '')
     expect(description?.textContent).toBe('Open the notes')
+  })
+
+  it('opens a Gantt task\'s external link in a new tab, from the links the render parsed', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    render_.mockImplementation(async (id: string) => {
+      ganttLinks.clear()
+      ganttLinks.set('a', 'https://example.com/a')
+      return { svg: `<svg id="${id}"><rect id="${id}-a"></rect></svg>`, bindFunctions: () => {} }
+    })
+    const { container } = render(<MermaidDiagram source={'gantt\n  Review :a, 2026-01-01, 1d\n  click a href "https://example.com/a"'} />)
+    await waitFor(() => expect(container.querySelector('rect[id$="-a"]')).not.toBeNull())
+
+    fireEvent.click(container.querySelector('rect[id$="-a"]')!)
+    expect(open).toHaveBeenCalledExactlyOnceWith('https://example.com/a', '_blank', 'noopener,noreferrer')
+    open.mockRestore()
   })
 
   it('keeps the description out of the name a node takes from its content', async () => {

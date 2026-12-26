@@ -646,6 +646,81 @@ const LINKED = ['graph LR', '  Draft --> Review', '  click Review href "https://
 test.describe('Mermaid viewer links in the expanded dialog', () => {
   test.use({ viewport: uiViewports[0].viewport })
 
+  test('opens a diagram\'s external link in a new tab, inline and expanded, leaving the app in place', async ({ page, baseURL }) => {
+    const fixture = await openConversation(page, baseURL!, { uiV2: false, content: fence(LINKED) })
+    try {
+      await page.context().route('https://example.com/**', (route) => route.fulfill({ body: 'Review page' }))
+      const viewer = page.locator('.timeline').getByRole('group', { name: 'Mermaid diagram' })
+      const inline = viewer.locator('.mermaid-diagram svg a')
+      await expect(inline).toHaveAttribute('target', '_blank', { timeout: 30_000 })
+      await expect(inline).toHaveAttribute('rel', 'noopener noreferrer')
+      const app = page.url()
+      const [popup] = await Promise.all([page.waitForEvent('popup'), inline.click()])
+      await expect.poll(() => popup.url()).toBe('https://example.com/review')
+      expect(await popup.evaluate(() => window.opener)).toBeNull()
+      await popup.close()
+      expect(page.url()).toBe(app)
+
+      await viewer.getByRole('button', { name: 'Expand diagram' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' })
+      await expect.poll(() => dialog.locator('.mermaid-diagram > svg').getAttribute('id')).toMatch(/^mermaid-.*\d$/)
+      await expect(dialog.locator('.mermaid-diagram svg a')).toHaveAttribute('target', '_blank')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('opens a Gantt task\'s external link once in a new tab, leaving the app in place', async ({ page, baseURL }) => {
+    const gantt = [
+      'gantt',
+      '  dateFormat YYYY-MM-DD',
+      // Only a description: Mermaid links nothing for it.
+      '  accDescr {',
+      '    click b href "https://example.com/gantt"',
+      '  }',
+      '  section Release',
+      '  Review :a, 2026-01-01, 3d',
+      '  Hold :b, 2026-01-04, 3d',
+      '  Ship :c, 2026-01-07, 3d',
+      '  click a href "https://example.com/gantt"',
+      '  CLICK c HREF "https://example.com/gantt"',
+      // Over Mermaid's 50,000-character limit only with its comments.
+      `%% ${'x'.repeat(50_000)}`,
+    ].join('\n')
+    const fixture = await openConversation(page, baseURL!, { uiV2: false, content: fence(gantt) })
+    try {
+      await page.context().route('https://example.com/**', (route) => route.fulfill({ body: 'Gantt page' }))
+      const popups: Page[] = []
+      page.context().on('page', (opened) => popups.push(opened))
+      const viewer = page.locator('.timeline').getByRole('group', { name: 'Mermaid diagram' })
+      const bar = viewer.locator('.mermaid-diagram svg rect[id$="-a"]')
+      await expect(bar).toHaveCount(1, { timeout: 30_000 })
+      const app = page.url()
+      // The bar's label covers its middle, so the edge reaches the bar itself.
+      const task = (id: string) => viewer.locator(`.mermaid-diagram svg rect[id$="-${id}"]`)
+      const clicks = [
+        () => bar.click({ position: { x: 4, y: 4 } }),
+        () => viewer.locator('.mermaid-diagram svg text[id$="-a-text"]').click(),
+        () => task('c').click({ position: { x: 4, y: 4 } }),
+      ]
+      for (const [index, click] of clicks.entries()) {
+        const [popup] = await Promise.all([page.waitForEvent('popup'), click()])
+        await expect.poll(() => popup.url()).toBe('https://example.com/gantt')
+        expect(page.url()).toBe(app)
+        expect(popups).toHaveLength(index + 1)
+      }
+      const [none] = await Promise.all([
+        page.waitForEvent('popup', { timeout: 2_000 }).catch(() => null),
+        task('b').click({ position: { x: 4, y: 4 } }),
+      ])
+      expect(none).toBeNull()
+      expect(popups).toHaveLength(clicks.length)
+      expect(page.url()).toBe(app)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
   test('Tab reaches a link in the drawing before it wraps to Close', async ({ page, baseURL }) => {
     const fixture = await openConversation(page, baseURL!, { uiV2: false, content: fence(LINKED) })
     try {

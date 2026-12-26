@@ -55,6 +55,7 @@ import { sentMessageLength } from './sent-message'
 import { OracleAttachmentChips, OracleMessageAttachments } from './OracleAttachments'
 import { useOracleAttachments } from './use-oracle-attachments'
 import { remarkSafeBreaks } from './remark-safe-breaks'
+import { newTab } from './external-link'
 import { useOracleConversation } from './use-oracle-conversation'
 import type { OracleConversation } from './use-oracle-conversation'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
@@ -1374,7 +1375,7 @@ export function ManagerAssistant({
           </a>
         )
       }
-      return <a href={href} rel="noreferrer noopener" target="_blank">{children}</a>
+      return <a href={href} {...newTab}>{children}</a>
     },
   }), [openSession])
 

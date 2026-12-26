@@ -10464,7 +10464,8 @@ button {
 
 .session-item__close,
 .session-item__unread,
-.session-item__hide {
+.session-item__hide,
+.session-item__fork {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
@@ -10503,7 +10504,8 @@ button {
 }
 
 .session-item__unread:hover,
-.session-item__hide:hover {
+.session-item__hide:hover,
+.session-item__fork:not([aria-disabled="true"]):hover {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text);
 }
@@ -10519,7 +10521,8 @@ button {
    own left every busy session showing a faint button at all times. */
 .session-item__close:disabled,
 .session-item__unread:disabled,
-.session-item__hide:disabled {
+.session-item__hide:disabled,
+.session-item__fork[aria-disabled="true"] {
   cursor: not-allowed;
 }
 

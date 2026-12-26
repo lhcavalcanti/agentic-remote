@@ -15,6 +15,7 @@ import {
   shortcutDefaults,
 } from '../app-shortcuts'
 import type { ShortcutBinding, ShortcutDefinition, ShortcutId } from '../app-shortcuts'
+import { markdownLinks } from '../external-link'
 import { remarkSafeBreaks } from '../remark-safe-breaks'
 import { providerName, shortPath } from '../session-presentation'
 import { agentModeName, contextSizeLabel, isRuntimeReasoningEffort } from '../session-setup/runtime-presentation'
@@ -103,7 +104,7 @@ export function DefaultRuntimeControls({
           </label>
           {selectedModel?.description ? (
             <div className="default-runtime__description">
-              <ReactMarkdown remarkPlugins={[remarkGfm, remarkSafeBreaks]}>
+              <ReactMarkdown components={markdownLinks} remarkPlugins={[remarkGfm, remarkSafeBreaks]}>
                 {selectedModel.description}
               </ReactMarkdown>
             </div>

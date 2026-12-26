@@ -9984,6 +9984,38 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     )
   }
 
+  // #1052: during a hold, a session's own draft (the one parked behind an
+  // open history preview) that is empty, with nothing writing into it,
+  // carries no failure token, however it was emptied, so the next words are
+  // a new message, not the failure's copy. handledFailures stays, so the
+  // copy is not put back. It runs before the sync effect below, so a copy
+  // cleared under an earlier name is declined before that effect offers it.
+  useEffect(() => {
+    for (const session of sessions) {
+      if (!queueHold(session)) continue
+      const key = sessionKey(session)
+      if (!restoredFailures.current.has(key) && !(key in restoredDraftStamps.current)) continue
+      const draft = composerDraftsRef.current[key]
+      if (draft?.queuedEdit || boxBusyWriting(key)) continue
+      // A Send on its way empties the box; its answer decides about the token.
+      if (submissionInFlight(key) || draft?.pendingSubmission) continue
+      const history = composerHistoryRef.current[key]
+      const text = history && history.index < history.messages.length ? history.draft : draft?.text ?? ''
+      if (text) continue
+      const token = restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]
+      forgetRestoredDraft(key)
+      restoredFailures.current.delete(key)
+      // Only the failure this copy answers is declined: one that arrived
+      // meanwhile has not been seen, and the sync effect offers it.
+      if (!answersFailure(token, session.failedPrompt)) continue
+      const declined = session.failedPrompt?.failedAt || session.failedPrompt?.content
+      if (declined && declinedFailures.current.get(key) !== declined) {
+        declinedFailures.current.set(key, declined)
+        storeDeclinedFailure(key, declined)
+      }
+    }
+  }, [sessions, sending, composerDrafts, dictationTarget, dictationStatus])
+
   // A browser that was not listening when the send failed learns about it from
   // the session itself. The event covers the connected case; this covers the
   // reconnect, and doing both means neither has to be relied on alone.
@@ -10086,33 +10118,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       restoreFailedPromptRef.current(key, pending.content, pending.stamp)
     }
   }, [composerDrafts, dictationTarget, dictationStatus])
-
-  // #1052: during a hold, a session's own draft (the one parked behind an
-  // open history preview) that is empty, with nothing writing into it,
-  // carries no failure token, however it was emptied, so the next words are
-  // a new message, not the failure's copy. handledFailures stays, so the
-  // copy is not put back.
-  useEffect(() => {
-    for (const session of sessions) {
-      if (!queueHold(session)) continue
-      const key = sessionKey(session)
-      if (!restoredFailures.current.has(key) && !(key in restoredDraftStamps.current)) continue
-      const draft = composerDraftsRef.current[key]
-      if (draft?.queuedEdit || boxBusyWriting(key)) continue
-      // A Send on its way empties the box; its answer decides about the token.
-      if (submissionInFlight(key) || draft?.pendingSubmission) continue
-      const history = composerHistoryRef.current[key]
-      const text = history && history.index < history.messages.length ? history.draft : draft?.text ?? ''
-      if (text) continue
-      forgetRestoredDraft(key)
-      restoredFailures.current.delete(key)
-      const declined = session.failedPrompt?.failedAt || session.failedPrompt?.content
-      if (declined && declinedFailures.current.get(key) !== declined) {
-        declinedFailures.current.set(key, declined)
-        storeDeclinedFailure(key, declined)
-      }
-    }
-  }, [sessions, sending, composerDrafts, dictationTarget, dictationStatus])
 
   function rememberRestoredDraft(key: string, stamp: string, content: string, submitted = false) {
     restoredDraftStamps.current = {
@@ -13561,16 +13566,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           })
           outcome = refusal
         } else {
-          // A refusal of a Send without a token names the failure whose
+          // A refusal of a Send that carried no token names the failure whose
           // resend is still open. While a queue waits behind that failure,
-          // its line answers it, so the words stay the person's own; with
-          // nothing waiting there is no line, and they take it on.
-          const othersFailure = acknowledgedFailure === undefined && submittedRecoveryToken === undefined &&
+          // its line answers it, so the words stay the person's own (and a
+          // copy parked behind a preview keeps its own binding); with nothing
+          // waiting there is no line, and they take it on.
+          const othersFailure = acknowledgedFailure === undefined &&
             receipt?.failedAt !== undefined && Boolean(liveSessionFor(liveKey)?.queuedPrompts?.length)
-          const token = othersFailure ? undefined :
-            receipt?.failedAt ??
-            acknowledgedFailure ??
-            submittedRecoveryToken
+          const token = othersFailure ? undefined : receipt?.failedAt ?? acknowledgedFailure
           // #1052: a refusal of a token nothing answers to any more releases
           // it: the words stay, and the next Send is a new message rather
           // than the same refusal again. Somebody answered that failure,

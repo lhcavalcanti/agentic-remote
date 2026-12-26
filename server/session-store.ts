@@ -23,6 +23,7 @@ import { resolveDataDirectory } from './paths.js'
 import { isNativeTerminalApproval, permissionActivity } from './terminal-approval-events.js'
 import { canArchiveSession, mergeSessionRetention, sessionRetentionSchema } from './session-retention.js'
 import { closedSessionContext, isClosedSessionContext } from '../shared/closed-sessions.js'
+import { skippedMessageNotice, skippedMessageNoticeId, skippedMessageNoticePrefix } from '../shared/skipped-message.js'
 import {
   pageTranscript, transcriptMoved, windowTranscript,
   type SessionReadOptions, type TranscriptPage, type TranscriptPageQuery, type TranscriptReader,
@@ -470,19 +471,8 @@ function requiresExplicitTerminalReopen(session: StoredSession): boolean {
 }
 
 const terminalHandoffNoticePrefix = 'terminal-handoff:'
-const skippedMessageNoticePrefix = 'skipped-message:'
 /** Notices the app wrote itself, kept when provider history replaces a transcript. */
 const retainedNoticePrefixes = [terminalHandoffNoticePrefix, skippedMessageNoticePrefix]
-
-/**
- * A message's text quoted in a notice exactly as written: a fence longer than
- * any run of backticks inside it, so nothing in it renders as Markdown.
- */
-function quotedText(text: string): string {
-  const longest = Math.max(0, ...(text.match(/`+/g) || []).map((run) => run.length))
-  const fence = '`'.repeat(Math.max(2, longest) + 1)
-  return `${fence}text\n${text}\n${fence}`
-}
 
 /**
  * Work still being delivered or recovered, which settles by itself: a
@@ -3389,12 +3379,9 @@ export class SessionStore {
         throw Object.assign(new Error('A message is still being delivered or recovered. Wait for it to settle.'), { statusCode: 409 })
       }
       const createdAt = new Date(now).toISOString()
-      const lead = failed.uncertain
-        ? 'You skipped a message that may already have arrived.'
-        : 'You skipped a message that was not sent.'
       stored.messages.push({
-        id: `${skippedMessageNoticePrefix}${randomUUID()}`, role: 'notice', createdAt,
-        content: `${lead} Its text, in case you need it:\n\n${quotedText(failed.content)}`,
+        id: skippedMessageNoticeId(failed.failedAt, randomUUID()), role: 'notice', createdAt,
+        content: skippedMessageNotice(failed.content, failed.uncertain === true),
       })
       stored.failedPrompt = undefined
       stored.recoveryResend = undefined

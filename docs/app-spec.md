@@ -2423,8 +2423,10 @@ classified as the box classifies it, refuse one this app would answer itself,
 and leave the box as it is. Skip it MUST be refused with 409 unless the token
 still matches, while the session is retained, and while a delivery or recovery
 is pending; otherwise it clears the failure, settles an error status, leaves a
-notice quoting its text and wakes the queue; the message box's copy of that
-failure then MUST stop answering it, and an untouched copy MUST go with it.
+notice quoting its text, whose ID names the failure, and wakes the queue; in
+every window the message box's copy of that failure then MUST stop answering
+it, and an untouched copy MUST go with it. Only that notice lets go of a copy
+bound to the failure, never the failure's absence alone.
 While an answer from the line is out, neither the line nor the box MUST send
 again, and the hub MUST NOT show the failure while a recovery claim on it is
 live; a refused Send again shows it again. A computer

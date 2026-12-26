@@ -1,0 +1,40 @@
+/**
+ * The notice a skipped held message leaves (#1052). Its ID names the failure
+ * it answered, so every window can let go of its own copy of that failure,
+ * not only the one that pressed Skip.
+ */
+export const skippedMessageNoticePrefix = 'skipped-message:'
+
+export function skippedMessageNoticeId(failedAt: string, unique: string): string {
+  return `${skippedMessageNoticePrefix}${unique}:${failedAt}`
+}
+
+/** The failure a skip notice answered, from its ID; a failure token may hold colons. */
+export function skippedFailure(id: string): string | undefined {
+  if (!id.startsWith(skippedMessageNoticePrefix)) return undefined
+  const rest = id.slice(skippedMessageNoticePrefix.length)
+  const separator = rest.indexOf(':')
+  return separator < 0 ? undefined : rest.slice(separator + 1) || undefined
+}
+
+/**
+ * A message's text quoted exactly as written: a fence longer than any run of
+ * backticks inside it, so nothing in it renders as Markdown.
+ */
+function quotedText(text: string): string {
+  const longest = Math.max(0, ...(text.match(/`+/g) || []).map((run) => run.length))
+  const fence = '`'.repeat(Math.max(2, longest) + 1)
+  return `${fence}text\n${text}\n${fence}`
+}
+
+export function skippedMessageNotice(content: string, uncertain: boolean): string {
+  const lead = uncertain
+    ? 'You skipped a message that may already have arrived.'
+    : 'You skipped a message that was not sent.'
+  return `${lead} Its text, in case you need it:\n\n${quotedText(content)}`
+}
+
+/** Whether a skip notice quotes exactly this text. */
+export function skippedMessageQuotes(notice: string, content: string): boolean {
+  return notice === skippedMessageNotice(content, false) || notice === skippedMessageNotice(content, true)
+}

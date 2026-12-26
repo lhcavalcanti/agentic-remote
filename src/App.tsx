@@ -18,6 +18,7 @@ import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
 import type { QueueHoldAction } from './composer/QueueHoldLine'
 import { queueHold } from './queue-hold'
+import { skippedFailure, skippedMessageQuotes } from '../shared/skipped-message'
 import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
 import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import {
@@ -9887,6 +9888,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     )
   }
 
+  // #1052: a failure somebody skipped, from this window or another. Its copy
+  // in the box goes with it, even one a refused send bound to it: untouched
+  // (`untouched` is that text, still in the box) it would read as waiting to
+  // be sent, and an edited one keeps its words but no longer answers
+  // anything, so its Send is a new message.
+  function dropSkippedFailure(key: string, failedAt: string, untouched: string | undefined) {
+    if ((restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]) !== failedAt) return
+    if (untouched !== undefined && composerDraftsRef.current[key]?.text === untouched) {
+      // Cleared outright: an uncertain send leaves the copy marked uncertain,
+      // which the recovery cleanup would keep.
+      setComposerForKey(key, '')
+      return
+    }
+    forgetRestoredDraft(key)
+    restoredFailures.current.delete(key)
+    handledFailures.current.delete(key)
+  }
+
   function submissionInFlight(key: string): boolean {
     return [...submissionsInFlight.current].some((submittedKey) =>
       followReplacementsRef.current(submittedKey) === key,
@@ -9904,6 +9923,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (submissionInFlight(key)) {
         if (failed?.content) unshownFailures.current.set(key, { content: failed.content, stamp: stamped })
         continue
+      }
+      // Skipped, says the notice that names it: only that lets go of a copy a
+      // refused send bound to it. Its absence alone may be another window's
+      // Send again on its way, which a refusal brings back.
+      const held = restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]
+      const skipped = held === undefined
+        ? undefined
+        : session.messages.find((message) => message.role === 'notice' && skippedFailure(message.id) === held)
+      if (held !== undefined && skipped) {
+        const draft = composerDrafts[key]
+        const text = draft && expandComposerPastes(draft.text, activeComposerPastes(draft.text, draft.pastes || []))
+        dropSkippedFailure(key, held, text !== undefined && skippedMessageQuotes(skipped.content, text) ? draft!.text : undefined)
       }
       if (acceptedSubmissionTokens.current.get(key)?.has(stamped)) continue
       const protectedDraft = Boolean(
@@ -14819,20 +14850,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       let updated: ManagedSession
       if (action === 'skip') {
         updated = await skipFailedPrompt(target.computerId, target.id, failedAt)
-        // The box's copy of it goes with it, even one a refused send bound to
-        // it: untouched it would read as waiting to be sent, and an edited
-        // one keeps its words but no longer answers anything.
-        if ((restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]) === failedAt) {
-          // Cleared outright: an uncertain send leaves the copy marked
-          // uncertain, which the recovery cleanup would keep.
-          if (untouchedCopy !== undefined && composerDraftsRef.current[key]?.text === untouchedCopy) {
-            setComposerForKey(key, '')
-          } else {
-            forgetRestoredDraft(key)
-            restoredFailures.current.delete(key)
-            handledFailures.current.delete(key)
-          }
-        }
+        dropSkippedFailure(key, failedAt, untouchedCopy)
       } else {
         const content = failed.content
         const { isCommand, command, appLocal } = readSend(content)

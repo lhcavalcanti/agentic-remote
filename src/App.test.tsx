@@ -31,6 +31,7 @@ import type {
   WorkspaceListing,
 } from '../shared/contracts'
 import App from './App'
+import { skippedMessageNotice, skippedMessageNoticeId } from '../shared/skipped-message'
 import { defaultHubFeatureFlags } from '../shared/feature-flags'
 import { scheduleProposalSchema } from '../shared/schedule-proposals'
 import { scheduleSchema } from '../shared/schedules'
@@ -9429,6 +9430,70 @@ describe('App', () => {
       await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
       expect(vi.mocked(sendMessage).mock.calls[1][2]).toMatchObject({ content: left })
       expect(vi.mocked(sendMessage).mock.calls[1][2].acknowledgesFailure).toBeUndefined()
+    })
+
+    // Another window's answer arrives only as the hub's update; this one's
+    // copy is bound to the failure by its own refused send.
+    const boundCopy = async (typed: string) => {
+      holding({ ...heldSession, failedPrompt: { ...heldSession.failedPrompt, uncertain: false } })
+      render(<App />)
+      await screen.findByRole('group', { name: 'Queue on hold' })
+      const box = screen.getByLabelText('Message')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      fireEvent.change(box, { target: { value: typed } })
+      vi.mocked(sendMessage).mockRejectedValueOnce(Object.assign(new SubmissionError('Not sent.', 409), {
+        submission: { sessionId: 'session-1', failedAt: 'failure-1', accepted: false }, uncertainDelivery: false,
+      }))
+      fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Send message' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(box).toHaveValue(typed))
+      expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}'))
+        .toHaveProperty(['computer-1:session-1'], 'failure-1')
+      return {
+        box,
+        emit: (event: unknown) => act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+          data: JSON.stringify(event),
+        } as MessageEvent)),
+      }
+    }
+
+    it.each([
+      ['untouched', 'Ship the synthetic report', ''],
+      ['edited', 'Ship the edited synthetic report', 'Ship the edited synthetic report'],
+    ])('lets go of the %s copy bound to a failure another window skipped', async (_kind, typed, left) => {
+      const { box, emit } = await boundCopy(typed)
+      const skipped = {
+        ...heldSession, failedPrompt: undefined, queuedPrompts: [],
+        messages: [...heldSession.messages, {
+          id: skippedMessageNoticeId('failure-1', 'synthetic'), role: 'notice' as const, createdAt: '2026-07-22T00:00:05.000Z',
+          content: skippedMessageNotice('Ship the synthetic report', false),
+        }],
+      }
+      holding(skipped)
+      emit({ type: 'session.upserted', session: skipped })
+      await waitFor(() => expect(box).toHaveValue(left))
+      await waitFor(() => expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}'))
+        .not.toHaveProperty(['computer-1:session-1']))
+      // A second update with the same notice changes nothing.
+      emit({ type: 'session.upserted', session: skipped })
+      expect(box).toHaveValue(left)
+      if (!left) return
+      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('button', { name: 'Send message' })).toBeEnabled())
+      fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Send message' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+      expect(vi.mocked(sendMessage).mock.calls[1][2]).toMatchObject({ content: left })
+      expect(vi.mocked(sendMessage).mock.calls[1][2].acknowledgesFailure).toBeUndefined()
+    })
+
+    it('keeps a bound copy bound while another window\'s Send again is out', async () => {
+      const { box, emit } = await boundCopy('Ship the edited synthetic report')
+      emit({ type: 'session.upserted', session: {
+        ...heldSession, failedPrompt: undefined, recoveryAcknowledgementPending: true,
+      } })
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(box).toHaveValue('Ship the edited synthetic report')
+      expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}'))
+        .toHaveProperty(['computer-1:session-1'], 'failure-1')
     })
 
     it('keeps the line and says why when the answer is refused', async () => {

@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { SessionStore } from './session-store.js'
 import type { ChatMessage } from '../shared/contracts.js'
+import { skippedFailure } from '../shared/skipped-message.js'
 import { filterSentMessages } from '../src/composer/composer-state.js'
 import { queueHold } from '../src/queue-hold.js'
 
@@ -2306,6 +2307,8 @@ describe('SessionStore', () => {
       expect(skipped.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['behind'])
       const notice = skipped.messages.at(-1)!
       expect(notice.role).toBe('notice')
+      // Every window can tell which failure it answered.
+      expect(skippedFailure(notice.id)).toBe(failedAt)
       expect(notice.content).toBe(
         'You skipped a message that was not sent. Its text, in case you need it:\n\n````text\nShip ``` it\n````',
       )

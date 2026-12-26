@@ -548,6 +548,11 @@ export interface SessionSummary {
      * where a bare draft looks like anything else waiting to be sent.
      */
     uncertain?: boolean
+    /**
+     * The tokens this same message had before, oldest first: a resend renames
+     * its failure, and a copy in a message box follows the new name.
+     */
+    replaces?: string[]
   }
   activity?: string
   runtime?: SessionRuntimeInfo

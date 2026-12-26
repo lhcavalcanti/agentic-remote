@@ -4539,11 +4539,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const declinedFailures = useRef(new Map<string, string>(Object.entries(
     readStoredOrder<Record<string, string>>('agentic-remote:composer-declined-failures', {}),
   )))
-  function persistDeclinedFailures() {
-    writeStored(
-      'agentic-remote:composer-declined-failures',
-      JSON.stringify(Object.fromEntries(declinedFailures.current)),
-    )
+  // Per key: another window keeps its own sessions' entries.
+  function storeDeclinedFailure(key: string, stamp?: string) {
+    const stored = readStoredOrder<Record<string, string>>('agentic-remote:composer-declined-failures', {})
+    if (stamp === undefined) delete stored[key]
+    else stored[key] = stamp
+    writeStored('agentic-remote:composer-declined-failures', JSON.stringify(stored))
   }
   // Which draft was put in the composer by a recovery, and for which failure.
   // Survives a reload beside the draft itself, because after one the text is
@@ -9899,10 +9900,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     )
   }
 
-  function removeUntouchedRecovery(key: string, handed: string) {
+  function removeUntouchedRecovery(key: string, handed: string): boolean {
     const existing = composerDraftsRef.current[key]
     if (!existing) {
-      return
+      return false
     }
     const draft = durableComposerDraft(key, existing)
     // A missing failure marker does not acknowledge an HTTP submission.
@@ -9917,7 +9918,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // without its token, as an edited one does.
       boxBusyWriting(key)
     ) {
-      return
+      return false
     }
     // Cleared where it is: behind a history preview that is really open, in
     // the parked draft, so the preview stays; otherwise in the box.
@@ -9926,10 +9927,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       updateComposerDrafts([key], (current) =>
         writeComposerContent(current, key, { text: '', pastes: [] }),
       )
-      return
+      return true
     }
     composerHistoryRef.current[key] = { ...history, draft: '', draftPastes: [] }
     updateComposerDrafts([], (current) => current[key] ? { ...current } : current)
+    return true
   }
 
   // A queued message being rewritten, or dictation listening or finishing,
@@ -9984,26 +9986,27 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // screen has an offline tab resending it when it comes back.
         const held = restoredDraftStamps.current[key]
         const stamp = failed.failedAt || failed.content
-        const draft = composerDrafts[key]
-        if (
-          held !== undefined && held !== stamp && !protectedDraft &&
-          restoredDraftContents.current[key] === failed.content &&
-          draft && durableComposerDraft(key, draft).text
-        ) {
-          // The same message under a new name (#1052): what was handed is
-          // what the hub still holds, so the copy, untouched or edited,
-          // answers it under its new token.
-          rememberRestoredDraft(key, stamp, failed.content)
-          handledFailures.current.set(key, stamp)
-          restoredFailures.current.set(key, stamp)
-        } else if (held !== undefined && held !== stamp && !protectedDraft) {
+        // The same message under a new name, as the hub says (#1052): a
+        // copy of it, untouched, edited or bound by a refusal, follows it.
+        const renamed = held !== undefined && Boolean(failed.replaces?.includes(held))
+        if (held !== undefined && held !== stamp && (renamed || !protectedDraft)) {
           const handed = restoredDraftContents.current[key]
-          if (handed !== undefined) {
-            removeUntouchedRecovery(key, handed)
+          // An untouched copy is replaced, unless it is still the words the
+          // hub holds under the new name.
+          const cleared = handed !== undefined && !protectedDraft &&
+            (!renamed || handed !== failed.content) && removeUntouchedRecovery(key, handed)
+          const draft = composerDrafts[key]
+          if (renamed && !cleared && draft && durableComposerDraft(key, draft).text) {
+            rememberRestoredDraft(key, stamp, handed ?? failed.content, protectedDraft)
+            handledFailures.current.set(key, stamp)
+            restoredFailures.current.set(key, stamp)
+            // The line reads the token from refs, which do not redraw.
+            updateComposerDrafts([], (current) => current[key] ? { ...current } : current)
+          } else {
+            forgetRestoredDraft(key)
+            handledFailures.current.delete(key)
+            restoredFailures.current.delete(key)
           }
-          forgetRestoredDraft(key)
-          handledFailures.current.delete(key)
-          restoredFailures.current.delete(key)
         }
         restoreFailedPromptRef.current(key, failed.content, failed.failedAt)
         // Said again every time the text comes back. A reload, a reconnect or
@@ -10043,7 +10046,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       handledFailures.current.delete(key)
       restoredFailures.current.delete(key)
       unshownFailures.current.delete(key)
-      if (declinedFailures.current.delete(key)) persistDeclinedFailures()
+      if (declinedFailures.current.delete(key)) storeDeclinedFailure(key)
       forgetRestoredDraft(key)
     }
   }, [sessions, sending, composerDrafts])
@@ -10088,7 +10091,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const declined = session.failedPrompt?.failedAt || session.failedPrompt?.content
       if (declined && declinedFailures.current.get(key) !== declined) {
         declinedFailures.current.set(key, declined)
-        persistDeclinedFailures()
+        storeDeclinedFailure(key, declined)
       }
     }
   }, [sessions, sending, composerDrafts, dictationTarget, dictationStatus])
@@ -10164,7 +10167,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (declined !== undefined) {
       declinedFailures.current.delete(fromKey)
       if (!declinedFailures.current.has(toKey)) declinedFailures.current.set(toKey, declined)
-      persistDeclinedFailures()
+      storeDeclinedFailure(fromKey)
+      storeDeclinedFailure(toKey, declinedFailures.current.get(toKey))
     }
     handledFailures.current.delete(fromKey)
     restoredFailures.current.delete(fromKey)

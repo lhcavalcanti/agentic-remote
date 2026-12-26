@@ -33,7 +33,7 @@ const props = (overrides: Partial<ComposerProps> = {}): ComposerProps => ({
   onDragOver: vi.fn(), onDrop: vi.fn(), onSelectCommand: vi.fn(), onRetryAttachment: vi.fn(),
   onRemoveAttachment: vi.fn(), onBeforeInput: vi.fn(), onCut: vi.fn(), onChange: vi.fn(), onKeyDown: vi.fn(),
   onPaste: vi.fn(), onFileChange: vi.fn(), onStopRecording: vi.fn(), onSubmitSideQuestion: vi.fn(),
-  onStopSession: vi.fn(), onOpenAttachmentInput: vi.fn(), onStartRecording: vi.fn(), onSubmitMessage: vi.fn(),
+  onStopSession: vi.fn(), onOpenAttachmentInput: vi.fn(), onStartRecording: vi.fn(), onSubmitMessage: vi.fn(), onResolveQueueHold: vi.fn(),
   onOpenRuntime: vi.fn(), onRecallSentMessage: vi.fn(), onCancelSentMessage: vi.fn(),
   onUseSentMessage: vi.fn(() => true),
   ...overrides,

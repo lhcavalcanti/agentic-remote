@@ -5,6 +5,7 @@ import type {
   SessionExecutionMode,
   SessionInterruptionCause,
 } from '../shared/contracts'
+import { queueHold, queueHoldQuote, queueHoldReason } from './queue-hold'
 
 export function sessionKey(
   session: Pick<ManagedSession, 'computerId' | 'id'>,
@@ -110,6 +111,9 @@ export function sessionPresentation(
   snapshot?: BackgroundTaskSnapshot,
   online = true,
 ): SessionPresentation {
+  // A held queue (#1052) is the row's status only while nothing else is going
+  // on; a running turn shows Working until it ends.
+  const hold = session.status === 'running' ? undefined : queueHold(session)
   // A pending answer wins even if a provider's passive status is stale.
   const state: SessionState = session.pendingUserInput?.planApproval
     ? 'permission'
@@ -127,7 +131,10 @@ export function sessionPresentation(
             ? 'error'
         : session.queuedDispatch?.state === 'uncertain'
           ? 'unconfirmed'
-          : session.status === 'error' || session.failedPrompt || session.interruption
+          : hold
+            ? hold.reason === 'unconfirmed' ? 'unconfirmed' : 'error'
+          : session.status === 'error' || session.interruption ||
+              (session.failedPrompt && !(session.status === 'running' && queueHold(session)))
             ? 'error'
             : session.status === 'running'
               ? 'running'
@@ -137,14 +144,21 @@ export function sessionPresentation(
   const needsAttention = ['question', 'permission', 'waiting', 'unconfirmed', 'error'].includes(
     state,
   )
+  // Only when the hold itself chose the state, not a red queue head before it.
+  const held = online && hold && session.queueState?.state !== 'error' &&
+    state === (hold.reason === 'unconfirmed' ? 'unconfirmed' : 'error') ? hold : undefined
   return {
     state: online ? state : 'offline',
-    label: online && state === 'error' && session.restartRecovery?.state === 'failed'
+    label: held
+      ? 'Queue held'
+      : online && state === 'error' && session.restartRecovery?.state === 'failed'
       ? 'Recovery failed'
       : online && state === 'error' && session.interruption
         ? 'Interrupted'
         : stateLabels[online ? state : 'offline'],
-    description: online
+    description: held
+      ? queueHoldReason(held, queueHoldQuote(session))
+      : online
       ? session.restartRecovery?.message || session.queueState?.message || stateLabels[state]
       : `Computer offline. Last known state: ${stateLabels[state].toLowerCase()}.`,
     needsAttention,

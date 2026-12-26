@@ -822,6 +822,13 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     )
   }
 
+  async skipFailedPrompt(sessionId: string, failedAt: string): Promise<SessionDetail> {
+    return this.request<SessionDetail>(
+      `/node-api/sessions/${encodeURIComponent(sessionId)}/failed-prompt/skip`,
+      { method: 'POST', body: JSON.stringify({ failedAt }) },
+    )
+  }
+
   async runtimeOptions(sessionId: string): Promise<RuntimeOptions> {
     return this.request<RuntimeOptions>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/runtime`,

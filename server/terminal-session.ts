@@ -6867,7 +6867,7 @@ export function composerContradictsPaste(
   // as its marker, only that (or, for the marker, the whole text) is ours. A
   // part seen, or nothing read, may be a part of it now.
   const saw = confirmed === undefined ? 'unread'
-    : visible(confirmed, keepJoiners) === ownVisible ? 'whole'
+    : visible(confirmed) === visible(asDrawn(pasted)) ? 'whole'
       : drawnPlaceholders(confirmed, pasted).length ? 'marker'
         : 'part'
   if (saw === 'whole' || saw === 'marker') return true

@@ -379,6 +379,8 @@ describe('queuedSubmitKey', () => {
   const signed = ['Raise the synthetic limit by +100', 'Then rerun the synthetic check'].join('\n')
   const joined = `${lines}\nSynthetic final line of the queued check with 👩\u200d💻 at its end`
   const twoJoined = `${lines}\nSynthetic final line of the queued check with 👩\u200d💻 and 👨\u200d🚀 at its end`
+  // Two joiners on different lines; its whole drawing without the first.
+  const apart = `${lines}\nSynthetic 👩\u200d💻 line\nSynthetic final line of the queued check with 👨\u200d🚀 at its end`
   // Its tail, as a terminal that dropped the first of its two joiners drew it.
   const oneOfTwo = twoJoined.split('\n').slice(-2).map((line) => line.replace('👩\u200d💻', '👩💻'))
   const tail = scrolled.split('\n').slice(-2).join('\n┃ ')
@@ -545,6 +547,7 @@ describe('queuedSubmitKey', () => {
     ['a scrolled tail seen with its joiner, now scrolled to its exact end', composer(joined.split('\n').at(-1)!), undefined, joined, 'queue', seen(joined.split('\n').slice(-2).join(''))],
     ['a scrolled tail seen with one of two joiners, now without it', composer(oneOfTwo.join('\n┃ ').replace('\u200d', '')), undefined, twoJoined, undefined, seen(oneOfTwo.join(''))],
     ['a scrolled tail seen with one of two joiners, unchanged', composer(oneOfTwo.join('\n┃ ')), undefined, twoJoined, 'queue', seen(oneOfTwo.join(''))],
+    ['seen whole with one of two joiners, now a tail that keeps the other', composer(apart.split('\n').at(-1)!), undefined, apart, undefined, seen(apart.replace('👩\u200d💻', '👩💻'))],
     ['a joiner added after a confirmation of our text without one', composer('Synthetic 👩\u200d💻'), undefined, 'Synthetic 👩💻', undefined, seen('Synthetic 👩💻')],
     ['our joiner absent from the confirmation, shown by a tail scrolled into view', composer(joined.split('\n').at(-1)!), undefined, joined, 'queue', seen(joined.split('\n').slice(-2).join('').replace('\u200d', ''))],
     ['a joiner missing from both drawings', composer('Synthetic 👩💻'), undefined, 'Synthetic 👩\u200d💻', 'queue', seen('Synthetic 👩💻')],

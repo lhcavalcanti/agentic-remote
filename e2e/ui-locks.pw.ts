@@ -33,6 +33,7 @@ import {
 import { scheduleSchema, scheduleRunSchema } from '../shared/schedules'
 import { accentSettings } from '../shared/settings-profile'
 import { PWA_UPDATE_EVENT } from '../src/pwa'
+import { settledLayout } from './settled-layout'
 
 test.use(uiContextOptions)
 
@@ -1223,6 +1224,7 @@ test.describe('v2-composer at 320px', () => {
     try {
       for (const viewportWidth of [497, 547, 577]) {
         await page.setViewportSize({ width: viewportWidth, height: 640 })
+        await settledLayout(page)
         const stop = page.getByRole('button', { name: 'Stop response', exact: true })
         const composer = (await page.locator('.composer').boundingBox())!
         const button = (await stop.boundingBox())!
@@ -1263,6 +1265,7 @@ test.describe('v2-composer at 320px', () => {
       const panel = page.locator('.composer > .recording-panel')
       for (const width of [320, 390]) {
         await page.setViewportSize({ width, height: 640 })
+        await settledLayout(page)
         for (const name of ['Cancel', 'Stop & transcribe']) {
           const button = panel.getByRole('button', { name, exact: true })
           await expect(button).toBeVisible()
@@ -1855,6 +1858,7 @@ for (const viewport of uiViewports) {
           await page.setViewportSize(viewport.viewport)
           const label = model.getByText('Copilot', { exact: true })
           await expect(label).toBeVisible()
+          await settledLayout(page)
           expect(await label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
           await page.setViewportSize({ width: 320, height: 844 })
         }
@@ -3255,6 +3259,7 @@ test.describe('v2-shell phone geometry', () => {
       await page.addStyleTag({ content: '.app-shell { --app-safe-area-bottom: 26px; }' })
       const bar = page.locator('.v2-phone-nav')
       await expect(bar).toBeVisible()
+      await settledLayout(page)
       await expectTouchTargets(await bar.getByRole('button').all(), { width: 44, height: 44 })
       await assertNoHorizontalOverflow(page)
       const barBox = (await bar.boundingBox())!
@@ -3388,6 +3393,7 @@ test.describe('speech-to-text models on a phone', () => {
       for (const width of [390, 320]) {
         await page.setViewportSize({ width, height: 844 })
         await expect(async () => { await assertNoHorizontalOverflow(page) }).toPass({ timeout: 5000 })
+        await settledLayout(page)
         for (const target of await speech.locator('button, summary').all()) {
           expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(40)
         }
@@ -4820,6 +4826,7 @@ test.describe('v2-sessions coarse targets', () => {
         const header = page.locator('.conversation-header')
         const permission = header.getByText('Permission', { exact: true })
         await expect(permission).toBeVisible()
+        await settledLayout(page)
         const stateBox = (await permission.boundingBox())!
         const titleBox = (await header.getByText('Plan the knowledge workspace', { exact: true }).boundingBox())!
         const providerBox = (await header.locator('.conversation-header__provider').boundingBox())!
@@ -6038,6 +6045,31 @@ for (const viewport of [uiViewports[0], phone]) {
         await expect(page.locator('.composer-area')).toHaveScreenshot(`${viewport.name}-composer-recording.png`, lockedScreenshot)
       } finally { fixture.assertHealthy() }
     })
+
+    // The strip takes over the buttons' element, so a transition, even a
+    // reduced-motion one, would keep their margin in the frame of the swap (#986).
+    test('has its inset in the frame it replaces the buttons', async ({ page, baseURL }) => {
+      type Probe = Window & { stripInset?: Promise<number> }
+      await mockMicrophone(page)
+      const fixture = await openScene(page, baseURL, 'conversation')
+      try {
+        await page.locator('.composer').evaluate((composer) => {
+          (window as Probe).stripInset = new Promise((resolve) => {
+            // A mutation callback runs before the browser draws the next frame.
+            const observer = new MutationObserver(() => {
+              const strip = composer.querySelector(':scope > .recording-panel')
+              if (!strip) return
+              observer.disconnect()
+              resolve(strip.getBoundingClientRect().left - composer.getBoundingClientRect().left
+                - parseFloat(getComputedStyle(composer).borderLeftWidth))
+            })
+            observer.observe(composer, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+          })
+        })
+        await page.getByRole('button', { name: 'Start microphone recording', exact: true }).click()
+        expect(await page.evaluate(() => (window as Probe).stripInset!)).toBeGreaterThanOrEqual(5.5)
+      } finally { fixture.assertHealthy() }
+    })
   })
 
   test.describe(`session rows ${viewport.name}`, () => {
@@ -6509,6 +6541,7 @@ test.describe('browser interaction contracts', () => {
     await page.setViewportSize({ width: 960, height: 900 })
     const actions = page.getByRole('group', { name: 'Session actions', exact: true })
     await expect(actions.getByRole('button', { name: 'Close session', exact: true })).toBeVisible()
+    await settledLayout(page)
     // A long description must not shrink its icon and pull the label out of line.
     const squeezed = await actions.locator('.session-action > svg').evaluateAll((icons) => icons
       .map((icon) => ({

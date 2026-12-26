@@ -65,10 +65,10 @@ function mermaidTheme(): MermaidTheme {
 /**
  * Where Mermaid lays a diagram out before handing back its markup.
  *
- * Mermaid sizes each label and reads it back at once. Under reduced motion
- * the app gives every element a near-zero transition, which still makes that
- * read return the label's size from before Mermaid set it, and spreads the
- * diagram out to many times its width. This container is exempt (index.css).
+ * Mermaid sizes each label and reads it back at once. Any transition or
+ * animation on a label, such as an app-wide one, would make that read return
+ * the label's size from before Mermaid set it, and spread the diagram out to
+ * many times its width. This container is exempt from both (index.css).
  */
 function measuringContainer(): HTMLElement {
   let container = document.querySelector<HTMLElement>('body > .mermaid-measure')

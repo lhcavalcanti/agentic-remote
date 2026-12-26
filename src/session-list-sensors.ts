@@ -10,8 +10,8 @@ import type {
   MouseSensorOptions,
   TouchSensorOptions,
 } from '@dnd-kit/core'
-import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import type { MouseEvent, SyntheticEvent, TouchEvent } from 'react'
+import { sessionListKeyboardCoordinates } from './session-list-collisions'
 
 /** Marks a control that stands for its row, so pressing it picks the row up. */
 export const dragsRow = { 'data-drags-row': '' } as const
@@ -58,7 +58,7 @@ export function useSessionListSensors() {
     useSensor(RowTouchSensor, {
       activationConstraint: { delay: 250, tolerance: 8 },
     }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(KeyboardSensor, { coordinateGetter: sessionListKeyboardCoordinates }),
   )
 }
 

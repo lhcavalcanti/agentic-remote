@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -38,7 +38,85 @@ function Workspace({ preview = true, extra = false }: { preview?: boolean; extra
   )
 }
 
+function OpenerLosesFocus({ change }: { change: 'removed' | 'disabled' }) {
+  const [open, setOpen] = useState(false)
+  const [gone, setGone] = useState(false)
+  return (
+    <>
+      <header className="conversation-header">
+        <div className="session-actions"><button type="button">Session actions</button></div>
+      </header>
+      {change === 'removed' && gone ? null : (
+        <button disabled={change === 'disabled' && gone} onClick={() => setOpen(true)} type="button">Tasks</button>
+      )}
+      {open && (
+        <DialogFrame title="Background tasks" onClose={() => setOpen(false)}>
+          <button onClick={() => setGone(true)} type="button">Lose the opener</button>
+        </DialogFrame>
+      )}
+    </>
+  )
+}
+
 describe('DialogFrame', () => {
+  it.each(['removed', 'disabled'] as const)(
+    'hands focus to Session actions when its opener was %s while it was open',
+    async (change) => {
+      const user = userEvent.setup()
+      render(<OpenerLosesFocus change={change} />)
+      await user.click(screen.getByRole('button', { name: 'Tasks' }))
+      await user.click(screen.getByRole('button', { name: 'Lose the opener' }))
+      await user.click(screen.getByRole('button', { name: 'Close' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Session actions' })).toHaveFocus())
+    },
+  )
+
+  it('leaves a workspace drawn after its own was removed alone', async () => {
+    const user = userEvent.setup()
+    const first = render(<OpenerLosesFocus change="removed" />)
+    await user.click(screen.getByRole('button', { name: 'Tasks' }))
+    first.unmount()
+    render(<OpenerLosesFocus change="removed" />)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(document.body).toHaveFocus()
+  })
+
+  it('leaves a workspace that replaces its own before the next frame alone', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<OpenerLosesFocus change="removed" key="first" />)
+    await user.click(screen.getByRole('button', { name: 'Tasks' }))
+    await user.click(screen.getByRole('button', { name: 'Lose the opener' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    rerender(<OpenerLosesFocus change="removed" key="second" />)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(document.body).toHaveFocus()
+  })
+
+  it('keeps Tab inside the dialog past content that is inert', () => {
+    // jsdom lays nothing out; every control here is shown.
+    const shown = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 10 })
+    try {
+      render(
+        <DialogFrame title="Diagram" onClose={() => undefined}>
+          <button type="button">Zoom in</button>
+          <div inert><a href="#node">A node</a></div>
+        </DialogFrame>,
+      )
+      const close = screen.getByRole('button', { name: 'Close' })
+      const zoom = screen.getByRole('button', { name: 'Zoom in' })
+      zoom.focus()
+      const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+      document.dispatchEvent(tab)
+      expect(tab.defaultPrevented).toBe(true)
+      expect(close).toHaveFocus()
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
+      expect(zoom).toHaveFocus()
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'offsetWidth', shown)
+    }
+  })
+
   it('preserves the phone drawer’s own inert state when create closes it and the modal together', async () => {
     function SessionSetup({ open, onClose, onCreate }: { open: boolean; onClose: () => void; onCreate: () => void }) {
       return open ? (

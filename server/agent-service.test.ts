@@ -22,6 +22,7 @@ import {
   type CopilotClientLike,
   type CopilotSessionLike,
   foregroundTurnOpen,
+  SessionEventProjection,
   terminalFormSteps,
 } from './agent-service.js'
 // Each transcript, pending question, status and runtime is also projected a few
@@ -37,10 +38,17 @@ import {
   type CopilotTaskInfo,
   type CopilotTaskProgress,
 } from './background-task-adapter.js'
+import { CARRIED_FROM_BEFORE_WINDOW } from './event-log.js'
 import { SessionStore } from './session-store.js'
 import { deleteRetainedSession } from './session-service.js'
 import { parseTerminalPermission, TerminalFormReplyError, terminalInputReady, TmuxTerminalSessionController, type TerminalCancelOptions } from './terminal-session.js'
 import { clippedFolderTrustPane, readyComposer } from './terminal-test-fixtures.js'
+
+// A queued message chooses its key from the last reading and reports when it was pressed.
+const queueDeliveryOptions = {
+  queueDelivery: { shellEvidence: expect.any(Function) },
+  onSubmitted: expect.any(Function),
+}
 
 class DeferredSession implements CopilotSessionLike {
   readonly sessionId: string
@@ -419,6 +427,9 @@ beforeEach(() => {
   vi.spyOn(TmuxTerminalSessionController.prototype, 'cancel').mockResolvedValue(false)
   vi.spyOn(TmuxTerminalSessionController.prototype, 'restart').mockResolvedValue(false)
   vi.spyOn(TmuxTerminalSessionController.prototype, 'ownerStopped').mockResolvedValue(false)
+  vi.spyOn(TmuxTerminalSessionController.prototype, 'pendingPermission').mockResolvedValue(undefined)
+  vi.spyOn(TmuxTerminalSessionController.prototype, 'pendingUserInput').mockResolvedValue(undefined)
+  vi.spyOn(TmuxTerminalSessionController.prototype, 'updateNotice').mockResolvedValue(undefined)
 })
 
 describe('AgentService launch identity', () => {
@@ -4516,6 +4527,108 @@ describe('AgentService deletion', () => {
     })
   })
 
+  // Copilot names the tier on every start, resume and model change: the one
+  // chosen, or null where nobody chose one (`/model`, a launch without
+  // `--context`). Its logs carry no usage reports with a window.
+  describe('context tier after runtime events', () => {
+    let at = 0
+    const event = (type: string, data: Record<string, unknown>) => {
+      at += 1
+      return { type, id: `e${at}`, parentId: at > 1 ? `e${at - 1}` : null, timestamp: new Date(Date.UTC(2026, 6, 22) + at * 1_000).toISOString(), data }
+    }
+    const resume = (model: string, contextTier: string | null) =>
+      event('session.resume', { selectedModel: model, reasoningEffort: 'medium', contextTier })
+    const change = (model: string, contextTier: string | null) =>
+      event('session.model_change', { newModel: model, reasoningEffort: 'high', contextTier })
+    const sourced = (model: string, source: string) =>
+      event('session.model_change', { newModel: model, reasoningEffort: 'high', contextTier: null, source })
+    const limits = new Map([
+      ['long-model', { default: 1_000, long: 2_000, maximum: 3_000, longContext: true }],
+      ['short-model', { default: 500, maximum: 500 }],
+      ['tier-only', { default: 1_000, maximum: 3_000, longContext: true }],
+      ['one-window', { maximum: 800 }],
+    ])
+    const before = '2026-07-21T00:00:00.000Z'
+    const after = '2026-07-23T00:00:00.000Z'
+
+    it.each([
+      ['/model to a model with a long tier', () => [resume('fixture-test', 'default'), change('long-model', null)], 'long_context', 2_000],
+      ['/model to a standard-only model', () => [resume('fixture-test', 'long_context'), change('short-model', null)], 'default', 500],
+      ['/model to a model with a long tier but no long limit', () => [change('tier-only', null)], 'long_context', 3_000],
+      ['/model to a model with one window', () => [change('one-window', null)], 'default', 800],
+      ['a model change that names its tier', () => [change('long-model', 'default')], 'default', 1_000],
+      ['two switches in a row', () => [change('long-model', null), change('short-model', null)], 'default', 500],
+      ['a plain resume after a switch keeps its tier', () => [change('long-model', null), resume('long-model', null)], 'long_context', 2_000],
+      ['a restart that names its tier', () => [change('long-model', null), resume('long-model', 'default')], 'default', 1_000],
+      ['a resume of another model without a tier keeps the tier', () => [resume('fixture-test', 'long_context'), resume('long-model', null)], 'long_context', 2_000],
+      ['a switch to a model the loaded catalog doesn’t list', () => [change('unknown-model', null)], 'default', undefined, { model: 'long-model', contextTier: 'long_context', contextTokenLimit: 2_000 }],
+      ['without a catalog a switch keeps the tier and limit', () => [change('unknown-model', null)], 'long_context', 2_000, { model: 'long-model', contextTier: 'long_context', contextTokenLimit: 2_000 }, new Map()],
+      ['events before the hub’s relaunch don’t override it', () => [change('long-model', null), resume('long-model', 'long_context')], 'default', 500, { model: 'short-model', contextTier: 'default', configuredAt: after }],
+      ['events after it apply', () => [change('long-model', null)], 'long_context', 2_000, { model: 'short-model', contextTier: 'default', configuredAt: before }],
+      // Only `/model` (or a CLI that doesn't say) leaves the tier to the model.
+      ['/model’s own change without a tier', () => [resume('long-model', 'default'), sourced('long-model', 'model_command')], 'long_context', 2_000],
+      ['a managed change without a tier keeps the tier', () => [resume('long-model', 'default'), sourced('long-model', 'managed_settings')], 'default', 1_000],
+      ['a startup change without a tier keeps the tier', () => [resume('long-model', 'default'), sourced('long-model', 'startup')], 'default', 1_000],
+    ] as Array<[string, () => unknown[], string, number | undefined, Parameters<typeof runtimeInfoFromEvents>[1]?, Parameters<typeof runtimeInfoFromEvents>[2]?]>)('%s', (_, events, contextTier, contextTokenLimit, saved, catalog) => {
+      const runtime = runtimeInfoFromEvents(events() as unknown as SessionEvent[], saved, catalog ?? limits)
+      expect(runtime?.contextTier).toBe(contextTier)
+      expect(runtime?.contextTokenLimit).toBe(contextTokenLimit)
+    })
+
+    // Copilot leaves out the effort of a model that has none.
+    it('a resume naming a model without an effort clears it; one without a model keeps it, and one before the relaunch doesn’t set it', () => {
+      expect(runtimeInfoFromEvents([event('session.resume', { selectedModel: 'long-model', contextTier: null })] as unknown as SessionEvent[], { reasoningEffort: 'low' }, limits)?.reasoningEffort)
+        .toBeUndefined()
+      expect(runtimeInfoFromEvents([event('session.start', { selectedModel: 'long-model', reasoningEffort: null, contextTier: null })] as unknown as SessionEvent[], { reasoningEffort: 'low' }, limits)?.reasoningEffort)
+        .toBeUndefined()
+      expect(runtimeInfoFromEvents([event('session.resume', { contextTier: null })] as unknown as SessionEvent[], { reasoningEffort: 'low' }, limits)?.reasoningEffort)
+        .toBe('low')
+      expect(runtimeInfoFromEvents([resume('long-model', 'default')] as unknown as SessionEvent[], { reasoningEffort: 'low', configuredAt: after }, limits)?.reasoningEffort)
+        .toBe('low')
+    })
+
+    it('keeps a configured mode over an older mode change, after the old process’s shutdown', () => {
+      const old = event('session.mode_changed', { previousMode: 'interactive', newMode: 'autopilot' })
+      const configuredAt = new Date(Date.parse(old.timestamp) + 500).toISOString()
+      const events = [old, event('session.shutdown', { shutdownType: 'routine' })]
+
+      expect(runtimeInfoFromEvents(events as unknown as SessionEvent[], { mode: 'interactive', configuredAt }, limits)?.mode)
+        .toBe('interactive')
+      expect(runtimeInfoFromEvents(events as unknown as SessionEvent[], { mode: 'interactive' }, limits)?.mode)
+        .toBe('autopilot')
+    })
+
+    it('takes a message’s model only when no settings event names one', () => {
+      const message = () => event('assistant.message', { messageId: `m${at}`, content: 'Done', model: 'long-model' })
+
+      expect(runtimeInfoFromEvents([event('session.start', { selectedModel: 'auto', contextTier: null }), message()] as unknown as SessionEvent[], undefined, limits)?.model)
+        .toBe('auto')
+      expect(runtimeInfoFromEvents([message(), message()] as unknown as SessionEvent[], { model: 'short-model' }, limits)?.model)
+        .toBe('long-model')
+      // `auto` picks per message; the message doesn't make it fixed.
+      expect(runtimeInfoFromEvents([message()] as unknown as SessionEvent[], { model: 'auto' }, limits)?.model)
+        .toBe('auto')
+    })
+  })
+
+  // Copilot logs `reasoningEffort: null` for a switch to a model without one.
+  it('takes the effort a model change gives, a cleared one included', () => {
+    const events = [
+      {
+        type: 'session.resume', id: 'resume', parentId: null, timestamp: '2026-07-22T00:00:00.000Z',
+        data: { selectedModel: 'fixture-test', reasoningEffort: 'medium', contextTier: 'default' },
+      },
+      {
+        type: 'session.model_change', id: 'model', parentId: 'resume', timestamp: '2026-07-22T00:00:01.000Z',
+        data: { newModel: 'no-effort', previousModel: 'fixture-test', reasoningEffort: null, contextTier: 'default' },
+      },
+    ] as unknown as SessionEvent[]
+
+    const runtime = runtimeInfoFromEvents(events, { model: 'fixture-test', reasoningEffort: 'high' })
+    expect(runtime?.model).toBe('no-effort')
+    expect(runtime?.reasoningEffort).toBeUndefined()
+  })
+
   it('preserves exact usage limits across later runtime events', () => {
       const previous = {
         model: 'fixture-test',
@@ -4846,7 +4959,11 @@ describe('AgentService deletion', () => {
     }
   })
 
-  it('reconciles stale terminal status before returning runtime options', async () => {
+  // A delivery in progress outranks a log that hasn't caught up with it yet.
+  it.each([
+    ['reconciles stale terminal status before returning runtime options', false, 'idle'],
+    ['keeps a session running when its options are read during a delivery', true, 'running'],
+  ] as const)('%s', async (_, delivering, status) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -4894,11 +5011,16 @@ describe('AgentService deletion', () => {
     )
     await service.start()
     await service.store.updateStatus(client.session.sessionId, 'running')
+    if (delivering) {
+      await service.store.update(client.session.sessionId, (session) => {
+        (session as { queueDispatchAt?: string }).queueDispatchAt = new Date().toISOString()
+      })
+    }
 
     const options = await service.runtimeOptions(client.session.sessionId)
 
-    expect(options.status).toBe('idle')
-    expect(service.store.get(client.session.sessionId)?.status).toBe('idle')
+    expect(options.status).toBe(status)
+    expect(service.store.get(client.session.sessionId)?.status).toBe(status)
     await service.stop()
   })
 
@@ -5814,6 +5936,69 @@ describe('AgentService deletion', () => {
     }
   })
 
+  // The dialog says which effort Copilot's `/model` will give the new model.
+  it('advertises each model’s own default effort when it is one it supports', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    client.models = [
+      configurableModel(),
+      { ...configurableModel(), id: 'fixture-unlisted-default', defaultReasoningEffort: 'low' } as ModelInfo,
+    ]
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+
+    const { models } = await service.providerRuntimeOptions('copilot')
+    expect(models.find(({ id }) => id === 'fixture-configurable')?.defaultReasoningEffort).toBe('medium')
+    expect(models.find(({ id }) => id === 'fixture-unlisted-default')).not.toHaveProperty('defaultReasoningEffort')
+    await service.stop()
+  })
+
+  // The dialog weighs the conversation against the standard window before it
+  // offers /model. A model with one window has it as its maximum; a model
+  // with a long tier has no standard window in its overall maximum.
+  it('takes the standard window from the maximum only for a model with one window', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const model = configurableModel()
+    client.models = [
+      {
+        ...model,
+        id: 'fixture-one-window',
+        billing: { tokenPrices: { inputPrice: 0, outputPrice: 0, batchSize: 1 } },
+      } as ModelInfo,
+      {
+        ...model,
+        id: 'fixture-long-only',
+        billing: {
+          tokenPrices: {
+            inputPrice: 0, outputPrice: 0, batchSize: 1,
+            longContext: { inputPrice: 0, outputPrice: 0, batchSize: 1, maxPromptTokens: 100_000 },
+          },
+        },
+      } as ModelInfo,
+    ]
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+
+    const { models } = await service.providerRuntimeOptions('copilot')
+    const limits = (id: string) => models.find((option) => option.id === id)?.contextTokenLimits
+    expect(limits('fixture-one-window')?.default).toBe(100_000)
+    expect(limits('fixture-long-only')?.default).toBeUndefined()
+    await service.stop()
+  })
+
   it('refreshes SDK models and omits effort for models without effort support', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
@@ -6278,7 +6463,8 @@ describe('AgentService deletion', () => {
           : [],
       async () => undefined,
       async () => [],
-      async () => undefined,
+      // A log, even an empty one: without it a conversation can't relaunch.
+      async () => 'v1',
       terminal,
     )
     await service.start()
@@ -6373,7 +6559,7 @@ describe('AgentService deletion', () => {
       reasoningEffort: 'high',
       contextTier: 'long_context',
       mode: 'autopilot',
-    })
+    }, undefined)
     expect(configured.runtime).toMatchObject({
       model: 'fixture-configurable',
       reasoningEffort: 'high',
@@ -6387,11 +6573,30 @@ describe('AgentService deletion', () => {
       content: 'Clear terminal history',
       createdAt: new Date().toISOString(),
     })
+    // A `/model` typed in the terminal moved the session on from what the
+    // command line was started with: a restart, and the rollback of a failed
+    // change, start what the session runs now.
+    await service.store.update(created.id, (session) => {
+      session.runtime = { ...session.runtime, model: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'default' }
+    })
+    const switched = { model: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'default', mode: 'autopilot' }
     const restarted = await service.restartSession(created.id)
-    expect(terminal.restart).toHaveBeenCalledWith(created.id, directory)
+    expect(terminal.restart).toHaveBeenCalledWith(created.id, directory, switched)
     expect(restarted.messages).toEqual([
       expect.objectContaining({ content: 'Clear terminal history' }),
     ])
+    await service.configureRuntime(created.id, {
+      model: 'fixture-configurable',
+      reasoningEffort: 'high',
+      contextTier: 'long_context',
+      mode: 'autopilot',
+    })
+    expect(terminal.configure).toHaveBeenLastCalledWith(created.id, directory, {
+      model: 'fixture-configurable',
+      reasoningEffort: 'high',
+      contextTier: 'long_context',
+      mode: 'autopilot',
+    }, switched)
     const cleared = await service.clearConversation(created.id)
     expect(terminal.reset).toHaveBeenCalledWith(
       created.id,
@@ -6408,6 +6613,629 @@ describe('AgentService deletion', () => {
     expect(cleared.id).not.toBe(created.id)
     expect(cleared.messages).toEqual([])
     expect(client.deletedSessionIds).toContain(created.id)
+    await service.stop()
+  })
+
+  // A `/model` that has just finished may not be taken in yet; a relaunch
+  // reads the log first, so it starts what the session runs now.
+  async function switchedTerminal(terminal: Record<string, unknown>) {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const plain = configurableModel()
+    client.models = [configurableModel(), {
+      ...plain,
+      id: 'fixture-plain',
+      name: 'Plain Model',
+      capabilities: { ...plain.capabilities, supports: { ...plain.capabilities.supports, reasoningEffort: false } },
+      supportedReasoningEfforts: undefined,
+      defaultReasoningEffort: undefined,
+    }]
+    const events = [{
+      type: 'session.start', id: 'start', parentId: null, timestamp: '2026-07-22T00:00:00.000Z',
+      data: { sessionId: 'switched', selectedModel: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default', context: { cwd: directory } },
+    }] as unknown as SessionEvent[]
+    let version = 'v1'
+    let unreadable = 0
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{ id: 'switched', cwd: directory, title: 'switched', updatedAt: new Date().toISOString() }],
+      async () => undefined,
+      async () => {
+        if (unreadable > 0) {
+          unreadable -= 1
+          throw new Error('The log is unreadable')
+        }
+        return events
+      },
+      async () => version,
+      { has: vi.fn(async () => true), send: vi.fn(async () => true), cancel: vi.fn(async () => true), ...terminal },
+    )
+    await service.start()
+    await service.refreshTranscripts()
+    expect(service.getSession('switched')?.runtime?.model).toBe('fixture-configurable')
+    // Logged, not taken in: the relaunch reads it without a sync.
+    const log = (event: Record<string, unknown>) => {
+      events.push(event as unknown as SessionEvent)
+      version = `v${events.length}`
+    }
+    log({
+      type: 'session.model_change', id: 'model', parentId: 'start', timestamp: '2026-07-22T00:00:01.000Z',
+      data: { previousModel: 'fixture-configurable', newModel: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'long_context' },
+    })
+    const failReads = (times = Infinity) => {
+      unreadable = times
+      version = 'unreadable'
+    }
+    // The file changes without a new event, or goes.
+    const touch = () => { version = `${version}+` }
+    const vanish = () => { version = undefined as unknown as string }
+    return { service, directory, log, failReads, touch, vanish }
+  }
+
+  it('restarts on a model change logged since the last sync', async () => {
+    const terminal = { restart: vi.fn(async () => true) }
+    const { service, directory, log } = await switchedTerminal(terminal)
+
+    await service.restartSession('switched')
+
+    expect(terminal.restart).toHaveBeenCalledWith('switched', directory, expect.objectContaining({
+      model: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'long_context',
+    }))
+    // No mode was logged: the command line's own stays.
+    expect(terminal.restart.mock.calls[0]).not.toHaveProperty('2.mode')
+
+    // Another model without an effort: the command line's effort flag goes.
+    log({
+      type: 'session.model_change', id: 'plain', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z',
+      data: { previousModel: 'fixture-switched', newModel: 'fixture-plain', reasoningEffort: null, contextTier: 'default' },
+    })
+    await service.restartSession('switched')
+    expect(terminal.restart).toHaveBeenLastCalledWith('switched', directory, {
+      model: 'fixture-plain', reasoningEffort: null, contextTier: 'default',
+    })
+    await service.stop()
+  })
+
+  // A /model taken in before the catalog was there gets its tier once the
+  // catalog loads; only the runtime is refreshed, not the transcript.
+  async function lateCatalog() {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    client.models = [configurableModel(), { ...configurableModel(), id: 'fixture-long', name: 'Long Model' }]
+    client.listModelsError = new Error('The catalog is unavailable')
+    const events = [{
+      type: 'session.start', id: 'start', parentId: null, timestamp: '2026-07-22T00:00:00.000Z',
+      data: { sessionId: 'late', selectedModel: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default', context: { cwd: directory } },
+    }, {
+      type: 'user.message', id: 'ask', parentId: 'start', timestamp: '2026-07-22T00:00:00.100Z', data: { content: 'Hello' },
+    }, {
+      type: 'assistant.turn_start', id: 'turn', parentId: 'ask', timestamp: '2026-07-22T00:00:00.200Z', data: { turnId: '0' },
+    }, {
+      type: 'assistant.message', id: 'answer', parentId: 'turn', timestamp: '2026-07-22T00:00:00.300Z', data: { messageId: 'answer', content: 'Hi' },
+    }, {
+      type: 'assistant.turn_end', id: 'end', parentId: 'answer', timestamp: '2026-07-22T00:00:00.400Z', data: { turnId: '0' },
+    }, {
+      type: 'session.model_change', id: 'model', parentId: 'end', timestamp: '2026-07-22T00:00:01.000Z',
+      data: { previousModel: 'fixture-configurable', newModel: 'fixture-long', reasoningEffort: null, contextTier: null, source: 'model_command' },
+    }] as unknown as SessionEvent[]
+    const terminal = { restart: vi.fn(async () => true) }
+    const reads = { fail: false }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{ id: 'late', cwd: directory, title: 'late', updatedAt: new Date().toISOString() }],
+      async () => undefined,
+      async () => {
+        if (reads.fail) throw new Error('The log could not be read')
+        return events
+      },
+      async () => 'v1',
+      { has: vi.fn(async () => true), send: vi.fn(async () => true), cancel: vi.fn(async () => true), ...terminal },
+    )
+    await service.start()
+    await service.refreshTranscripts()
+    expect(service.getSession('late')).toMatchObject({
+      status: 'idle', runtime: { model: 'fixture-long', contextTier: 'default' },
+    })
+    const loadCatalog = async () => {
+      client.listModelsError = undefined
+      await service.providerRuntimeOptions('copilot')
+    }
+    return { service, directory, terminal, loadCatalog, reads }
+  }
+
+  it('restarts with the tier /model gives when the catalog loads after the log was taken in', async () => {
+    const { service, directory, terminal, loadCatalog } = await lateCatalog()
+
+    await loadCatalog()
+    await service.restartSession('late')
+
+    expect(terminal.restart).toHaveBeenCalledWith('late', directory, expect.objectContaining({
+      model: 'fixture-long', contextTier: 'long_context',
+    }))
+    await service.stop()
+  })
+
+  it('gives the late catalog\'s tier to a restart while a live reply holds the transcript', async () => {
+    const { service, directory, terminal, loadCatalog } = await lateCatalog()
+    ;(service as unknown as { liveTranscriptWatermarks: Map<string, string> })
+      .liveTranscriptWatermarks.set('late', '2026-07-23T00:00:00.000Z')
+
+    await loadCatalog()
+    await service.restartSession('late')
+
+    expect(terminal.restart).toHaveBeenCalledWith('late', directory, expect.objectContaining({
+      model: 'fixture-long', contextTier: 'long_context',
+    }))
+    await service.stop()
+  })
+
+  it('refuses a restart when the late catalog\'s runtime refresh can\'t read the log', async () => {
+    const { service, terminal, loadCatalog, reads } = await lateCatalog()
+
+    await loadCatalog()
+    reads.fail = true
+
+    await expect(service.restartSession('late')).rejects.toMatchObject({
+      statusCode: 503, reasonCode: 'terminal-log-unavailable',
+    })
+    expect(terminal.restart).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('keeps a renamed session in its place when the late catalog refreshes its tier', async () => {
+    const { service, loadCatalog } = await lateCatalog()
+    const renamed = await service.renameSession('late', 'Renamed')
+
+    await loadCatalog()
+    await service.refreshTranscripts()
+
+    const session = service.getSession('late')
+    expect(session?.runtime?.contextTier).toBe('long_context')
+    expect(session?.updatedAt).toBe(renamed.updatedAt)
+    expect(session?.title).toBe('Renamed')
+    await service.stop()
+  })
+
+  it('refuses to restart over a turn logged since the last sync', async () => {
+    const terminal = { restart: vi.fn(async () => true) }
+    const { service, log } = await switchedTerminal(terminal)
+    log({ type: 'assistant.turn_start', id: 'turn', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z', data: {} })
+
+    await expect(service.restartSession('switched')).rejects.toThrow('Session can only restart while idle')
+    expect(terminal.restart).not.toHaveBeenCalled()
+  })
+
+  // Copilot's log after a relaunch still holds what it said before; the
+  // settings the hub relaunched with stand over it.
+  it('keeps configured settings over the log’s older events', async () => {
+    const terminal = { configure: vi.fn(async () => true) }
+    const { service, log } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    await service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
+    log({ type: 'session.mode_changed', id: 'mode', parentId: 'model', timestamp: new Date().toISOString(), data: { newMode: 'interactive' } })
+
+    await service.refreshTranscripts()
+
+    expect(service.getSession('switched')?.runtime).toMatchObject({
+      model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default', configuredAt: expect.any(String),
+    })
+    await service.stop()
+  })
+
+  // The dialog's Apply names the model it knew; a /model in the unread log
+  // would be undone by it.
+  it('refuses a settings change over a model change logged since the last sync, then applies on the new model', async () => {
+    const terminal = { configure: vi.fn(async () => true) }
+    const { service, directory, log } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    log({
+      type: 'session.model_change', id: 'back', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z',
+      data: { previousModel: 'fixture-switched', newModel: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default', source: 'model_command' },
+    })
+
+    // An effort-only change on the model the dialog knew.
+    await expect(service.configureRuntime('switched', { model: 'fixture-switched', reasoningEffort: 'high', contextTier: 'long_context' }))
+      .rejects.toMatchObject({
+        statusCode: 409, reasonCode: 'terminal-log-changed',
+        message: 'The session had new activity meanwhile, so nothing was changed. Try again.',
+      })
+    expect(terminal.configure).not.toHaveBeenCalled()
+    expect(service.getSession('switched')?.runtime?.model).toBe('fixture-configurable')
+
+    await service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
+    expect(terminal.configure).toHaveBeenCalledWith('switched', directory, expect.objectContaining({
+      model: 'fixture-configurable', reasoningEffort: 'high',
+    }), expect.objectContaining({
+      model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default',
+    }))
+    await service.stop()
+  })
+
+  it('clears onto a model change logged since the last sync', async () => {
+    const terminal = { reset: vi.fn(async () => false) }
+    const { service, directory } = await switchedTerminal(terminal)
+
+    await service.clearConversation('switched').catch(() => undefined)
+
+    expect(terminal.reset).toHaveBeenCalledWith('switched', expect.any(String), directory, expect.objectContaining({
+      model: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'long_context',
+    }), expect.anything())
+    await service.stop()
+  })
+
+  it('refuses to clear when a message is queued while Clear takes in the log', async () => {
+    const terminal = { reset: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    const internals = service as unknown as { syncSessionTranscript: (id: string) => Promise<void> }
+    const synced = internals.syncSessionTranscript.bind(service)
+    vi.spyOn(internals, 'syncSessionTranscript').mockImplementation(async (id) => {
+      await synced(id)
+      await service.store.update('switched', (session) => {
+        session.queuedPrompts = [{ id: 'late', content: 'Run the tests', createdAt: new Date().toISOString() }]
+        session.queuedCount = 1
+      })
+    })
+
+    await expect(service.clearConversation('switched')).rejects.toMatchObject({
+      statusCode: 409, message: expect.stringContaining('A message was queued meanwhile'),
+    })
+    expect(terminal.reset).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  // The catalog refresh comes first: what the log says after it decides.
+  it('refuses a settings change over a turn logged while the models refresh', async () => {
+    const terminal = { configure: vi.fn(async () => true) }
+    const { service, log } = await switchedTerminal(terminal)
+    const internals = service as unknown as { refreshRuntimeModels: () => Promise<void> }
+    const refresh = internals.refreshRuntimeModels.bind(service)
+    vi.spyOn(internals, 'refreshRuntimeModels').mockImplementation(async () => {
+      await refresh()
+      log({ type: 'assistant.turn_start', id: 'turn', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z', data: {} })
+    })
+
+    await expect(service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' }))
+      .rejects.toThrow('Runtime settings can only change while the session is idle')
+    expect(terminal.configure).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  // usage_info never reaches a terminal's log: an SDK count from before it
+  // became one doesn't stand over what its log says now.
+  it('estimates a session that became a terminal over its last exact count', async () => {
+    const { service, log } = await switchedTerminal({})
+    log({
+      type: 'session.model_change', id: 'back', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z',
+      data: { previousModel: 'fixture-switched', newModel: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' },
+    })
+    await service.refreshTranscripts()
+    await service.store.update('switched', (session) => {
+      session.runtime = { ...session.runtime, contextTokens: 1, contextTokenLimit: 5, contextEstimated: false }
+    })
+    log({
+      type: 'user.message', id: 'long', parentId: 'back', timestamp: '2026-07-22T00:00:03.000Z',
+      data: { content: 'word '.repeat(2_000) },
+    })
+
+    await service.refreshTranscripts()
+
+    const runtime = service.getSession('switched')?.runtime
+    // The catalog's standard window for the model.
+    expect(runtime).toMatchObject({ contextTokenLimit: 50_000, contextEstimated: true })
+    expect(runtime?.contextTokens).toBeGreaterThan(1)
+    await service.stop()
+  })
+
+  // Not reading the log would act blind on a turn it may hold.
+  it.each([
+    ['Restart', (service: AgentService) => service.restartSession('switched'), 'restart'],
+    ['Clear', (service: AgentService) => service.clearConversation('switched'), 'reset'],
+    ['a settings change', (service: AgentService) => service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' }), 'configure'],
+  ] as const)('%s refuses when the log can’t be read, and the queue goes on', async (_, act, relaunch) => {
+    const terminal = { restart: vi.fn(async () => true), reset: vi.fn(async () => true), configure: vi.fn(async () => true) }
+    const { service, failReads } = await switchedTerminal(terminal)
+    await service.store.update('switched', (session) => {
+      session.queuedPrompts = [{ id: 'waiting', content: 'Run the tests', createdAt: new Date().toISOString() }]
+      session.queuedCount = 1
+    })
+    const wake = vi.spyOn(service as unknown as { wakeTerminalQueue: (id: string) => void }, 'wakeTerminalQueue')
+    failReads()
+
+    await expect(act(service)).rejects.toMatchObject({
+      statusCode: 503, reasonCode: 'terminal-log-unavailable',
+      message: 'The session log could not be read, so nothing was changed. Try again.',
+    })
+    expect(terminal[relaunch]).not.toHaveBeenCalled()
+    expect(wake).toHaveBeenCalledWith('switched')
+    await service.stop()
+  })
+
+  // What was taken in is what the relaunch acts on: a log that changed
+  // after it, unseen, may hold a turn.
+  it.each([
+    ['Restart', (service: AgentService) => service.restartSession('switched'), 'restart'],
+    ['Clear', (service: AgentService) => service.clearConversation('switched'), 'reset'],
+    ['a settings change', (service: AgentService) => service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' }), 'configure'],
+  ] as const)('%s refuses when the log changed after it was taken in', async (_, act, relaunch) => {
+    const terminal = { restart: vi.fn(async () => true), reset: vi.fn(async () => true), configure: vi.fn(async () => true) }
+    const { service, log } = await switchedTerminal(terminal)
+    // A sync that returns early, or a turn logged while the lifecycle waits.
+    vi.spyOn(service as unknown as { syncSessionTranscript: (id: string) => Promise<void> }, 'syncSessionTranscript')
+      .mockImplementation(async () => {
+        log({ type: 'assistant.turn_start', id: 'turn', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z', data: {} })
+      })
+
+    await expect(act(service)).rejects.toMatchObject({
+      statusCode: 409, reasonCode: 'terminal-log-changed',
+      message: 'The session had new activity meanwhile, so nothing was changed. Try again.',
+    })
+    expect(terminal[relaunch]).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  // A conversation without its log can't show it is idle, also when the hub
+  // restarted and never took that log in.
+  it.each([
+    ['taken in before', false],
+    ['never taken in since the hub started', true],
+  ] as const)('refuses to restart a conversation whose log is gone (%s)', async (_, hubRestarted) => {
+    const terminal = { restart: vi.fn(async () => true) }
+    const { service, log, vanish } = await switchedTerminal(terminal)
+    log({ type: 'user.message', id: 'ask', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z', data: { content: 'Run the tests' } })
+    log({ type: 'assistant.message', id: 'answer', parentId: 'ask', timestamp: '2026-07-22T00:00:03.000Z', data: { messageId: 'answer', content: 'Done' } })
+    await service.refreshTranscripts()
+    expect(service.getSession('switched')?.messages.some(({ role }) => role === 'user')).toBe(true)
+    vanish()
+    if (hubRestarted) {
+      (service as unknown as { eventLogVersions: Map<string, string> }).eventLogVersions.delete('switched')
+    }
+    vi.spyOn(service as unknown as { syncSessionTranscript: (id: string) => Promise<void> }, 'syncSessionTranscript')
+      .mockResolvedValue(undefined)
+
+    await expect(service.restartSession('switched')).rejects.toMatchObject({ reasonCode: 'terminal-log-changed' })
+    expect(terminal.restart).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  // Only Restart recovers a delivery that never got a log; a failed message
+  // doesn't let anything else relaunch a conversation whose log is gone.
+  it('lets only Restart past a gone log because a message failed', async () => {
+    const terminal = { restart: vi.fn(async () => true), configure: vi.fn(async () => true), reset: vi.fn(async () => true) }
+    const { service, log, vanish } = await switchedTerminal(terminal)
+    log({ type: 'user.message', id: 'ask', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z', data: { content: 'Run the tests' } })
+    await service.refreshTranscripts()
+    await service.store.update('switched', (session) => {
+      session.status = 'idle'
+      session.failedPrompt = { content: 'Lint it', failedAt: '2026-07-22T00:00:04.000Z' }
+    })
+    vanish()
+    vi.spyOn(service as unknown as { syncSessionTranscript: (id: string) => Promise<void> }, 'syncSessionTranscript')
+      .mockResolvedValue(undefined)
+
+    await expect(service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' }))
+      .rejects.toMatchObject({ statusCode: 409, reasonCode: 'terminal-log-changed' })
+    expect(terminal.configure).not.toHaveBeenCalled()
+    await expect(service.clearConversation('switched'))
+      .rejects.toMatchObject({ statusCode: 409, reasonCode: 'terminal-log-changed' })
+    expect(terminal.reset).not.toHaveBeenCalled()
+    await service.restartSession('switched')
+    expect(terminal.restart).toHaveBeenCalled()
+    await service.stop()
+  })
+
+  // The status is read after the log's version, so a send in between counts.
+  it('refuses to restart when a send starts while the log’s version is read', async () => {
+    const terminal = { restart: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    const internals = service as unknown as {
+      syncSessionTranscript: (id: string) => Promise<void>
+      sessionEventVersion: (id: string) => Promise<string | undefined>
+    }
+    vi.spyOn(internals, 'syncSessionTranscript').mockResolvedValue(undefined)
+    const version = internals.sessionEventVersion
+    vi.spyOn(internals, 'sessionEventVersion').mockImplementation(async (id) => {
+      await service.store.updateStatus('switched', 'running')
+      return version(id)
+    })
+
+    await expect(service.restartSession('switched')).rejects.toMatchObject({ reasonCode: 'restart.not-idle' })
+    expect(terminal.restart).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  // The dialog says which model its settings were based on: the hub may have
+  // taken in a /model the dialog never saw.
+  it('refuses settings based on a model the session has left, and keeps the base to itself', async () => {
+    const terminal = { configure: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    expect(service.getSession('switched')?.runtime?.model).toBe('fixture-switched')
+
+    await expect(service.configureRuntime('switched', {
+      model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default', baseModel: 'fixture-configurable',
+    })).rejects.toMatchObject({ statusCode: 409, reasonCode: 'terminal-log-changed' })
+    expect(terminal.configure).not.toHaveBeenCalled()
+    expect(service.getSession('switched')?.runtime?.model).toBe('fixture-switched')
+
+    await service.configureRuntime('switched', {
+      model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default', baseModel: 'fixture-switched',
+    })
+    expect(terminal.configure).toHaveBeenCalledOnce()
+    expect(terminal.configure.mock.calls[0]).not.toHaveProperty('2.baseModel')
+    expect(service.getSession('switched')?.runtime).not.toHaveProperty('baseModel')
+    await service.stop()
+  })
+
+  it('refuses a settings change when a /model is taken in during the catalog refresh', async () => {
+    const terminal = { configure: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    const internals = service as unknown as { refreshRuntimeModels: () => Promise<void> }
+    const refresh = internals.refreshRuntimeModels.bind(service)
+    vi.spyOn(internals, 'refreshRuntimeModels').mockImplementation(async () => {
+      await refresh()
+      await service.refreshTranscripts()
+    })
+
+    await expect(service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' }))
+      .rejects.toMatchObject({ statusCode: 409, reasonCode: 'terminal-log-changed' })
+    expect(terminal.configure).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('refuses with the log-unavailable answer when the log’s version can’t be read', async () => {
+    const terminal = { restart: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    const internals = service as unknown as {
+      syncSessionTranscript: (id: string) => Promise<void>
+      sessionEventVersion: (id: string) => Promise<string | undefined>
+    }
+    vi.spyOn(internals, 'syncSessionTranscript').mockResolvedValue(undefined)
+    vi.spyOn(internals, 'sessionEventVersion').mockRejectedValue(new Error('EACCES'))
+
+    await expect(service.restartSession('switched')).rejects.toMatchObject({
+      statusCode: 503, reasonCode: 'terminal-log-unavailable',
+    })
+    expect(terminal.restart).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('keeps a message queued while Clear waits for the lifecycle, and clears nothing', async () => {
+    const terminal = { reset: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    const internals = service as unknown as {
+      serializeLifecycle: <T>(id: string, operation: () => Promise<T>) => Promise<T>
+    }
+    const serialize = internals.serializeLifecycle.bind(service)
+    vi.spyOn(internals, 'serializeLifecycle').mockImplementation(async (id, operation) => {
+      await service.store.update('switched', (session) => {
+        session.queuedPrompts = [{ id: 'late', content: 'Run the tests', createdAt: new Date().toISOString() }]
+        session.queuedCount = 1
+      })
+      return serialize(id, operation)
+    })
+
+    await expect(service.clearConversation('switched')).rejects.toMatchObject({
+      statusCode: 409, message: 'A message was queued meanwhile; nothing was cleared',
+    })
+    expect(terminal.reset).not.toHaveBeenCalled()
+    expect(service.getSession('switched')?.queuedPrompts?.map(({ id }) => id)).toEqual(['late'])
+    await service.stop()
+  })
+
+  it('restarts after a log change that adds no event', async () => {
+    const terminal = { restart: vi.fn(async () => true) }
+    const { service, touch } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    touch()
+
+    await service.restartSession('switched')
+
+    expect(terminal.restart).toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('refuses a settings change while a queued message is being handed over', async () => {
+    const terminal = { configure: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    ;(service as unknown as { dispatchingSessions: Map<string, number> }).dispatchingSessions.set('switched', 1)
+
+    await expect(service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' }))
+      .rejects.toThrow('Runtime settings can only change while the session is idle')
+    expect(terminal.configure).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('recovers over a log that changed after it was taken in', async () => {
+    const terminal = { reset: vi.fn(async () => true) }
+    const { service, log } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    vi.spyOn(service as unknown as { syncSessionTranscript: (id: string) => Promise<void> }, 'syncSessionTranscript')
+      .mockImplementation(async () => {
+        log({ type: 'session.info', id: 'info', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z', data: { message: 'note' } })
+      })
+
+    await service.recoverConversation('switched', 'manual').catch(() => undefined)
+
+    expect(terminal.reset).toHaveBeenCalled()
+    await service.stop()
+  })
+
+  // Without an estimate there is no size, rather than the SDK's old count.
+  it('drops an exact count from before the session became a terminal when the log gives no estimate', async () => {
+    const { service, touch } = await switchedTerminal({})
+    await service.refreshTranscripts()
+    await service.store.update('switched', (session) => {
+      session.runtime = { ...session.runtime, contextTokens: 700, contextTokenLimit: 5, contextEstimated: false }
+    })
+    ;(service as unknown as { eventLogFingerprints: Map<string, string> }).eventLogFingerprints.delete('switched')
+    touch()
+
+    await service.refreshTranscripts()
+
+    expect(service.getSession('switched')?.runtime).toMatchObject({ contextTokens: undefined, contextEstimated: true })
+    await service.stop()
+  })
+
+  // Recover exists for a session in trouble; the hold's read doesn't stop it.
+  it('recovers when the hold can’t read the log', async () => {
+    const terminal = { reset: vi.fn(async () => true) }
+    const { service, failReads } = await switchedTerminal(terminal)
+    failReads(1)
+
+    await service.recoverConversation('switched', 'manual').catch(() => undefined)
+
+    expect(terminal.reset).toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('doesn’t wake the terminal queue of a session that stopped being a terminal during a restart', async () => {
+    const terminal = { restart: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    const internals = service as unknown as { externalSessionIds: Set<string>; wakeTerminalQueue: (id: string) => void }
+    await service.store.update('switched', (session) => {
+      session.queuedPrompts = [{ id: 'waiting', content: 'Run the tests', createdAt: new Date().toISOString() }]
+      session.queuedCount = 1
+    })
+    terminal.restart.mockImplementation(async () => {
+      internals.externalSessionIds.delete('switched')
+      return true
+    })
+    const wake = vi.spyOn(internals, 'wakeTerminalQueue')
+
+    await service.restartSession('switched').catch(() => undefined)
+
+    expect(wake).not.toHaveBeenCalledWith('switched')
+    await service.stop()
+  })
+
+  it('configures a terminal session that has no log yet', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    client.models = [configurableModel()]
+    const terminal = { has: vi.fn(async () => true), send: vi.fn(async () => true), cancel: vi.fn(async () => true), configure: vi.fn(async () => true) }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{ id: 'fresh', cwd: directory, title: 'fresh', updatedAt: new Date().toISOString() }],
+      async () => undefined,
+      async () => [],
+      async () => undefined,
+      terminal,
+    )
+    await service.start()
+    await service.refreshTranscripts()
+
+    await service.configureRuntime('fresh', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
+
+    expect(terminal.configure).toHaveBeenCalled()
     await service.stop()
   })
 
@@ -6638,6 +7466,37 @@ describe('AgentService deletion', () => {
       )
       expect(moved.runtime?.allowAllPermissions).toBe(true)
       expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(true)
+    } finally {
+      await service.stop()
+    }
+  })
+
+  it('leaves the SDK’s live count behind when it moves to tmux', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const terminal = {
+      create: vi.fn(async () => ({ sessionName: 'agentic-remote', windowId: '@30' })),
+      has: vi.fn(async () => false),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      store, client, async () => [], async () => undefined,
+      async () => [], async () => undefined, terminal,
+    )
+    await service.start()
+    try {
+      const created = await service.createSession(directory, false, false)
+      await store.update(created.id, (session) => {
+        session.runtime = { ...session.runtime, contextTokens: 700, contextTokenLimit: 1_000, contextEstimated: false }
+      })
+
+      const moved = await service.moveToTerminal(created.id)
+
+      expect(moved.runtime).toMatchObject({ contextTokens: undefined, contextEstimated: true })
+      expect(store.get(created.id)?.runtime).toMatchObject({ contextTokens: undefined, contextEstimated: true })
     } finally {
       await service.stop()
     }
@@ -7816,25 +8675,36 @@ describe('AgentService deletion', () => {
       async () => `events-${events.length}-${events.at(-1)?.id}`,
       terminal,
     )
-    const realWait = () => new Promise((resolve) => setTimeout(resolve, 30))
+    // Waits in real time, however loaded the host, for the wake that last
+    // fired to finish, without moving the fake clock (vi.waitFor would).
+    const settled = async () => {
+      const deadline = performance.now() + 10_000
+      while (service['transcriptWake'] || service['transcriptSessionSyncs'].size > 0) {
+        if (performance.now() > deadline) throw new Error('The transcript wake did not settle')
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      }
+    }
     try {
       await service.start()
       await vi.advanceTimersByTimeAsync(800)
       await service.refreshTranscripts()
+      await settled()
+      // A session this costly to take in keeps the watcher's pace, so only
+      // the message still awaited lets a wake take it in again sooner.
+      vi.spyOn(service, 'transcriptPace').mockReturnValue(750)
       await service.sendMessage(sessionId, 'quick follow-up')
-      // The unrelated change is taken in first...
-      await vi.advanceTimersByTimeAsync(150)
-      await realWait()
-      // ...and the message lands just after it, inside the watcher's interval.
+      // The unrelated change is taken in first, by one wake...
+      await vi.advanceTimersByTimeAsync(100)
+      await settled()
+      expect(service['eventLogVersions'].get(sessionId)).toBe('events-2-info-1')
+      // ...and the message lands just after it: the very next wake, well
+      // inside the watcher's interval, takes it in.
       events = [...events, ...logged([{
         type: 'user.message', id: 'user-2', parentId: 'info-1',
         timestamp: new Date().toISOString(), data: { content: 'quick follow-up' },
       }])]
-      await vi.advanceTimersByTimeAsync(150)
-      for (let attempt = 0; attempt < 50; attempt += 1) {
-        if (store.get(sessionId)?.messages.some((message) => message.content === 'quick follow-up')) break
-        await realWait()
-      }
+      await vi.advanceTimersByTimeAsync(100)
+      await settled()
       expect(store.get(sessionId)?.messages.at(-1)).toMatchObject({
         role: 'user', content: 'quick follow-up',
       })
@@ -10188,24 +11058,87 @@ describe('AgentService deletion', () => {
     const steerSend = (sessionId: string, content: string) =>
       [sessionId, content, false, { allowDuringAgentExecution: true }]
 
+    // A runnable steer re-arms its look in 250 ms; anything else waits 750 ms
+    // or for the watcher. Tests read the delay of the retry timer the service
+    // armed, so the fast path is proved without a wall-clock bound that a
+    // loaded host can miss; deliveries then get the usual 10 s.
+    const STEER_RETRY_MS = 250
+    const delivered = { interval: 25, timeout: 10_000 }
+    function retryDelays() {
+      const setTimer = globalThis.setTimeout
+      let firing: NodeJS.Timeout | undefined
+      const restores: Array<() => void> = []
+      // Pass-through, but records which timer is firing so a wake can be
+      // traced to the session's own retry timer rather than another caller.
+      const arm = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+        callback: (...args: unknown[]) => void,
+        ms?: number,
+        ...args: unknown[]
+      ) => {
+        const handle: NodeJS.Timeout = setTimer((...fired: unknown[]) => {
+          firing = handle
+          try {
+            callback(...fired)
+          } finally {
+            firing = undefined
+          }
+        }, ms, ...args)
+        return handle
+      }) as typeof setTimeout)
+      const retryTimers = (service: AgentService) =>
+        Reflect.get(service, 'terminalQueueRetryTimers') as Map<string, NodeJS.Timeout>
+      return {
+        /** Marks a point; `armed` then ignores timers armed before it. */
+        mark: () => arm.mock.calls.length,
+        armed(service: AgentService, sessionId: string, since = 0) {
+          const timer = retryTimers(service).get(sessionId)
+          const index = timer === undefined
+            ? -1
+            : arm.mock.results.findIndex((result) => result.value === timer)
+          return index < since ? undefined : arm.mock.calls[index]?.[1]
+        },
+        /** Marks taken each time the session's retry timer wakes its queue. */
+        timerWakes(service: AgentService, sessionId: string) {
+          const marks: number[] = []
+          const target = service as unknown as { wakeTerminalQueue: (id: string) => void }
+          const wake = target.wakeTerminalQueue
+          const spy = vi.spyOn(target, 'wakeTerminalQueue').mockImplementation(function (
+            this: unknown,
+            id: string,
+          ) {
+            if (id === sessionId && firing !== undefined && firing === retryTimers(service).get(id)) {
+              marks.push(arm.mock.calls.length)
+            }
+            return wake.call(this, id)
+          })
+          restores.push(() => spy.mockRestore())
+          return marks
+        },
+        restore() {
+          for (const restore of restores.splice(0)) restore()
+          arm.mockRestore()
+        },
+      }
+    }
+
     it('marks it as a steer and types it into the turn once the composer is back', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
       const { service, terminal, pane, errors, sessionId, client } = await busyTerminal([
         () => { throw notReady() },
         () => true,
       ])
+      const retry = retryDelays()
       try {
         const sent = await service.sendMessage(sessionId, 'Steer when you can')
         expect(sent.queuedPrompts).toMatchObject([{ content: 'Steer when you can', steer: true }])
+        // The refusal itself arms the fast look, before any later wake can.
+        expect(retry.armed(service, sessionId)).toBe(STEER_RETRY_MS)
         // Still no composer: nothing more is typed.
         await new Promise((resolve) => setTimeout(resolve, 100))
         expect(terminal.send).toHaveBeenCalledTimes(1)
 
         pane.current = composerBack
-        await vi.waitFor(
-          () => expect(terminal.send).toHaveBeenCalledTimes(2),
-          { interval: 25, timeout: 350 },
-        )
+        await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledTimes(2), delivered)
         expect(terminal.send.mock.calls[1]).toEqual(steerSend(sessionId, 'Steer when you can'))
         expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
         await vi.waitFor(() => {
@@ -10223,6 +11156,7 @@ describe('AgentService deletion', () => {
       } finally {
         warn.mockRestore()
         await service.stop()
+        retry.restore()
       }
     })
 
@@ -10485,6 +11419,7 @@ describe('AgentService deletion', () => {
           createdAt: new Date().toISOString(),
           steer: true,
         }
+        const retry = retryDelays()
         try {
           await service.store.update(sessionId, (session) => {
             session.queuedPrompts = action === 'edit' ? [steer] : [ordinary, steer]
@@ -10499,6 +11434,7 @@ describe('AgentService deletion', () => {
               : undefined
           })
 
+          const mutated = retry.mark()
           if (action === 'remove') {
             await service.removeQueuedPrompt(sessionId, ordinary.id)
           } else if (action === 'reorder') {
@@ -10507,11 +11443,7 @@ describe('AgentService deletion', () => {
             await service.updateQueuedPrompt(sessionId, steer.id, 'Edited steer')
           }
 
-          const timers = Reflect.get(
-            service,
-            'terminalQueueRetryTimers',
-          ) as Map<string, NodeJS.Timeout>
-          expect(timers.has(sessionId)).toBe(true)
+          expect(retry.armed(service, sessionId, mutated)).toBe(STEER_RETRY_MS)
 
           pane.current = composerBack
           await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledWith(
@@ -10519,9 +11451,10 @@ describe('AgentService deletion', () => {
             action === 'edit' ? 'Edited steer' : 'Retained steer',
             false,
             { allowDuringAgentExecution: true },
-          ), { interval: 25, timeout: 350 })
+          ), delivered)
         } finally {
           await service.stop()
+          retry.restore()
         }
       },
     )
@@ -10536,26 +11469,32 @@ describe('AgentService deletion', () => {
       Object.assign(terminal, {
         sending: vi.fn(() => sending.current),
       })
+      const retry = retryDelays()
+      const wakes = retry.timerWakes(service, sessionId)
       try {
         await service.sendMessage(sessionId, 'Steer after the other send')
         pane.current = composerBack
+        const overlap = retry.mark()
         sending.current = true
 
-        await new Promise((resolve) => setTimeout(resolve, 300))
-        const timers = Reflect.get(
-          service,
-          'terminalQueueRetryTimers',
-        ) as Map<string, NodeJS.Timeout>
-        expect(timers.has(sessionId)).toBe(true)
+        // The steer's own timer comes due during the other send and wakes the
+        // queue; the look that finds the terminal busy arms another fast one.
+        let woke = -1
+        await vi.waitFor(() => {
+          woke = wakes.find((mark) => mark >= overlap) ?? -1
+          expect(woke).toBeGreaterThanOrEqual(overlap)
+        }, delivered)
+        await vi.waitFor(
+          () => expect(retry.armed(service, sessionId, woke)).toBe(STEER_RETRY_MS),
+          delivered,
+        )
 
         sending.current = false
-        await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledTimes(2), {
-          interval: 25,
-          timeout: 350,
-        })
+        await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledTimes(2), delivered)
       } finally {
         warn.mockRestore()
         await service.stop()
+        retry.restore()
       }
     })
 
@@ -10574,6 +11513,12 @@ describe('AgentService deletion', () => {
         const phaseGate = new Promise<void>((resolve) => { releasePhase = resolve })
         let restorePersistence: (() => void) | undefined
         let second: Promise<unknown> | undefined
+        const retry = retryDelays()
+        const timers = Reflect.get(
+          service,
+          'terminalQueueRetryTimers',
+        ) as Map<string, NodeJS.Timeout>
+        const wakes = retry.timerWakes(service, sessionId)
         try {
           await service.sendMessage(sessionId, 'First retained steer')
 
@@ -10593,25 +11538,35 @@ describe('AgentService deletion', () => {
             restorePersistence = () => spy.mockRestore()
           }
 
+          const before = wakes.length
           second = service.sendMessage(sessionId, 'Second retained steer')
           await enteredPhase
-          await new Promise((resolve) => setTimeout(resolve, 300))
+          // The retained head's own timer comes due inside that phase.
+          await vi.waitFor(() => expect(wakes.length).toBeGreaterThan(before), delivered)
+          if (phase === 'capture') {
+            // Its look finds the send holding the terminal and arms another
+            // fast one while the capture is still held.
+            await vi.waitFor(
+              () => expect(retry.armed(service, sessionId, wakes[before])).toBe(STEER_RETRY_MS),
+              delivered,
+            )
+          } else {
+            // The enqueue holds queue serialization, so the fired timer keeps
+            // the session's retry until its wake can look again.
+            expect(timers.has(sessionId)).toBe(true)
+          }
 
-          const timers = Reflect.get(
-            service,
-            'terminalQueueRetryTimers',
-          ) as Map<string, NodeJS.Timeout>
-          expect(timers.has(sessionId)).toBe(true)
-
+          const released = retry.mark()
           releasePhase()
           await second
           restorePersistence?.()
           restorePersistence = undefined
+          await vi.waitFor(
+            () => expect(retry.armed(service, sessionId, released)).toBe(STEER_RETRY_MS),
+            delivered,
+          )
           pane.current = composerBack
-          await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledTimes(3), {
-            interval: 25,
-            timeout: 1_000,
-          })
+          await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledTimes(3), delivered)
           expect(terminal.send.mock.calls.slice(1)).toEqual([
             steerSend(sessionId, 'First retained steer'),
             steerSend(sessionId, 'Second retained steer'),
@@ -10622,6 +11577,7 @@ describe('AgentService deletion', () => {
           await second?.catch(() => undefined)
           warn.mockRestore()
           await service.stop()
+          retry.restore()
         }
       },
     )
@@ -10700,6 +11656,7 @@ describe('AgentService deletion', () => {
         async () => 'events-1',
         terminal,
       )
+      const retry = retryDelays()
       try {
         await service.start()
         expect(terminal.send).not.toHaveBeenCalled()
@@ -10711,14 +11668,12 @@ describe('AgentService deletion', () => {
           claim: (
             Reflect.get(service, 'pendingTerminalQueueClaims') as Map<string, unknown>
           ).has(sessionId),
-          timer: (
-            Reflect.get(service, 'terminalQueueRetryTimers') as Map<string, NodeJS.Timeout>
-          ).has(sessionId),
+          retryMs: retry.armed(service, sessionId),
         }).toEqual({
           status: 'running',
           startup: true,
           claim: true,
-          timer: true,
+          retryMs: STEER_RETRY_MS,
         })
 
         currentPane = composerBack
@@ -10729,10 +11684,11 @@ describe('AgentService deletion', () => {
             false,
             { allowDuringAgentExecution: true },
           ),
-          { interval: 25, timeout: 350 },
+          delivered,
         )
       } finally {
         await service.stop()
+        retry.restore()
       }
     })
 
@@ -10764,7 +11720,7 @@ describe('AgentService deletion', () => {
           session.activity = undefined
         })
         await vi.waitFor(() => expect(terminal.sendWhenIdle).toHaveBeenCalledExactlyOnceWith(
-          sessionId, 'Older queued prompt',
+          sessionId, 'Older queued prompt', queueDeliveryOptions,
         ), { timeout: 5_000 })
         await vi.waitFor(() => expect(service.store.get(sessionId)?.queuedPrompts).toMatchObject([
           { content: 'Steer when you can', steer: true },
@@ -10780,6 +11736,44 @@ describe('AgentService deletion', () => {
         expect(errors).toEqual([])
       } finally {
         warn.mockRestore()
+        await service.stop()
+      }
+    })
+
+    // Ctrl+Q leaves a queued message in Copilot's own queue when a turn starts
+    // after the last reading. Until its start is logged its handoff stays, so
+    // the next message sent says so and quotes it.
+    it('quotes a queued message whose start was never logged when the next one is sent', async () => {
+      const { service, terminal, pane, sessionId } = await busyTerminal([() => true], { olderQueued: true })
+      try {
+        pane.current = composerBack.replace(' ◉ Working · esc interrupt', ' / commands')
+        terminal.sendWhenIdle.mockImplementationOnce(async () => {
+          pane.current = composerBack
+          return true
+        })
+        await service.store.update(sessionId, (session) => {
+          session.status = 'idle'
+          session.activity = undefined
+        })
+        // The turn's end in the event log would wake the queue.
+        ;(service as unknown as { wakeTerminalQueue: (id: string) => void }).wakeTerminalQueue(sessionId)
+        await vi.waitFor(() => expect(terminal.sendWhenIdle).toHaveBeenCalledExactlyOnceWith(
+          sessionId, 'Older queued prompt', queueDeliveryOptions,
+        ), { timeout: 5_000 })
+        await vi.waitFor(() => {
+          expect(service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
+          expect(service.store.terminalQueueDispatch(sessionId)).toBeUndefined()
+          expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: 'Older queued prompt' })
+        }, { timeout: 5_000 })
+
+        await service.sendMessage(sessionId, 'Next message')
+        expect(terminal.send.mock.calls.map((call) => call.slice(0, 2))).toEqual([[sessionId, 'Next message']])
+        expect(service.store.get(sessionId)?.messages.filter((message) => message.role === 'notice')).toEqual([
+          expect.objectContaining({
+            content: 'The previous message was delivered, but its start had not been confirmed when another message was sent. Check the conversation before sending it again.\n\nOlder queued prompt',
+          }),
+        ])
+      } finally {
         await service.stop()
       }
     })
@@ -10996,7 +11990,50 @@ describe('AgentService deletion', () => {
     // the prompt a second time.
     await expect(
       service.sendMessage(created.id, 'the one that failed', true, failedAt),
-    ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('already been used') })
+    ).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false, message: expect.stringContaining('already been used') })
+  })
+
+  describe('Skip it on a held queue (#1052)', () => {
+    async function heldQueue() {
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-skip-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      const service = new AgentService(
+        new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+      )
+      await service.start()
+      const created = await service.createSession(directory, false)
+      const failedAt = new Date().toISOString()
+      await service.store.update(created.id, (stored) => {
+        stored.failedPrompt = { content: 'synthetic failed', failedAt }
+        stored.queuedPrompts = [{ id: 'behind', content: 'synthetic behind', createdAt: failedAt }]
+        stored.queuedCount = 1
+      })
+      return { client, service, id: created.id, failedAt }
+    }
+
+    it('lets the queue behind the skipped message go on', async () => {
+      const { client, service, id, failedAt } = await heldQueue()
+      const skipped = await service.skipFailedPrompt(id, failedAt)
+      expect(skipped.failedPrompt).toBeUndefined()
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['synthetic behind']))
+      expect(client.session.sentPrompts).not.toContain('synthetic failed')
+      await service.stop()
+    })
+
+    it('takes only one answer when Send again and Skip it race from two windows', async () => {
+      const { client, service, id, failedAt } = await heldQueue()
+      const results = await Promise.allSettled([
+        service.sendMessage(id, 'synthetic failed', true, failedAt),
+        service.skipFailedPrompt(id, failedAt),
+      ])
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+      expect(results.find((result) => result.status === 'rejected')).toMatchObject({ reason: { statusCode: 409 } })
+      const resent = results[0].status === 'fulfilled'
+      await vi.waitFor(() => expect(client.session.sentPrompts[0]).toBe(resent ? 'synthetic failed' : 'synthetic behind'))
+      expect(service.store.get(id)?.messages.some((message) => message.id.startsWith('skipped-message:'))).toBe(!resent)
+      await service.stop()
+    })
   })
 
   it.each([
@@ -11039,8 +12076,12 @@ describe('AgentService deletion', () => {
       const recovery = service.store.get(client.session.sessionId)!.failedPrompt!
       expect(recovery).toMatchObject({ content: 'Recovered prompt', uncertain: true })
       expect(recovery.failedAt).not.toBe(failedAt)
+      // The name it had before is this message, refused with its current name.
       await expect(service.sendMessage(client.session.sessionId, 'Recovered prompt', false, failedAt))
-        .rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('already been used') })
+        .rejects.toMatchObject({
+          statusCode: 409, uncertainDelivery: true, message: expect.stringContaining('sent again meanwhile'),
+          submission: { failedAt: recovery.failedAt, accepted: false },
+        })
       expect(terminal.send).toHaveBeenCalledOnce()
       if (acknowledgement) expect(acknowledgement).not.toHaveBeenCalled()
       acknowledgement?.mockRestore()
@@ -11127,6 +12168,67 @@ describe('AgentService deletion', () => {
     expect(reordered.queuedPrompts?.[1].content).toBe('first, edited')
     expect(service.getSession(created.id)?.queuedPrompts?.map((prompt) => prompt.id))
       .toEqual(['third', 'first', 'second'])
+  })
+
+  it.each(['edit', 'enqueue'] as const)('counts an %s against the paste limit inside the queue lock, where a move to tmux shows', async (write) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-queue-'))
+    directories.push(directory)
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      new FakeCopilotClient(),
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    await service.store.enqueuePrompt(created.id, { id: 'first', content: 'first', createdAt: '2026-09-02T00:00:00.000Z' })
+    await service.store.updateStatus(created.id, 'running')
+    const internals = service as unknown as {
+      serializeQueue<T>(id: string, task: () => Promise<T>): Promise<T>
+      movingSdkToTerminal: Set<string>
+    }
+    let release!: () => void
+    const held = internals.serializeQueue(created.id, () => new Promise<void>((resolve) => { release = resolve }))
+    const oversized = 'o'.repeat(20_481)
+    const pending = (write === 'edit'
+      ? service.updateQueuedPrompt(created.id, 'first', oversized)
+      : service.sendMessage(created.id, oversized, true)
+    ).catch((error: unknown) => error)
+    // The move to tmux starts while the write waits for the queue.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    internals.movingSdkToTerminal.add(created.id)
+    release()
+    await held
+    expect(await pending).toMatchObject({ statusCode: 413, uncertainDelivery: false })
+    internals.movingSdkToTerminal.delete(created.id)
+    expect(service.getSession(created.id)?.queuedPrompts?.map((prompt) => prompt.content)).toEqual(['first'])
+  })
+
+  it('refuses a command edit whose catalog cannot be read, and one the catalog does not have', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-queue-'))
+    directories.push(directory)
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      new FakeCopilotClient(),
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    await service.store.enqueuePrompt(created.id, { id: 'first', content: 'first', createdAt: '2026-09-02T00:00:00.000Z' })
+    const listCommands = vi.spyOn(service, 'listCommands')
+    listCommands.mockRejectedValueOnce(new Error('session.commands.list failed'))
+    await expect(service.updateQueuedPrompt(created.id, 'first', '/model gpt')).rejects.toMatchObject({
+      statusCode: 409,
+      uncertainDelivery: false,
+      message: "This session's commands could not be checked, so nothing was changed. Try again.",
+    })
+    listCommands.mockResolvedValueOnce([])
+    await expect(service.updateQueuedPrompt(created.id, 'first', '/model gpt')).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'This session has no /model',
+    })
+    expect(service.getSession(created.id)?.queuedPrompts?.map((prompt) => prompt.content)).toEqual(['first'])
   })
 
   it('decides what a rewritten prompt is from what it now says', async () => {
@@ -11978,6 +13080,374 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  describe('a queue left at rest on an idle terminal session (#1130)', () => {
+    afterEach(() => { vi.useRealTimers() })
+
+    async function idleTerminal() {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] })
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      client.models = [configurableModel()]
+      const sessionId = client.session.sessionId
+      let eventVersion = 'events-v0'
+      let events: SessionEvent[] = []
+      let paneBusy = false
+      let drainHeld = false
+      const terminal = {
+        has: vi.fn(async () => true),
+        send: vi.fn(async (_sessionId: string, _content: string): Promise<boolean> => true),
+        cancel: vi.fn(async () => true),
+        capture: vi.fn(async () => [
+          '\u257b\u2584\u2584', '\u2503', '\u2579\u2580\u2580',
+          paneBusy ? ' ◉ Working · esc interrupt' : ' / commands',
+        ].join('\n')),
+      }
+      let duringRead: (() => void) | undefined
+      const service = new AgentService(
+        new SessionStore(path.join(directory, 'state')),
+        client,
+        async () => [{ id: sessionId, cwd: directory, title: 'Active Copilot session', updatedAt: new Date().toISOString() }],
+        async () => undefined,
+        async () => {
+          const read = events
+          duringRead?.()
+          duringRead = undefined
+          return read
+        },
+        async () => eventVersion,
+        terminal,
+      )
+      await service.start()
+      // Only the passes a row runs itself read the log.
+      const timers = service as unknown as Record<'discoveryTimer' | 'transcriptTimer' | 'transcriptWakeTimer', NodeJS.Timeout>
+      clearInterval(timers.discoveryTimer)
+      clearInterval(timers.transcriptTimer)
+      clearInterval(timers.transcriptWakeTimer)
+      await service.store.updateStatus(sessionId, 'running')
+      const log = (type: string, at: number, data: Record<string, unknown> = {}) => {
+        events = JSON.parse(JSON.stringify([...events, {
+          type, id: `event-${events.length}`, parentId: events.at(-1)?.id ?? null,
+          timestamp: new Date(at).toISOString(), data,
+        }])) as SessionEvent[]
+        eventVersion = `events-v${events.length}`
+      }
+      const sent = () => terminal.send.mock.calls.map(([, content]) => content)
+      // Drains a pass or a wake started run on beside it, as they would in
+      // the hub; each is waited for before the next pass.
+      const settle = async () => {
+        const wakes: Map<string, Promise<void>> = service['terminalQueueWakeups']
+        const draining: Set<string> = service['drainingSessions']
+        for (let rounds = 0; wakes.size || (draining.size && !drainHeld); rounds += 1) {
+          if (rounds > 200) throw new Error('The queue never settled')
+          await Promise.all(wakes.values())
+          await new Promise((resolve) => setTimeout(resolve, 5))
+        }
+      }
+      // The transcript watcher's passes, one every 750 ms, for the given time.
+      const passes = async (ms: number) => {
+        await settle()
+        for (let elapsed = 0; elapsed < ms; elapsed += 750) {
+          vi.advanceTimersByTime(750)
+          await service.refreshTranscripts()
+          await settle()
+        }
+      }
+      const setPaneBusy = (busy: boolean) => { paneBusy = busy }
+      // Another drain of this queue, still running.
+      const holdDrain = () => {
+        drainHeld = true
+        service['drainingSessions'].add(sessionId)
+      }
+      // Something logged while the next read of the log is under way.
+      const logDuringRead = (append: () => void) => { duringRead = append }
+      return { service, sessionId, terminal, log, sent, passes, settle, setPaneBusy, holdDrain, logDuringRead }
+    }
+
+    it('sends a message queued after the logged end of the turn within 3 s', async () => {
+      const { service, sessionId, log, sent, passes } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.sendMessage(sessionId, 'queued after the end', true)
+        await service.refreshTranscripts()
+        expect(service.store.get(sessionId)?.status).toBe('idle')
+
+        await passes(3_000)
+
+        expect(sent()).toEqual(['queued after the end'])
+        expect(service.store.get(sessionId)).toMatchObject({ queuedCount: 0 })
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('leaves a head due at rest alone when the same pass takes in a new turn', async () => {
+      const { service, sessionId, log, sent, passes, settle } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.sendMessage(sessionId, 'queued after the end', true)
+        await service.refreshTranscripts()
+        await passes(750)
+        const atRest: Map<string, { since: number }> = service['queuesAtRest']
+        const since = atRest.get(sessionId)?.since ?? Number.NaN
+        while (performance.now() + 750 - since < 1_500) await passes(750)
+        expect(sent()).toEqual([])
+
+        // The pass in which the head falls due reads a turn that started.
+        log('user.message', Date.now(), { content: 'typed in the pane' })
+        log('assistant.turn_start', Date.now(), { turnId: '1' })
+        vi.advanceTimersByTime(750)
+        await service.refreshTranscripts()
+        await settle()
+
+        expect(service.store.get(sessionId)?.status).not.toBe('idle')
+        expect(sent()).toEqual([])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('sends a message whose enqueue read running while the hub took in the end within 3 s', async () => {
+      const { service, sessionId, log, sent, passes, settle } = await idleTerminal()
+      try {
+        // Between the status read and the queue's own lock, the hub takes in
+        // the end, and whatever that wakes finds nothing queued yet.
+        const internals = service as unknown as { enqueuePrompt: (...args: unknown[]) => Promise<unknown> }
+        const enqueue = internals.enqueuePrompt.bind(service)
+        vi.spyOn(internals, 'enqueuePrompt').mockImplementationOnce(async (...args) => {
+          log('session.idle', Date.now() - 500)
+          await service.refreshTranscripts()
+          await settle()
+          expect(service.store.get(sessionId)?.status).toBe('idle')
+          return enqueue(...args)
+        })
+        await service.sendMessage(sessionId, 'queued across the end', true)
+        await passes(3_000)
+
+        expect(sent()).toEqual(['queued across the end'])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('leaves the usual case to the end of the turn, which sends it once', async () => {
+      const { service, sessionId, log, sent, passes } = await idleTerminal()
+      try {
+        await service.sendMessage(sessionId, 'queued during the turn', true)
+        log('session.idle', Date.now() + 500)
+        await service.refreshTranscripts()
+        expect(sent()).toEqual(['queued during the turn'])
+
+        log('session.idle', Date.now() + 1_000)
+        await passes(3_000)
+
+        expect(sent()).toEqual(['queued during the turn'])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    const blockers: Array<[string, (service: AgentService, sessionId: string, holdDrain: () => void) => unknown]> = [
+      ['a question is open', (service, sessionId) => service.store.update(sessionId, (session) => {
+        session.pendingUserInput = { requestId: 'terminal:question', question: 'Choose', choices: ['A'], allowFreeform: false }
+      })],
+      ['a permission is open', (service, sessionId) => service.store.update(sessionId, (session) => {
+        session.pendingPermission = { requestId: 'terminal:permission', title: 'Run it?', options: [] }
+      })],
+      ['a send failed', (service, sessionId) => service.store.update(sessionId, (session) => {
+        session.failedPrompt = { content: 'failed', failedAt: new Date().toISOString() }
+      })],
+      ['the head shows an error', (service, sessionId) => service.store.update(sessionId, (session) => {
+        session.queueState = { state: 'error', promptId: 'left-queued', message: 'Failed', updatedAt: new Date().toISOString() }
+      })],
+      ['the session is interrupted', (service, sessionId) => service.store.update(sessionId, (session) => {
+        session.interruption = { detectedAt: new Date().toISOString(), previousStatus: 'idle', cause: 'terminal-stopped' }
+      })],
+      ['the session is archived', (service, sessionId) => service.store.update(sessionId, (session) => {
+        session.archivedAt = new Date().toISOString()
+      })],
+      ['the queue is held', (service, sessionId) => { service['heldTerminalQueues'].set(sessionId, 1) }],
+      ['startup owns the queue', (service, sessionId) => { service['startupTerminalQueues'].add(sessionId) }],
+      ['a claim retry is pending', (service, sessionId) => {
+        service['pendingTerminalQueueClaims'].set(sessionId, { retryAt: Date.now() + 60_000, retryDelay: 60_000 })
+      }],
+      ['a drain is running', (_service, _sessionId, holdDrain) => { holdDrain() }],
+      ['rediscovery owns the queue', (service, sessionId) => { service['rediscoveredTerminalQueues'].set(sessionId, 'resume') }],
+      ['the queue waits for Reopen', (service, sessionId) => {
+        service['terminalQueueStates'].set(sessionId, {
+          state: 'waiting', promptId: 'left-queued', message: 'Reopen the session to resume queued delivery.',
+          updatedAt: new Date().toISOString(),
+        })
+      }],
+    ]
+
+    it.each(blockers)('leaves a queue at rest alone while %s', async (_name, block) => {
+      const { service, sessionId, log, sent, passes, holdDrain } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.refreshTranscripts()
+        expect(service.store.get(sessionId)?.status).toBe('idle')
+        await service.store.enqueuePrompt(sessionId, {
+          id: 'left-queued', content: 'left queued', createdAt: new Date().toISOString(),
+        })
+        await block(service, sessionId, holdDrain)
+
+        await passes(3_000)
+
+        expect(sent()).toEqual([])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('leaves a folder-trust head at rest alone', async () => {
+      const { service, sessionId, log, sent, passes } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.refreshTranscripts()
+        await service.store.enqueuePrompt(sessionId, {
+          id: 'left-queued', content: 'left queued', createdAt: new Date().toISOString(),
+          folderTrustRequestId: 'trust-1',
+        })
+
+        await passes(3_000)
+
+        expect(sent()).toEqual([])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('hands a busy pane to the drain’s own retry, which sends once', async () => {
+      const { service, sessionId, log, sent, passes, setPaneBusy, terminal } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.sendMessage(sessionId, 'queued after the end', true)
+        await service.refreshTranscripts()
+        setPaneBusy(true)
+
+        await passes(3_000)
+        expect(sent()).toEqual([])
+        expect(terminal.capture).toHaveBeenCalled()
+        expect(service['pendingTerminalQueueClaims'].has(sessionId)).toBe(true)
+
+        setPaneBusy(false)
+        await passes(10_000)
+
+        expect(sent()).toEqual(['queued after the end'])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('leaves a due head to the pass that takes in a log changed since the last one', async () => {
+      const { service, sessionId, terminal, log, sent, passes, settle } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.sendMessage(sessionId, 'queued after the end', true)
+        await service.refreshTranscripts()
+        // The due check reads the terminal, and the log grows meanwhile.
+        const before = terminal.has.mock.calls.length
+        terminal.has.mockImplementationOnce(async () => {
+          log('session.idle', Date.now() - 400)
+          return true
+        })
+        let checks = 0
+        while (terminal.has.mock.calls.length === before) {
+          if ((checks += 1) > 10) throw new Error('The head never fell due')
+          await passes(750)
+        }
+        expect(sent()).toEqual([])
+
+        vi.advanceTimersByTime(750)
+        await service.refreshTranscripts()
+        await settle()
+
+        expect(sent()).toEqual(['queued after the end'])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('leaves a due head queued when a turn starts while the check reads the log', async () => {
+      const { service, sessionId, terminal, log, sent, passes, settle, logDuringRead } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.sendMessage(sessionId, 'queued after the end', true)
+        await service.refreshTranscripts()
+        // The due check's read of the log is the first one after the terminal answers.
+        const before = terminal.has.mock.calls.length
+        terminal.has.mockImplementationOnce(async () => {
+          logDuringRead(() => {
+            log('user.message', Date.now(), { content: 'typed in the pane' })
+            log('assistant.turn_start', Date.now(), { turnId: '1' })
+          })
+          return true
+        })
+        let checks = 0
+        while (terminal.has.mock.calls.length === before) {
+          if ((checks += 1) > 10) throw new Error('The head never fell due')
+          await passes(750)
+        }
+        vi.advanceTimersByTime(750)
+        await service.refreshTranscripts()
+        await settle()
+
+        expect(service.store.get(sessionId)?.status).not.toBe('idle')
+        expect(sent()).toEqual([])
+        const [queued] = service.store.get(sessionId)?.queuedPrompts ?? []
+        expect(queued).toMatchObject({ content: 'queued after the end' })
+        await service.updateQueuedPrompt(sessionId, queued!.id, 'edited while the turn runs')
+        expect(service.store.get(sessionId)?.queuedPrompts?.[0]).toMatchObject({ content: 'edited while the turn runs' })
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('leaves a queue alone when the log ends in a shutdown and the terminal still answers', async () => {
+      const { service, sessionId, terminal, log, sent, passes } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 1_000)
+        log('session.shutdown', Date.now() - 500, { shutdownType: 'routine' })
+        await service.sendMessage(sessionId, 'queued after the shutdown', true)
+        await service.refreshTranscripts()
+
+        await passes(3_000)
+
+        expect(terminal.has).toHaveBeenCalled()
+        expect(sent()).toEqual([])
+        expect(service.store.get(sessionId)).toMatchObject({ queuedCount: 1 })
+        expect(service.store.get(sessionId)?.failedPrompt).toBeUndefined()
+        expect(service.store.get(sessionId)?.queueState).toBeUndefined()
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('forgets a queue at rest whose session discovery dropped', async () => {
+      const { service, sessionId, log, sent, passes } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.sendMessage(sessionId, 'queued after the end', true)
+        await service.refreshTranscripts()
+        await passes(750)
+        const external: Set<string> = service['externalSessionIds']
+        external.delete(sessionId)
+        await passes(3_000)
+
+        // Back after discovery: it rests 1.5 s again before it goes.
+        external.add(sessionId)
+        await passes(750)
+        expect(sent()).toEqual([])
+        await passes(1_500)
+
+        expect(sent()).toEqual(['queued after the end'])
+      } finally {
+        await service.stop()
+      }
+    })
+  })
+
   it('retries an idle terminal queue in FIFO order after its composer becomes ready', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
@@ -12075,7 +13545,7 @@ describe('AgentService deletion', () => {
       await vi.advanceTimersByTimeAsync(1_600)
       await Promise.all([service.refreshTranscripts(), service.refreshTranscripts()])
       expect(terminal.sendWhenIdle.mock.calls).toEqual([
-        [sessionId, 'first queued prompt'],
+        [sessionId, 'first queued prompt', queueDeliveryOptions],
       ])
       expect(claim).toHaveBeenCalledOnce()
       expect(service.getSession(sessionId)).toMatchObject({
@@ -12090,8 +13560,8 @@ describe('AgentService deletion', () => {
       await vi.advanceTimersByTimeAsync(1_600)
       await Promise.all([service.refreshTranscripts(), service.refreshTranscripts()])
       expect(terminal.sendWhenIdle.mock.calls).toEqual([
-        [sessionId, 'first queued prompt'],
-        [sessionId, 'first queued prompt'],
+        [sessionId, 'first queued prompt', queueDeliveryOptions],
+        [sessionId, 'first queued prompt', queueDeliveryOptions],
       ])
       expect(claim).toHaveBeenCalledTimes(2)
       expect(service.getSession(sessionId)).toMatchObject({
@@ -12113,9 +13583,9 @@ describe('AgentService deletion', () => {
       await Promise.all([service.refreshTranscripts(), service.refreshTranscripts()])
 
       expect(terminal.sendWhenIdle.mock.calls).toEqual([
-        [sessionId, 'first queued prompt'],
-        [sessionId, 'first queued prompt'],
-        [sessionId, 'second queued prompt'],
+        [sessionId, 'first queued prompt', queueDeliveryOptions],
+        [sessionId, 'first queued prompt', queueDeliveryOptions],
+        [sessionId, 'second queued prompt', queueDeliveryOptions],
       ])
       expect(service.getSession(sessionId)).toMatchObject({
         status: 'running',
@@ -12147,17 +13617,23 @@ describe('AgentService deletion', () => {
       ' ● Waiting for bac… · 1m 06s · 136 B ctrl+c interrupt GPT-6.1 Sol · High · (9%)',
       ' Autopilot · Allow All · ◉ Wai… ctrl+c    Claude Opus 5.5 · Max · 1M context (6…',
       ' Autopilot · Allow All · ◉ ctrl+c    Claude Opus 5.5 · Max · 1M context (6…',
+      // Copilot 1.0.123 drops the interrupt key from this wait (#1019).
+      ' ● Waiting for background s… · 19m 57s · 1.8 KiB Claude Opus 5.5 · High · (35%)',
     ]
     const work = ' Autopilot · Allow All · ◉ Wor ctrl+c    Claude Opus 5.5 · Max · 1M context (6…'
     const noPrompt = 'Waiting for background shells'
     const prompt = 'Why are these preview features not available to be tested?'
     const typedBesideShells = (sessionId: string) => [
       sessionId, prompt, false,
-      { allowDuringAgentExecution: true, backgroundShellsOnly: { eventLog: expect.any(Function) } },
+      {
+        allowDuringAgentExecution: true,
+        backgroundShellsOnly: { eventLog: expect.any(Function) },
+        ...queueDeliveryOptions,
+      },
     ]
 
     beforeEach(() => {
-      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] })
     })
 
     afterEach(() => {
@@ -12269,6 +13745,166 @@ describe('AgentService deletion', () => {
       expect(queueStates).not.toContain('waiting')
     })
 
+    // Copilot's /model switches in place and leaves the shells running, so a
+    // queued model change goes in beside them as a queued prompt does.
+    const typedAsModelSwitch = (sessionId: string, command: string) => [
+      sessionId, command, false,
+      {
+        allowDuringAgentExecution: true,
+        backgroundShellsOnly: { eventLog: expect.any(Function) },
+      },
+    ]
+    it('types a queued /model with one model in beside the shells as soon as the turn ends', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, sessionId, endTurn } = await queuedBehindTurn(
+        pane(shellsWaits[0]), (service, sessionId) => service.executeCommand(sessionId, command, true),
+      )
+
+      await endTurn()
+
+      expect(terminal.send.mock.calls).toEqual([typedAsModelSwitch(sessionId, command)])
+      expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
+    })
+
+    // /model starts no turn, so the shells' busy row after it is not one, and
+    // what was queued behind it goes in without a further completion.
+    it('delivers what was queued after a /model beside a shell without a further completion', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, sessionId, endTurn } = await queuedBehindTurn(
+        pane(shellsWaits[0]),
+        async (service, sessionId) => {
+          await service.executeCommand(sessionId, command, true)
+          await service.sendMessage(sessionId, prompt, true)
+        },
+      )
+
+      await endTurn()
+
+      expect(terminal.send.mock.calls).toEqual([typedAsModelSwitch(sessionId, command), typedBesideShells(sessionId)])
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
+    })
+
+    // A session in error types an enqueued command at once; a /model would
+    // then pass the messages queued before it.
+    it('queues a /model behind older messages in a session in error', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, sessionId } = await queuedBehindTurn(
+        pane(shellsWaits[0]), (service, sessionId) => service.sendMessage(sessionId, prompt, true),
+      )
+      await service.store.updateStatus(sessionId, 'error')
+
+      await service.executeCommand(sessionId, command, true)
+
+      expect(terminal.send.mock.calls.some((call: unknown[]) => call[1] === command)).toBe(false)
+      expect(service.getSession(sessionId)?.queuedPrompts?.map((queued) => queued.content)).toEqual([prompt, command])
+    })
+
+    // An enqueued /model always goes into the hub's queue, which waits in error.
+    it('keeps an enqueued /model queued in a session in error with nothing queued', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, sessionId, endTurn } = await queuedBehindTurn(pane(shellsWaits[0]), async () => {})
+      await endTurn()
+      await service.store.updateStatus(sessionId, 'error')
+
+      await service.executeCommand(sessionId, command, true)
+
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts?.map((queued) => queued.content)).toEqual([command])
+    })
+
+    // A failed message holds the queue as queued rows do.
+    it('queues a /model behind a failed message with nothing else queued, and runs it once that is answered', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, sessionId, endTurn } = await queuedBehindTurn(pane(shellsWaits[0]), async () => {})
+      await endTurn()
+      const failedAt = new Date().toISOString()
+      await service.store.update(sessionId, (stored) => {
+        stored.failedPrompt = { content: prompt, failedAt }
+      })
+      await service.store.updateStatus(sessionId, 'error')
+
+      await service.executeCommand(sessionId, command, true)
+
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts?.map((queued) => queued.content)).toEqual([command])
+
+      // The answer goes out first, and the switch after its turn.
+      await service.sendMessage(sessionId, prompt, true, failedAt)
+      await vi.waitFor(() => expect(terminal.send.mock.calls.map((call: unknown[]) => call[1])).toEqual([prompt]), { timeout: 10_000 })
+      await endTurn()
+
+      await vi.waitFor(() => expect(terminal.send.mock.calls[1]).toEqual(typedAsModelSwitch(sessionId, command)), { timeout: 10_000 })
+    })
+
+    // Restart takes in the log with the queue held: the turn end it finds
+    // there doesn't type the /model before the relaunch, which it follows.
+    it('types a queued /model after a restart, not during it', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, sessionId, log } = await queuedBehindTurn(
+        pane(shellsWaits[0]), (service, sessionId) => service.executeCommand(sessionId, command, true),
+      )
+      const order: string[] = []
+      terminal.send.mockImplementation(async () => { order.push('send'); return true })
+      Object.assign(terminal, { restart: vi.fn(async () => { order.push('restart'); return true }) })
+      log('assistant.turn_end')
+      log('session.idle')
+
+      await service.restartSession(sessionId)
+
+      await vi.waitFor(() => expect(terminal.send.mock.calls).toEqual([typedAsModelSwitch(sessionId, command)]), { timeout: 10_000 })
+      expect(order).toEqual(['restart', 'send'])
+    })
+
+    // The shells' busy row after a /model is no turn, so Copilot's refusal
+    // beneath it is read and reported, and the queue goes on.
+    it('reports a /model Copilot refuses beside a shell, and delivers what was queued after it', async () => {
+      const command = '/model no-such-model'
+      const refusal = '✗ Model "no-such-model" is not available.'
+      const { service, terminal, current, sessionId, endTurn } = await queuedBehindTurn(
+        pane(shellsWaits[0]),
+        async (service, sessionId) => {
+          await service.executeCommand(sessionId, command, true)
+          await service.sendMessage(sessionId, prompt, true)
+        },
+      )
+      terminal.send.mockImplementationOnce(async () => {
+        current.pane = [
+          '● STARTED', '', `❯ ${command}`, '', `  ${refusal}`, '', rule, '❯', rule, shellsWaits[0],
+        ].join('\n')
+        return true
+      })
+
+      await endTurn()
+
+      await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledTimes(2), { timeout: 10_000 })
+      expect(terminal.send.mock.calls).toEqual([typedAsModelSwitch(sessionId, command), typedBesideShells(sessionId)])
+      expect(service.getSession(sessionId)?.messages.find(
+        (message) => message.role === 'notice' && message.content.startsWith(command),
+      )?.content).toContain(refusal)
+    })
+
+    // Background agents hold a /model as they hold everything else (#1104).
+    const agentsWait = ' ◉ Waiting for background agents ctrl+c stop agents'
+    it.each([prompt, '/usage', '/model gpt-6.2-sol'])('still holds %s behind background agents', async (head) => {
+      const { service, terminal, current, sessionId, log, endTurn, retry } = await queuedBehindTurn(
+        pane(work),
+        (service, sessionId) => head.startsWith('/')
+          ? service.executeCommand(sessionId, head, true)
+          : service.sendMessage(sessionId, head, true),
+        { shell: false },
+      )
+      log('subagent.started', { agentId: 'background-agent' })
+      current.pane = pane(agentsWait)
+
+      await endTurn()
+      await retry()
+
+      expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts).toMatchObject([{ content: head }])
+    })
+
     it('types in a prompt already waiting for the composer once only the shells are left', async () => {
       const { service, terminal, current, sessionId, queueStates, endTurn, retry } = await queuedBehindTurn(
         pane(noPrompt), (service, sessionId) => service.sendMessage(sessionId, prompt, true),
@@ -12311,6 +13947,8 @@ describe('AgentService deletion', () => {
       ['no shell still running', { shell: false }, pane(shellsWaits[0]), prompt],
       ['a row naming other work', {}, pane(work), prompt],
       ['a command at the head', {}, pane(shellsWaits[0]), '/usage'],
+      ['/model without a model, which opens its picker', {}, pane(shellsWaits[0]), '/model'],
+      ['/model with more than a model', {}, pane(shellsWaits[0]), '/model gpt-6.2-sol high'],
       [
         'a prompt holding unsent text',
         {},
@@ -12435,7 +14073,7 @@ describe('AgentService deletion', () => {
     const prompt = 'Queued while Copilot was busy'
 
     beforeEach(() => {
-      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] })
     })
 
     afterEach(() => {
@@ -12444,7 +14082,7 @@ describe('AgentService deletion', () => {
 
     // Queues `prompt` while a turn runs, then shows `paneAfterTurn` once the
     // turn ends.
-    async function queuedForPrompt(paneAfterTurn: string) {
+    async function queuedForPrompt(paneAfterTurn: string, queue = true, content = prompt) {
       const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
       directories.push(directory)
       const client = new FakeCopilotClient()
@@ -12458,36 +14096,76 @@ describe('AgentService deletion', () => {
         type: 'assistant.turn_start', id: 'turn', parentId: null,
         timestamp: new Date(Date.now() - 60_000).toISOString(), data: {},
       }])) as SessionEvent[]
-      const current = { pane: busy }
+      const current = {
+        pane: busy,
+        // When set, the time the terminal reports its key was pressed at.
+        keyAt: undefined as number | undefined,
+        key: 'queue' as 'Enter' | 'queue',
+        afterKey: undefined as (() => Promise<void>) | undefined,
+        // Runs after the service last read the log and before the key.
+        beforeKey: undefined as (() => void) | undefined,
+        // Runs while the send waits for the terminal to be ready.
+        beforeReady: undefined as (() => void) | undefined,
+        // When set, the log's version cannot be read.
+        versionUnread: false,
+        // Whether the terminal's owner is still listed, and found.
+        listed: true,
+        // When set, the log cannot be read.
+        logUnread: false,
+      }
       const terminal = {
-        has: vi.fn(async () => true),
+        has: vi.fn(async () => current.listed),
         send: vi.fn(async () => true),
         // As the terminal does, nothing is typed until its prompt is free.
-        sendWhenIdle: vi.fn(async () => {
+        sendWhenIdle: vi.fn(async (
+          _id: string,
+          _content: string,
+          options?: {
+            queueDelivery?: { shellEvidence: () => Promise<unknown> }
+            onSubmitted?: (working: boolean | undefined, key: 'Enter' | 'queue') => void
+          },
+        ) => {
+          current.beforeReady?.()
           if (!terminalInputReady(current.pane)) {
             throw Object.assign(new Error('The terminal is not ready for this input.'), {
               statusCode: 409, uncertainDelivery: false, reasonCode: 'terminal-not-ready.queue',
             })
           }
+          // The last reading: the log, then the pane, then the key.
+          await options?.queueDelivery?.shellEvidence()
+          current.beforeKey?.()
+          if (current.keyAt !== undefined) options?.onSubmitted?.(undefined, current.key)
+          await current.afterKey?.()
           return true
         }),
         capture: vi.fn(async () => current.pane),
         cancel: vi.fn(async () => true),
       }
-      const service = new AgentService(
-        new SessionStore(path.join(directory, 'state')),
+      const build = (store: SessionStore) => new AgentService(
+        store,
         client,
-        async () => [{
+        async () => current.listed ? [{
           id: sessionId, cwd: directory, title: 'Active Copilot session',
           updatedAt: new Date().toISOString(),
-        }],
+        }] : [],
         async () => undefined,
-        async () => events,
-        async () => version,
+        async () => {
+          if (current.logUnread) throw new Error('synthetic unreadable log')
+          return events
+        },
+        async () => current.versionUnread ? undefined : version,
         terminal,
         async () => undefined,
         async () => undefined,
       )
+      const service = build(new SessionStore(path.join(directory, 'state')))
+      // The hub restarted: a new store read from the same file, and a service on it.
+      const reopen = async () => {
+        await service.stop()
+        const next = build(new SessionStore(path.join(directory, 'state')))
+        await next.start()
+        return next
+      }
       const published: Array<SessionDetail['queueState']> = []
       service.on('event', (event: ServerEvent) => {
         if (event.type === 'session.upserted' && event.session.id === sessionId) {
@@ -12496,14 +14174,18 @@ describe('AgentService deletion', () => {
       })
       await service.start()
       await service.store.updateStatus(sessionId, 'running')
-      await service.sendMessage(sessionId, prompt, true)
+      if (queue) await service.sendMessage(sessionId, content, true)
       current.pane = paneAfterTurn
-      const log = (type: string) => {
+      let serial = events.length
+      const log = (type: string, data: Record<string, unknown> = {}, at = Date.now() + 1_000, envelope: Record<string, unknown> = {}) => {
+        const id = `${type}-${serial}`
         events = JSON.parse(JSON.stringify([...events, {
-          type, id: `${type}-${events.length}`, parentId: events.at(-1)?.id ?? null,
-          timestamp: new Date(Date.now() + 1_000).toISOString(), data: {},
+          type, id, parentId: events.at(-1)?.id ?? null,
+          timestamp: new Date(at).toISOString(), data, ...envelope,
         }])) as SessionEvent[]
-        version = `events-v${events.length}`
+        serial += 1
+        version = `events-v${serial}`
+        return id
       }
       const endTurn = async () => {
         log('assistant.turn_end')
@@ -12516,7 +14198,17 @@ describe('AgentService deletion', () => {
         await service.refreshTranscripts()
       }
       const shown = () => service.getSession(sessionId)?.queueState
-      return { service, terminal, current, sessionId, published, log, endTurn, wait, shown }
+      // The log reader's window moves past its first `count` events, carrying
+      // the lifecycle records at `carried` in front of it as the reader does.
+      const forget = (count: number, carried: readonly number[] = []) => {
+        events = [
+          ...carried.map((index) => Object.assign({ ...events[index] }, { [CARRIED_FROM_BEFORE_WINDOW]: true })),
+          ...events.slice(count),
+        ]
+        version = `events-v${serial}-from-${count}`
+      }
+      const logged = () => events.length
+      return { service, terminal, current, sessionId, published, log, endTurn, wait, shown, forget, logged, reopen }
     }
 
     it.each([
@@ -12547,7 +14239,7 @@ describe('AgentService deletion', () => {
       current.pane = ready
       await wait(3_200)
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
       expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
       expect(published.filter(Boolean)).toEqual([])
     })
@@ -12568,7 +14260,7 @@ describe('AgentService deletion', () => {
       current.pane = ready
       await wait(800)
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
       expect(shown()).toBeUndefined()
     })
 
@@ -12600,7 +14292,7 @@ describe('AgentService deletion', () => {
       current.pane = ready
       await wait(800)
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
       expect(shown()).toBeUndefined()
     })
 
@@ -12683,7 +14375,7 @@ describe('AgentService deletion', () => {
       current.pane = ready
       await wait(5_000)
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
     })
 
     it('delivers as soon as the log says a later turn has ended', async () => {
@@ -12698,7 +14390,7 @@ describe('AgentService deletion', () => {
       current.pane = ready
       await endTurn()
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
     })
 
     it('still asks for Reopen once the session is interrupted', async () => {
@@ -12740,7 +14432,7 @@ describe('AgentService deletion', () => {
       const { service, terminal, current, sessionId, endTurn } = await queuedForPrompt(busy)
       // Leaves the watcher's passes behind: only the retry itself may look.
       vi.useRealTimers()
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
       await endTurn()
       expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
 
@@ -12748,7 +14440,1734 @@ describe('AgentService deletion', () => {
       await vi.advanceTimersByTimeAsync(750)
       await Promise.all([...service['terminalQueueWakeups'].values()])
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
+    })
+
+    // A queued message is confirmed by the first message Copilot logs after
+    // its key: one held behind a running turn is logged when that turn ends,
+    // and is dropped with it if the turn is stopped.
+    describe('confirmed by the first message logged after its key', () => {
+      const notices = (service: AgentService, sessionId: string) =>
+        service.getSession(sessionId)?.messages.filter((message) => message.role === 'notice') ?? []
+      const droppedNotice = expect.objectContaining({
+        content: `This message was waiting behind the agent's turn when that turn was stopped, so it was not sent. Its text:\n\n${prompt}`,
+      })
+      // A stop decides only on a read begun 2 s of monotonic time after it was first read.
+      const stopSettled = async (service: AgentService) => {
+        await service.refreshTranscripts()
+        await vi.advanceTimersByTimeAsync(2_000)
+        await service.refreshTranscripts()
+      }
+
+      // Delivered with Ctrl+Q while a turn whose message was logged
+      // `startedBeforeKey` ms before the key runs.
+      async function deliveredBehindTurn(turnMessage = 'Typed at the terminal', startedBeforeKey = 500) {
+        const harness = await queuedForPrompt(ready)
+        const keyAt = Date.now() - 5_000
+        harness.current.keyAt = keyAt
+        await harness.endTurn()
+        expect(harness.terminal.sendWhenIdle.mock.calls).toEqual([[harness.sessionId, prompt, queueDeliveryOptions]])
+        // Placed after the last event logged before it was typed.
+        expect(harness.service.store.terminalHandoff(harness.sessionId))
+          .toMatchObject({ content: prompt, submitKey: 'queue', keyAfter: 'session.idle-2' })
+        harness.log('user.message', { content: turnMessage }, keyAt - startedBeforeKey)
+        harness.log('assistant.turn_start', {}, keyAt - startedBeforeKey + 1)
+        await harness.service.refreshTranscripts()
+        expect(harness.service.store.terminalHandoff(harness.sessionId)).toMatchObject({ content: prompt })
+        return { ...harness, keyAt }
+      }
+
+      it('is confirmed by the message logged when the turn ahead of it ends, and finished only by its own turn', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        const dispatchedAt = service.store.queueDispatchAt(sessionId)
+        expect(dispatchedAt).toBeDefined()
+
+        log('assistant.turn_end', {}, keyAt + 1_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        log('user.message', { content: prompt }, keyAt + 1_080)
+        log('assistant.turn_start', {}, keyAt + 1_081)
+        await service.refreshTranscripts()
+
+        // The turn ahead ended before the message: the delivery still runs.
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.queueDispatchAt(sessionId)).toBe(dispatchedAt)
+        expect(service.getSession(sessionId)?.status).toBe('running')
+
+        log('assistant.turn_end', {}, keyAt + 5_000)
+        log('session.idle', {}, keyAt + 5_001)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it.each([
+        ['its colour codes as colours', 'Queued \u001b[1;31mwhile\u001b[0m busy', 'Queued while busy'],
+        ['a lone surrogate as the replacement character', 'Queued \ud800 busy', 'Queued \ufffd busy'],
+        ['an erase-line code as nothing', 'Queued \u001b[Kwhile busy', 'Queued while busy'],
+        ['a hyperlink code as its text', 'Queued \u001b]8;;https://example.invalid/\u001b\\while\u001b]8;;\u001b\\ busy', 'Queued while busy'],
+        ['a line separator as a line break', 'Queued\u2028while busy', 'Queued\nwhile busy'],
+        ['a next-line control as a line break', 'Queued\u0085while busy', 'Queued\nwhile busy'],
+        ['a vertical tab as nothing, as Copilot logs it', 'Queued \vwhile busy', 'Queued while busy'],
+        ['a form feed as nothing, as a vertical tab', 'Queued \fwhile busy', 'Queued while busy'],
+        ['a NUL as nothing', 'Queued wh\0ile busy', 'Queued while busy'],
+        ['a bell as nothing', 'Queued wh\u0007ile busy', 'Queued while busy'],
+        ['CRLF line ends as line breaks', 'Queued\r\nwhile\r\nbusy', 'Queued\nwhile\nbusy'],
+        ['a tab as the four spaces Copilot logs', 'Queued\twhile busy', 'Queued    while busy'],
+        ['trailing spaces on a line trimmed', 'Queued while busy  \nnow', 'Queued while busy\nnow'],
+      ])('overrules a stop by its own message, logged with %s', async (_case, content, logged) => {
+        const { service, sessionId, current, log, endTurn } = await queuedForPrompt(ready, true, content)
+        current.keyAt = Date.now() - 5_000
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content })
+
+        log('abort', {}, current.keyAt + 1)
+        log('user.message', { content: logged }, current.keyAt + 1_000)
+        log('assistant.turn_start', {}, current.keyAt + 1_001)
+        log('assistant.turn_end', {}, current.keyAt + 2_000)
+        log('session.idle', {}, current.keyAt + 2_001)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is not overruled by a message that differs from its text only by a space', async () => {
+        const { service, sessionId, current, log, endTurn } = await queuedForPrompt(ready, true, 'Queued while busy')
+        current.keyAt = Date.now() - 5_000
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: 'Queued while busy' })
+
+        log('abort', {}, current.keyAt + 1)
+        log('user.message', { content: 'Queuedwhile busy' }, current.keyAt + 1_000)
+        log('session.idle', {}, current.keyAt + 1_001)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toHaveLength(1)
+      })
+
+      it('is not confirmed by a message the transcript does not show', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('user.message', { content: prompt, source: 'agent-synthetic' }, keyAt + 500)
+        log('user.message', { content: `<skill-context>${prompt}</skill-context>` }, keyAt + 600)
+        log('abort', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('records a stop under a question, keeping the session as the card left it', async () => {
+        const { service, sessionId } = await deliveredBehindTurn()
+        const handoff = service.store.terminalHandoff(sessionId)!
+        const question = { requestId: 'terminal:synthetic', question: 'Synthetic question?', choices: [], allowFreeform: true }
+        await service.store.update(sessionId, (session) => {
+          session.pendingUserInput = question
+          session.status = 'waiting'
+          session.activity = 'Synthetic question?'
+        })
+
+        await service.store.expireTerminalHandoff(sessionId, handoff.id, service.store.observeTranscript(sessionId), {
+          dropped: { status: 'idle', foregroundTurnActive: false },
+        })
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+        expect(service.getSession(sessionId)).toMatchObject({
+          status: 'waiting', activity: 'Synthetic question?', pendingUserInput: question,
+        })
+      })
+
+      it.each([
+        ['a steer typed at the terminal', { content: 'Synthetic steer', delivery: 'steering' }],
+        ['an autopilot continuation', { content: 'Synthetic continuation', source: 'autopilot', isAutopilotContinuation: true }],
+      ])('is not confirmed by %s in the turn ahead of it', async (_case, message) => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('user.message', message, keyAt + 500)
+        log('abort', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is confirmed by a steer when Enter sent it', async () => {
+        const harness = await queuedForPrompt(ready)
+        const keyAt = Date.now() - 5_000
+        harness.current.keyAt = keyAt
+        harness.current.key = 'Enter'
+        await harness.endTurn()
+        expect(harness.service.store.terminalHandoff(harness.sessionId)).toMatchObject({ submitKey: 'Enter' })
+
+        harness.log('user.message', { content: prompt, delivery: 'steering' }, keyAt + 300)
+        harness.log('assistant.turn_end', {}, keyAt + 1_000)
+        harness.log('session.idle', {}, keyAt + 1_001)
+        await harness.service.refreshTranscripts()
+
+        expect(harness.service.store.terminalHandoff(harness.sessionId)).toBeUndefined()
+        expect(notices(harness.service, harness.sessionId)).toEqual([])
+      })
+
+      it('is confirmed by its own text even when the transcript hides it', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        // Copilot runs a message that begins with system context, unshown.
+        const handoff = service.store.terminalHandoff(sessionId)!
+        await service.store.update(sessionId, (session) => {
+          Object.assign(session, {
+            terminalHandoff: { ...handoff, content: `<system_reminder>Synthetic</system_reminder>\r\n\t${prompt}  ` },
+          })
+        })
+
+        log('user.message', { content: `<system_reminder>Synthetic</system_reminder>\n    ${prompt}` }, keyAt + 1_080)
+        log('assistant.turn_end', {}, keyAt + 5_000)
+        log('session.idle', {}, keyAt + 5_001)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it.each([
+        ['a steer', { delivery: 'steering' }],
+        ['an autopilot continuation', { source: 'autopilot', isAutopilotContinuation: true }],
+      ])('stays dropped when only %s with its text follows the stop', async (_case, extra) => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('abort', {}, keyAt + 1)
+        log('user.message', { content: prompt, ...extra }, keyAt + 2)
+        log('session.idle', {}, keyAt + 3)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is finished by a completion logged after its message, whatever its time', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        // A clock step back: logged after its message, timed before it.
+        log('assistant.turn_end', {}, keyAt + 900)
+        log('session.idle', {}, keyAt + 901)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it.each([
+        ['ran', true],
+        ['never logged', false],
+      ])('is judged from the log Restart takes in first, not by a restart begun before a poll (%s)', async (_case, ran) => {
+        const { service, sessionId, terminal, log, keyAt } = await deliveredBehindTurn()
+        const restart = vi.fn(async () => true)
+        Object.assign(terminal, { restart })
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        if (ran) {
+          log('user.message', { content: prompt }, keyAt + 1_000)
+          log('assistant.turn_end', {}, keyAt + 1_500)
+          log('session.idle', {}, keyAt + 1_501)
+        }
+        // The runtime options reported idle before the transcript was polled.
+        await service.store.updateStatus(sessionId, 'idle')
+
+        if (ran) {
+          await expect(service.restartSession(sessionId)).resolves.toMatchObject({ status: 'idle' })
+          expect(restart).toHaveBeenCalledOnce()
+          expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+          expect(service.getSession(sessionId)?.failedPrompt).toBeUndefined()
+          expect(notices(service, sessionId)).toEqual([])
+        } else {
+          // Still waiting for its turn: busy, so Restart changes nothing.
+          await expect(service.restartSession(sessionId)).rejects.toMatchObject({ reasonCode: 'restart.not-idle' })
+          expect(restart).not.toHaveBeenCalled()
+          expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+          expect(notices(service, sessionId)).toEqual([])
+        }
+      })
+
+      it('is dropped with the notice by a stop logged after its key, then Restart goes on with the queue', async () => {
+        const { service, sessionId, terminal, log, keyAt } = await deliveredBehindTurn()
+        const restart = vi.fn(async () => true)
+        Object.assign(terminal, { restart })
+        log('abort', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await stopSettled(service)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+
+        await expect(service.restartSession(sessionId)).resolves.toMatchObject({ status: 'idle' })
+
+        expect(restart).toHaveBeenCalledOnce()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+        expect(service.getSession(sessionId)?.failedPrompt).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+      })
+
+      it('is expired by a restart whose log cannot be read once the terminal was relaunched', async () => {
+        const { service, sessionId, terminal, log, keyAt } = await deliveredBehindTurn()
+        Object.assign(terminal, { restart: vi.fn(async () => true) })
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        await service.refreshTranscripts()
+        await service.store.updateStatus(sessionId, 'idle')
+        Object.assign(service, { sessionEventReader: async () => { throw new Error('Synthetic unreadable log') } })
+
+        await expect(service.restartSession(sessionId)).resolves.toMatchObject({ status: 'idle' })
+
+        expect(service.getSession(sessionId)?.status).toBe('idle')
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('The terminal was restarted before its delivered message had a recorded turn.'),
+        })])
+      })
+
+      it('is finished when Copilot resumes in the middle of its turn', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        log('session.resume', {}, keyAt + 5_000)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is not dropped by a stop logged between its key time and its own message', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('abort', {}, keyAt + 1)
+        log('user.message', { content: 'Typed in between' }, keyAt + 2)
+        log('user.message', { content: prompt }, keyAt + 3)
+        log('assistant.turn_end', {}, keyAt + 5_000)
+        log('session.idle', {}, keyAt + 5_001)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is not started by another turn\'s message logged between the last read of the log and its key, and is dropped by the stop', async () => {
+        const harness = await queuedForPrompt(ready)
+        const { service, sessionId, current, log } = harness
+        current.keyAt = Date.now() - 5_000
+        // Typed at the terminal after the log was read, and logged after the key time.
+        current.beforeKey = () => {
+          log('user.message', { content: 'Typed at the terminal' }, Date.now())
+          log('assistant.turn_start', {}, Date.now() + 1)
+        }
+        await harness.endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt, keyAfter: 'session.idle-2' })
+
+        log('abort', {}, Date.now() + 1_000)
+        log('session.idle', {}, Date.now() + 1_001)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is placed after a resume logged while the send waited for the terminal to be ready, and started by its message', async () => {
+        const harness = await queuedForPrompt(ready)
+        const { service, sessionId, current, log } = harness
+        current.keyAt = Date.now() - 5_000
+        let resumed: string | undefined
+        // A terminal still starting logs its resume before the send can type.
+        current.beforeReady = () => {
+          resumed ??= log('session.resume', {}, Date.now())
+        }
+        await harness.endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt, keyAfter: resumed })
+
+        log('user.message', { content: prompt }, Date.now() + 1_000)
+        log('assistant.turn_start', {}, Date.now() + 1_001)
+        log('assistant.turn_end', {}, Date.now() + 5_000)
+        log('session.idle', {}, Date.now() + 5_001)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is dropped by a stop the clock dated an hour before its key', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('abort', {}, keyAt - 3_600_000)
+        log('session.idle', {}, keyAt - 3_599_999)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it.each([['session.shutdown'], ['session.shutdown', 'session.resume']])('is dropped in the same pass when Copilot logs %s after its key', async (...types) => {
+        const { service, sessionId, terminal, log, keyAt } = await deliveredBehindTurn()
+        // The process ended: no message of ours can follow, and its terminal is closed.
+        terminal.capture.mockRejectedValue(new Error('synthetic closed terminal'))
+
+        for (const [offset, type] of types.entries()) log(type, {}, keyAt + 1_000 + offset)
+        log('session.idle', {}, keyAt + 1_100)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      // Copilot started with --resume writes its resume only with the next
+      // input, so the resume of the process we typed into can be read before
+      // our own message: it waits the settle as an abort does.
+      it('is started by its own message read after a resume no shutdown after its key preceded', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('session.resume', {}, keyAt - 7_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+
+        await vi.advanceTimersByTimeAsync(1_000)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        log('assistant.turn_end', {}, keyAt + 5_000)
+        log('session.idle', {}, keyAt + 5_001)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is dropped by a resume no shutdown after its key preceded once the settle wait passes without its message', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('session.resume', {}, keyAt + 1_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is dropped in the same pass when an abort is followed by the process ending', async () => {
+        const { service, sessionId, terminal, log, keyAt } = await deliveredBehindTurn()
+        terminal.capture.mockRejectedValue(new Error('synthetic closed terminal'))
+
+        log('abort', {}, keyAt + 1_000)
+        log('session.shutdown', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is dropped at once when the same text is typed again after a shutdown and resume in one read', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('session.shutdown', {}, keyAt + 1_000)
+        log('session.resume', {}, keyAt + 1_001)
+        log('user.message', { content: prompt }, keyAt + 1_002)
+        log('assistant.turn_start', {}, keyAt + 1_003)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is not started by an older message with its text when the log could not be read before the key', async () => {
+        const harness = await queuedForPrompt(ready)
+        const { service, sessionId, current, log } = harness
+        log('user.message', { content: prompt }, Date.now() - 30_000)
+        log('assistant.turn_start', {}, Date.now() - 29_000)
+        current.keyAt = Date.now()
+        current.beforeReady = () => { current.logUnread = true }
+        current.beforeKey = () => { current.logUnread = false }
+        await harness.endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt, submitKey: 'queue' })
+        expect(service.store.terminalHandoff(sessionId)?.keyAfter).toBeUndefined()
+
+        log('assistant.turn_end', {}, Date.now() + 1_000)
+        log('session.idle', {}, Date.now() + 1_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(service.store.terminalHandoff(sessionId)?.startedEventId).toBeUndefined()
+      })
+
+      it('is not started by another visible message after Enter', async () => {
+        const harness = await queuedForPrompt(ready)
+        const keyAt = Date.now() - 5_000
+        harness.current.keyAt = keyAt
+        harness.current.key = 'Enter'
+        await harness.endTurn()
+        expect(harness.service.store.terminalHandoff(harness.sessionId)).toMatchObject({ submitKey: 'Enter' })
+
+        harness.log('user.message', { content: 'Another synthetic message' }, keyAt + 300)
+        harness.log('assistant.turn_start', {}, keyAt + 301)
+        harness.log('assistant.turn_end', {}, keyAt + 1_000)
+        harness.log('session.idle', {}, keyAt + 1_001)
+        await harness.service.refreshTranscripts()
+
+        expect(harness.service.store.terminalHandoff(harness.sessionId)).toMatchObject({ content: prompt })
+        expect(harness.service.store.terminalHandoff(harness.sessionId)?.startedEventId).toBeUndefined()
+      })
+
+      it('is finished once its message and completion left the window and no turn is open', async () => {
+        const { service, sessionId, log, keyAt, forget, logged } = await deliveredBehindTurn()
+        const aheadEnd = logged()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId))
+          .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+
+        // Both leave the window unread; the reader carries the lifecycle
+        // records in front, the completion last.
+        const completion = logged()
+        log('assistant.turn_end', {}, keyAt + 5_000)
+        log('tool.execution_complete', {}, keyAt + 6_000)
+        forget(completion + 1, [aheadEnd, aheadEnd + 2, completion])
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is not finished by a log that briefly reads empty once its start was seen', async () => {
+        const { service, sessionId, log, keyAt, forget, logged } = await deliveredBehindTurn()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId))
+          .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+
+        forget(logged())
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+      })
+
+      it('expires when only a background agent idled without completing, its message never logged', async () => {
+        const { service, sessionId, log, keyAt, wait } = await deliveredBehindTurn()
+        log('subagent.started', { toolCallId: 'review-call', agentId: 'reviewer', agentName: 'reviewer', executionMode: 'background' }, keyAt + 200)
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        log('system.notification', { kind: { type: 'agent_idle', agentId: 'reviewer' } }, keyAt + 600)
+        await wait(65_000)
+        await wait(65_000)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.getSession(sessionId)?.failedPrompt).toMatchObject({ content: prompt, uncertain: true })
+      })
+
+      it.each([false, true])('is settled from the log before discovery finds its terminal gone and marks it interrupted (hub restarted: %s)', async (restarted) => {
+        const harness = await deliveredBehindTurn()
+        const { sessionId, current, log, keyAt } = harness
+        log('session.shutdown', {}, keyAt + 1_000)
+        current.listed = false
+        const before = harness.service.store.terminalHandoff(sessionId)
+        expect(before).toMatchObject({ submitKey: 'queue', keyAfter: expect.any(String), dispatchedAt: expect.any(String) })
+        // A hub restart reads the store back from its file; a discovered
+        // session is not open by the hub, so it is marked interrupted here.
+        const service = restarted ? await harness.reopen() : harness.service
+        expect(service.store.terminalHandoff(sessionId)).toEqual(before)
+        if (restarted) await service.store.markInterrupted(sessionId, 'restart')
+
+        await service.refreshDiscovery()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+        if (restarted) await service.stop()
+      })
+
+      it('is left to its own timeout when its terminal goes before its key was pressed', async () => {
+        const { service, sessionId, current, endTurn } = await queuedForPrompt(ready)
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(service.store.terminalHandoff(sessionId)?.submitKey).toBeUndefined()
+        current.listed = false
+
+        await service['settleOwnerlessHandoff'](sessionId)
+
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is kept when a fresh look finds its terminal after all', async () => {
+        const { service, sessionId, current, terminal, log, keyAt } = await deliveredBehindTurn()
+        log('session.shutdown', {}, keyAt + 1_000)
+        current.listed = false
+        terminal.has.mockResolvedValue(true)
+
+        await service['settleOwnerlessHandoff'](sessionId)
+
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('says its delivery is uncertain when its log cannot be read as its terminal goes', async () => {
+        const { service, sessionId, current, keyAt, log } = await deliveredBehindTurn()
+        log('session.shutdown', {}, keyAt + 1_000)
+        current.listed = false
+        current.logUnread = true
+
+        await service.refreshDiscovery()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([
+          expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') }),
+        ])
+      })
+
+      it('says its delivery is uncertain when its terminal goes with no stop logged after its key', async () => {
+        const { service, sessionId, current } = await deliveredBehindTurn()
+        current.listed = false
+
+        await service.refreshDiscovery()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') })])
+      })
+
+      it('keeps an open question\'s card when its terminal goes and its log cannot be read', async () => {
+        const { service, sessionId, current } = await deliveredBehindTurn()
+        const question = { requestId: 'terminal:synthetic', question: 'Synthetic question?', choices: [], allowFreeform: true }
+        await service.store.update(sessionId, (session) => {
+          session.pendingUserInput = question
+          session.status = 'waiting'
+          session.activity = 'Synthetic question?'
+        })
+        current.logUnread = true
+        current.listed = false
+
+        await service['settleOwnerlessHandoff'](sessionId)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') })])
+        expect(service.getSession(sessionId)).toMatchObject({
+          status: 'waiting', activity: 'Synthetic question?', pendingUserInput: question,
+        })
+      })
+
+      it('is finished without a notice when its terminal is gone after the log took in its message', async () => {
+        const { service, sessionId, current, log, keyAt } = await deliveredBehindTurn()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        log('session.shutdown', {}, keyAt + 2_000)
+        current.listed = false
+
+        await service.refreshDiscovery()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is finished without a notice when its terminal goes after its start was seen and its log cannot be read', async () => {
+        const { service, sessionId, current, log, keyAt } = await deliveredBehindTurn()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)?.startedEventId).toEqual(expect.any(String))
+        current.logUnread = true
+        current.listed = false
+
+        await service.refreshDiscovery()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is settled from the log when opening finds its terminal gone after a hub restart', async () => {
+        const { service, sessionId, current, log, keyAt } = await deliveredBehindTurn()
+        log('session.shutdown', {}, keyAt + 1_000)
+        // As after a hub restart: nothing lists the owner, and nothing hydrated it.
+        service['externalSessionIds'].delete(sessionId)
+        current.listed = false
+
+        const opened = await service.openSession(sessionId)
+
+        expect(opened.interruption).toMatchObject({ cause: 'terminal-stopped' })
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is settled from the log before recovery relaunches its gone terminal', async () => {
+        const { service, terminal, sessionId, log, keyAt } = await deliveredBehindTurn()
+        log('session.shutdown', {}, keyAt + 1_000)
+        await service.store.updateIf(sessionId, (stored) => {
+          stored.managedOpen = true
+          stored.backend = 'terminal'
+          return true
+        })
+        terminal.has.mockResolvedValue(false)
+        const settledAtRelaunch: unknown[] = []
+        const create = vi.fn(async () => {
+          settledAtRelaunch.push(service.store.terminalHandoff(sessionId))
+        })
+        Object.assign(terminal, { create })
+
+        await service['recoverTerminalSession'](sessionId)
+
+        expect(create).toHaveBeenCalledTimes(1)
+        expect(settledAtRelaunch).toEqual([undefined])
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('forgets its rechecks with the rest of the session\'s runtime', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        log('abort', {}, keyAt + 1_000)
+        await service.refreshTranscripts()
+        const rechecks = service['terminalHandoffRechecks'] as Map<string, number>
+        const drops = service['terminalDropsSeen'] as Map<string, unknown>
+        expect([rechecks.has(sessionId), drops.has(sessionId)]).toEqual([true, true])
+
+        service['forgetSessionRuntime'](sessionId)
+
+        expect([rechecks.has(sessionId), drops.has(sessionId)]).toEqual([false, false])
+      })
+
+      it('takes in a costly session\'s changes though the clock stepped back since the last', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        // Taking this session in is costly: its changes wait a minute, once
+        // the wait for its just-handed message is over.
+        vi.spyOn(service, 'transcriptPace').mockReturnValue(60_000)
+        await vi.advanceTimersByTimeAsync(6_000)
+        log('session.info', { infoType: 'notice', message: 'Synthetic change' }, keyAt + 500)
+        await service.refreshTranscripts(Date.now())
+        vi.setSystemTime(Date.now() - 3_600_000)
+        log('abort', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts(Date.now())
+
+        await vi.advanceTimersByTimeAsync(2_500)
+        await service.refreshTranscripts(Date.now())
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is held without a notice while a permission waits in the turn ahead of it', async () => {
+        const { service, sessionId, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('permission.requested', {
+          requestId: 'synthetic-permission', permissionRequest: { kind: 'shell', fullCommandText: 'true', intention: 'Synthetic' },
+        }, keyAt + 500)
+        await service.refreshTranscripts()
+        await wait(90_000)
+
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+      })
+
+      it('keeps its handoff and dispatch when a steer is typed into the turn it waits behind', async () => {
+        const { service, sessionId } = await deliveredBehindTurn()
+        const handoff = service.store.terminalHandoff(sessionId)
+        const dispatchedAt = service.store.queueDispatchAt(sessionId)
+        expect(dispatchedAt).toBe(handoff?.dispatchedAt)
+
+        const steerAt = new Date(Date.now() + 5_000).toISOString()
+        await service.store.markTerminalPromptDispatched(sessionId, steerAt, 'Sent message', {
+          id: 'synthetic-steer', dispatchedAt: steerAt, content: 'Synthetic steer',
+          handedAt: new Date().toISOString(), workingAtSubmit: true,
+        })
+
+        expect(service.store.terminalHandoff(sessionId)).toEqual(handoff)
+        expect(service.store.queueDispatchAt(sessionId)).toBe(dispatchedAt)
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is held without a notice while a background shell runs, then counts from its end', async () => {
+        const { service, sessionId, current, log, endTurn, wait } = await queuedForPrompt(ready)
+        const keyAt = Date.now() - 5_000
+        current.keyAt = keyAt
+        log('system.notification', { kind: { type: 'shell_started', shellId: '7' } }, Date.now() - 30_000)
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        await wait(90_000)
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        log('system.notification', { kind: { type: 'shell_completed', shellId: '7', exitCode: 0 } }, Date.now())
+        await wait(55_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(notices(service, sessionId)).toEqual([
+          expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') }),
+        ])
+      })
+
+      it('says Copilot holds it for background commands only while the turn is over and they run', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        const held: Array<SessionDetail['deliveryHeldBy']> = []
+        service.on('event', (event: ServerEvent) => {
+          if (event.type === 'session.upserted' && event.session.id === sessionId) held.push(event.session.deliveryHeldBy)
+        })
+        log('system.notification', { kind: { type: 'shell_started', shellId: '7' } }, keyAt + 100)
+        await service.refreshTranscripts()
+        // The turn ahead of it is open: that, not the shell, holds it.
+        expect(service.getSession(sessionId)?.deliveryHeldBy).toBeUndefined()
+
+        log('assistant.turn_end', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.getSession(sessionId)?.deliveryHeldBy).toBe('background-commands')
+        expect(held.at(-1)).toBe('background-commands')
+
+        log('system.notification', { kind: { type: 'shell_completed', shellId: '7', exitCode: 0 } }, keyAt + 80_000)
+        await service.refreshTranscripts()
+        expect(service.getSession(sessionId)?.deliveryHeldBy).toBeUndefined()
+        expect(held.at(-1)).toBeUndefined()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+      })
+
+      it('does not say background commands hold it while a question still waits on the person', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        // Every one published, including any before the sync stores the question.
+        const held: Array<SessionDetail['deliveryHeldBy']> = []
+        service.on('event', (event: ServerEvent) => {
+          if (event.type === 'session.upserted' && event.session.id === sessionId) held.push(event.session.deliveryHeldBy)
+        })
+        log('system.notification', { kind: { type: 'shell_started', shellId: '7' } }, keyAt + 100)
+        log('tool.execution_start', {
+          toolCallId: 'synthetic-ask', toolName: 'ask_user', arguments: { question: 'Synthetic question?', choices: ['Yes'] },
+        }, keyAt + 500)
+        log('assistant.turn_end', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.getSession(sessionId)?.pendingUserInput).toBeDefined()
+        expect(service.getSession(sessionId)?.deliveryHeldBy).toBeUndefined()
+        expect(held.length).toBeGreaterThan(0)
+        expect(held.filter(Boolean)).toEqual([])
+      })
+
+      it('stops saying Copilot holds it once its message starts a turn', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        log('system.notification', { kind: { type: 'shell_started', shellId: '7' } }, keyAt + 100)
+        log('assistant.turn_end', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.getSession(sessionId)?.deliveryHeldBy).toBe('background-commands')
+
+        log('user.message', { content: prompt }, keyAt + 2_000)
+        log('assistant.turn_start', {}, keyAt + 2_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)?.startedEventId).toEqual(expect.any(String))
+        expect(service.getSession(sessionId)?.deliveryHeldBy).toBeUndefined()
+      })
+
+      it('is not held by a detached shell, as Copilot does not wait for one', async () => {
+        const { service, sessionId, current, log, endTurn, wait } = await queuedForPrompt(ready)
+        current.keyAt = Date.now() - 5_000
+        log('tool.execution_start', {
+          toolCallId: 'server-call', toolName: 'bash', arguments: { command: 'pnpm dev' },
+        }, Date.now() - 30_000)
+        log('tool.execution_complete', {
+          toolCallId: 'server-call', success: true,
+          toolTelemetry: { properties: { executionMode: 'async', detached: 'true' } },
+          result: { content: '<command started in detached background with shellId: server-2>' },
+        }, Date.now() - 29_000)
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt, submitKey: 'queue' })
+        expect((await service.listBackgroundTasks(sessionId)).tasks)
+          .toContainEqual(expect.objectContaining({ id: 'server-2', attachmentMode: 'detached', status: 'running' }))
+
+        await wait(55_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([
+          expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') }),
+        ])
+      })
+
+      it('is held without a notice while a background agent runs, then counts from its end', async () => {
+        const { service, sessionId, log, keyAt, wait } = await deliveredBehindTurn()
+        const agent = { toolCallId: 'review-call', agentId: 'reviewer', agentName: 'reviewer', executionMode: 'background' }
+        log('subagent.started', agent, keyAt + 500)
+        log('assistant.turn_end', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+
+        await wait(90_000)
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        log('subagent.completed', agent, Date.now())
+        await wait(55_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(notices(service, sessionId)).toEqual([
+          expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') }),
+        ])
+      })
+
+      // Started with the window still holding its start, which then moves past it.
+      async function agentStartedOutOfWindow() {
+        const harness = await deliveredBehindTurn()
+        const agent = { toolCallId: 'review-call', agentId: 'reviewer', agentName: 'reviewer', executionMode: 'background' }
+        harness.log('subagent.started', agent, harness.keyAt + 500)
+        harness.log('assistant.turn_end', {}, harness.keyAt + 1_000)
+        harness.log('session.idle', {}, harness.keyAt + 1_001)
+        await harness.service.refreshTranscripts()
+        harness.forget(harness.logged() - 2)
+        await harness.service.refreshTranscripts()
+        const shown = async () => (await harness.service.listBackgroundTasks(harness.sessionId)).tasks
+          .filter((task) => task.id === 'review-call').map((task) => task.status)
+        expect(await shown()).toEqual(['running'])
+        return { ...harness, agent, shownAgent: shown }
+      }
+
+      it('is held while a background agent runs whose start left the log window, then counts from its end', async () => {
+        // The pane shows a free prompt, which alone would expire it.
+        const { service, sessionId, log, wait, agent, shownAgent } = await agentStartedOutOfWindow()
+
+        await wait(130_000)
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(await shownAgent()).toEqual(['running'])
+
+        log('subagent.completed', agent, Date.now())
+        await wait(55_000)
+        expect(await shownAgent()).toEqual(['completed'])
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(notices(service, sessionId)).toEqual([
+          expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') }),
+        ])
+      })
+
+      it('no longer counts a background agent whose start left the log window once Copilot shuts down', async () => {
+        const { service, log, shownAgent } = await agentStartedOutOfWindow()
+
+        log('session.shutdown', {}, Date.now())
+        await service.refreshTranscripts()
+
+        expect(await shownAgent()).toEqual(['failed'])
+      })
+
+      it('ends a woken background agent by its own idling once the log window moved past its start', async () => {
+        const harness = await deliveredBehindTurn()
+        const { service, sessionId, log, keyAt } = harness
+        const idle = () => log('system.notification', { kind: { type: 'agent_idle', agentId: 'reviewer' } }, Date.now())
+        log('subagent.started', { toolCallId: 'review-call', agentId: 'reviewer', agentName: 'reviewer', executionMode: 'background' }, keyAt + 500)
+        idle()
+        // A message wakes the idle agent, which then works again.
+        log('user.message', { content: 'Synthetic follow-up' }, Date.now(), { agentId: 'reviewer' })
+        log('assistant.turn_start', {}, Date.now(), { agentId: 'reviewer' })
+        await service.refreshTranscripts()
+        harness.forget(harness.logged() - 1)
+        await service.refreshTranscripts()
+        const shown = async () => (await service.listBackgroundTasks(sessionId)).tasks
+          .filter((task) => task.type === 'agent' && task.status === 'running').map((task) => task.id)
+        expect(await shown()).toEqual(['review-call'])
+
+        idle()
+        await service.refreshTranscripts()
+
+        expect(await shown()).toEqual([])
+      })
+
+      it.each([
+        ['a turn begun under the paste', 'Typed at the terminal', 500],
+        ['a turn begun between the last reading and the key', 'Typed at the terminal', 1],
+      ])('says so, quoting it, when %s is stopped, and the queue goes on', async (_case, turnMessage, startedBeforeKey) => {
+        const { service, terminal, sessionId, log, keyAt } = await deliveredBehindTurn(turnMessage, startedBeforeKey)
+        await service.sendMessage(sessionId, 'Next queued message', true)
+
+        log('abort', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+        expect(service.getSession(sessionId)?.failedPrompt).toBeUndefined()
+        await vi.waitFor(() => expect(terminal.sendWhenIdle.mock.calls.map((call) => call[1]))
+          .toEqual([prompt, 'Next queued message']))
+      })
+
+      it('takes in a session with no delivery and no handoff', async () => {
+        const { service, sessionId, log } = await queuedForPrompt(ready, false)
+
+        log('user.message', { content: 'Typed at the terminal' })
+        await service.refreshTranscripts()
+
+        expect(service.getSession(sessionId)?.messages)
+          .toContainEqual(expect.objectContaining({ role: 'user', content: 'Typed at the terminal' }))
+      })
+
+      it('is dropped by a stop logged before another message, and shows the turn that message started', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('abort', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        log('user.message', { content: 'Typed at the terminal afterwards' }, keyAt + 2_000)
+        log('assistant.turn_start', {}, keyAt + 2_001)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+        expect(service.getSession(sessionId)).toMatchObject({ status: 'running', foregroundTurnActive: true })
+      })
+
+      it('is dropped by a stop however many messages follow it', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('abort', {}, keyAt + 1_000)
+        for (let index = 1; index <= 40; index += 1) {
+          log('user.message', { content: `Synthetic message ${index}` }, keyAt + 1_000 + index * 10)
+          log('abort', {}, keyAt + 1_005 + index * 10)
+        }
+        log('session.idle', {}, keyAt + 2_000)
+        await stopSettled(service)
+
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is dropped by a stop taken in under the live transcript\'s watermark', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        ;(Reflect.get(service, 'liveTranscriptWatermarks') as Map<string, string>)
+          .set(sessionId, new Date(keyAt + 60_000).toISOString())
+
+        log('abort', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is finished under the live transcript\'s watermark, and the queue goes on', async () => {
+        const { service, terminal, sessionId, log, keyAt } = await deliveredBehindTurn()
+        await service.sendMessage(sessionId, 'Next queued message', true)
+        ;(Reflect.get(service, 'liveTranscriptWatermarks') as Map<string, string>)
+          .set(sessionId, new Date(keyAt + 60_000).toISOString())
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_end', {}, keyAt + 1_500)
+        log('session.idle', {}, keyAt + 1_501)
+        await stopSettled(service)
+
+        // The queue may already have handed on its next message.
+        expect(service.store.terminalHandoff(sessionId)?.content).not.toBe(prompt)
+        expect(notices(service, sessionId)).toEqual([])
+        await vi.waitFor(() => expect(terminal.sendWhenIdle.mock.calls.map((call) => call[1]))
+          .toEqual([prompt, 'Next queued message']))
+      })
+
+      it.each(['abort', 'session.shutdown', 'session.resume'])('is not dropped by an agent\'s %s', async (type) => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log(type, { agentId: 'synthetic-agent' }, keyAt + 500)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+
+        log('assistant.turn_end', {}, keyAt + 600)
+        log('session.idle', {}, keyAt + 601)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+
+        // Nor is its turn ended by one.
+        log(type, { agentId: 'synthetic-agent' }, keyAt + 1_500)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+      })
+
+      it('is confirmed by its message though the clock steps back after it', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_end', {}, keyAt - 5_000)
+        log('session.idle', {}, keyAt - 4_999)
+        log('user.message', { content: 'Typed at the terminal' }, keyAt - 4_000)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is not dropped by a stop read before its own message, which follows it', async () => {
+        const { service, sessionId, log, wait } = await deliveredBehindTurn()
+        const stopAt = Date.now()
+
+        log('abort', {}, stopAt)
+        log('session.idle', {}, stopAt + 1)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+
+        log('user.message', { content: prompt }, stopAt + 300)
+        log('assistant.turn_start', {}, stopAt + 301)
+        await wait(2_500)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is dropped by a stop read too early on the pass 2 s after it, the log unchanged', async () => {
+        const { service, sessionId, log, wait } = await deliveredBehindTurn()
+        const stopAt = Date.now()
+
+        log('abort', {}, stopAt)
+        log('session.idle', {}, stopAt + 1)
+        await service.refreshTranscripts()
+        await wait(1_000)
+        expect(notices(service, sessionId)).toEqual([])
+
+        await wait(1_500)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is held while the turn ahead runs though an agent resumes', async () => {
+        const { service, sessionId, log, wait } = await deliveredBehindTurn()
+
+        log('session.resume', { agentId: 'synthetic-agent' }, Date.now())
+        await wait(90_000)
+
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('stays confirmed, and finishes, after its message leaves the log window', async () => {
+        const { service, sessionId, log, keyAt, forget, logged, wait } = await deliveredBehindTurn()
+        const dispatchedAt = service.store.queueDispatchAt(sessionId)
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId))
+          .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+
+        // The reader carries the lifecycle records it leaves behind: the turn
+        // ahead's end and the turn the message opened.
+        const opened = logged() - 1
+        forget(logged(), [opened - 2, opened])
+        log('tool.execution_complete', {}, keyAt + 2_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(service.store.queueDispatchAt(sessionId)).toBe(dispatchedAt)
+
+        log('assistant.turn_end', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        await stopSettled(service)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        await wait(90_000)
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('takes no stop as a drop from a log window that starts after its key', async () => {
+        const { service, sessionId, log, keyAt, forget, logged, wait } = await deliveredBehindTurn()
+
+        // Unread, its message ran and the window moved past it.
+        forget(logged())
+        log('abort', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        await wait(2_500)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('did not start a recorded turn'),
+        })])
+      })
+
+      it('takes a stop as a drop from a log window that begins at the last event before its key', async () => {
+        const { service, sessionId, log, keyAt, forget, wait } = await deliveredBehindTurn()
+
+        forget(2)
+        log('abort', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        await wait(2_500)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('takes no stop as a drop when only records carried from before the window precede its key', async () => {
+        const { service, sessionId, log, keyAt, forget, logged, wait } = await deliveredBehindTurn()
+
+        // Unread, its message ran and the window moved past it; the reader
+        // still carries the start of the turn ahead, logged before the key.
+        forget(logged(), [logged() - 1])
+        log('abort', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        await wait(2_500)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is not finished by the turn ahead\'s end carried from before the window', async () => {
+        const { service, sessionId, log, keyAt, forget, logged } = await deliveredBehindTurn()
+        const dispatchedAt = service.store.queueDispatchAt(sessionId)
+
+        const ahead = logged()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId))
+          .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+
+        // The echo leaves the window; the reader carries both turns' starts
+        // and the end of the turn ahead.
+        forget(logged(), [ahead - 1, ahead, ahead + 2])
+        log('tool.execution_complete', {}, keyAt + 2_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(service.store.queueDispatchAt(sessionId)).toBe(dispatchedAt)
+
+        log('assistant.turn_end', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        await stopSettled(service)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+      })
+
+      it('finishes by its own end in the window though the clock stepped back', async () => {
+        const { service, sessionId, log, keyAt, forget, logged } = await deliveredBehindTurn()
+
+        const ahead = logged()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        forget(logged(), [ahead - 1, ahead, ahead + 2])
+        log('tool.execution_complete', {}, keyAt + 2_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        // The clock stepped back: its own end is dated before its start.
+        log('assistant.turn_end', {}, keyAt + 100)
+        log('session.idle', {}, keyAt + 101)
+        await stopSettled(service)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+      })
+
+      it('is not finished by the turn ahead\'s end while its confirming message is still in the window', async () => {
+        const { service, sessionId, log, keyAt, forget, logged } = await deliveredBehindTurn()
+
+        const aheadEnd = logged()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId))
+          .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+
+        // The window slides past the key, keeping the turn ahead's end and
+        // the message after it.
+        forget(aheadEnd)
+        await service.refreshTranscripts()
+        log('tool.execution_complete', {}, keyAt + 2_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+      })
+
+      it.each([
+        ['background shells', ' ● Waiting for background shells ctrl+c interrupt'],
+        ['background agents', ' ◉ Waiting for background agents ctrl+c stop agents'],
+        ['background agents, the row clipped', ' ◉ Waiting for backgr ctrl+c stop'],
+        ['background agents beside a draft, the row clipped', ' ◉ Waiting for backgr ctrl+c clear input'],
+        ['background agents, an older footer', ' ◉ Waiting for background agents esc esc stop agents'],
+      ])('is held past its start timeout while the pane shows Copilot waiting on %s', async (_case, row) => {
+        const { service, sessionId, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        // The turn ahead ends; the start of the background task it left
+        // running is no longer in the log's window.
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        current.pane = `${composer}\n${row}`
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is not expired by a pane that cannot be read, and is by the next one read idle', async () => {
+        const { service, sessionId, terminal, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        terminal.capture.mockRejectedValueOnce(new Error('synthetic capture failure'))
+        await wait(65_000)
+        expect(terminal.capture).toHaveBeenCalled()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+
+        current.pane = composer
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('did not start a recorded turn'),
+        })])
+      })
+
+      it('is not expired by a blank repaint, and is by the next pane read idle', async () => {
+        const { service, sessionId, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        current.pane = ''
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+
+        current.pane = composer
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('did not start a recorded turn'),
+        })])
+      })
+
+      it('expires by its start timeout when the pane is idle', async () => {
+        const { service, sessionId, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('did not start a recorded turn'),
+        })])
+      })
+
+      it('expires a start timeout of monotonic time after it was handed though the clock steps back an hour', async () => {
+        const { service, sessionId, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        await wait(30_000)
+        vi.setSystemTime(Date.now() - 3_600_000)
+        await wait(25_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') })])
+      })
+
+      it('expires a start timeout after the first pane look that no longer shows work holding it', async () => {
+        const { service, sessionId, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        current.pane = `${composer}\n ◉ Waiting for background agents ctrl+c stop agents`
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        // The work ends; the pane was last seen holding it about 5 s ago. The
+        // next look, a start timeout after that one, sees it idle: from then.
+        current.pane = composer
+        await wait(60_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(50_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') })])
+      })
+
+      it('expires by its start timeout when Enter sent it beside a running shell', async () => {
+        const { service, sessionId, current, log, endTurn, wait } = await queuedForPrompt(ready)
+        current.keyAt = Date.now() - 5_000
+        current.key = 'Enter'
+        log('system.notification', { kind: { type: 'shell_started', shellId: '7' } }, Date.now() - 30_000)
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt, submitKey: 'Enter' })
+        // Copilot holds only a Ctrl+Q message for its shells.
+        expect(service.getSession(sessionId)?.deliveryHeldBy).toBeUndefined()
+        current.pane = `${composer}\n ● Waiting for background shells ctrl+c interrupt`
+
+        await wait(55_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('did not start a recorded turn'),
+        })])
+      })
+
+      it('expires by its start timeout when Enter sent it and a background agent runs', async () => {
+        const { service, sessionId, current, log, endTurn, wait } = await queuedForPrompt(ready)
+        current.keyAt = Date.now() - 5_000
+        current.key = 'Enter'
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt, submitKey: 'Enter' })
+        const agent = { toolCallId: 'review-call', agentId: 'reviewer', agentName: 'reviewer', executionMode: 'background' }
+        log('subagent.started', agent, Date.now())
+        await service.refreshTranscripts()
+
+        await wait(55_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('did not start a recorded turn'),
+        })])
+      })
+
+      it('reads an unchanged log at most once a start timeout while its confirmed turn runs', async () => {
+        const { service, sessionId, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+        await wait(65_000)
+        const settle = vi.spyOn(service as unknown as { settleTerminalHandoff: () => Promise<unknown> }, 'settleTerminalHandoff')
+
+        await wait(30_000)
+        expect(settle).not.toHaveBeenCalled()
+        await wait(35_000)
+        expect(settle).toHaveBeenCalled()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+      })
+
+      it('does not expire on a read of a log whose version could not be read', async () => {
+        const { service, sessionId, terminal, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        await service.refreshTranscripts()
+        current.versionUnread = true
+        // Its message is logged, and the version readable again, while the
+        // pane is looked at.
+        let echoed = false
+        terminal.capture.mockImplementation(async () => {
+          if (!echoed) {
+            echoed = true
+            current.versionUnread = false
+            log('user.message', { content: prompt }, Date.now())
+          }
+          return current.pane
+        })
+        await wait(65_000)
+        expect(echoed).toBe(true)
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+      })
+
+      it('reads an unchanged log at most once a start timeout while a turn holds it', async () => {
+        const { service, sessionId, wait } = await deliveredBehindTurn()
+
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        const settle = vi.spyOn(service as unknown as { settleTerminalHandoff: () => Promise<unknown> }, 'settleTerminalHandoff')
+
+        await wait(30_000)
+        expect(settle).not.toHaveBeenCalled()
+        await wait(35_000)
+        expect(settle).toHaveBeenCalled()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('does not expire on a read the log has changed since', async () => {
+        const { service, sessionId, terminal, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        await service.refreshTranscripts()
+        // Its message is logged while the pane is looked at, after the read.
+        let echoed = false
+        terminal.capture.mockImplementation(async () => {
+          if (!echoed) {
+            echoed = true
+            log('user.message', { content: prompt }, Date.now())
+          }
+          return current.pane
+        })
+        await wait(65_000)
+        expect(echoed).toBe(true)
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+      })
+
+      it('reads an unchanged log only when its recheck is due', async () => {
+        const { service, sessionId, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        current.pane = `${composer}\n ● Waiting for background shells ctrl+c interrupt`
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        const settle = vi.spyOn(service as unknown as { settleTerminalHandoff: () => Promise<unknown> }, 'settleTerminalHandoff')
+
+        await wait(30_000)
+        expect(settle).not.toHaveBeenCalled()
+        await wait(35_000)
+        expect(settle).toHaveBeenCalled()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('waits out a stop in monotonic time though the clock steps back an hour after it', async () => {
+        const { service, sessionId, log, wait } = await deliveredBehindTurn()
+
+        log('abort', {}, Date.now() + 500)
+        log('session.idle', {}, Date.now() + 501)
+        await service.refreshTranscripts()
+        vi.setSystemTime(Date.now() - 3_600_000)
+        log('session.info', {}, Date.now())
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        await wait(1_000)
+        log('user.message', { content: prompt }, Date.now())
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('keeps its settle wait for a stop when the log window moves', async () => {
+        const { service, sessionId, log, wait, forget } = await deliveredBehindTurn()
+
+        log('abort', {}, Date.now() + 500)
+        log('session.idle', {}, Date.now() + 501)
+        await service.refreshTranscripts()
+        await wait(1_000)
+        // The stop's place in the window moves; it is the same stop.
+        forget(1)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        await wait(1_100)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is dropped after 2 s though the clock steps back an hour after the stop and the log stays unchanged', async () => {
+        const { service, sessionId, log, wait } = await deliveredBehindTurn()
+
+        log('abort', {}, Date.now() + 500)
+        log('session.idle', {}, Date.now() + 501)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        vi.setSystemTime(Date.now() - 3_600_000)
+
+        await wait(2_500)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is dropped by a stop once 2 s of monotonic time passed, the wait started again after a restart', async () => {
+        const { service, sessionId, log, wait } = await deliveredBehindTurn()
+
+        log('abort', {}, Date.now() + 500)
+        log('session.idle', {}, Date.now() + 501)
+        await service.refreshTranscripts()
+        await wait(1_500)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        // A hub restart keeps nothing of the wait in memory: it starts again.
+        ;(service as unknown as { terminalDropsSeen: Map<string, unknown> }).terminalDropsSeen.clear()
+        await wait(1_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        await wait(2_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('finds its confirming message by its ID, not another logged at the same time', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        // A message the transcript hides runs and ends in the same millisecond
+        // as ours is logged.
+        log('user.message', { content: '<system_reminder>Synthetic</system_reminder>' }, keyAt + 1_000)
+        log('assistant.turn_end', {}, keyAt + 1_000)
+        const ours = log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ startedEventId: ours })
+
+        log('tool.execution_complete', {}, keyAt + 2_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        log('assistant.turn_end', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        await stopSettled(service)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+      })
+
+      it('is finished by its own end, not a later repeat of its text, once confirmed', async () => {
+        const { service, sessionId, log, keyAt, forget, logged } = await deliveredBehindTurn()
+
+        const aheadEnd = logged()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId))
+          .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+        forget(aheadEnd)
+
+        // Its turn ends, and the same text, sent again, starts the next one.
+        log('assistant.turn_end', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        log('user.message', { content: prompt }, keyAt + 4_000)
+        log('assistant.turn_start', {}, keyAt + 4_001)
+        await stopSettled(service)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+      })
+
+      it('keeps its stop recheck until the drop is written', async () => {
+        const { service, sessionId, log, wait } = await deliveredBehindTurn()
+        const stopAt = Date.now()
+
+        log('abort', {}, stopAt)
+        log('session.idle', {}, stopAt + 1)
+        await service.refreshTranscripts()
+        const expire = vi.spyOn(service.store, 'expireTerminalHandoff')
+          .mockRejectedValueOnce(new Error('Synthetic write failure'))
+        await wait(2_500)
+        await wait(800)
+
+        expect(expire.mock.calls.length).toBeGreaterThanOrEqual(2)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is not hidden by a pass that began before the delivery was settled', async () => {
+        const harness = await queuedForPrompt(ready)
+        const { service, sessionId, current, log } = harness
+        const keyAt = Date.now() - 5_000
+        current.keyAt = keyAt
+        let release!: () => void
+        const held = new Promise<void>((resolve) => { release = resolve })
+        let pass: Promise<void> | undefined
+        current.afterKey = async () => {
+          current.afterKey = undefined
+          log('user.message', { content: 'Typed at the terminal' }, keyAt - 500)
+          log('assistant.turn_start', {}, keyAt - 499)
+          log('abort', {}, keyAt + 10)
+          log('session.idle', {}, keyAt + 11)
+          // A pass beside the delivery sees it unsettled, then waits to write.
+          let entered!: () => void
+          const reached = new Promise<void>((resolve) => { entered = resolve })
+          const replace = service.store.replaceTranscript.bind(service.store)
+          vi.spyOn(service.store, 'replaceTranscript').mockImplementationOnce(async (...args: Parameters<typeof replace>) => {
+            entered()
+            await held
+            return replace(...args)
+          })
+          pass = (service as unknown as { syncTranscriptFor: (id: string) => Promise<void> }).syncTranscriptFor(sessionId)
+          await reached
+        }
+        await harness.endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        release()
+        await pass
+
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('sees a stop taken in before the delivery was settled', async () => {
+        const harness = await queuedForPrompt(ready)
+        const { service, sessionId, current, log } = harness
+        const keyAt = Date.now() - 5_000
+        current.keyAt = keyAt
+        current.afterKey = async () => {
+          current.afterKey = undefined
+          log('user.message', { content: 'Typed at the terminal' }, keyAt - 500)
+          log('assistant.turn_start', {}, keyAt - 499)
+          log('abort', {}, keyAt + 10)
+          log('session.idle', {}, keyAt + 11)
+          // A pass running beside the delivery takes the stop in first.
+          await (service as unknown as { syncTranscriptFor: (id: string) => Promise<void> }).syncTranscriptFor(sessionId)
+        }
+        await harness.endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('waits out a turn longer than the start timeout, then counts from its end', async () => {
+        const { service, sessionId, endTurn, wait } = await deliveredBehindTurn()
+
+        await wait(90_000)
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        await endTurn()
+        await wait(55_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(notices(service, sessionId)).toEqual([
+          expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') }),
+        ])
+        expect(service.getSession(sessionId)?.failedPrompt).toMatchObject({ content: prompt, uncertain: true })
+      })
+
+      it('is confirmed at an idle prompt by its message logged right after the key', async () => {
+        const { service, sessionId, current, log, endTurn } = await queuedForPrompt(ready)
+        const keyAt = Date.now() - 5_000
+        current.keyAt = keyAt
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        log('user.message', { content: prompt }, keyAt + 300)
+        log('assistant.turn_start', {}, keyAt + 301)
+        await service.refreshTranscripts()
+
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.getSession(sessionId)?.status).toBe('running')
+        log('assistant.turn_end', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await stopSettled(service)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
     })
   })
 
@@ -13010,6 +16429,324 @@ describe('AgentService deletion', () => {
       await service.stop()
     }
   })
+
+  async function externalTerminalService() {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const sessionId = client.session.sessionId
+    client.nextSessionList = Promise.resolve([{
+      sessionId,
+      startTime: new Date(),
+      modifiedTime: new Date(),
+      summary: 'External session',
+      isRemote: false,
+      context: { workingDirectory: directory },
+    }])
+    const terminal = {
+      has: vi.fn(async () => true),
+      send: vi.fn(async () => true),
+      sendWhenIdle: vi.fn(async () => true),
+      capture: vi.fn(async () => '\u257b\u2584\u2584\n\u2503\n\u2579\u2580\u2580\n / commands'),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{
+        id: sessionId,
+        cwd: directory,
+        title: 'Active Copilot session',
+        updatedAt: new Date().toISOString(),
+      }],
+      async () => undefined,
+      async () => [],
+      async () => 'events-v1',
+      terminal,
+    )
+    const typed = () => [...terminal.send.mock.calls, ...terminal.sendWhenIdle.mock.calls]
+      .map((call) => (call as unknown[])[1])
+    return { service, sessionId, typed }
+  }
+
+  it('counts a command as it is typed, with one space after its name', async () => {
+    const { service, sessionId, typed } = await externalTerminalService()
+    // A tab counts as four spaces, so only the text as written is over the limit.
+    const argument = 'o'.repeat(20_480 - '/plan '.length)
+    const written = `/plan\t${argument}`
+    try {
+      await service.start()
+
+      await service.executeCommand(sessionId, written, false)
+      expect(typed()).toEqual([`/plan ${argument}`])
+    } finally {
+      await service.stop()
+    }
+  })
+
+  it('refuses a terminal message over the paste limit before it can be queued', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const sessionId = client.session.sessionId
+    client.nextSessionList = Promise.resolve([{
+      sessionId,
+      startTime: new Date(),
+      modifiedTime: new Date(),
+      summary: 'External session',
+      isRemote: false,
+      context: { workingDirectory: directory },
+    }])
+    const terminal = {
+      has: vi.fn(async () => true),
+      send: vi.fn(async () => true),
+      sendWhenIdle: vi.fn(async () => {
+        throw Object.assign(new Error('The terminal owner disappeared.'), {
+          statusCode: 409,
+          uncertainDelivery: false,
+        })
+      }),
+      capture: vi.fn(async () => '\u257b\u2584\u2584\n\u2503\n\u2579\u2580\u2580\n / commands'),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{
+        id: sessionId,
+        cwd: directory,
+        title: 'Active Copilot session',
+        updatedAt: new Date().toISOString(),
+      }],
+      async () => undefined,
+      async () => [{
+        type: 'session.idle',
+        id: 'idle',
+        parentId: null,
+        timestamp: new Date().toISOString(),
+        data: {},
+        ephemeral: true,
+      }],
+      async () => 'events-v1',
+      terminal,
+    )
+    const refusal = {
+      statusCode: 413,
+      uncertainDelivery: false,
+      message: 'This message is too long for the terminal (limit 20 KB). Attach it as a file instead.',
+    }
+    // Copilot counts each tab as four spaces: 20,000 bytes with 200 tabs is 20,600.
+    const tabbed = `${'a\t'.repeat(200)}${'b'.repeat(19_600)}`
+    const oversized = 'o'.repeat(20_481)
+    try {
+      await service.start()
+      const queued = await service.sendMessage(sessionId, 'keep this queued', true)
+      const promptId = queued.queuedPrompts?.[0]?.id
+      expect(promptId).toBeDefined()
+      terminal.send.mockClear()
+      terminal.sendWhenIdle.mockClear()
+
+      await expect(service.sendMessage(sessionId, oversized, true)).rejects.toMatchObject(refusal)
+      await expect(service.sendMessage(sessionId, tabbed, false)).rejects.toMatchObject(refusal)
+      await expect(service.sendMessage(sessionId, oversized, true, undefined, false, randomUUID())).rejects.toMatchObject(refusal)
+      await expect(service.updateQueuedPrompt(sessionId, promptId!, tabbed)).rejects.toMatchObject(refusal)
+      // A refused rewrite must not wake the queue, which could send the original instead.
+      const wake = vi.spyOn(service as unknown as { wakeTerminalQueue(id: string): void }, 'wakeTerminalQueue')
+      await expect(service.dispatchQueuedPrompt(sessionId, promptId!, oversized)).rejects.toMatchObject(refusal)
+      expect(wake).not.toHaveBeenCalled()
+      // A shortcut is written out in full before it is typed: /yolo is
+      // 20,478 bytes here, and /allow-all makes it 20,483.
+      await expect(service.dispatchQueuedPrompt(sessionId, promptId!, `/yolo ${'\u20ac'.repeat(6_824)}`))
+        .rejects.toMatchObject(refusal)
+      expect(wake).not.toHaveBeenCalled()
+      // A command catalog that cannot answer refuses the rewrite before the
+      // claim; it is not typed unchecked.
+      const normalize = vi.spyOn(
+        service as unknown as { normalizeQueuedContent(id: string, content: string, command: boolean): Promise<string> },
+        'normalizeQueuedContent',
+      )
+      const expanded = `/allow-all ${'\u20ac'.repeat(6_824)}`
+      normalize.mockRejectedValueOnce(new Error('The command list is not available.'))
+      await expect(service.dispatchQueuedPrompt(sessionId, promptId!, `/yolo ${'\u20ac'.repeat(6_824)}`))
+        .rejects.toThrow('The command list is not available.')
+      expect(wake).not.toHaveBeenCalled()
+      // A rewrite the terminal refuses is restored and answered as refused.
+      terminal.send.mockRejectedValueOnce(Object.assign(
+        new Error('The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.'),
+        { statusCode: 422, uncertainDelivery: false },
+      ))
+      await expect(service.dispatchQueuedPrompt(sessionId, promptId!, 'rewritten for Send now'))
+        .rejects.toMatchObject({ statusCode: 422, uncertainDelivery: false })
+      expect(wake).not.toHaveBeenCalled()
+      expect(terminal.send).toHaveBeenCalledTimes(1)
+      terminal.send.mockClear()
+      wake.mockRestore()
+
+      const session = service.getSession(sessionId)
+      expect(session?.queuedPrompts?.map((prompt) => prompt.content)).toEqual(['keep this queued'])
+      expect(session?.promptReceipts ?? []).toEqual([])
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
+      expect(JSON.stringify(session)).not.toContain('ooooooooo')
+
+      // 7,000 three-byte characters: 21,000 bytes in a command under the 10,000-character cap.
+      await expect(service.executeCommand(sessionId, `/model ${'\u20ac'.repeat(7_000)}`, true))
+        .rejects.toMatchObject(refusal)
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts).toHaveLength(1)
+
+      // Only what is stored and typed counts, not surrounding whitespace.
+      const sendNow = await service.dispatchQueuedPrompt(sessionId, promptId!, `/model${' '.repeat(21_000)}`)
+        .catch((error: unknown) => error)
+      expect(sendNow).not.toMatchObject({ statusCode: 413 })
+      expect(terminal.send.mock.calls.map((call: unknown[]) => call[1])).toEqual(['/model'])
+      const padded = await service.sendMessage(sessionId, `padded${' '.repeat(21_000)}`, true, undefined, false, randomUUID())
+      expect(padded.queuedPrompts?.at(-1)?.content).toBe('padded')
+
+      // Checked as /allow-all; a later lookup must not change what is typed.
+      terminal.send.mockClear()
+      const draining = (service as unknown as { drainingSessions: Set<string> }).drainingSessions
+      await vi.waitFor(() => expect(draining.has(sessionId)).toBe(false), { timeout: 10_000 })
+      normalize.mockResolvedValueOnce('/allow-all').mockResolvedValueOnce(expanded)
+      await expect(service.dispatchQueuedPrompt(sessionId, padded.queuedPrompts!.at(-1)!.id, '/yolo'))
+        .resolves.toMatchObject({ outcome: 'sent' })
+      expect(terminal.send.mock.calls.map((call: unknown[]) => call[1])).toEqual(['/allow-all'])
+      normalize.mockRestore()
+    } finally {
+      await service.stop()
+    }
+  })
+
+  it.each([
+    ['too long', 'a retry'],
+    ['catalog error', 'a retry'],
+    ['refused by tmux', 'a retry'],
+    ['too long', 'a new message'],
+    ['catalog error', 'a new message'],
+    ['refused by tmux', 'a new message'],
+  ] as const)(
+    'changes nothing when a Send now is refused (%s), and %s meanwhile still sends the original in its turn',
+    async (refusal, meanwhileWake) => {
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      const sessionId = client.session.sessionId
+      client.nextSessionList = Promise.resolve([{
+        sessionId,
+        startTime: new Date(),
+        modifiedTime: new Date(),
+        summary: 'External session',
+        isRemote: false,
+        context: { workingDirectory: directory },
+      }])
+      const terminal = {
+        has: vi.fn(async () => true),
+        send: vi.fn(async (_sessionId: string, _content: string): Promise<boolean> => true),
+        sendWhenIdle: vi.fn(async (_sessionId: string, _content: string): Promise<boolean> => true),
+        capture: vi.fn(async () => '\u257b\u2584\u2584\n\u2503\n\u2579\u2580\u2580\n / commands'),
+        cancel: vi.fn(async () => true),
+      }
+      const service = new AgentService(
+        new SessionStore(path.join(directory, 'state')),
+        client,
+        async () => [{
+          id: sessionId,
+          cwd: directory,
+          title: 'Active Copilot session',
+          updatedAt: new Date().toISOString(),
+        }],
+        async () => undefined,
+        async () => [{
+          type: 'session.idle',
+          id: 'idle',
+          parentId: null,
+          timestamp: new Date().toISOString(),
+          data: {},
+          ephemeral: true,
+        }],
+        async () => 'events-v1',
+        terminal,
+      )
+      const internals = service as unknown as {
+        drainingSessions: Set<string>
+        terminalDrainRequested: Set<string>
+        retryTerminalQueueClaim(id: string, failed?: boolean, composer?: boolean): boolean
+        normalizeQueuedContent(id: string, content: string, command: boolean): Promise<string>
+      }
+      // While Send now holds the queue, an armed composer retry fires, or a
+      // new message arrives and is accepted once the queue is free. Either is
+      // an ordinary wake.
+      let accepted: Promise<unknown> | undefined
+      const meanwhile = async () => {
+        if (meanwhileWake === 'a new message') {
+          accepted = service.sendMessage(sessionId, 'accepted meanwhile', true)
+          return
+        }
+        await vi.waitFor(() => expect(internals.terminalDrainRequested.has(sessionId)).toBe(true), { timeout: 5_000 })
+      }
+      try {
+        await service.start()
+        // Queued while a drain holds the session, the head waits, idle and
+        // unrefused, for the next wake.
+        internals.drainingSessions.add(sessionId)
+        const queued = await service.sendMessage(sessionId, 'keep this queued', true)
+        internals.drainingSessions.delete(sessionId)
+        internals.terminalDrainRequested.delete(sessionId)
+        const promptId = queued.queuedPrompts![0]!.id
+        expect(service.getSession(sessionId)?.queueState).toBeUndefined()
+
+        let rewrite = 'rewritten for Send now'
+        let status: Record<string, unknown>
+        if (refusal === 'refused by tmux') {
+          terminal.send.mockImplementationOnce(async () => {
+            await meanwhile()
+            throw Object.assign(
+              new Error('The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.'),
+              { statusCode: 422, uncertainDelivery: false },
+            )
+          })
+          status = { statusCode: 422, uncertainDelivery: false }
+        } else {
+          const normalize = internals.normalizeQueuedContent.bind(service)
+          vi.spyOn(internals, 'normalizeQueuedContent').mockImplementationOnce(async (id, content, command) => {
+            await meanwhile()
+            return normalize(id, content, command)
+          })
+          if (refusal === 'catalog error') {
+            // A failed lookup, not "This session has no /yolo".
+            vi.spyOn(service, 'listCommands').mockRejectedValueOnce(new Error('session.commands.list failed'))
+          }
+          // Written out as /allow-all, this is 20,483 bytes.
+          rewrite = `/yolo ${'\u20ac'.repeat(6_824)}`
+          status = refusal === 'too long'
+            ? { statusCode: 413, uncertainDelivery: false }
+            : { statusCode: 409, uncertainDelivery: false, message: "This session's commands could not be checked, so nothing was changed. Try again." }
+        }
+        if (meanwhileWake === 'a retry') {
+          expect(internals.retryTerminalQueueClaim(sessionId, false, true)).toBe(true)
+        }
+        await expect(service.dispatchQueuedPrompt(sessionId, promptId, rewrite)).rejects.toMatchObject(status)
+        expect(service.getSession(sessionId)?.queuedPrompts?.[0]).toMatchObject({ id: promptId, content: 'keep this queued' })
+        expect(terminal.send.mock.calls.map((call) => call[1]))
+          .toEqual(refusal === 'refused by tmux' ? [rewrite] : [])
+        await accepted
+
+        // That wake sends the original, once, and a message accepted
+        // meanwhile waits behind it for the original's turn to end.
+        await vi.waitFor(() => expect(terminal.sendWhenIdle).toHaveBeenCalled(), { timeout: 10_000 })
+        await service.refreshTranscripts()
+        expect(terminal.sendWhenIdle.mock.calls.map((call) => call[1])).toEqual(['keep this queued'])
+        expect(terminal.send.mock.calls.map((call) => call[1]))
+          .toEqual(refusal === 'refused by tmux' ? [rewrite] : [])
+        const after = service.getSession(sessionId)
+        expect(after?.queuedPrompts?.map((prompt) => prompt.content))
+          .toEqual(meanwhileWake === 'a new message' ? ['accepted meanwhile'] : [])
+        expect(after?.queueState).toBeUndefined()
+      } finally {
+        await service.stop()
+      }
+    },
+  )
 
   it('keeps a non-retryable terminal queue failure visible on the session', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
@@ -13759,7 +17496,7 @@ describe('AgentService deletion', () => {
       }
       if (optionId !== 'terminal:stop') {
         await vi.waitFor(() => {
-          expect(send).toHaveBeenCalledWith(sessionId, content)
+          expect(send).toHaveBeenCalledWith(sessionId, content, queueDeliveryOptions)
           expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
         })
       } else {
@@ -15520,6 +19257,109 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  it.each([
+    {
+      name: 'form',
+      args: { message: 'Write the note', requestedSchema: { properties: { note: { type: 'string', title: 'Note' } } } },
+      // 7,000 three-byte characters fit the form's 20,000-character field limit.
+      input: { answer: 'note', wasFreeform: false, values: { note: '\u20ac'.repeat(7_000) } },
+      fits: false,
+    },
+    {
+      name: 'native question',
+      args: { question: 'Which goal matters most?', choices: ['Growth'] },
+      input: { answer: '\u20ac'.repeat(7_000), wasFreeform: true },
+      fits: false,
+    },
+    // Still a tmux session while its owner is briefly not found.
+    {
+      name: 'native question with its tmux owner briefly absent,',
+      args: { question: 'Which goal matters most?', choices: ['Growth'] },
+      input: { answer: '\u20ac'.repeat(7_000), wasFreeform: true },
+      fits: false,
+      ownerAbsent: true,
+    },
+    {
+      name: 'form with its tmux owner briefly absent,',
+      args: { message: 'Write the note', requestedSchema: { properties: { note: { type: 'string', title: 'Note' } } } },
+      input: { answer: 'note', wasFreeform: false, values: { note: '\u20ac'.repeat(7_000) } },
+      fits: false,
+      ownerAbsent: true,
+    },
+    // Trailing tabs count 24,000 bytes untrimmed, but delivery trims them away.
+    {
+      name: 'tab-padded form',
+      args: { message: 'Write the note', requestedSchema: { properties: { note: { type: 'string', title: 'Note' } } } },
+      input: { answer: 'note', wasFreeform: false, values: { note: `short${'\t'.repeat(6_000)}` } },
+      fits: true,
+    },
+    {
+      name: 'tab-padded native question',
+      args: { question: 'Which goal matters most?', choices: ['Growth'] },
+      input: { answer: `short${'\t'.repeat(6_000)}`, wasFreeform: true },
+      fits: true,
+    },
+  ] as { name: string, args: unknown, input: { answer: string, wasFreeform: boolean, values?: Record<string, string> }, fits: boolean, ownerAbsent?: boolean }[])('counts a $name fallback answer as typed before dismissing its question', async ({ args, input, fits, ownerAbsent }) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const events = [{
+      type: 'tool.execution_start',
+      id: 'ask-start',
+      parentId: null,
+      timestamp: '2026-09-01T04:30:21.270Z',
+      data: { toolCallId: 'ask-call', toolName: 'ask_user', arguments: args },
+    }] as unknown as SessionEvent[]
+    const terminal = {
+      has: vi.fn(async () => true),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+      pendingPermission: vi.fn(async () => undefined),
+      pendingUserInput: vi.fn(async () => undefined),
+      replyUserInput: vi.fn(async () => true),
+      dismissUserInput: vi.fn(async () => true),
+      fillUserInputForm: vi.fn(async () => false),
+    }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{
+        id: client.session.sessionId,
+        cwd: directory,
+        title: 'Answer the question',
+        updatedAt: new Date().toISOString(),
+      }],
+      async () => undefined,
+      async () => events,
+      async () => 'oversized-fallback-v1',
+      terminal,
+    )
+    try {
+      await service.start()
+      const sessionId = client.session.sessionId
+      if (ownerAbsent) terminal.has.mockResolvedValue(false)
+      if (fits) {
+        const reply = service.replyUserInput(sessionId, 'persisted-user-input:ask-call', input)
+          .catch((error: unknown) => error)
+        await vi.waitFor(() => expect(terminal.dismissUserInput).toHaveBeenCalled(), { timeout: 10_000 })
+        expect(await Promise.race([reply, Promise.resolve('pending')])).not.toMatchObject({ statusCode: 413 })
+        return
+      }
+      await expect(service.replyUserInput(sessionId, 'persisted-user-input:ask-call', input))
+        .rejects.toMatchObject({
+          statusCode: 413,
+          uncertainDelivery: false,
+          message: 'This message is too long for the terminal (limit 20 KB). Attach it as a file instead.',
+        })
+      expect(terminal.dismissUserInput).not.toHaveBeenCalled()
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.store.get(sessionId)?.pendingUserInput?.requestId)
+        .toBe('persisted-user-input:ask-call')
+    } finally {
+      await service.stop()
+    }
+  })
+
   it.each([false, true])('keeps recovery ownership of a confirmed form dismissal when its answer cannot follow (confirmed late: %s)', async (late) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
@@ -15594,10 +19434,14 @@ describe('AgentService deletion', () => {
       sessionId,
       'persisted-user-input:ask-call',
       { answer: JSON.stringify(values), wasFreeform: false, values },
-    )).rejects.toThrow()
+    )).resolves.toBeDefined()
 
     expect(terminal.dismissUserInput).toHaveBeenCalledOnce()
     expect(service.store.shouldRecoverTerminalSession(sessionId)).toBe(true)
+    // Its card is gone, so the refused answer waits in the queue (#1083).
+    const kept = service.store.get(sessionId)!
+    expect([...(kept.queuedPrompts ?? []).map((prompt) => prompt.content), kept.failedPrompt?.content])
+      .toContainEqual(expect.stringContaining('Answering the question you just asked'))
     await service.stop()
   })
 
@@ -16663,6 +20507,46 @@ describe('AgentService recoverable close', () => {
   })
 })
 
+describe('SessionEventProjection.placeOf', () => {
+  const event = (type: string, index: number, carried = false) => Object.assign(
+    { type, id: `${type}-${index}`, parentId: null, timestamp: new Date(1_000 + index).toISOString(), data: {} },
+    carried ? { [CARRIED_FROM_BEFORE_WINDOW]: true } : {},
+  ) as SessionEvent
+  const placed = (events: SessionEvent[], id: string) => {
+    const projection = new SessionEventProjection()
+    projection.takeIn(events)
+    return projection.placeOf(id, events)
+  }
+
+  it('places an event by its ID in the contiguous part only', () => {
+    const events = [event('assistant.turn_start', 0, true), event('assistant.turn_end', 1), event('session.idle', 2)]
+
+    expect(placed(events, 'session.idle-2')).toBe(2)
+    expect(placed(events, 'assistant.turn_end-1')).toBe(1)
+    // Carried from before the window: what followed it there is gone.
+    expect(placed(events, 'assistant.turn_start-0')).toBeUndefined()
+    expect(placed(events, 'gone-7')).toBeUndefined()
+  })
+
+  it('finds an event logged after it was first looked for', () => {
+    const events = [event('session.start', 0), event('assistant.turn_start', 1)]
+    const projection = new SessionEventProjection()
+    projection.takeIn(events)
+    expect(projection.placeOf('assistant.turn_end-2', events)).toBeUndefined()
+
+    const grown = [...events, event('assistant.turn_end', 2)]
+    projection.takeIn(grown)
+
+    expect(projection.placeOf('assistant.turn_end-2', grown)).toBe(2)
+  })
+
+  it('places an empty log before every event only in a log read from its start', () => {
+    expect(placed([event('session.start', 0), event('assistant.turn_start', 1)], '')).toBe(-1)
+    expect(placed([event('session.start', 0, true), event('assistant.turn_start', 1)], '')).toBeUndefined()
+    expect(placed([event('assistant.turn_start', 1)], '')).toBeUndefined()
+  })
+})
+
 describe('foregroundTurnOpen', () => {
   const event = (type: string, agentId?: string): SessionEvent =>
     ({ type, ...(agentId ? { agentId } : {}), data: {} }) as unknown as SessionEvent
@@ -16691,6 +20575,10 @@ describe('foregroundTurnOpen', () => {
         event('assistant.turn_start', 'agent-1'),
       ]),
     ).toBe(false)
+  })
+
+  it.each(['session.start', 'session.resume'])('keeps the root turn open through an agent\'s %s', (type) => {
+    expect(foregroundTurnOpen([event('assistant.turn_start'), event(type, 'agent-1')])).toBe(true)
   })
 })
 

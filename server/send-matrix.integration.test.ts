@@ -30,7 +30,7 @@ import {
   TmuxTerminalSessionController,
 } from './terminal-session.js'
 import { fixtureReceiptWriter, readyComposer } from './terminal-test-fixtures.js'
-import { createIsolatedTmuxRoot, eventually, stopIsolatedTmuxServer, waitForProcessCommand } from './tmux-test-helpers.js'
+import { createIsolatedTmuxRoot, eventually, receiptWithSubmits, stopIsolatedTmuxServer, waitForProcessCommand } from './tmux-test-helpers.js'
 
 const exec = promisify(execFile)
 
@@ -101,7 +101,12 @@ const backgroundAgentsFooter = ' ● Waiting for background agents · 273 B esc 
 const backgroundShellsFooter = ' ● Waiting for background s… · 136 B ctrl+c interrupt GPT-6.1 Sol · High · (9%)'
 const backgroundShellsTypingFooter = ' ● Waitin… · 136 B ctrl+c interrupt · ctrl+q enqueue GPT-6.1 Sol · High · (9%)'
 
-type PaneState = 'idle' | 'working' | 'busy' | 'background' | 'shells' | keyof typeof dialogs
+// Copilot 1.0.123 drops the interrupt key from that wait alone, as 1.0.129
+// drew it in an 80-column pane (#1019).
+const quietShellsFooter = ' ● Waiting for background s… · 19m 57s · 1.8 KiB Claude Opus 5.5 · High · (35%)'
+const quietShellsTypingFooter = ' ● Waiting for background she… · 172 B ctrl+q enqueue GPT-6.1 Sol · High · (8%)'
+
+type PaneState = 'idle' | 'working' | 'busy' | 'background' | 'shells' | 'quietShells' | keyof typeof dialogs
 
 // `logged` is what Copilot's event log says when it differs from the app.
 interface Row { pane: PaneState; status: SessionStatus; logged?: SessionStatus }
@@ -118,6 +123,9 @@ const rows = {
   'background shells': { pane: 'shells', status: 'idle' },
   // The same row, while the log has a turn open the app has not seen.
   'background shells, turn open': { pane: 'shells', status: 'idle', logged: 'running' },
+  // The same, as Copilot 1.0.123 draws it with no interrupt key (#1019).
+  'background shells, no key': { pane: 'quietShells', status: 'idle' },
+  'background shells, no key, turn open': { pane: 'quietShells', status: 'idle', logged: 'running' },
   question: { pane: 'question', status: 'waiting' },
   permission: { pane: 'permission', status: 'waiting' },
   form: { pane: 'form', status: 'waiting' },
@@ -206,6 +214,9 @@ const table: Array<[RowName, Draft, 'Send' | 'Queue', Expected]> = [
   ['background shells', 'none', 'Send', sent],
   ['background shells', 'terminal-typed', 'Send', replaced],
   ['background shells, turn open', 'terminal-typed', 'Send', refused(CLEAR_REFUSED)],
+  ['background shells, no key', 'none', 'Send', sent],
+  ['background shells, no key', 'terminal-typed', 'Send', replaced],
+  ['background shells, no key, turn open', 'terminal-typed', 'Send', refused(CLEAR_REFUSED)],
 
   // Dialog and overlay Queue cells are refused today; see the todos below.
   ...(['question', 'permission', 'form', 'overlay'] as const).flatMap((row) =>
@@ -282,16 +293,20 @@ const busy = ${JSON.stringify(busyWithoutComposer)}
 const backgroundFooter = ${JSON.stringify(backgroundAgentsFooter)}
 const shellsFooter = ${JSON.stringify(backgroundShellsFooter)}
 const shellsTypingFooter = ${JSON.stringify(backgroundShellsTypingFooter)}
+const quietShellsFooter = ${JSON.stringify(quietShellsFooter)}
+const quietShellsTypingFooter = ${JSON.stringify(quietShellsTypingFooter)}
 let mode = ${JSON.stringify(pane)}
 let draft = ${JSON.stringify(draft)}
 const received = { pastes: [], submits: [], clears: 0, keys: '', draft }
 let input = ''
-const composing = () => mode === 'idle' || mode === 'working' || mode === 'background' || mode === 'shells'
+const composing = () => mode === 'idle' || mode === 'working' || mode === 'background' || mode === 'shells' || mode === 'quietShells'
 const draw = () => {
   const pane = mode === 'background'
     ? makeComposer(draft, false).replace(' / commands', backgroundFooter)
     : mode === 'shells'
       ? makeComposer(draft, false).replace(' / commands', draft ? shellsTypingFooter : shellsFooter)
+      : mode === 'quietShells'
+        ? makeComposer(draft, false).replace(' / commands', draft ? quietShellsTypingFooter : quietShellsFooter)
       : composing() ? makeComposer(draft, mode === 'working') : mode === 'busy' ? busy : dialogs[mode]
   process.stdout.write('\\x1b[2J\\x1b[H' + pane.replaceAll('\\n', '\\r\\n'))
 }
@@ -345,7 +360,7 @@ draw()
   await writeFile(path.join(sessionState, 'events.jsonl'), [
     { type: 'session.start', id: 'start', parentId: null, timestamp: '2026-10-20T00:00:00.000Z', data: {} },
     { type: 'assistant.turn_start', id: 'turn', parentId: 'start', timestamp: '2026-10-20T00:00:01.000Z', data: {} },
-    ...(pane === 'shells'
+    ...(pane === 'shells' || pane === 'quietShells'
       ? [{
           type: 'tool.execution_start', id: 'sleep-start', parentId: 'turn', timestamp: '2026-10-20T00:00:01.500Z',
           data: {
@@ -506,11 +521,11 @@ describe('send matrix with the app’s real send options', () => {
     }
 
     expect(session.activity).toBe(expected.activity)
-    await eventually(fixture.receipt, (receipt) => receipt.submits.length > 0)
+    await receiptWithSubmits(fixture.receipt, 1)
     await settle()
     expect(await fixture.receipt()).toEqual({
       pastes: [message],
-      submits: [{ key: 'enter', text: message }],
+      submits: [{ key: action === 'Queue' ? 'queue' : 'enter', text: message }],
       clears: expected.clears,
       keys: '',
       draft: '',
@@ -589,7 +604,7 @@ describe('send matrix with the app’s real send options', () => {
     const fixture = await terminal('background', 'running', '')
     const session = await sendLikeTheApp(fixture, 'running', false)
     expect(session.queuedPrompts ?? []).toEqual([])
-    const receipt = await eventually(fixture.receipt, (value) => Boolean(value?.submits.length))
+    const receipt = await receiptWithSubmits(fixture.receipt, 1)
     expect(receipt).toEqual({
       pastes: [message], submits: [{ key: 'enter', text: message }], clears: 0, keys: '', draft: '',
     })
@@ -598,12 +613,15 @@ describe('send matrix with the app’s real send options', () => {
   // The turn ended with shells it started still running, so the session is
   // idle while Copilot still offers its interrupt key. Queued text is typed
   // into the prompt at once rather than held until the shells finish.
-  it('background shells running · Queue is delivered, not held', async () => {
-    const fixture = await terminal('shells', 'idle', '')
+  it.each([
+    ['with', 'shells'],
+    ['without', 'quietShells'],
+  ] as const)('background shells running, %s the interrupt key · Queue is delivered, not held', async (_, pane) => {
+    const fixture = await terminal(pane, 'idle', '')
     const session = await sendLikeTheApp(fixture, 'idle', true)
     expect(session.activity).toBe('Sent queued prompt')
     expect(session.queuedPrompts ?? []).toEqual([])
-    await eventually(fixture.receipt, (value) => Boolean(value?.submits.length))
+    await receiptWithSubmits(fixture.receipt, 1)
     await settle()
     expect(await fixture.receipt()).toEqual({
       pastes: [message], submits: [{ key: 'enter', text: message }], clears: 0, keys: '', draft: '',
@@ -656,16 +674,13 @@ describe('send matrix with the app’s real send options', () => {
       await new Promise((resolve) => setTimeout(resolve, retryAt - Date.now()))
     }
     await fixture.service['drainTerminalQueue'](fixture.id)
-    const drained = await eventually(
-      fixture.receipt,
-      (receipt) => receipt.submits.length === 1,
-    )
+    const drained = await receiptWithSubmits(fixture.receipt, 1)
 
     expect(drained.submits).toHaveLength(1)
     expect(fixture.store.get(fixture.id)?.queuedPrompts ?? []).toEqual([])
     expect(await fixture.receipt()).toEqual({
       pastes: [message],
-      submits: [{ key: 'enter', text: message }],
+      submits: [{ key: 'queue', text: message }],
       clears: 0,
       keys: '',
       draft: '',

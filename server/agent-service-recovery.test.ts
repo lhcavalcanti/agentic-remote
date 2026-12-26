@@ -1304,8 +1304,9 @@ afterEach(async () => {
 describe('Terminal handoff start deadline', () => {
   const content = 'Review the recovery report'
 
+  // The start timeout runs on monotonic time, so the clock moves both.
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.useFakeTimers({ toFake: ['Date', 'performance'] })
     vi.setSystemTime(new Date('2026-09-06T01:00:00Z'))
   })
 
@@ -1341,7 +1342,10 @@ describe('Terminal handoff start deadline', () => {
     if (log !== 'missing') expect(delivered).toMatchObject({ status: 'running', foregroundTurnActive: true })
     expect(f.terminal.send).toHaveBeenCalledOnce()
     const dispatchedAt = f.store.queueDispatchAt('pending') ?? new Date(sentAt).toISOString()
-    return { ...f, advance: (ms: number) => vi.setSystemTime(sentAt + ms), dispatchedAt }
+    // The hub's poll first looks at the handoff right after the send; its
+    // start timeout counts from then.
+    await f.service.refreshTranscripts()
+    return { ...f, advance: (ms: number) => vi.advanceTimersByTime(sentAt + ms - Date.now()), dispatchedAt }
   }
 
   it.each(['direct', 'queued and stopped'] as const)(
@@ -1378,7 +1382,8 @@ describe('Terminal handoff start deadline', () => {
       expect((await f.persisted()).sessions.pending.failedPrompt).toEqual(recovery?.failedPrompt)
 
       const restarted = await f.service.restartSession('pending')
-      expect(f.restart).toHaveBeenCalledWith('pending', f.directory)
+      // The kept runtime goes with it.
+      expect(f.restart).toHaveBeenCalledWith('pending', f.directory, expect.anything())
       expect(restarted).toMatchObject({
         isOpen: true, status: 'idle', failedPrompt: recovery?.failedPrompt,
         queuedPrompts: mode === 'queued and stopped' ? [expect.objectContaining({ content: 'Later queued work' })] : [],
@@ -1389,7 +1394,7 @@ describe('Terminal handoff start deadline', () => {
   )
 
   it('gives a delayed handoff a full start wait after the terminal confirms delivery', async () => {
-    const f = await deliver(false, () => vi.setSystemTime(Date.now() + 50_000))
+    const f = await deliver(false, () => vi.advanceTimersByTime(50_000))
     f.advance(61_000)
     await f.service.refreshTranscripts()
     expect(f.service.getSession('pending')).toMatchObject({ status: 'running' })
@@ -1422,6 +1427,7 @@ describe('Terminal handoff start deadline', () => {
     f.advance(1_000)
     if (busy) f.terminal.capture.mockResolvedValue(readyComposer('', true))
     await f.service.sendMessage('pending', 'Another immediate message')
+    await f.service.refreshTranscripts()
     f.advance(62_000)
     await f.service.refreshTranscripts()
     expect(f.service.getSession('pending')).toMatchObject({
@@ -1444,6 +1450,7 @@ describe('Terminal handoff start deadline', () => {
     f.advance(2_000)
     f.terminal.capture.mockResolvedValue(readyComposer('', true))
     await f.service.sendMessage('pending', 'A busy-pane follow-up')
+    await f.service.refreshTranscripts()
     f.advance(63_000)
     await f.service.refreshTranscripts()
     expect(f.service.getSession('pending')).toMatchObject({
@@ -1469,6 +1476,7 @@ describe('Terminal handoff start deadline', () => {
       return true
     })
     await f.service.sendMessage('pending', 'This became a new turn')
+    await f.service.refreshTranscripts()
     f.advance(63_000)
     await f.service.refreshTranscripts()
     expect(f.service.getSession('pending')).toMatchObject({
@@ -1523,7 +1531,7 @@ describe('Terminal handoff start deadline', () => {
     const f = await prepare()
     const at = new Date().toISOString()
     await f.store.markTerminalPromptDispatched('pending', at, 'Sent command')
-    vi.setSystemTime(Date.now() + 61_000)
+    vi.advanceTimersByTime(61_000)
     await f.service.refreshTranscripts()
     expect(f.store.queueDispatchAt('pending')).toBe(at)
     expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
@@ -1557,6 +1565,10 @@ describe('Terminal handoff start deadline', () => {
       f.stopper, f.readEvents, f.eventVersion, f.terminal, async () => undefined, async () => undefined)
     try {
       await next.start()
+      await next.refreshTranscripts()
+      expect(next.getSession('pending')?.failedPrompt).toBeUndefined()
+      // The restarted hub gives the handoff its own full start wait.
+      f.advance(122_000)
       await next.refreshTranscripts()
       expect(next.getSession('pending')).toMatchObject({
         failedPrompt: { content, uncertain: true }, queuedPrompts: [],
@@ -3344,5 +3356,54 @@ describe('Interruption causes', () => {
     }])
     // Recovery started its terminal again.
     expect(f.store.get('pending')?.interruption).toBeUndefined()
+  })
+})
+
+describe('A queue left at rest after a logged shutdown (#1130)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance'] })
+    vi.setSystemTime(new Date('2026-09-06T01:00:00Z'))
+  })
+
+  afterEach(() => { vi.useRealTimers() })
+
+  it('leaves it to Reopen once the terminal is gone, which sends it once', async () => {
+    const f = await fixture()
+    f.ownership.aggregateError = undefined
+    f.ownership.owners.add('pending')
+    const idle = {
+      id: 'idle', parentId: null, timestamp, type: 'session.idle', data: {}, ephemeral: true,
+    } as SessionEvent
+    f.readEvents.mockResolvedValue([idle])
+    f.eventVersion.mockResolvedValue('idle')
+    await f.service.start()
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ status: 'idle' })
+    // Copilot logs its exit and goes; discovery has not seen that yet, and
+    // a message is queued after it.
+    f.readEvents.mockResolvedValue([idle, {
+      id: 'shutdown', parentId: 'idle', timestamp: new Date(Date.now() - 100).toISOString(),
+      type: 'session.shutdown', data: {},
+    } as unknown as SessionEvent])
+    f.eventVersion.mockResolvedValue('shutdown')
+    f.ownership.owners.delete('pending')
+    const left = { id: 'left', content: 'left', createdAt: new Date().toISOString() }
+    await f.store.enqueuePrompt('pending', left)
+
+    for (let elapsed = 0; elapsed < 3_000; elapsed += 750) {
+      vi.advanceTimersByTime(750)
+      await f.service.refreshTranscripts()
+    }
+
+    expect(f.terminal.send).not.toHaveBeenCalled()
+    expect(f.service.getSession('pending')).toMatchObject({ queuedPrompts: [left] })
+    expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
+    expect(f.service.getSession('pending')?.queueState).toBeUndefined()
+
+    await f.service['discoverSessions']()
+    expect(f.service.getSession('pending')?.interruption).toBeDefined()
+    await f.service.activateSession('pending')
+
+    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'left', false)
   })
 })

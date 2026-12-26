@@ -40,6 +40,7 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
   WorkspaceSearchResponse,
+  SideQuestionAnswer,
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import type { ScheduleTarget } from '../shared/schedules.js'
@@ -1260,6 +1261,19 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     }
   }
 
+  /** Skip it on a held queue; older computers don't offer it, and say so. */
+  async skipFailedPrompt(computerId: string, sessionId: string, failedAt: string): Promise<ManagedSession> {
+    const computer = this.requireComputer(computerId)
+    const service = computerId === this.identity.info.id
+      ? this.localService
+      : this.requireClient(computerId)
+    if (!service.skipFailedPrompt || !computer.providers?.some((provider) =>
+      provider.supportsSkipFailedPrompt === true)) {
+      throw Object.assign(new Error('Update the owning runtime to skip a held message.'), { statusCode: 409 })
+    }
+    return managedSession(await service.skipFailedPrompt(sessionId, failedAt), computer)
+  }
+
   async reorderQueuedPrompts(
     computerId: string,
     sessionId: string,
@@ -1473,7 +1487,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     sessionId: string,
     question: string,
     earlier?: readonly SideQuestionExchange[],
-  ): Promise<string> {
+  ): Promise<SideQuestionAnswer> {
     if (computerId === this.identity.info.id) {
       if (!this.localService.askSession) {
         throw Object.assign(
@@ -1490,9 +1504,14 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     computerId: string, sessionId: string, input: ForkSessionInput, assertActive?: () => void,
   ): Promise<ManagedSession> {
     const computer = this.requireComputer(computerId)
-    if (!computer.providers?.some(({ id, available, supportsSessionFork }) =>
-      id === 'copilot' && available && supportsSessionFork)) {
+    const copilot = computer.providers?.find(({ id, available, supportsSessionFork }) =>
+      id === 'copilot' && available && supportsSessionFork)
+    if (!copilot) {
       throw Object.assign(new Error('Update the owning computer before forking a session.'), { statusCode: 501 })
+    }
+    // An older owner refuses fields it does not know, so it is never sent them.
+    if (input.contextTier !== undefined && !copilot.supportsForkContextTier) {
+      throw Object.assign(new Error(`Update ${computer.name} to choose a fork’s context size.`), { statusCode: 409 })
     }
     const assertPairing = captureSessionCreationPairing(this, computerId)
     const guard = () => { assertPairing(); assertActive?.() }

@@ -14,6 +14,7 @@ import type { CollapsedCategoryShows } from '../shared/session-categories'
 import { defaultHubFeatureFlags, effectivePreviewFeatures } from '../shared/feature-flags'
 import { PreviewFeaturesContext } from './preview-features'
 import { SessionNavigation, type PendingSessionCreation } from './SessionNavigation'
+import { forkUnsupported } from './session-fork'
 import { useSessionListSensors } from './session-list-sensors'
 import type { SessionSort } from './session-presentation'
 import { sessionNavigationView, type CategorizedSessions, type SessionFilter } from './session-navigation-view'
@@ -116,6 +117,7 @@ function NavigationHarness({
   onRefresh,
   categories,
   collapsedShows,
+  forkBlocked = () => forkUnsupported,
 }: {
   categories?: CategorizedSessions['categories']
   collapsedShows?: CollapsedCategoryShows
@@ -139,6 +141,7 @@ function NavigationHarness({
   onBackToWorkspace?: () => void
   onOpenRecentlyClosed?: () => void
   onRefresh?: () => void
+  forkBlocked?: (session: ManagedSession) => string | undefined
 }) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<SessionFilter>('all')
@@ -155,6 +158,7 @@ function NavigationHarness({
         onManageComputers={onManageComputers}
         onBackToWorkspace={onBackToWorkspace}
         closingSessions={closingSessions}
+        forkBlocked={forkBlocked}
         hiddenSessions={hidden}
         hidingSessions={hidingSessions}
         onToggleSessionHidden={(target) => {
@@ -788,19 +792,6 @@ describe('session navigation', () => {
   })
 
   describe('Fork on a UI v2 row', () => {
-    const forkComputers: ComputerSummary[] = computers.map((computer) => ({
-      ...computer,
-      providers: [
-        { id: 'copilot', name: 'GitHub Copilot', available: true, terminalBacked: true, supportsSessionFork: true },
-        { id: 'claude', name: 'Claude Code', available: true, terminalBacked: false },
-      ],
-    }))
-    const opened = (target: ManagedSession): ManagedSession => ({ ...target, isOpen: true })
-    const forkable = new Map([
-      ['studio', [opened(session), opened(question)]],
-      ['worker', [opened(worker)]],
-      ['travel', [opened(offline)]],
-    ])
     const controls = (title: string) => {
       const row = screen.getByRole('button', { name: new RegExp(`^${title},`) })
         .closest<HTMLElement>('.session-item')
@@ -808,14 +799,16 @@ describe('session navigation', () => {
       if (!group) throw new Error(`No controls for ${title}`)
       return within(group)
     }
+    // The app's answer: Claude can't fork, and the rest can.
+    const claudeCannotFork = (target: ManagedSession) => target.provider === 'claude' ? forkUnsupported : undefined
 
-    it('follows Read on a Copilot row its computer can fork, and forks that row\'s session', () => {
-      render(<UiV2><NavigationHarness computerList={forkComputers} sessions={forkable} /></UiV2>)
+    it('follows Read on a row the app can fork, and forks that row\'s session', () => {
+      render(<UiV2><NavigationHarness forkBlocked={claudeCannotFork} /></UiV2>)
 
       expect(controls('Build docs').getAllByRole('button').map((button) => button.getAttribute('aria-label')))
         .toEqual(['Close Build docs', 'Hide Build docs from the list', 'Mark Build docs as unread', 'Fork Build docs'])
       const fork = controls('Build docs').getByRole('button', { name: 'Fork Build docs' })
-      expect(fork).toBeEnabled()
+      expect(fork).not.toHaveAttribute('aria-disabled')
       expect(fork).toHaveAttribute('title', 'Fork into a new session')
       expect(fork).not.toHaveAttribute('aria-describedby')
       // A click that doesn't focus the button, as a tap in Safari, still leaves
@@ -826,50 +819,28 @@ describe('session navigation', () => {
       expect(actions.onForkSession).toHaveBeenCalledOnce()
       expect(actions.onForkSession).toHaveBeenCalledWith(expect.objectContaining({ computerId: 'worker', id: 'build' }))
       expect(actions.onSelectSession).not.toHaveBeenCalled()
-      // Claude sessions can't be forked.
       expect(controls('Choose a direction').queryByRole('button', { name: /^Fork / })).toBeNull()
     })
 
-    it('keeps Fork in its place but disabled where the header\'s Fork session would be', () => {
-      render(
-        <UiV2>
-          <NavigationHarness
-            closingSessions={new Set(['studio:review'])}
-            computerList={forkComputers}
-            sessions={new Map([
-              ['studio', [opened(session), { ...session, id: 'unopened', title: 'Not open yet' }]],
-              ['worker', [{
-                ...opened(worker),
-                interruption: { detectedAt: '2026-09-01T00:00:00Z', previousStatus: 'running' },
-              }]],
-              ['travel', [opened(offline)]],
-            ])}
-          />
-        </UiV2>,
-      )
+    it('holds Fork in its place, saying why, while the app can\'t fork the session', () => {
+      const reason = 'A fork of this session is still starting.'
+      render(<UiV2><NavigationHarness forkBlocked={(target) => target.id === 'build' ? reason : claudeCannotFork(target)} /></UiV2>)
 
-      for (const [title, reason] of [
-        ['Last known work', 'Reconnect Travel laptop to fork this session'],
-        ['Review the release', 'Can’t fork while this session closes'],
-        ['Build docs', 'Reopen this session to fork it'],
-        ['Not open yet', 'Only an open session can be forked'],
-      ]) {
-        const fork = controls(title).getByRole('button', { name: `Fork ${title}` })
-        expect(fork).toBeDisabled()
-        expect(fork).toHaveAttribute('title', reason)
-        // A touch screen shows no tooltip: the reason is written beside it too.
-        expect(fork).toHaveAccessibleDescription(reason)
-        expect(controls(title).getByText(reason)).toHaveClass('session-item__fork-reason')
-      }
+      const fork = controls('Build docs').getByRole('button', { name: 'Fork Build docs' })
+      // Held rather than disabled, so the focus the dialog gives back stays.
+      expect(fork).toBeEnabled()
+      expect(fork).toHaveAttribute('aria-disabled', 'true')
+      expect(fork).toHaveAttribute('title', reason)
+      // A touch screen shows no tooltip: the reason is written beside it too.
+      expect(fork).toHaveAccessibleDescription(reason)
+      expect(controls('Build docs').getByText(reason)).toHaveClass('session-item__fork-reason')
+      fireEvent.click(fork)
+      expect(fork).toHaveFocus()
+      expect(actions.onForkSession).not.toHaveBeenCalled()
     })
 
-    it('leaves Fork out of classic rows and off computers that cannot fork', () => {
-      render(<NavigationHarness computerList={forkComputers} sessions={forkable} />)
-      expect(screen.queryByRole('button', { name: /^Fork / })).toBeNull()
-      cleanup()
-
-      render(<UiV2><NavigationHarness sessions={forkable} /></UiV2>)
-      expect(controls('Build docs').getAllByRole('button')).toHaveLength(3)
+    it('leaves Fork out of classic rows', () => {
+      render(<NavigationHarness forkBlocked={() => undefined} />)
       expect(screen.queryByRole('button', { name: /^Fork / })).toBeNull()
     })
   })
@@ -1170,7 +1141,7 @@ describe('session categories in the list', () => {
     expect(within(studio).getByRole('button', { name: /^Review the release,/ })).toBeVisible()
     expect(screen.getByRole('region', { name: 'Build node' })).toHaveTextContent('1 session in a category')
     expect(homelab.compareDocumentPosition(studio) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(within(sectionNamed('Plans')).getByText('Drag sessions here, or use Move to category in a session\'s actions'))
+    expect(within(sectionNamed('Plans')).getByText('Drag sessions here'))
       .toBeVisible()
 
     fireEvent.click(toggle)

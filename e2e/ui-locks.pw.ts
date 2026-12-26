@@ -33,6 +33,7 @@ import {
 import { scheduleSchema, scheduleRunSchema } from '../shared/schedules'
 import { accentSettings } from '../shared/settings-profile'
 import { PWA_UPDATE_EVENT } from '../src/pwa'
+import { settledLayout } from './settled-layout'
 
 test.use(uiContextOptions)
 
@@ -1223,6 +1224,7 @@ test.describe('v2-composer at 320px', () => {
     try {
       for (const viewportWidth of [497, 547, 577]) {
         await page.setViewportSize({ width: viewportWidth, height: 640 })
+        await settledLayout(page)
         const stop = page.getByRole('button', { name: 'Stop response', exact: true })
         const composer = (await page.locator('.composer').boundingBox())!
         const button = (await stop.boundingBox())!
@@ -1263,6 +1265,7 @@ test.describe('v2-composer at 320px', () => {
       const panel = page.locator('.composer > .recording-panel')
       for (const width of [320, 390]) {
         await page.setViewportSize({ width, height: 640 })
+        await settledLayout(page)
         for (const name of ['Cancel', 'Stop & transcribe']) {
           const button = panel.getByRole('button', { name, exact: true })
           await expect(button).toBeVisible()
@@ -1855,6 +1858,7 @@ for (const viewport of uiViewports) {
           await page.setViewportSize(viewport.viewport)
           const label = model.getByText('Copilot', { exact: true })
           await expect(label).toBeVisible()
+          await settledLayout(page)
           expect(await label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
           await page.setViewportSize({ width: 320, height: 844 })
         }
@@ -2572,16 +2576,10 @@ test.describe('v2-dialogs modal refinements on touch', () => {
   for (const [name, title] of [
     ['notification-panel', 'Notifications'],
     ['host-monitor', 'Host monitor'],
-    ['v2-dialogs-new-session', 'Move to category'],
   ] as const) {
     test(`${title} gives touch controls a 44px target`, async ({ page, baseURL }) => {
       const fixture = await createUIScenes(baseURL, { uiV2: true }).find((scene) => scene.name === name)!.setup(page)
       try {
-        if (name === 'v2-dialogs-new-session') {
-          await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
-          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
-          await page.getByRole('button', { name: /^Move to category/ }).click()
-        }
         const dialog = page.getByRole('dialog', { name: title, exact: true })
         if (name === 'notification-panel') {
           const group = dialog.getByText(/^Session notifications \(/)
@@ -2798,7 +2796,12 @@ test.describe('v2-shell desktop rail', () => {
       const computers = rail.getByRole('button', { name: 'Manage computers' })
       const oracle = rail.getByRole('button', { name: 'Oracle' })
       await expect(oracle).toBeVisible()
-      expect((await computers.boundingBox())!.y).toBeLessThan((await oracle.boundingBox())!.y)
+      // Oracle sits right after Sessions at the top (#1032); Manage computers stays at the bottom.
+      const sessionsBox = (await railSessions.boundingBox())!
+      const oracleBox = (await oracle.boundingBox())!
+      expect(oracleBox.y).toBeGreaterThan(sessionsBox.y)
+      expect(oracleBox.y - sessionsBox.y).toBeLessThan(sessionsBox.height * 2)
+      expect(oracleBox.y).toBeLessThan((await computers.boundingBox())!.y)
       await computers.evaluate((button) => button.addEventListener('mousedown', (event) => event.preventDefault(), { once: true }))
       await computers.click()
       const computersSettings = page.getByRole('main', { name: 'App settings', exact: true })
@@ -3256,6 +3259,7 @@ test.describe('v2-shell phone geometry', () => {
       await page.addStyleTag({ content: '.app-shell { --app-safe-area-bottom: 26px; }' })
       const bar = page.locator('.v2-phone-nav')
       await expect(bar).toBeVisible()
+      await settledLayout(page)
       await expectTouchTargets(await bar.getByRole('button').all(), { width: 44, height: 44 })
       await assertNoHorizontalOverflow(page)
       const barBox = (await bar.boundingBox())!
@@ -3389,6 +3393,7 @@ test.describe('speech-to-text models on a phone', () => {
       for (const width of [390, 320]) {
         await page.setViewportSize({ width, height: 844 })
         await expect(async () => { await assertNoHorizontalOverflow(page) }).toPass({ timeout: 5000 })
+        await settledLayout(page)
         for (const target of await speech.locator('button, summary').all()) {
           expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(40)
         }
@@ -4821,6 +4826,7 @@ test.describe('v2-sessions coarse targets', () => {
         const header = page.locator('.conversation-header')
         const permission = header.getByText('Permission', { exact: true })
         await expect(permission).toBeVisible()
+        await settledLayout(page)
         const stateBox = (await permission.boundingBox())!
         const titleBox = (await header.getByText('Plan the knowledge workspace', { exact: true }).boundingBox())!
         const providerBox = (await header.locator('.conversation-header__provider').boundingBox())!
@@ -5665,6 +5671,18 @@ for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
           const dot = list.locator('.computer-session-group__state--online .status-dot').first()
           expect(await dot.evaluate(paintedContrast, 'backgroundColor' as const), accent).toBeGreaterThanOrEqual(3)
         }
+        // A selected session that failed keeps its Error label readable on the selected tint.
+        const selectedIndex = fixture.state.sessions.findIndex((entry) => entry.id === SELECTED_SESSION_ID)
+        const selected = fixture.state.sessions[selectedIndex]!
+        const failedSelected = { ...selected, status: 'error' as const, revision: (selected.revision ?? 0) + 1 }
+        fixture.state.sessions[selectedIndex] = failedSelected
+        fixture.emit({ type: 'session.upserted', session: failedSelected })
+        const selectedError = activeRow.getByText('Error', { exact: true })
+        await expect(selectedError).toBeVisible()
+        for (const accent of accentSettings) {
+          await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+          expect(await selectedError.evaluate(paintedContrast), `${name} ${accent}: selected Error`).toBeGreaterThanOrEqual(4.5)
+        }
         const selectedTint = await activeRow.evaluate((row) => getComputedStyle(row).backgroundColor)
         const actions = activeRow.locator('.session-item__controls')
         await expect(actions).toHaveCSS('opacity', '0')
@@ -6030,6 +6048,31 @@ for (const viewport of [uiViewports[0], phone]) {
         await expect(page.locator('.composer-area')).toHaveScreenshot(`${viewport.name}-composer-recording.png`, lockedScreenshot)
       } finally { fixture.assertHealthy() }
     })
+
+    // The strip takes over the buttons' element, so a transition, even a
+    // reduced-motion one, would keep their margin in the frame of the swap (#986).
+    test('has its inset in the frame it replaces the buttons', async ({ page, baseURL }) => {
+      type Probe = Window & { stripInset?: Promise<number> }
+      await mockMicrophone(page)
+      const fixture = await openScene(page, baseURL, 'conversation')
+      try {
+        await page.locator('.composer').evaluate((composer) => {
+          (window as Probe).stripInset = new Promise((resolve) => {
+            // A mutation callback runs before the browser draws the next frame.
+            const observer = new MutationObserver(() => {
+              const strip = composer.querySelector(':scope > .recording-panel')
+              if (!strip) return
+              observer.disconnect()
+              resolve(strip.getBoundingClientRect().left - composer.getBoundingClientRect().left
+                - parseFloat(getComputedStyle(composer).borderLeftWidth))
+            })
+            observer.observe(composer, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+          })
+        })
+        await page.getByRole('button', { name: 'Start microphone recording', exact: true }).click()
+        expect(await page.evaluate(() => (window as Probe).stripInset!)).toBeGreaterThanOrEqual(5.5)
+      } finally { fixture.assertHealthy() }
+    })
   })
 
   test.describe(`session rows ${viewport.name}`, () => {
@@ -6260,7 +6303,7 @@ test.describe('phone sheets and reading', () => {
       const fixture = await openScene(page, baseURL, 'runtime-dialog')
       try {
         const apply = page.getByRole('dialog', { name: 'Model and context' })
-          .getByRole('button', { name: 'Apply runtime settings', exact: true })
+          .getByRole('button', { name: 'Apply', exact: true })
         await apply.scrollIntoViewIfNeeded()
         const below = await apply.evaluate((button) => window.innerHeight - button.getBoundingClientRect().bottom)
         expect(below).toBeGreaterThanOrEqual(Math.max(12, bottom) - 0.5)
@@ -6501,6 +6544,7 @@ test.describe('browser interaction contracts', () => {
     await page.setViewportSize({ width: 960, height: 900 })
     const actions = page.getByRole('group', { name: 'Session actions', exact: true })
     await expect(actions.getByRole('button', { name: 'Close session', exact: true })).toBeVisible()
+    await settledLayout(page)
     // A long description must not shrink its icon and pull the label out of line.
     const squeezed = await actions.locator('.session-action > svg').evaluateAll((icons) => icons
       .map((icon) => ({
@@ -6759,9 +6803,9 @@ test.describe('browser interaction contracts', () => {
     await dialog.getByRole('combobox', { name: 'Reasoning effort', exact: true }).selectOption('high')
     await dialog.getByRole('combobox', { name: 'Agent mode', exact: true }).selectOption('interactive')
     const changed = page.waitForRequest((request) => request.method() === 'PATCH' && new URL(request.url()).pathname === `${sessionPath}/runtime`)
-    await dialog.getByRole('button', { name: 'Apply runtime settings', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
     expect((await changed).postDataJSON()).toEqual({
-      model: 'fixture-model', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive',
+      model: 'fixture-model', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive', baseModel: 'fixture-model',
     })
     await expect(dialog).toBeHidden()
     await expect(page.getByRole('button', { name: 'Configure model, effort, and context', exact: true })).toContainText('effort high')

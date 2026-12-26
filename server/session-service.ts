@@ -28,6 +28,7 @@ import type {
   SessionMcpServersSnapshot,
   SlashCommand,
   SteerMessageInput,
+  SideQuestionAnswer,
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import type { SessionKnowledgeBaseLocation } from './session-directory.js'
@@ -58,6 +59,20 @@ export function dispatchConfirmedQueuedPromptOnOwner(
     throw Object.assign(new Error('Update the owning runtime to dispatch confirmed queued edits. Nothing was sent.'), { statusCode: 409 })
   }
   return service.dispatchConfirmedQueuedPrompt(sessionId, promptId, input)
+}
+
+/** Skip it on a held queue, where the session's provider offers it. */
+export function skipFailedPromptOnOwner(
+  service: SessionService,
+  sessionId: string,
+  failedAt: string,
+): Promise<SessionDetail> {
+  const provider = service.getSession(sessionId)?.provider || 'copilot'
+  if (!service.skipFailedPrompt || !service.providers().some((capability) =>
+    capability.id === provider && capability.supportsSkipFailedPrompt === true)) {
+    throw Object.assign(new Error('Update the owning runtime to skip a held message.'), { statusCode: 409 })
+  }
+  return service.skipFailedPrompt(sessionId, failedAt)
 }
 
 export interface SessionService {
@@ -131,6 +146,8 @@ export interface SessionService {
     sessionId: string,
     order: string[],
   ): Promise<SessionDetail>
+  /** Present only where a provider reports supportsSkipFailedPrompt. */
+  skipFailedPrompt?(sessionId: string, failedAt: string): Promise<SessionDetail>
   dispatchQueuedPrompt?(
     sessionId: string,
     promptId: string,
@@ -171,7 +188,7 @@ export interface SessionService {
     sessionId: string,
     question: string,
     earlier?: readonly SideQuestionExchange[],
-  ): Promise<string>
+  ): Promise<SideQuestionAnswer>
   forkManagedSession?(sessionId: string, input: ForkSessionInput): Promise<SessionDetail>
   /** A tool call's complete arguments and output, from the session's event log. */
   readActivityDetail?(sessionId: string, toolCallId: string): Promise<ActivityDetail>

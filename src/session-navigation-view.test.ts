@@ -372,6 +372,17 @@ describe('categories in the session navigation view', () => {
       expect(open.sessions).toEqual(members)
     })
 
+    it('keeps a row just moved in by keyboard in sight like the open session, but not when it shows counts only', () => {
+      const moved = (collapsedShows?: CollapsedCategoryShows) =>
+        sessionNavigationView(computers, new Map([['one', members]]), {}, '', 'all', undefined, unread, {
+          categories: [lab(members, true)], selectedKey: 'one:open', keptKey: 'one:quiet-2', collapsedShows,
+        }).categories[0]
+      expect(moved().sessions.map((entry) => entry.id)).toEqual(['unread-1', 'asking-1', 'asking-2', 'open', 'quiet-2'])
+      expect(moved().more).toBe(3)
+      expect(moved('attention').sessions.map((entry) => entry.id)).toContain('quiet-2')
+      expect(moved('none')).toMatchObject({ sessions: [], more: 8, countsOnly: true })
+    })
+
     it('still says the open session is in it when that session is hidden, though its counts leave it out', () => {
       const view = sessionNavigationView(computers, new Map([['one', [...members, first]]]), {}, '', 'all',
         { keys: new Set(['one:open']), shown: false }, unread, {

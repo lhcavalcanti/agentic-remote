@@ -10,7 +10,7 @@ stable as the app evolves.
 The words MUST, MUST NOT, SHOULD, and MAY describe required, prohibited,
 recommended, and optional behavior.
 
-The composer MUST show one session-setup button in its buttons row, between the microphone and Queue/Send, with the model-family glyph, model, effort, context window, and mode, rather than on a line below the message box. It takes the row's free width at the height of its controls. As its own width narrows, the idle-only hint, context, effort and mode drop out in that order; the glyph and model always show, the model truncating. On phones where effort has dropped out, the model uses its short name (`claude-opus-5.5` as Opus 5.5, `gpt-6.2-sol` as 6.2 Sol; an unrecognized model or a bare version keeps its ID) and the mode uses an icon when it fits. The accessible description preserves the full model, effort, context and mode at every width. While busy its title and description say changes apply when idle, and it shows “applies when idle” where that fits; it MUST NOT apply runtime changes mid-turn. The existing computer/provider/path/status/queue status line is unchanged.
+The composer MUST show one session-setup button in its buttons row, between the microphone and Queue/Send, with the model-family glyph, model, effort, context window, and mode, rather than on a line below the message box. It takes the row's free width at the height of its controls. As its own width narrows, the idle-only hint, context, effort and mode drop out in that order; the glyph and model always show, the model truncating. On phones where effort has dropped out, the model uses its short name (`claude-opus-5.5` as Opus 5.5, `gpt-6.2-sol` as 6.2 Sol; an unrecognized model or a bare version keeps its ID) and the mode uses an icon when it fits. The accessible description preserves the full model, effort, context and mode at every width. While busy its title and description say changes apply when idle, and it shows “applies when idle” where that fits (where the computer queues `/model`, “model after this turn, other changes when idle”); it MUST NOT apply runtime changes mid-turn. The existing computer/provider/path/status/queue status line is unchanged.
 
 The refreshed composer keeps its action row inside the message box: attach, session setup, context usage, microphone, session panel, runtime summary, and Queue/Send/Stop. Attachment, paste, transcription and delivery pipelines and shortcuts are unchanged. The SVG context ring MUST use measured or estimated context tokens, never subscription/plan usage, and MUST visibly distinguish unavailable measurements from measured zero without hover. At narrow widths secondary setup/context controls move into the session panel, and Send can use its icon alone to retain every 40×40 px target at 320 px, the runtime summary included. The panel links to the existing tasks, skills/MCP resources and session actions; it MUST stay inside the visual viewport with scrollable actions when the phone keyboard is open.
 
@@ -182,10 +182,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   to its own computer's group MUST leave its category and take the place it kept
   there; it never moves between computers. Category headers are not dragged: a
   press on one opens or closes it, and a category moves with **Move up** and
-  **Move down** in its menu. **Move to category…** in the open session's actions
-  MUST list the categories, **No category**, and **New category…**, which
-  creates a category with the session in it in one step, and works in every view
-  and while the computer is offline. **New category** MUST also be offered where
+  **Move down** in its menu. Sessions change category only in the list: Session
+  actions offers no category move. **New category** MUST be offered where
   the categories end (the first row when there are none) rather than in the
   Sessions header, which stays one row on a phone, and not while filtering. Each
   category's own menu MUST offer **New session in** the category, **Mark all as
@@ -193,11 +191,28 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   which asks once and says its sessions stay: deleting a category leaves its
   sessions listed under their computers.
   The menu MUST take the focus when it opens, move it with the arrow keys, Home,
-  and End, and give it back to its button on Escape or after an action; keyboard
-  users reorder inside a category with the row's keyboard handle and move
-  between categories with the menu. Each category change the hub commits MUST be
-  announced politely, even one made from the session's actions while the list is
-  out of sight. Category controls MUST be at least 40 px on touch screens. Names
+  and End, and give it back to its button on Escape or after an action. Keyboard
+  users move a session with the row's keyboard handle, as a drag would: within
+  its category, onto another category's header, empty or not, or back to its own
+  computer's group. Each row and each header is a stop for the arrow keys. Picking a row up,
+  and what it is over while carried, MUST be announced by name, never by id; the
+  row's own place right after the pickup is not announced. After a
+  move the focus MUST stay on the row's handle: a row moved into a closed
+  category stays in sight there, as the open session does, even while it is
+  picked up again, until the focus or a press goes elsewhere. When the category
+  shows only counts, the focus goes to its header. If the hub refuses a keyboard
+  move, the row MUST go back where it was and stay in sight there with the focus
+  on its handle, unless the user has gone elsewhere since, and the list stays
+  open. The refusal is reported once, in a notice over the app that every
+  layout shows, rather than as the conversation's error; a later committed
+  change clears it, and dismissing it gives the focus to the row, its
+  category, the list's Clear filters when a search or filter hides them, its
+  chosen filter when something else does, or else what opens the list,
+  whichever is on screen and takes it. Its Dismiss
+  is at least 40 px on touch screens, and an expired sign-in's own notice
+  replaces it. Each category change the hub commits
+  MUST be announced politely. Category controls MUST be at least 40 px on touch
+  screens. Names
   are 1 to 60 characters and unique on the hub, ignoring case.
 - **New session in** a category MUST start a session on the computer and in the
   folder of the most recently active session the category lists, with what the
@@ -435,7 +450,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   completed close, reopen of a closed session, and expiry.
 - Session retention MUST be persisted on the owning computer and broadcast to
   connected devices. A user MAY pin a session for review or opt into elapsed-age
-  archival; default retention MUST be unlimited for records, not live processes.
+  archival through the owning computer's API; Session actions offers no retention
+  control. A pinned row says so: the **For review** tag, or a pin with that title
+  in a v2 compact row. Default retention MUST be unlimited for records, not live
+  processes.
   Retention edits MUST be field-level so concurrent devices changing different
   fields do not overwrite each other.
 - Implicit archival MUST require an absent provider owner, an idle session,
@@ -669,6 +687,99 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   that moment comes back to its session's composer as unconfirmed. An older
   creation response MUST NOT close or reset a newer sheet or re-enable its
   submission.
+- **Fork session…** MUST offer a **Context size** (#1022) with the context
+  sizes the chosen model has, labelled as in Change model by their token
+  limits, or **Standard** and **Long** where the model reports none, and by
+  both, the limit first, where the two it offers read the same limit; a
+  model's limit for a size it lacks MUST NOT count, as it is the model's
+  maximum. It starts at the
+  parent's while its model is kept and at the model's standard size otherwise,
+  and only where the owning computer advertises `supportsForkContextTier`,
+  keeping the field's place while the models load so the dialog does not grow.
+  A size and model kept as the parent's MUST be left for the computer to carry
+  over rather than sent. A size the model lacks MUST be refused, naming it by
+  which size it is and the sizes the model offers as the menu labels them, since its catalog may
+  have changed since the dialog opened, and choosing only a size MUST NOT also choose an effort the
+  parent did not have, nor be refused for a parent effort the model no longer
+  offers, which is then left to Copilot. The hub MUST refuse a context size for a computer that
+  does not advertise the capability, asking for that computer to be updated.
+- Confirming **Fork** (#1022) MUST close the dialog at once and leave the
+  reader where they were, with focus back where Fork was opened, while the
+  same single fork request runs. No placeholder row, starting view, or held
+  message is shown. The parent's conversation MUST show one status strip in
+  normal flow directly above the message box, in the composer's stack, so it
+  covers nothing and comes after the transcript in tab order:
+  "Forking this session…" while the request runs; "Forked as *Name*." with
+  **Open** and **Dismiss** on success; "Couldn't fork: *reason*." with
+  **Try again** and **Dismiss** on a definite refusal; and "Couldn't confirm
+  the fork. Check the session list before trying again." with **Dismiss**
+  when the result is unclear (a lost reply, a server error, or a refusal the
+  hub marks as uncertain, which keeps its reason), since the computer may
+  still finish it. The hub MUST forward a paired node's 4xx (other than
+  408) or 501 fork refusal as definite unless the node marks it uncertain. An
+  expired sign-in, which the gateway refuses before the hub sees the fork, is a
+  definite refusal; its announcement names the failed fork and gives the
+  reason unless the sign-in notice does. A lost reply, an aborted request or an unreadable reply
+  is unclear. There is one strip
+  per parent, kept in this browser's memory only and tied to the current pairing
+  of its computer, so a computer removed and paired again shows none of its
+  earlier forks, and a late answer or held announcement for them is dropped; a new fork of that parent
+  replaces it. While the request runs the parent's row MUST read **Forking…**
+  unless it needs attention, which wins, and Fork MUST be disabled for that
+  parent with the reason; forks of other parents MAY run at the same time.
+  There is no header badge. The child MUST appear as the computer lists it, in
+  its parent's category; the fork's reply MUST NOT add it to the list, since
+  the hub lists it with its own event. **The strip is a record of the fork,
+  not of the child's state:** it replaces "Forking this session…" when the
+  reply arrives and leaves only by Open, Dismiss, a new fork of that parent or
+  re-pairing the computer, never because the list changed. Completion MUST be
+  announced once, politely, as "Forked *parent* as *Name*." when the reply
+  arrives, held while a dialog is open and dropped only if the computer is
+  paired again, in a polite live region of its own that no other announcement
+  shares; nothing else pops up, and the app MUST NOT navigate on its
+  own. **Open** selects the child and moves focus into it, but only if the
+  session list shows it as an open row, by the list's own test; otherwise
+  (not listed yet, or closed or archived since, even if still cached) it keeps the parent open, the strip and
+  the focus, and the strip reads and politely announces "Forked as *Name*. It
+  wasn't in the list when you pressed Open.", so Open works once the hub lists
+  it. The strip's text describes what happened at that moment and isn't
+  updated when the list changes. Decision: Open also opens a fork you have
+  hidden; it only refuses one that is closed, archived or gone.
+  **Try again** reopens the dialog afresh, as Fork in the menu does (current
+  model, sizes and defaults), and never retries by itself. Both MUST share one
+  eligibility check (computer can fork and is online; parent open, not
+  closing, archived or interrupted; no fork of it running) and, when disabled,
+  give the same reason. Try again is held with `aria-disabled` rather than
+  disabled, so it keeps focus while the reason shows, and a press does nothing. Dismiss
+  MUST move focus to the message box, or to Session actions instead on phones,
+  where the keyboard would open, and while a question or permission takes the
+  composer's place. Its name MUST say what it dismisses ("Dismiss fork
+  status"). With a coarse pointer the strip's buttons MUST be at least 40 px
+  tall, and its text MUST keep 4.5:1 contrast in every appearance. When the
+  composer is 480 px or narrower its buttons MUST take their own row under the
+  text; in a viewport 420 px high or less the text MUST show one line beside
+  the buttons, still read in full by screen readers. While the on-screen
+  keyboard is open the strip is not shown, by decision: it waits and comes
+  back unchanged when the keyboard closes, and its announcement is still made
+  when the fork ends. By decision, in UI v2 at 420 px high or less without the
+  keyboard, the strip takes the status row's place: the row keeps its cell,
+  hidden, and the strip covers it at the row's height, so no other height and
+  no scroll position changes. A row taller than that minimum, wrapped beside a
+  docked panel or with the tasks count on, is filled entirely, with the strip's
+  content centered in it. There, with the keyboard closed, the row is
+  always at least the strip's height (40 px with a mouse, 52 px on touch),
+  with or without a strip; the
+  8 to 20 px this adds without the tasks count is an accepted cost. With the
+  status line turned off there is no row to take, so the strip sits in the
+  flow above the message box as one line. While a strip shows in UI v2, Session actions
+  MUST list Background tasks. Focus in the row, on its Tasks button, MUST move
+  to Session actions before the row is hidden, as the window becomes short or
+  as the strip appears in a short window. A dialog whose opener can no longer
+  take focus when it closes (hidden, removed or disabled meanwhile, like the
+  row's Tasks button) MUST hand it to Session actions, unless the app has
+  placed it by then. As the
+  strip comes, changes and goes, a reader following the end MUST keep the end
+  in view, and a reader scrolled up keeps the same text in the same place.
 
 ### 3.3 Rename, restart, recover, clear, and delete
 
@@ -705,7 +816,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
 - Recover MUST seed the fresh provider before queued work with a deterministic,
   bounded, text-only brief containing earliest goal and newest context. The
   brief MUST report included message count and truncation and MUST exclude
-  activities, opaque provider IDs, permissions, and tool state.
+  activities, opaque provider IDs, permissions, and tool state. Each message
+  takes at most 1,600 characters and 3,000 UTF-8 bytes, cut on a character
+  boundary, and all of them at most 8,000 characters and 18,000 bytes, so the
+  opening messages leave room for the newest turns and the whole seed fits
+  the terminal's 20 KB paste limit in any script.
 - After replacement commits, Recover MUST return the replacement ID with
   pending context-rebuild activity without waiting for the provider seed turn.
   The hub MUST carry Knowledge and notification metadata to that replacement
@@ -877,6 +992,29 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   unfinished, the fork MUST stop before that turn's first prompt, so the
   question is not answered as that prompt. A prompt that started while forking
   is caught from the fork's own history and the fork is forked again before it.
+- When the model refuses that question (not the deadline, not shutdown) and
+  the conversation holds more than the record budget, the question MUST be
+  asked once more, within the same deadline, over a plain-text record of the
+  latest prompts and replies in a fork that ends before the first prompt. The
+  budget is 300,000 characters, or three quarters of the model's context
+  window counted as one token per character, whichever is less. The record
+  holds the prompts and replies the transcript shows, so an accepted task
+  completion's summary and not a subagent's prompts. It leaves out tool
+  output, reasoning and attachments, keeps the newest messages that fit with
+  the oldest kept cut at its start, and is marked as quoted context that may
+  end mid-work. It stands unaltered between start and end markers carrying a
+  random value made for that question, which quoted text cannot contain, with
+  the question labelled after it. That answer MUST say, in the UI and to Oracle, that some of
+  the session, such as earlier turns, tool output or attachments, was left
+  out. Oracle is told that tool output and attachments were left out and that
+  earlier messages may have been, since tool output alone can make a
+  conversation too long. A shorter conversation, a record with no prompt or
+  reply, a scan of the log's head that fails or finds no prompt, or shutdown
+  or the deadline arriving first keeps the first error. So does any failure of
+  the second try before its question is sent, such as making or resuming its
+  fork running out of time; once sent, the second try returns its own error. The scan
+  stops reading at the deadline or shutdown. The fallback logs the error's
+  category and sizes only.
 - Questions are limited to 4,000 characters. One deadline of two minutes covers
   starting the runtime, forking, and answering, and cleanup is bounded
   separately, so neither the request nor shutdown can hang on it. A failure
@@ -896,7 +1034,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   session is selected, and the answer, the open thread, and any follow-up
   being typed MUST be there on return.
 - Follow-ups MUST carry up to six earlier answered questions from the thread,
-  oldest first, as context. **Clear** empties the thread.
+  oldest first, as context. **Clear** empties the thread and returns focus to
+  the question box.
 - One question per session is answered at a time. A follow-up can be typed
   while one is being answered, and **Ask** is available again once the answer
   arrives.
@@ -1725,6 +1864,27 @@ Questions and permissions are the highest-priority UI state.
   The running service MUST retain the original answer continuation across late
   dismissal confirmation and refuse conflicting retries or replay after an
   uncertain send. A receipt for an earlier question MUST NOT clear a newer one.
+- An answer typed as a message after its card was cleared (a free-text or
+  fallback answer, or the retained form continuation) has nowhere else to wait.
+  A refusal of that send that typed none of it (`uncertainDelivery: false` and
+  no receipt that says accepted: older prompts waiting, the drain claiming an
+  older prompt, a Send now that started meanwhile, a recovery attempt still
+  awaiting its receipt, terminal discovery or a Reopen still in progress) MUST
+  put the answer first in the queue, behind a prompt the drain has already taken
+  or is taking, and wake the queue, so the next wake sends it before the older
+  prompts still waiting. While terminal discovery is pending, the queue waits
+  until discovery has said who owns the session. A failed queue head stays in
+  front, with the answer directly behind it. A send that may have been typed
+  MUST NOT be queued, so the answer is never both sent and queued, even when
+  recording its failure fails. If the queue refuses the answer too, the
+  send's own refusal is reported. As on main, this does not promise delivery
+  when the hub stops or its write fails between the dismissal and the send; when
+  the log refresh or the pane sync clears or replaces the card while a reply
+  runs; or within a form reply's limit when the reply waits behind a Send now. A
+  drain that starts after the card was cleared may already be taking an older
+  prompt: that prompt goes first and the answer second. An uncertain send is
+  never queued, and a session interrupted during the reply keeps the answer in
+  its queue until it is reopened.
 - A persisted question whose form neither fills nor dismisses is stale only
   when a bounded, read-only probe sees an empty, input-ready composer. A probe
   that fails or outlives the reply budget MUST count as not ready, return
@@ -1754,7 +1914,11 @@ Questions and permissions are the highest-priority UI state.
   newer questions, permissions, and their waiting status.
 - Multi-question flows MUST commit the next question card before advancing
   their private request identity or collected answers.
-- A newly arriving question or permission MUST scroll into view.
+- A newly arriving question or permission MUST scroll into view, also when
+  the transcript changes before it has been shown. It is brought into view
+  once: a wheel or touch scroll that still moves the view after that decides
+  where the view ends. The session's status in the header and list, and
+  "Scroll to latest", then point to it.
 - Entering a session that is already waiting MUST scroll to the action card.
 
 ## 6. Composer and prompt delivery
@@ -1764,7 +1928,91 @@ Questions and permissions are the highest-priority UI state.
   and long lines scrolled within the composer. A late confirmed paste MUST NOT
   be reported as a failure solely because the first wait expired: a loaded
   Copilot gets about 30 seconds to show the paste the same way twice before
-  Enter, and after that the send is uncertain, with nothing cleared or retyped.
+  its key, and after that the send is uncertain, with nothing cleared or retyped.
+- A message the queue itself delivers (not a command, a steer, a stale
+  question's answer or a recovery brief, which keep Enter and their own
+  refusals) MUST be submitted with Ctrl+Q, not Enter, once its paste is
+  confirmed: Copilot sends it at once from an idle prompt and keeps it in its
+  own queue behind a turn started since, so nothing is ever taken back or
+  deleted. Enter is used instead only when the log shows the turn over with
+  background shells running and no agent, the pane's busy row could be only
+  their wait (older Copilot cuts it to its key at 80 to 100 columns), and a
+  second reading, the log and then the pane, chooses Enter again: Copilot
+  holds Ctrl+Q until shells finish. The pane is always the last thing read
+  before a key, so Enter never answers a dialog opened meanwhile.
+- The root session's log decides such a delivery, by the events logged after
+  the last one read right before its key, never by clock time or file size;
+  once that event has left the part of the log the hub still reads, only its
+  own message decides it, and when the log couldn't be read before its key,
+  only its own message logged at or after its dispatch. Its own message (the
+  same text, but never one an agent sent, an autopilot continuation or,
+  behind Ctrl+Q, a steer) starts it, after either key, and no other message
+  does; the
+  delivery lasts until that turn completes or Copilot shuts down or resumes;
+  the session then takes the status its log shows, unless a question or
+  permission is up, and the queue goes on. The confirming message is kept by
+  its event ID, so a later message with the same text never stands in for it,
+  also after it has left the part of the log the hub still reads; then the
+  delivery is finished also when the log shows no root turn open and nothing
+  waiting. A message sent while a delivery's start is still unconfirmed quotes
+  it in a notice to check before sending it again; one whose start was seen
+  is replaced without a notice.
+- A stop, or Copilot shutting down or resuming, before its message drops it
+  with Copilot's own queue, unless its own message follows before the
+  process typed into ends (the same text typed after that is a new message).
+  An abort, and a
+  resume no shutdown after its key preceded (a relaunched Copilot logs its
+  resume only with the next input), are trusted after a short settle wait;
+  the process ending decides at once. The
+  person sees the message quoted in a notice ("This message was waiting
+  behind the agent's turn when that turn was stopped, so it was not sent."),
+  the session takes the status its log shows, and the queue goes on when the
+  session is idle.
+- It never expires while the log shows the root's turn open or waiting on a
+  card (never by the session's overall status); a Ctrl+Q one also waits for background agents and attached shells
+  (as Copilot does, never for a detached shell), and for
+  any the pane still shows when their start has left the hub's view of the
+  log (a pane that can't be read, or shows no live prompt, keeps waiting). Its
+  start timeout counts from the last time the hub saw it held, or from the
+  first look at the pane after the pane showed it held, and starts again
+  after a hub restart; then it gets the uncertain notice. A background agent still running when the hub's view of
+  the log moves on stays running, for this and in the session's task list,
+  until its own completion or idling is logged or the process ends; after a
+  hub restart the pane is the fallback. Clock steps move none of these waits.
+- A restart reads the log the same way before it expires the delivery. When
+  its terminal is gone after its key was pressed (discovery no longer lists
+  it, opening finds no owner, or recovery's probe finds none, and a fresh
+  look agrees), the log decides before the session is marked interrupted: its
+  own message ends it without a notice, a stop or the process ending logged
+  after its key drops it with the notice, and otherwise it is uncertain; with
+  the log unreadable, one whose start was already seen ends without a notice.
+  An open question or permission card stays up. Closing, clearing
+  or deleting the session discards it without a notice.
+- Ctrl+Q MUST NOT be pressed, and the send is uncertain with nothing cleared,
+  when the last reading right before the key finds a question, another view,
+  no live prompt, or a prompt that visibly is not the paste as its
+  confirmation saw it: empty, the whole paste and anything more, a draft typed
+  over or beside it however short, or an earlier line edited since, a changed
+  sign, symbol, accent or emoji included; zero-width joiners count, in place,
+  once the prompt changed since the confirmation and either reading drew one.
+  A blank repaint is not a refusal: the log and the pane are read again,
+  briefly, before the send is refused.
+  The prompt may show the paste's end scrolled into view, unless its
+  confirmation saw all of it or its collapse marker; a marker it saw stays
+  that marker or becomes the whole paste. A message is compared, on the screen
+  and in the log, as Copilot draws it: escape codes as what they draw,
+  control characters as nothing, a broken character as the replacement
+  character, every line break one line feed; in the log its spaces count too,
+  each run of spaces or tabs as one space and each run holding a line break
+  as one line break, trimmed, so `a b` and `ab` differ. Its confirmation waits for the
+  last line that draws anything. A prompt that shrinks between the
+  confirmation and that last reading, its whole paste once seen and now only
+  a part, is refused even when nobody typed. What it doesn't promise: a change of
+  spaces or line breaks alone in the prompt isn't seen, because the prompt
+  wraps its text. Copilot's offer to clear the prompt (`ctrl+c clear input`)
+  is a footer over text, and a selection hint below the prompt means
+  something is open over it. Flow control goes off before that last reading;
+  restoring it is best effort and never makes a sent key uncertain.
 - Sending MUST NOT append to an existing terminal draft or uncertain paste.
   Eligible immediate sends to an idle or errored tmux session MUST request
   guarded terminal-draft replacement in the original attempt and MUST NOT show
@@ -1874,6 +2122,15 @@ Questions and permissions are the highest-priority UI state.
   - Ctrl+C offered to clear the prompt or leave shell mode, unknown or
     reordered hints, a status without its spinner, and anything else after
     the key MUST refuse input.
+- From Copilot 1.0.123 the wait for background shells has no Ctrl+C on that
+  row. The queue key without Ctrl+C beside it marks the wait too, since every
+  other row that offers it keeps Ctrl+C. While the prompt holds text, Copilot
+  makes room for the queue key by cutting the last cell anywhere (`5.3 Ki`) or
+  the whole status with its spinner. It drops the spinner only after a hint
+  cell (`Autopilot · Allow All ·  ctrl+q enqueue`), so the queue key alone on
+  the row MUST NOT read as the wait. A queued message pasted during the wait
+  MUST still be submitted beside a row cut that short, once the event log
+  confirms the wait. Text left unsent in the prompt holds every later message.
 - A footer that a newer Copilot draws differently MUST NOT stop tmux sessions
   from starting or taking input. Copilot shows the terminal cursor on its
   prompt row only while the prompt has the keyboard, and hides it while a form
@@ -1951,6 +2208,47 @@ Questions and permissions are the highest-priority UI state.
 - Losing a paste acknowledgement MUST report uncertain delivery rather than
   authorize an automatic retry. Readiness MUST be checked again after owner
   validation and before the paste.
+- Text typed into a terminal (a message, a free-text answer or a form field)
+  MUST reach tmux on stdin (`load-buffer -`), never as a command argument:
+  tmux refuses a command over about 16 KiB, and its error repeats the command
+  line. If tmux refuses the buffer, nothing was typed: the reply is `422` with
+  a fixed text and `uncertainDelivery: false`, and neither the text nor tmux's
+  error reaches the log, the error or the queue state. A form loads every
+  field's text before it moves or clears anything, so a refusal leaves the
+  form and its existing input untouched and stays a `422`, not a request to
+  wait. A stale answer's fallback keeps that `422` or a `413` as it is.
+- A terminal message is limited to 20 KiB: 20,480 UTF-8 bytes, counting each
+  tab as four spaces, as Copilot does. The text is counted as sent, so an
+  `Attached file:` line the composer added is included. Copilot CLI 1.0.129
+  keeps a paste up to that size in its prompt as `[Paste #N - L lines]` and
+  submits it exactly; a larger one it saves to a file in its session and
+  shows only a reference, which cannot be confirmed as this message. A longer
+  message is refused with `413`, `uncertainDelivery: false` and "This message
+  is too long for the terminal (limit 20 KB). Attach it as a file instead."
+  before anything is typed. Only the text that is stored and typed counts, so
+  surrounding whitespace that is trimmed away does not. Sending, slash
+  commands, queueing, editing a queued message and Send now with a rewrite are
+  all refused up front, so a direct send keeps its draft and nothing oversized
+  waits in the queue. A queued message or an edit is checked inside the queue
+  lock, right before it is written, so a move to tmux that began meanwhile
+  counts. A refused Send now changes nothing: the rewrite, with a command
+  written out in full, is checked before the queue item is claimed. This Send
+  now does not wake the queue itself, whether the check or tmux refused it
+  (`413` or `422`, `uncertainDelivery: false`); the original keeps its place
+  and goes in its turn. A command rewrite, in a Send now or an edit, whose
+  catalog lookup fails is refused with `409`,
+  `uncertainDelivery: false` and "This session's commands could not be
+  checked, so nothing was changed. Try again."; "This session has no /name"
+  is only for a catalog that answered. A free-text or form answer that would
+  be typed after its question is dismissed is checked before the dismissal,
+  so its card stays, even while the session's tmux owner is briefly not
+  found. These checks only advise for a session the hub does not yet know is
+  in a terminal; the check when the text is typed is the rule. One queued by
+  an older version, or accepted before the hub knew the session was in a
+  terminal, is held with the same reason when its
+  turn comes, and removing it or an edit lets the rest go on. An attached text
+  file has no such limit: Copilot reads it with its tools. Other messages are
+  limited to 200,000 characters.
 - A recovered prompt or slash-command resend MUST durably consume its recovery
   token before delivery or queue admission. If that write cannot commit, no
   delivery may occur and the original token remains unused.
@@ -1987,6 +2285,13 @@ Questions and permissions are the highest-priority UI state.
   replacement. A confirmed accepted submission MUST NOT be restored as an unsent
   draft. Missing error metadata MUST retain the original binding rather than
   silently turning a retry into an independent message.
+- A failed message the hub reports MUST NOT be restored into, or cleared from,
+  a message box while a queued message is being rewritten in it or dictation
+  into it is listening or finishing; dictation that is still connecting does
+  not count. A restore waits until that is over. When
+  the failure goes away meanwhile, the box keeps its text and only loses the
+  failure's token, as an edited copy does. The person's own send that the
+  computer refuses still comes back into the box at once.
 - HTTP session results serialized before an observed recovery event MUST NOT
   overwrite that event's recovery marker or pending acknowledgement at an equal
   or older durable revision.
@@ -2130,6 +2435,113 @@ and consume that recovery, including retries requested while idle. Replayed or s
 MUST NOT dispatch or enqueue another copy, or clear a newer recovery. Unrelated
 ordinary sends MUST NOT consume recovery. A new uncertain provider-start outcome
 MUST remain explicitly uncertain; the supplied token is not proof of delivery.
+
+A failed prompt with messages queued behind it, and no delivery or recovery in
+progress, MUST show as a held queue: a line above the message box quoting the
+failed message's first 30 graphemes (cut at a space among the last 10 when
+there is one) and how many messages wait, with Send again and Skip it. The
+session row's status MUST be "Queue held", or Working while a turn runs. While
+the hold exists, the red "may still be in the terminal" warning for the same
+failure MUST NOT show. While the line is on screen, neither does the "Delivery
+could not be confirmed" note for a copy of that failure in the box. The open
+on-screen keyboard hides the line (and the #1127 line), and the note MUST then
+show for a copy of an uncertain failure. The line MUST NOT write the message
+box and reads one thing from it: whether the box holds this failure's copy,
+that is, whether the session's draft (the parked one behind a history preview)
+is not empty, is not a queued edit, and carries this failure's token; a Send
+from the box carrying that token holds it while it is on its way, though it
+empties the box. While it does, the line MUST NOT quote the message or offer Send again, since the box's
+own Send is that answer; it says "2 messages are waiting behind the one in the
+message box, which may not have arrived. Sending it again may deliver it
+twice: send it from the message box, or skip it." (or "which wasn't sent. Send
+it from the message box, or skip it.") and offers Skip it only. During a
+hold, a session's draft (the parked one behind an open history preview) that
+is empty, with no queued edit open and no dictation listening or finishing
+into it, MUST carry no failure token, however it was emptied (typing, a
+dictation that leaves nothing, a deleted history preview), and the copy of
+the failure the token answers (by its current or an earlier name) MUST NOT be
+put back, not even after a later Send while the failure still holds, nor after
+a reload (a renamed failure may be offered again), so words typed after it are
+a new message. A different failure that arrived meanwhile is not declined, and
+its copy is offered. Selecting the copy and
+typing over it never empties the box, so that stays an edited copy. A box
+emptied by its own Send on its way is not empty here, since that Send's answer
+decides about the token. After a reload, the unconfirmed Send's text comes
+back with the token of the failure still shown; once no failure is shown, it
+comes back with its "Delivery could not be confirmed" warning and no token. A
+copy in the box keeps the token it was handed: a failure renamed by a resend
+(its claim or a prepared decision) MUST list the tokens it had before
+(`replaces`, the last eight), and a new failure lists none. The line and the
+box treat a copy whose token is among them as this failure's copy while the
+box has text, and nothing in the browser is re-stamped. The hub MUST answer a
+Send carrying one of those earlier tokens without sending or writing anything:
+a 409 that may not have been delivered (`uncertainDelivery: true`) with a
+receipt naming the current token, so the box's next Send answers the current
+name. An older computer that renames without `replaces` behaves as before:
+the copy is treated as another failure's. The hub's refusal of other work
+while a recovery's resend awaits its receipt is decided before anything of
+this message is claimed or written: it MUST be a definite 409
+(`uncertainDelivery: false`) whose receipt names that recovery's failure. A
+refusal of a Send that carried no token (a history preview's Send carries
+none, and the copy parked behind it keeps its own binding, also when that Send
+is accepted; a refused one returns its text to the draft parked behind it, as
+before, so both are in the box before the next Send, which answers the failure
+with what the box then shows), while messages still wait behind the
+session's failure, binds nothing, since the line answers that failure: the
+words come back as the person's own, without a token or a warning. With
+nothing waiting there is no line, and the words take the receipt's token, so
+the next Send answers that failure. A declined copy belongs to its session's
+line: when /clear replaces the session the decline is dropped, and the new
+session offers the copy again; a deleted session's decline is forgotten. This does not promise anything more for older
+paired computers: one that renames without `replaces`, or that names an open
+resend while nothing waits, behaves as before this change; with messages
+waiting, own words stay unbound with them too. Otherwise Send
+again MUST send
+the original with the failure's token, classified as the box classifies it,
+refuse one this app would answer itself, and leave the box, and any dictation
+or recording into it, as it is. Both answers MUST be disabled only while a
+send from the box or this window's dispatch of a queued item is on its way;
+saving, removing or reordering a queued item, an upload or a transcript into
+the box does not affect them. Skip it
+MUST be refused with 409
+unless the token still matches, while the session is retained, and while a
+delivery or recovery is pending; otherwise it clears the failure, settles an
+error status, leaves a notice quoting its text, and wakes the queue. Skip is a
+hub call only: the box's copy goes, or loses its token, by the rule for a
+failure that goes away. A copy this window's own refused Send bound to the
+failure therefore keeps its text, warning and token after Skip until the next
+Send is refused once. A box Send carrying the
+token of the failure its copy answers that is refused with 409, no receipt and
+a whole body confirming nothing was handed over, while no recovery claim is
+live and the session's failure no longer answers to that token, MUST let go of
+the token, keep the text and the "Delivery could not be confirmed" warning, so
+the next Send is a new message (a token among the current failure's earlier
+names still answers it, and is kept); a lost answer, or a 409 whose body is
+missing, cut or unreadable, keeps the token. The hub's refusal of a recovery
+token that has already been used (and, for Claude, of a recovery the session
+changed before admitting) is decided before anything is handed over or stored,
+so it MUST say so (`uncertainDelivery: false`); an older computer that omits
+it keeps the token, as before.
+While an answer from the line is out, neither the line nor the box MUST send
+again, and the hub MUST NOT show the failure while a recovery claim on it is
+live; while it is hidden so, no window restores, clears or unbinds a copy of
+it, even into a box cleared meanwhile, and a refused Send again shows it
+again. A computer
+that does not advertise Skip it MUST NOT show it, and the line then MUST NOT
+mention skipping. Skip it MUST stay at the line's right edge whether or not
+Send again is beside it, and Send again leaving while it has focus (the box
+takes the copy) MUST hand focus to Skip it.
+
+While the hub's own Ctrl+Q delivery has not started, and the event log shows
+the turn over, no card waiting, no question or permission pending in the log
+or on the session, no background agent and an attached
+background shell running, the same place MUST say "Copilot is holding the last
+message sent from the queue until its background commands end.", with nothing
+to answer, until the message starts or those shells end. It is derived on each
+read of the log and never stored; a held queue shows instead when both apply
+(#1127). In a short UI v2 window the held queue's line takes the status row's
+place and Session actions MUST then list Background tasks; this line leaves
+the row in place, since its task count leads to those commands.
 
 If provider lookup fails before a query is registered, its unstarted queued
 admission MUST be restored before completion cleanup can erase it. Refused
@@ -2382,6 +2794,10 @@ This does not change the app's upload limits on other access paths.
   browser's saved drafts before dictation ends; logs MAY carry stream IDs,
   counters, durations, and outcomes. Live dictation MUST NOT submit anything
   to Oracle on its own or synthesize speech.
+- A Send or Enter pressed during dictation sends once its final words are in.
+  If another message from that box is still being sent by then, it MUST NOT
+  be deferred or dropped silently: it is announced as "Not sent: another
+  message is still being sent. Your words are in the message box."
 - Live dictation MUST decode with the transcription computer's Parakeet worker,
   and a live pass MUST run only while that worker is idle, so recordings never
   wait behind it. A worker that has not started, or has stopped and can start
@@ -2408,8 +2824,9 @@ This does not change the app's upload limits on other access paths.
 - Opening another session MUST stop dictation and put its final text in the
   draft of the session it started in.
 - Ending dictation MUST keep changes the saved draft received meanwhile, such
-  as a failed send's restored words, adding the dictated text instead of
-  replacing them. Side questions and queued-message editing MUST wait until
+  as the person's own refused send coming back, adding the dictated text
+  instead of replacing them. A failed message the hub reports waits until
+  dictation in that box has ended. Side questions and queued-message editing MUST wait until
   dictation ends.
 - Losing the microphone, backgrounding or locking the page, or an audio
   interruption MUST end dictation visibly and keep the confirmed words. A
@@ -2566,6 +2983,43 @@ computer. See [the design](design/speech-to-text-models.md).
   including break tags with attributes, MUST remain inert; raw HTML parsing
   MUST NOT be enabled. Code fences, inline code, escaped tags, and Source mode
   MUST retain their original text.
+- Mermaid diagrams: a `mermaid` fence in a session's conversation messages,
+  its side-question answers, or a document in the reader MUST show a framed
+  viewer matching the native apps; Oracle replies and prompt and plan cards
+  show it as code. The viewer's header has the label Mermaid, a Preview /
+  Source toggle, Zoom out and Zoom in in 25% steps from 50% to 300% with the
+  percent as status text (each button disabled at its bound, and both hidden
+  in Source), Copy source, and Expand. Copy source MUST copy the exact fence
+  text and announce Copied or
+  Copy failed politely. Expand MUST open a full-viewport dialog with its own
+  Preview, Source, zoom, and copy controls; Escape or Close MUST return focus
+  to Expand, and Tab MUST reach the diagram's own links before wrapping. The
+  selected view MUST be marked at 3:1 against its track. In the phone layout
+  (960 px wide or less), and in any frame 480 px wide or less such as a docked
+  reader's, the inline header MUST stay in one row, as in the native apps: no
+  label, a single Show source toggle, and the percent and copy status kept for
+  screen readers only, with the Copy button's icon showing how a copy went. An
+  inline frame MUST stay under half the screen's height (480 px at most), so a
+  swipe over it can still scroll the conversation; at 100% the diagram fits
+  the frame's height and, in a wide frame, its width, while in a narrow one it
+  keeps its natural width so text stays legible and scrolls sideways. In the
+  expanded dialog a diagram at 100% fits only the dialog's width, so a long
+  one scrolls down with legible labels; as narrow as a phone it takes the
+  larger of the width and height fits. Neither fit exceeds its natural size. A
+  sent message holding a diagram takes its bubble's full width, and in UI v2
+  its details take a row of their own above the diagram rather than a column
+  beside it. A node's tooltip MUST also describe the node or its link, which
+  is named by its visible label (a class's name, not its stereotype), in the
+  expanded dialog as inline; a tooltip showing when its diagram is replaced
+  or the dialog closes MUST be put away. A
+  zoomed diagram MUST stay a crisp SVG that scrolls inside its frame without
+  clipping; a sideways swipe over it MUST NOT open the Sessions drawer; the
+  frame MUST be reachable by keyboard to scroll it, and the header tools MUST
+  wrap rather than clip in a narrow frame. Until the first drawing is done the
+  frame holds a fixed-height Preparing Mermaid placeholder. Diagrams follow
+  the Graphite or Light appearance. A diagram that cannot be drawn MUST show
+  its source with a note, and zoom stays unavailable. Rendering MUST keep
+  Mermaid's strict security level and load Mermaid only when a diagram appears.
 - The document outline MUST remain Markdown-only and keyboard-accessible
   without pushing document content away.
   Repeated headings, colliding slugs, and reference headings MUST navigate to
@@ -2808,7 +3262,144 @@ computer. See [the design](design/speech-to-text-models.md).
 - Supported modes are Interactive, Plan, and Autopilot.
 - SDK mode changes MUST use the session mode RPC.
 - tmux runtime changes MAY restart the process with model, effort, context, and
-  mode flags while preserving session state.
+  mode flags while preserving session state. A restart, and the rollback of a
+  change that failed, MUST relaunch with the runtime the session runs now (a
+  `/model` switch included), not the command line it was started with: each
+  of model, effort, context tier and mode the session's runtime knows
+  replaces its flag. Copilot's settings events leave out an effort or tier
+  the session doesn't have, so once the model is known a missing effort or
+  tier has no flag; only a runtime without a model keeps the command line's.
+  A mode it doesn't know keeps its flag, and a named mode also drops `--plan`
+  and `--autopilot`. A failed Clear restores the old session the same way.
+  Restart, Clear and a runtime change hold the session's queue, take in its
+  event log, act on the session as stored then (a turn logged since is
+  running, so a restart change is refused), and release the queue after: a
+  queued `/model` is never typed during the relaunch and runs after it. A
+  runtime change loads the model catalog before it holds the queue, so nothing
+  waits on the network between reading the log and the relaunch. When the log
+  can't be read, Restart, Clear and a runtime change refuse (503) and change
+  nothing; Recover goes on. Clear refuses, clearing nothing, when a message
+  was queued after it was asked for, also while it waited for the session.
+  Right before it relaunches, each of Restart, Clear and a runtime change
+  reads a terminal's log version, then checks that the session is still idle
+  and nothing is being handed over (Restart also waits for a recovery seed
+  being delivered), and that the log is the version it took in; otherwise
+  it refuses (409, "The session had new activity meanwhile, so nothing was
+  changed. Try again.") and changes nothing; a version that can't be read is
+  the 503 above. A runtime change also refuses that way when the session's
+  model is no longer the one the settings were based on: the dialog sends
+  that model as `baseModel` to a computer that queues `/model` (never stored
+  or passed to Copilot); without it, the model the session had when it was
+  asked (noted before the catalog loads). So it can't undo a `/model`. Without
+  a log only a session with no conversation yet passes, so it can be set up
+  before its first message; Restart also lets through one whose delivery
+  never got a log (a pending handoff or a failed message), which it recovers
+  without resending.
+  Once the dialog's options are loaded, only their conversation size counts;
+  without one the size is unknown. Reading the settings doesn't mark a session
+  idle while a queued message is being delivered.
+- On a computer that advertises `supportsModelSwitchCommand`, in a Copilot
+  terminal session, a change of the model alone, at what `/model` gives, MUST
+  be queued as the command `/model <id>`, idle or working. Without that
+  capability the dialog is unchanged. The switch happens in place without a
+  restart. `/model` gives the model's default effort and its long window when
+  it offers one (Copilot 1.0.129), and picking a model MUST preselect exactly
+  that: its default effort, or "This model's own default" when it advertises
+  none. Sent to be queued, it always goes into the hub's queue, behind
+  messages already queued, whatever the session's status, and shows as the
+  queue's own row with Remove. Like any queued command it goes in when the session is idle,
+  and beside background shells only: the event log has the turn over with a
+  shell running and no background agent, and it is submitted with Enter after
+  the checks every queued command gets. Background agents hold it as they hold
+  everything else, and in a session in error it waits like every row, so
+  there a model change restarts Copilot as without the capability. It starts
+  no turn, so the session's status stays what the
+  log says and what was queued after it follows without a further completion.
+  The shells' busy row after it is no turn either: its response is read as at
+  an idle prompt, so a refusal (an unknown model) is reported as for every
+  queued command, and the queue goes on.
+- A terminal session's model, effort, context tier and mode follow the log's
+  `session.start`, `session.resume`, `session.model_change` and
+  `session.mode_changed` events; the first three name a tier or `null`
+  (Copilot 1.0.77–1.0.129). A message's model counts only when none of them
+  names one. A named tier
+  wins. `null` on a model change `/model` made (source `model_command`, or
+  none given) is what `/model` gives: `long_context` where the loaded
+  catalog offers that tier, otherwise `default` (with no catalog the tier
+  stays, and once the catalog loads only the runtime is folded again from
+  the log, leaving the transcript and its order alone; a log that can't be
+  read then is the 503 above for Restart, Clear and a runtime change); on any other model change (managed settings, startup) and on a
+  start or resume it keeps the tier. A model change, and a start or resume
+  that names its model, gives its effort as it is: left out or `null`, the
+  model has none. A message's model never replaces `auto`. A runtime change records
+  when it relaunched, and events older than that, a mode change included,
+  never override it. The
+  context limit is the catalog's window for the tier: the long limit (or the
+  maximum) for `long_context`, the standard one for `default` (the maximum
+  only for a model with one window), none for a model a loaded catalog
+  doesn't list. Since `session.usage_info` never reaches a terminal's log, its
+  context size is always the log's estimate. An exact count kept from before
+  it became a terminal (the move to tmux drops it) never stands in for one:
+  without an estimate the size is unknown.
+- That switch MUST NOT be offered when the conversation's size or the model's
+  standard window is unknown, or the conversation is larger than the standard
+  window, the smallest `/model` can leave; an estimated size needs a quarter
+  of room (the estimate × 1.25 within the window). The model's overall maximum
+  prompt size is its standard window only for a model with one window (no long
+  tier). Copilot would stop on its compact dialog. While the size isn't known,
+  the line says so, and that a model change restarts Copilot. A
+  conversation that grows past the window after the change was queued makes
+  Copilot ask in the terminal, as a typed `/model` does.
+- Any other change (effort other than the default, context size, mode) keeps
+  the restart and applies only while idle. Model and context MUST say under
+  its fields, as a polite live region that describes Apply, what the current
+  choice does, when, and why, and MUST name a `/model` already waiting in the
+  queue (with several, their number and the last one, without promising that
+  removing one keeps the current model; a new switch then runs after them).
+  For a restart change it says that the waiting `/model` runs after it and
+  changes the model again. In a session in error the same line speaks, with
+  a model change planned as a restart. It doesn't suggest changing only the model when the pick is the model the
+  last waiting `/model` switches to, or while the queue waits on a failed
+  message. When the
+  queue waits on a failed message (a failed send, or an error on its head)
+  every line begins, once, with "The queue is waiting on a message that
+  failed."; a switch folds it into its timing: "The queue is waiting on a
+  message that failed; this switches after it, without a restart." ("after
+  the queue" when anything else waits, a switch included). When the
+  current model is unknown the line says "The current model isn't known; this
+  sets <model>." next. The effort sentence is left out when a blocked queue, a
+  waiting switch and an unknown current model come together, so the line
+  stays at about three sentences. Apply reads "Apply
+  after the queue" when anything is queued or the queue waits on a failed
+  message, "Apply after this turn" while a turn is in progress (running or
+  waiting; a session in error is treated as idle, restart changes included;
+  without the capability settings change only while idle, as before),
+  and is disabled when nothing changed (with the capability, picking the
+  session's model again undoes the pick, in error too)
+  or the pick is the waiting switch (the last one, compared by model id). An
+  untouched form is no change, but a current model missing from the catalog
+  makes the shown model a change. The form MUST be the session's settings with
+  only the user's edits on top, each setting and the conversation's size taken
+  from the session once it moved since the options were asked for (even if it
+  moved back or was cleared), and from the options' answer until then. Picking
+  the session's own model undoes the model pick. Without the capability the
+  form keeps the old dialog's choices. After Apply it
+  announces "Model change queued: <model>." when the returned queue holds
+  the row this Apply added; nothing when the hub reports that it could not
+  hand the switch over: a new failed send, or that row in error (its own
+  failure message speaks; one that was there before Apply does not count,
+  and while the added row is queued only its own error does); and "Model change sent: <model>."
+  whenever the switch was handed over, Copilot refusing it included:
+  Copilot's own answer stands in the conversation. An Apply that fails shows
+  its error as an alert.
+- What a queued model switch doesn't promise:
+  - When a turn starts at the last moment, the hub refuses the switch as an
+    uncertain delivery, as it does every queued command; it does not retry it
+    by itself.
+  - The hub does not check that the prompt holds exactly `/model <id>` before
+    Enter; the paste checks every queued command gets apply.
+  - A restart change stays possible while idle with messages waiting; the
+    hub's own check decides when it applies.
 - Partial runtime failures MUST surface explicitly and MUST NOT persist false
   success.
 - Provider-specific capabilities MUST be derived from advertised runtime
@@ -2886,7 +3477,7 @@ people sharing a hub share its profile. See
 
 | Scope | Settings |
 |---|---|
-| **Synced** | Appearance, accent, status line, new-session runtimes, new-session folders, session sort, computer order, Oracle's response style, what notifies you, preview features |
+| **Synced** | Appearance, accent, status line, new-session runtimes, new-session folders, session sort, computer order, desktop rail order, Oracle's response style, what notifies you, preview features |
 | **This device** | Keyboard shortcuts, panel placement and widths, Oracle's Ask/Delegate mode, Knowledge reading positions, notification permission and push subscription |
 | **Never in the profile** | Drafts, queues, transcripts, credentials, push subscriptions |
 
@@ -2916,8 +3507,10 @@ people sharing a hub share its profile. See
   40 px target (§11). Phone layout still applies through 960 px.
 - V2 Sessions rows show one written primary status. Background-only work
   reads **Working**; the Tasks action is in the session status line rather
-  than the row. **Session actions → Background tasks** stays available
-  independently of the status line and composer. Row management actions overlay on hover or focus, or open
+  than the row. The status line's task count and **View background tasks**
+  (`Alt+T`) open them; Session actions lists **Background tasks** while the
+  status line or its task count is turned off, and while a fork strip shows
+  (a short screen hides the status row for it). Row management actions overlay on hover or focus, or open
   from a disclosure on touch. A contrasting inset edge marks the open row
   instead of the outside selection marker. Hidden rows retain their hollow
   marker and accessible name but do not repeat the **Hidden** tag.
@@ -2925,10 +3518,15 @@ people sharing a hub share its profile. See
   phone layout through 960 px), the row of a Copilot session whose computer can
   fork it MUST offer **Fork** after **Mark as read**/**Mark as unread**. It
   opens **Fork session** for that row's session, whether or not it is open in
-  the conversation, and is disabled whenever the header's **Fork session…**
-  would be: offline, closing, not open, archived, or interrupted. The disclosure
-  then says why, since a touch screen shows no tooltip, and its targets wrap
-  rather than clip in a narrow list. The overlay a
+  the conversation, and is unavailable whenever the header's **Fork session…**
+  would be, with the same reason: offline, closing, archived, interrupted, not
+  open, or a fork of it still starting. It is held with `aria-disabled` rather
+  than disabled, so the focus the dialog gives back stays on it while the fork
+  runs. The fork runs in the background as one from the header: the reader
+  stays in the list, the open session stays open, and the parent keeps its
+  strip for when it is opened. The disclosure says why Fork is unavailable,
+  since a touch screen shows no tooltip, and its targets wrap rather than clip
+  in a narrow list. The overlay a
   mouse reaches on a wider screen keeps its three list actions, since a fourth
   target would cover the folder and the row's centre at the default 300 px
   sidebar; there, the header's **Fork session…** forks.
@@ -2937,6 +3535,27 @@ people sharing a hub share its profile. See
   adjacent **+** opens New session; it does not send or record anything.
   While Oracle can't be opened, its button is disabled and, once the hub
   says why, describes the reason to assistive technology.
+- Above 960 px, the v2 rail's top group lists Sessions, Oracle, Knowledge and
+  Recently closed, then Host monitor, Notifications and Scheduler while their
+  previews are on; Manage computers and App settings stay at its bottom.
+  Until the hub confirms Oracle is off, Oracle's place MUST stay held by a
+  dimmed, disabled "Oracle, unavailable" entry, so the entries below it don't
+  move when its availability arrives.
+  **App settings → Interface → Rail order** MUST reorder the top group: each
+  entry has Move up and Move down. Where a move is impossible it stays
+  focusable but is marked unavailable (`aria-disabled`), dims only its
+  chevron so the focus ring keeps full contrast, and does nothing, so a
+  repeated press at either end cannot undo the move; and
+  **Reset to default** restores the order above. The order syncs as
+  `railOrder`, applies to the rail at once, keeps focus on the moved entry and
+  announces each move politely. Entries that are off show "(off)", including
+  Oracle once the hub confirms it is off (not while that is still loading). A saved
+  order ignores unknown and repeated entries; an entry it does not name goes
+  right after the one it follows by default. A move MUST keep unknown entries
+  in the saved order, each after the entry it followed. The saved order holds
+  at most 32 entries: past that, a move keeps every known entry and drops
+  unknown ones from the end. The classic rail and the phone bar keep their
+  order.
 - Above 960 px, v2 MUST keep Sessions on the left and use one resizable
   side panel on the right. It starts open with Oracle first when available;
   Knowledge contains both the tree and reader. Oracle MUST NOT float over

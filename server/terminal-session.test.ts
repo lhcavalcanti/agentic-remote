@@ -22,6 +22,8 @@ import {
   paneEvidenceCount,
   paneShowsText,
   parseTerminalFormActiveField,
+  relaunchArguments,
+  type RelaunchRuntime,
   parseTerminalFormPrompt,
   parseTerminalPermission,
   terminalChecklistState,
@@ -32,6 +34,7 @@ import {
   terminalCommandOutput,
   terminalFormShowsFields,
   terminalInputReady,
+  terminalDraftMayBeBesideBackgroundShells,
   terminalMayBeWaitingForBackgroundShells,
   TmuxTerminalSessionController,
   waitForTerminalStartup,
@@ -42,6 +45,7 @@ import {
   isolatedTmuxSocket,
   eventually,
   readAfterPaneInput,
+  receiptWithSubmits,
   stopIsolatedTmuxServer,
   waitForProcessCommand,
 } from './tmux-test-helpers.js'
@@ -109,7 +113,8 @@ function flatReadyComposer(
   return [
     ` ${cwd}                                      Session: 0 AIC used`,
     '────────────────────────────────────────────────────────────',
-    `❯${text ? ` ${text}` : ''}`,
+    // Copilot indents a draft's later rows by two columns.
+    `❯${text ? ` ${text.split('\n').join('\n  ')}` : ''}`,
     '────────────────────────────────────────────────────────────',
     working
       ? ' ◉ Working · esc interrupt'
@@ -126,7 +131,8 @@ function bareFlatComposer(
   return [
     ` ${cwd}                                      Session: 0 AIC used`,
     '────────────────────────────────────────────────────────────',
-    `❯${text ? ` ${text}` : ''}`,
+    // Copilot indents a draft's later rows by two columns.
+    `❯${text ? ` ${text.split('\n').join('\n  ')}` : ''}`,
     '────────────────────────────────────────────────────────────',
     ...(working ? [' ◉ Working · esc interrupt'] : []),
   ].join('\n')
@@ -170,6 +176,14 @@ const wideDownloadedUpdateFooter = [
 
 const shellReadyComposer =
   "printf '\\033[2J\\033[H╻▄▄▄▄\\n┃ \\n╹▀▀▀▀\\n\\033[2A\\033[2C'"
+
+// Copilot CLI 1.0.129 keeps a paste of up to 20 KiB in its prompt as
+// "[Paste #N - L lines]"; anything larger it saves to a file instead.
+function largestTerminalMessage(extra = 0): string {
+  const lines = Array.from({ length: 32 }, (_, index) =>
+    `line ${index} "$HOME" \\; Ω ${'large text '.repeat(56)}`).join('\n')
+  return lines + 'x'.repeat(20_480 + extra - Buffer.byteLength(lines))
+}
 
 async function deliveryFixture(
   working: boolean,
@@ -473,7 +487,7 @@ describe('TmuxTerminalSessionController', () => {
       const restarted = new TmuxTerminalSessionController()
       expect(await restarted.has(legacy.sessionId)).toBe(true)
       expect(await restarted.send(managed.sessionId, 'Only the managed socket', false)).toBe(true)
-      await eventually(() => readFile(managed.output, 'utf8'), (receipt) => JSON.parse(receipt).submits === 1)
+      await receiptWithSubmits(() => readFile(managed.output, 'utf8'), 1)
       expect(JSON.parse(await readFile(managed.output, 'utf8')).pastes).toEqual(['Only the managed socket'])
       expect(JSON.parse(await readFile(legacy.output, 'utf8')).pastes).toEqual([])
     } finally {
@@ -714,6 +728,49 @@ describe('TmuxTerminalSessionController', () => {
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(JSON.parse(await readFile(output, 'utf8')).keys).toBe('')
     expect(turnOpen).toHaveBeenCalledTimes(1)
+  }, 15_000)
+
+  // Copilot 1.0.123 offers no interrupt key while it only waits for background
+  // shells, so Stop leaves that wait, and any draft beside it, to the event log.
+  const keylessShellsWait = (draft: string, footer: string) => [
+    ' /work/project                                      Session: 0 AIC used',
+    '────────────────────────────────────────────────────────────',
+    `❯${draft ? ` ${draft}` : ''}`,
+    '────────────────────────────────────────────────────────────',
+    footer,
+  ].join('\n')
+  const keylessShellsWaits = [
+    ['an empty prompt', '', ' ● Waiting for background shells · 15s · 172 B        GPT-6.1 Sol · High · (8%)'],
+    ['a draft', 'Keep this native draft', ' ● Waiting for background she… · 172 B ctrl+q enqueue GPT-6.1 Sol · High · (8%)'],
+  ] as const
+
+  it.each(keylessShellsWaits)('presses nothing for the keyless wait for background shells beside %s while no turn is open', async (_name, draft, footer) => {
+    const { controller, sessionId, output, replacementPath } = await ownedStartupFixture()
+    await showPane(controller, sessionId, replacementPath, keylessShellsWait(draft, footer))
+    const turnOpen = vi.fn(async () => false)
+
+    await expect(controller.cancel(sessionId, { turnOpen })).resolves.toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(JSON.parse(await readFile(output, 'utf8')).keys).toBe('')
+    expect(turnOpen).toHaveBeenCalledTimes(1)
+  }, 15_000)
+
+  it('interrupts the keyless wait for background shells while the event log has a turn open', async () => {
+    const { controller, sessionId, output, replacementPath } = await ownedStartupFixture()
+    await showPane(controller, sessionId, replacementPath, keylessShellsWait('', keylessShellsWaits[0][2]))
+    const turnOpen = vi.fn(async () => true)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      await expect(controller.cancel(sessionId, { turnOpen })).resolves.toBe(true)
+      const interrupted = await eventually(
+        () => readFile(output, 'utf8'),
+        (receipt) => JSON.parse(receipt).keys === '\u0003',
+      )
+      expect(JSON.parse(interrupted).keys).toBe('\u0003')
+      expect(turnOpen).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
   }, 15_000)
 
   async function probeFixture(script: string) {
@@ -976,8 +1033,7 @@ process.stdin.on('data', () => undefined)
     const started = performance.now()
     expect(await controller.send(sessionId, 'First after a hub restart', false)).toBe(true)
     expect(performance.now() - started).toBeLessThan(1_500)
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length))
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({ pastes: ['First after a hub restart'], submits: ['enter'] })
   }, 15_000)
 
@@ -1033,8 +1089,7 @@ process.stdin.on('data', () => undefined)
     const started = performance.now()
     expect(await controller.send(sessionId, text, enqueue, options)).toBe(true)
     expect(performance.now() - started).toBeGreaterThanOrEqual(5_500)
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length))
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({ pastes: [text], submits: [submit] })
   }, 30_000)
 
@@ -1064,9 +1119,7 @@ process.stdin.on('data', () => undefined)
     expect(await controller.capture(sessionId)).toContain(footer)
     expect(await controller.inputReady(sessionId)).toBe(!working)
     await expect(controller.send(sessionId, 'One footer-aware message', enqueue)).resolves.toBe(true)
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['One footer-aware message'], submits: [enqueue ? 'queue' : 'enter'],
     })
@@ -1089,10 +1142,7 @@ process.stdin.on('data', () => undefined)
       false,
       { replaceExistingInput: true },
     )).resolves.toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       clears: 1,
       pastes: ['Replacement from the app'],
@@ -1113,10 +1163,7 @@ process.stdin.on('data', () => undefined)
     )
     expect(await controller.inputReady(sessionId)).toBe(true)
     expect(await controller.send(sessionId, 'Wrapped footer proof', false)).toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['Wrapped footer proof'], submits: ['enter'],
     })
@@ -1142,11 +1189,8 @@ process.stdin.on('data', () => undefined)
       expect(await controller.inputReady(sessionId)).toBe(true)
       const onSubmitted = vi.fn()
       expect(await controller.send(sessionId, 'Idle 1.0.98 footer proof', false, { onSubmitted })).toBe(true)
-      expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(false)
-      const received = await eventually(
-        () => readFile(output, 'utf8'),
-        (value) => Boolean(value && JSON.parse(value).submits.length),
-      )
+      expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(false, 'Enter')
+      const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
       expect(JSON.parse(received)).toEqual({
         pastes: ['Idle 1.0.98 footer proof'], submits: ['enter'],
       })
@@ -1176,11 +1220,8 @@ process.stdin.on('data', () => undefined)
     expect(await controller.send(
       sessionId, 'Steer during 1.0.98 work', false, { allowDuringAgentExecution: true, onSubmitted },
     )).toBe(true)
-    expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(true, 'Enter')
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['Steer during 1.0.98 work'], submits: ['enter'],
     })
@@ -1206,10 +1247,7 @@ process.stdin.on('data', () => undefined)
       expect(isTerminalVisiblyIdle(pane)).toBe(true)
       expect(await controller.inputReady(sessionId)).toBe(true)
       expect(await controller.send(sessionId, 'Background agents footer proof', false)).toBe(true)
-      const received = await eventually(
-        () => readFile(output, 'utf8'),
-        (value) => Boolean(value && JSON.parse(value).submits.length),
-      )
+      const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
       expect(JSON.parse(received)).toEqual({
         pastes: ['Background agents footer proof'], submits: ['enter'],
       })
@@ -1285,6 +1323,15 @@ process.stdin.on('data', () => undefined)
   // Copilot 1.0.107 drew them at widths from 60 to 160 columns.
   describe('the Copilot 1.0.106 busy row', () => {
     const rule = '─'.repeat(60)
+    // Copilot 1.0.123 drops the interrupt key while it waits only for
+    // background shells; these are as 1.0.129 drew that row in 80 columns.
+    const copilot123ShellsWaits = [
+      ' ● Waiting for background s… · 19m 57s · 1.8 KiB Claude Opus 5.5 · High · (35%)',
+      ' ● Waiting for background shells · 172 B              GPT-6.1 Sol · High · (8%)',
+      ' ● Waiting for background shells · 15s · 172 B        GPT-6.1 Sol · High · (8%)',
+      // In a pane of 24 columns.
+      ' ● Waiting for… · 45s ·',
+    ]
     const pane = (footer: string) => [
       ' /work/project                                      Session: 0 AIC used',
       rule, '❯', rule, footer,
@@ -1327,8 +1374,93 @@ process.stdin.on('data', () => undefined)
       ' ● Waiting for bac… · 1m 06s · 136 B ctrl+c interrupt GPT-6.1 Sol · High · (9%)',
       ' Autopilot · Allow All · ◉ Wai… ctrl+c    Claude Opus 5.5 · Max · 1M context (6…',
       ' Autopilot · Allow All · ◉ ctrl+c    Claude Opus 5.5 · Max · 1M context (6…',
+      ...copilot123ShellsWaits,
     ])('reads a prompt that may be left to background shells: %s', (footer) => {
       expect(terminalMayBeWaitingForBackgroundShells(pane(footer))).toBe(true)
+    })
+
+    it.each(copilot123ShellsWaits)('reads the Copilot 1.0.123 wait as a busy row: %s', (footer) => {
+      const waiting = pane(footer)
+      expect(isTerminalAgentWorking(waiting)).toBe(true)
+      expect(terminalInputReady(waiting)).toBe(false)
+      expect(terminalInputReady(waiting, true)).toBe(true)
+    })
+
+    it('reads a draft beside the Copilot 1.0.123 wait as one the event log may clear', () => {
+      const typing = pane(' ● Waiting for background she… · 172 B ctrl+q enqueue GPT-6.1 Sol · High · (8%)')
+        .replace('\n❯\n', '\n❯ synthetic draft\n')
+      expect(terminalInputReady(typing, true)).toBe(true)
+      expect(terminalMayBeWaitingForBackgroundShells(typing)).toBe(false)
+      expect(terminalDraftMayBeBesideBackgroundShells(typing)).toBe(true)
+    })
+
+    // With text in the prompt the row makes room for the queue key: the last
+    // cell is cut mid-unit, or the whole status goes. As 1.0.129 drew them.
+    it.each([
+      ' ● Waiting for… · 2m 50s · 5.3 Ki ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+      ' Autopilot · Allow All ·  ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M con…',
+      ' Autopilot · Allow All · ● Waiting    ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M context (5%)',
+      ' Autopilot · Allow All · ● Waiting for back… · 21s · 87 B ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M context (5%)',
+      ' ● Waiting for background shel… · 26s · 87 B ctrl+q enqueue',
+      // In panes of 44 to 24 columns.
+      ' ● Waiting for… · 27s · 101  ctrl+q enqueue',
+      ' ● Waiting for… · 32s ·  ctrl+q enqueue',
+      ' ● Waiting for… ·  ctrl+q enqueue',
+      ' ● Waiting   · ctrl+q enqueue',
+      ' ● Waiti ctrl+q enqueue',
+      // The same cuts one character further along.
+      ' ● Waiting for… · 2m 50s · 5.3 K ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+      ' ● Waiting for… · 2m 50s · 5. ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+      ' ● Waiting for… · 2m 5 ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+      ' ● Waiting for… · 2m 50s · ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+      ' Autopilot · Allow All · ●  ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M con…',
+      ' Autopilot · Allow All ·  ctrl+q en Claude Opus 5.6 · Extra High · 1M context (5%)',
+    ])('reads a draft beside the Copilot 1.0.123 wait however short the row is cut: %s', (footer) => {
+      const typing = pane(footer).replace('\n❯\n', '\n❯ synthetic draft\n')
+      expect(terminalInputReady(typing, true)).toBe(true)
+      expect(terminalInputReady(typing)).toBe(false)
+      expect(terminalMayBeWaitingForBackgroundShells(typing)).toBe(false)
+      expect(terminalDraftMayBeBesideBackgroundShells(typing)).toBe(true)
+    })
+
+    // The rows of an idle prompt and of background agents beside a draft, as
+    // 1.0.129 drew them, and rows that only offer the queue key.
+    it.each([
+      ' Autopilot · Allow All                   Claude Opus 5.6 · Extra High · 1M con…',
+      ' Autopilot · Allow All ·  ctrl+c clear   Claude Opus 5.6 · Extra High · 1M con…',
+      ' Autopilot · Allow All ·  ctrl+c clear input · ctrl+ Claude Opus 5.6 · Extra High · 1M context (5%)',
+      ' ● Waiting for… · 761 B ctrl+c clear input · ctrl+q enqueue',
+      ' ● Running bash · 15s ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+      ' ● Waiting for background agents · 761 B ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+      ' ● Waiting for… · 5.3 Kx ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+      ' Shell · Allow All ·  ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M con…',
+      // The interrupt key, cut short.
+      ' Autopilot · Allow All ·  ctrl+ Claude Opus 5.6 · Extra High · 1M con…',
+      ' Autopilot · Allow All ·  ctrl+q quit Claude Opus 5.6 · Extra High · 1M con…',
+      ' Autopilot · Allow All ·  ctrl+q enqueue · enter to approve',
+      ' Delete the folder? ·  ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M con…',
+      ' ctrl+q enqueue',
+    ])('reads no wait beside a draft in a row naming anything else: %s', (footer) => {
+      const typing = pane(footer).replace('\n❯\n', '\n❯ synthetic draft\n')
+      expect(terminalDraftMayBeBesideBackgroundShells(typing)).toBe(false)
+    })
+
+    // Without the key, only that wait's own status marks the row: any other
+    // status, or none, is not a busy row at all.
+    it.each([
+      ' ● Working · 9.3 KiB            Claude Opus 5.5 · High · (60%)',
+      ' ◎ Running bash · 16s · 330.9 K Claude Opus 5.5 · High · (82%)',
+      ' ● · 19m 57s · 1.8 KiB          Claude Opus 5.5 · High · (35%)',
+      ' ● Waiting for background a… · 20m 12s Claude Opus 5.5 · High · (35%)',
+      ' ● Waiting for background shells · enter to approve   Claude Opus 5.5 · Max · (58%)',
+      ' ● Waiting for background shells?   Claude Opus 5.5 · Max · (58%)',
+      ' Shell · Allow All · ● Waiting for background shells   Claude Opus 5.5 · Max · (58%)',
+      ' ● Waiting for background shells · 15s   Delete the folder? · y/n',
+      ' ● Waiting for background shells · 15s   Claude Opus 5.5 [y/n]',
+      ' ● Waiting for background shells · 15s   GPT-6.1 Sol (yes/no)',
+    ])('reads no wait in a keyless row naming anything else: %s', (footer) => {
+      expect(terminalMayBeWaitingForBackgroundShells(pane(footer))).toBe(false)
+      expect(isTerminalAgentWorking(pane(footer))).toBe(false)
     })
 
     it.each([
@@ -1423,10 +1555,7 @@ process.stdin.on('data', () => undefined)
         expect(await controller.send(
           sessionId, 'Steer during 1.0.106 work', false, { allowDuringAgentExecution: true },
         )).toBe(true)
-        const received = await eventually(
-          () => readFile(output, 'utf8'),
-          (value) => Boolean(value && JSON.parse(value).submits.length),
-        )
+        const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
         expect(JSON.parse(received)).toEqual({
           pastes: ['Steer during 1.0.106 work'], submits: ['enter'],
         })
@@ -1446,10 +1575,7 @@ process.stdin.on('data', () => undefined)
         )
         expect(await controller.inputReady(sessionId)).toBe(true)
         expect(await controller.send(sessionId, 'New prompt beside background agents', false)).toBe(true)
-        const received = await eventually(
-          () => readFile(output, 'utf8'),
-          (value) => Boolean(value && JSON.parse(value).submits.length),
-        )
+        const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
         expect(JSON.parse(received)).toEqual({
           pastes: ['New prompt beside background agents'], submits: ['enter'],
         })
@@ -1498,10 +1624,7 @@ process.stdin.on('data', () => undefined)
     )
     expect(await controller.inputReady(sessionId)).toBe(true)
     expect(await controller.send(sessionId, 'One-row footer proof', false)).toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['One-row footer proof'], submits: ['enter'],
     })
@@ -1690,10 +1813,7 @@ process.stdin.on('data', () => undefined)
     Reflect.set(controller, 'startupTimeoutMs', workingFooterStartupTimeoutMs)
     expect(await controller.inputReady(sessionId)).toBe(false)
     expect(await controller.send(sessionId, 'Queued mid-turn', true)).toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({ pastes: ['Queued mid-turn'], submits: ['queue'] })
   }, 20_000)
 
@@ -1729,10 +1849,7 @@ process.stdin.on('data', () => undefined)
       )
       expect(await controller.inputReady(sessionId)).toBe(true)
       expect(await controller.send(sessionId, 'Unknown footer proof', false)).toBe(true)
-      const received = await eventually(
-        () => readFile(output, 'utf8'),
-        (value) => Boolean(value && JSON.parse(value).submits.length),
-      )
+      const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
       expect(JSON.parse(received)).toEqual({
         pastes: ['Unknown footer proof'], submits: ['enter'],
       })
@@ -1749,10 +1866,7 @@ process.stdin.on('data', () => undefined)
     )
     expect(await controller.inputReady(sessionId)).toBe(false)
     expect(await controller.send(sessionId, 'Queued under a new footer', true)).toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['Queued under a new footer'], submits: ['queue'],
     })
@@ -1773,10 +1887,7 @@ process.stdin.on('data', () => undefined)
       )
       expect(await controller.inputReady(sessionId)).toBe(true)
       expect(await controller.send(sessionId, 'Unfamiliar prompt proof', false)).toBe(true)
-      const received = await eventually(
-        () => readFile(output, 'utf8'),
-        (value) => Boolean(value && JSON.parse(value).submits.length),
-      )
+      const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
       expect(JSON.parse(received)).toEqual({
         pastes: ['Unfamiliar prompt proof'], submits: ['enter'],
       })
@@ -1792,10 +1903,7 @@ process.stdin.on('data', () => undefined)
     )
     expect(await controller.inputReady(sessionId)).toBe(false)
     expect(await controller.send(sessionId, 'Queued under a new prompt', true)).toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['Queued under a new prompt'], submits: ['queue'],
     })
@@ -1923,10 +2031,7 @@ process.stdin.on('data', () => undefined)
     )
     expect(await controller.inputReady(sessionId)).toBe(true)
     expect(await controller.send(sessionId, 'Downloaded footer proof', false)).toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['Downloaded footer proof'], submits: ['enter'],
     })
@@ -2013,10 +2118,7 @@ process.stdin.on('data', () => undefined)
     await expect(controller.send(
       sessionId, 'Wide footer replacement', false, { replaceExistingInput: true },
     )).resolves.toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       clears: 1, pastes: ['Wide footer replacement'], submits: ['enter'],
     })
@@ -2035,9 +2137,7 @@ process.stdin.on('data', () => undefined)
     await expect(
       controller.send(sessionId, 'Message through the flat composer', false),
     ).resolves.toBe(true)
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['Message through the flat composer'],
       submits: ['enter'],
@@ -2057,9 +2157,7 @@ process.stdin.on('data', () => undefined)
     await expect(
       controller.send(sessionId, 'Message through the boxed composer', false),
     ).resolves.toBe(true)
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['Message through the boxed composer'],
       submits: ['enter'],
@@ -2087,9 +2185,7 @@ process.stdin.on('data', () => undefined)
       false,
       { replaceExistingInput: true },
     )).resolves.toBe(true)
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       clears: 1,
       pastes: ['Replacement message'],
@@ -2120,9 +2216,7 @@ process.stdin.on('data', () => undefined)
       { replaceExistingInput: true },
     )).resolves.toBe(true)
 
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       clears: 1,
       pastes: ['Preserved app draft'],
@@ -2144,6 +2238,7 @@ process.stdin.on('data', () => undefined)
     )
     await expect(controller.send(sessionId, 'Warm up owner', false))
       .resolves.toBe(true)
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     process.kill(Number(panePid), 'SIGUSR1')
     await eventually(
       () => controller.capture(sessionId),
@@ -2168,9 +2263,7 @@ process.stdin.on('data', () => undefined)
       { replaceExistingInput: true },
     )).resolves.toBe(true)
 
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 2)
     expect(JSON.parse(received)).toEqual({
       clears: 1,
       pastes: ['Warm up owner', 'Preserved app draft'],
@@ -2197,6 +2290,7 @@ process.stdin.on('data', () => undefined)
     )
     await expect(controller.send(sessionId, 'Warm up owner', false))
       .resolves.toBe(true)
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     process.kill(Number(panePid), 'SIGUSR1')
     await eventually(
       () => controller.capture(sessionId),
@@ -2230,7 +2324,7 @@ process.stdin.on('data', () => undefined)
       })
     }
 
-    const received = JSON.parse(await readFile(output, 'utf8'))
+    const received = JSON.parse(await receiptWithSubmits(() => readFile(output, 'utf8'), accepted ? 2 : 1))
     expect(received.earlyClear).toBeUndefined()
     expect(received).toEqual(accepted
       ? {
@@ -2258,6 +2352,7 @@ process.stdin.on('data', () => undefined)
     )
     await expect(controller.send(sessionId, 'Warm up owner', false))
       .resolves.toBe(true)
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     process.kill(Number(panePid), 'SIGUSR1')
     await eventually(
       () => controller.capture(sessionId),
@@ -2287,7 +2382,7 @@ process.stdin.on('data', () => undefined)
       message: expect.stringContaining('Nothing was cleared or pasted'),
     })
 
-    expect(JSON.parse(await readFile(output, 'utf8'))).toEqual({
+    expect(JSON.parse(await receiptWithSubmits(() => readFile(output, 'utf8'), 1))).toEqual({
       pastes: ['Warm up owner'],
       submits: ['enter'],
     })
@@ -2312,6 +2407,7 @@ process.stdin.on('data', () => undefined)
     )
     await expect(controller.send(sessionId, 'Warm up owner', false))
       .resolves.toBe(true)
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     process.kill(Number(panePid), 'SIGUSR1')
     await eventually(
       () => controller.capture(sessionId),
@@ -2336,9 +2432,7 @@ process.stdin.on('data', () => undefined)
       { replaceExistingInput: true },
     )).resolves.toBe(true)
 
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length > 1),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 2)
     expect(JSON.parse(received)).toEqual({
       clears: 1,
       pastes: ['Warm up owner', 'Preserved app draft'],
@@ -2384,9 +2478,7 @@ process.stdin.on('data', () => undefined)
       },
     )).resolves.toBe(true)
 
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['Steer the working agent'], submits: ['enter'],
     })
@@ -2446,9 +2538,7 @@ process.stdin.on('data', () => undefined)
     expect(await controller.capture(sessionId)).toContain(footer)
     expect(await controller.inputReady(sessionId)).toBe(!working)
     await expect(controller.send(sessionId, 'One change-summary message', enqueue)).resolves.toBe(true)
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['One change-summary message'], submits: [enqueue ? 'queue' : 'enter'],
     })
@@ -2462,9 +2552,7 @@ process.stdin.on('data', () => undefined)
       expect(await controller.capture(sessionId)).toContain(footer)
       expect(await controller.inputReady(sessionId)).toBe(true)
       await expect(controller.send(sessionId, 'First message after startup', false)).resolves.toBe(true)
-      const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-        JSON.parse(value).submits === 1,
-      )
+      const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
       expect(JSON.parse(received)).toEqual({
         keys: '', pastes: ['First message after startup'], submits: 1,
       })
@@ -2489,9 +2577,7 @@ process.stdin.on('data', () => undefined)
   ])('rejects a change-summary near-match footer: %s', async (footer) => {
     const { controller, sessionId, output } = await deliveryFixture(false, `${readyComposer()}\n${footer}`)
     await controller.send(sessionId, 'Warmup', true)
-    const before = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const before = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(await controller.inputReady(sessionId)).toBe(false)
     await expect(controller.send(sessionId, 'Do not paste this', true))
       .rejects.toMatchObject({ statusCode: 409 })
@@ -2517,9 +2603,7 @@ process.stdin.on('data', () => undefined)
     expect(await controller.replyPermission(sessionId, permission, 'terminal:allow')).toBe(true)
     expect(await controller.resolveStartupPrompt(sessionId)).toBe(true)
     await controller.send(sessionId, 'Only after explicit consent', false)
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      JSON.parse(value).submits === 1,
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toMatchObject({ pastes: ['Only after explicit consent'], submits: 1 })
   }, 15_000)
 
@@ -2550,7 +2634,7 @@ process.stdin.on('data', () => undefined)
       5_000,
       1,
     )).resolves.toBe('action-required')
-    expect(JSON.parse(await readFile(output, 'utf8'))).toEqual({
+    expect(JSON.parse(await receiptWithSubmits(() => readFile(output, 'utf8'), 1))).toEqual({
       pastes: ['Warmup'],
       submits: ['queue'],
     })
@@ -2608,13 +2692,16 @@ process.stdin.on('data', () => undefined)
     return { controller, sessionId, replacementCwd, executable, snapshot, location }
   }
 
-  it('restores the original terminal command and cwd when replacement commit rejects', async () => {
+  // The old session comes back on what Restart would start, which a `/model`
+  // typed in it may have moved on from its command line.
+  it('restores the terminal on its relaunch command and cwd when replacement commit rejects', async () => {
     const { controller, sessionId, replacementCwd, snapshot } = await clearFixture()
     const original = await snapshot()
     const replacementId = randomUUID()
-    await expect(controller.reset(sessionId, replacementId, replacementCwd, {
-      model: 'replacement-model', contextTier: 'long_context', reasoningEffort: 'low', mode: 'autopilot',
-    }, async () => {
+    const runtime: RelaunchRuntime = {
+      model: 'switched-model', contextTier: 'long_context', reasoningEffort: 'low', mode: 'autopilot',
+    }
+    await expect(controller.reset(sessionId, replacementId, replacementCwd, runtime, async () => {
       expect(await controller.has(replacementId)).toBe(true)
       expect((await snapshot()).cwd).toBe(replacementCwd)
       throw new Error('Replacement write refused')
@@ -2624,7 +2711,8 @@ process.stdin.on('data', () => undefined)
     // A command started in a scope of its own runs by its absolute path:
     // systemd-run resolves the program before it execs it.
     const program = ([executable = '', ...rest]: string[]) => [path.basename(executable), ...rest]
-    expect(program(restored.command)).toEqual(program(original.command))
+    expect(program(restored.command)).toEqual(program(relaunchArguments(original.command, sessionId, runtime)))
+    expect(restored.command).toContain('switched-model')
     expect(restored.cwd).toBe(original.cwd)
     expect(await controller.has(sessionId)).toBe(true)
     expect(await controller.has(replacementId)).toBe(false)
@@ -2651,6 +2739,8 @@ process.stdin.on('data', () => undefined)
     ['clipped', 0, false],
     ['previous-send-clearing', 0, false],
     ['existing-draft', 0, false],
+    // Over tmux's 16 KiB command limit, which a set-buffer argument hit (#1073).
+    ['large', 0, false],
   ] as const)('handles %s paste rendering after %dms (queue=%s) without duplicate input', async (format, delay, enqueue) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'paste-receipt-test-'))
     directories.push(directory)
@@ -2658,10 +2748,12 @@ process.stdin.on('data', () => undefined)
     const output = path.join(directory, 'received.json')
     const sessionId = randomUUID()
     const content = format === 'legacy'
-      ? 'legacy text '.repeat(100)
+      ? Array.from({ length: 32 }, () => 'legacy text '.repeat(3)).join('\n')
       : format === 'clipped'
         ? 'prefix-' + 'content-'.repeat(160) + '-distinct-tail'
-        : Array.from({ length: 32 }, (_, index) => `line ${index}`).join('\n')
+        : format === 'large'
+          ? largestTerminalMessage()
+          : Array.from({ length: 32 }, (_, index) => `line ${index}`).join('\n')
     await writeFile(output, '')
     await writeFile(executable, `
 ${fixtureReceiptWriter(output)}
@@ -2721,6 +2813,7 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
       expect(await readFile(output, 'utf8')).toBe('')
       expect(await controller.capture(sessionId)).toContain('[Paste #1 - 32 lines][Paste #2 - 32 lines]')
     } else {
+      if (format === 'large') expect(Buffer.byteLength(content)).toBe(20_480)
       expect(await controller.send(sessionId, content, enqueue)).toBe(true)
       const received = await eventually(() => readFile(output, 'utf8'), (text) => text.length > 0)
       expect(JSON.parse(received)).toEqual({ content, enters: 1, queued: enqueue })
@@ -2735,10 +2828,7 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
     const { controller, sessionId, output } = await deliveryFixture(true)
     expect(await controller.inputReady(sessionId)).toBe(false)
     await expect(controller.send(sessionId, content, enqueue, options)).resolves.toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({ pastes: [content], submits: [key] })
   }, 15_000)
 
@@ -2766,10 +2856,7 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
   ] as const)('does not paste into %s after a previously ready send', async (_name, pane, content, enqueue, options) => {
     const { controller, sessionId, output } = await deliveryFixture(false, pane)
     await expect(controller.send(sessionId, 'Warmup', true)).resolves.toBe(true)
-    await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     const before = await readFile(output, 'utf8')
     const captured = await controller.capture(sessionId)
     await expect(controller.send(sessionId, content, enqueue, options))
@@ -2782,8 +2869,7 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
     const overlay = 'Settings\n↑/↓ navigate · enter edit · esc close'
     const { controller, sessionId, output, tmuxSession } = await deliveryFixture(false, undefined, overlay)
     await controller.send(sessionId, 'Warmup', true)
-    await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length))
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     const before = await readFile(output, 'utf8')
     const internals = controller as unknown as {
       owner(id: string, target?: string, refresh?: boolean): Promise<{ pid: number; target: string } | undefined>
@@ -2816,10 +2902,7 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
     const overlay = 'Settings\n↑/↓ navigate · enter edit · esc close'
     const { controller, sessionId, output } = await deliveryFixture(false, overlay)
     await controller.send(sessionId, 'Warmup', true)
-    await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     const before = await readFile(output, 'utf8')
 
     await expect(controller.sendWhenIdle(sessionId, 'Wait behind the overlay'))
@@ -2849,10 +2932,7 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
   it('classifies work starting after readiness but before idle-only paste as retryable', async () => {
     const { controller, sessionId, output, panePid } = await deliveryFixture(false)
     await controller.send(sessionId, 'Warmup', true)
-    await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     const before = await readFile(output, 'utf8')
     const owner = controller['owner'].bind(controller)
     let started = false
@@ -2900,6 +2980,74 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
     await expect(controller.send(sessionId, 'Do not append a duplicate', false))
       .rejects.toMatchObject({ statusCode: 409 })
     expect(await readFile(output, 'utf8')).toBe(received)
+  }, 15_000)
+
+  it('refuses text tmux will not load with a fixed error, never typing, passing or logging it', async () => {
+    const { controller, sessionId, output, directory } = await deliveryFixture(false)
+    const realTmux = (await execFileAsync('sh', ['-c', 'command -v tmux'])).stdout.trim()
+    const bin = path.join(directory, 'bin')
+    await mkdir(bin)
+    const argv = path.join(directory, 'argv.log')
+    const wrapper = path.join(bin, 'tmux')
+    await writeFile(wrapper, [
+      '#!/usr/bin/env bash',
+      'printf "%s\\n" "$*" >> "$ARGV_LOG"',
+      'if [[ " $* " == *" load-buffer "* || " $* " == *" set-buffer "* ]]; then echo "synthetic refusal" >&2; exit 1; fi',
+      'exec "$REAL_TMUX" "$@"',
+    ].join('\n'))
+    await chmod(wrapper, 0o755)
+    vi.stubEnv('REAL_TMUX', realTmux)
+    vi.stubEnv('ARGV_LOG', argv)
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
+    const logged = [
+      vi.spyOn(console, 'log'), vi.spyOn(console, 'warn'), vi.spyOn(console, 'error'),
+    ]
+    try {
+      const secret = 'Confidential plan: rotate the vault key'
+      const error: unknown = await controller.send(sessionId, secret, false).then(() => undefined, (caught) => caught)
+      expect(error).toMatchObject({
+        statusCode: 422,
+        uncertainDelivery: false,
+        message: 'The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.',
+      })
+      expect(error).not.toHaveProperty('cause')
+      const described = error instanceof Error ? [error.message, error.stack, JSON.stringify(error)].join('\n') : ''
+      expect(described).not.toContain('Confidential')
+      expect(JSON.stringify(logged.flatMap((spy) => spy.mock.calls))).not.toContain('Confidential')
+      expect(await readFile(argv, 'utf8')).not.toContain('Confidential')
+      expect(await readFile(output, 'utf8')).toBe('')
+      expect(controller.sending(sessionId)).toBe(false)
+    } finally {
+      logged.forEach((spy) => spy.mockRestore())
+    }
+  }, 15_000)
+
+  it.each([
+    ['one byte over', largestTerminalMessage(1)],
+    // 20,000 bytes, but Copilot counts its 200 tabs as four spaces each.
+    ['tab-expanded over', `${'a\t'.repeat(200)}${'b'.repeat(19_600)}`],
+  ])('refuses a message Copilot would save to a file before typing or loading any of it (%s)', async (_case, content) => {
+    const { controller, sessionId, output, directory } = await deliveryFixture(false)
+    const realTmux = (await execFileAsync('sh', ['-c', 'command -v tmux'])).stdout.trim()
+    const bin = path.join(directory, 'bin')
+    await mkdir(bin)
+    const argv = path.join(directory, 'argv.log')
+    await writeFile(path.join(bin, 'tmux'), [
+      '#!/usr/bin/env bash',
+      'printf "%s\\n" "$1" >> "$ARGV_LOG"',
+      'exec "$REAL_TMUX" "$@"',
+    ].join('\n'), { mode: 0o755 })
+    vi.stubEnv('REAL_TMUX', realTmux)
+    vi.stubEnv('ARGV_LOG', argv)
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
+    await expect(controller.send(sessionId, content, false)).rejects.toMatchObject({
+      statusCode: 413,
+      uncertainDelivery: false,
+      message: 'This message is too long for the terminal (limit 20 KB). Attach it as a file instead.',
+    })
+    expect((await readFile(argv, 'utf8')).split('\n')).not.toContain('load-buffer')
+    expect(await readFile(output, 'utf8')).toBe('')
+    expect(controller.sending(sessionId)).toBe(false)
   }, 15_000)
 
   it('exposes session-use warnings without approving a concurrent takeover', () => {
@@ -4117,6 +4265,109 @@ Permission request (1 remaining)
     expect(configured[3]).toBe(`exit ${restarted[2].split(' ')[1]}`)
     expect(configured[4]).toMatch(/^start \d+$/)
   }, 30_000)
+
+  // A relaunch replaces a flag only where the session's runtime is known;
+  // a field it doesn't know keeps what the command line was started with.
+  describe('relaunch arguments', () => {
+    const original = ['copilot', '--model', 'boot', '--effort=medium', '--context', 'long_context', '--mode', 'plan', '--resume', 'old-id', '--allow-all-tools']
+    const flags = (args: string[], names: string[]) => args.flatMap((argument, index) => {
+      const [name, value] = argument.split('=', 2)
+      if (!names.includes(name)) return []
+      return [value ?? args[index + 1]]
+    })
+    const without = (args: string[], names: string[]) => args.filter((argument, index) =>
+      !names.includes(argument.split('=', 1)[0]) && !(names.includes(args[index - 1]) && !args[index - 1].includes('=')))
+    const rows: Array<[string, RelaunchRuntime, string[], string, string]> = [
+      ['model', { model: 'next' }, ['--model'], 'boot', 'next'],
+      ['effort', { reasoningEffort: 'high' }, ['--effort', '--reasoning-effort'], 'medium', 'high'],
+      ['context tier', { contextTier: 'default' }, ['--context'], 'long_context', 'default'],
+      ['mode', { mode: 'autopilot' }, ['--mode'], 'plan', 'autopilot'],
+    ]
+
+    it.each(rows)('%s: known replaces the flag, unknown keeps it, unknown without a flag adds none', (_, known, names, kept, replaced) => {
+      expect(flags(relaunchArguments(original, 'next-id', known), names)).toEqual([replaced])
+      expect(flags(relaunchArguments(original, 'next-id', {}), names)).toEqual([kept])
+      expect(flags(relaunchArguments(without(original, names), 'next-id', {}), names)).toEqual([])
+    })
+
+    // Which fields a relaunch knows is the hub's call: a model alone keeps the rest.
+    it('keeps the effort and tier flags on another model when the runtime leaves them out', () => {
+      const args = relaunchArguments(original, 'next-id', { model: 'next' })
+      expect(flags(args, ['--effort', '--reasoning-effort'])).toEqual(['medium'])
+      expect(flags(args, ['--context'])).toEqual(['long_context'])
+    })
+
+    it.each(['--plan', '--autopilot'])('a named mode drops %s, which takes no value', (flag) => {
+      const from = ['copilot', flag, '--model', 'boot']
+      expect(relaunchArguments(from, 'next-id', { mode: 'interactive' })).toEqual(['copilot', '--model', 'boot', '--session-id', 'next-id', '--mode', 'interactive'])
+      expect(relaunchArguments(from, 'next-id', {})).toContain(flag)
+    })
+
+    it('drops a flag the runtime knows is empty and always names the session', () => {
+      const args = relaunchArguments(original, 'next-id', { reasoningEffort: null, contextTier: null, mode: null })
+      expect(flags(args, ['--effort', '--reasoning-effort'])).toEqual([])
+      expect(flags(args, ['--context'])).toEqual([])
+      expect(flags(args, ['--mode'])).toEqual([])
+      expect(flags(args, ['--model'])).toEqual(['boot'])
+      expect(flags(args, ['--session-id'])).toEqual(['next-id'])
+      expect(args).not.toContain('--resume')
+      expect(args).toContain('--allow-all-tools')
+    })
+  })
+
+  it('restarts and rolls back to the runtime the session runs now, not its command line', async () => {
+    // A `/model` typed in Copilot leaves the command line on the old model.
+    const directory = await mkdtemp(path.join(tmpdir(), 'terminal-session-test-'))
+    directories.push(directory)
+    const executable = path.join(directory, 'copilot-switched')
+    await writeFile(
+      executable,
+      [
+        '#!/usr/bin/env bash',
+        'case " $* " in *" fixture-broken "*) exec sleep 60;; esac',
+        "printf '╻▄▄▄▄\\n┃\\n╹▀▀▀▀\\n'",
+        'sleep 60',
+      ].join('\n'),
+    )
+    await chmod(executable, 0o755)
+    const tmuxSession = `relaunch-runtime-${process.pid}`
+    tmuxSessions.push(tmuxSession)
+    await execFileAsync('tmux', ['new-session', '-d', '-s', tmuxSession, 'sleep', '60'])
+    vi.stubEnv('AGENTIC_REMOTE_TMUX_SESSION', tmuxSession)
+    vi.stubEnv('COPILOT_BIN', executable)
+    const copilotHome = path.join(directory, 'copilot-home')
+    vi.stubEnv('COPILOT_HOME', copilotHome)
+    await execFileAsync('tmux', ['set-environment', '-t', tmuxSession, 'COPILOT_HOME', copilotHome])
+    const sessionId = randomUUID()
+    const controller = new TmuxTerminalSessionController()
+    const location = await controller.create(sessionId, directory, 'Relaunch runtime', true, {
+      model: 'fixture-boot', reasoningEffort: 'medium', contextTier: 'default', mode: 'interactive',
+    })
+    const switched = { model: 'fixture-switched', reasoningEffort: 'high', contextTier: 'long_context', mode: 'plan' } as const
+    const commandLine = (model: string) =>
+      eventually(
+        async () => {
+          const pid = (await execFileAsync('tmux', ['display-message', '-p', '-t', location.windowId, '#{pane_pid}'])).stdout.trim()
+          return (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).replaceAll('\0', ' ').trim()
+        },
+        (line) => line.includes(`--model ${model}`),
+      )
+
+    await expect(
+      controller.configure(sessionId, directory, {
+        model: 'fixture-broken', reasoningEffort: 'low', contextTier: 'default', mode: 'interactive',
+      }, switched),
+    ).rejects.toThrow()
+    let line = await commandLine('fixture-switched')
+    expect(line).toContain('--context long_context')
+    expect(line).toContain('--effort high')
+    expect(line).toContain(`--session-id ${sessionId}`)
+
+    expect(await controller.restart(sessionId, directory, { ...switched, model: 'fixture-again', contextTier: 'default' })).toBe(true)
+    line = await commandLine('fixture-again')
+    expect(line).toContain('--context default')
+    expect(line).toContain(`--session-id ${sessionId}`)
+  }, 40_000)
 
   it('reopens a saved Copilot session with explicit resume semantics', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'terminal-session-test-'))
@@ -5456,7 +5707,7 @@ describe('paneShowsText', () => {
   it('recognises a paste Copilot replaced with a placeholder', () => {
     // Only a send too large to echo can account for a placeholder.
     const huge = 'a very long message '.repeat(60)
-    expect(paneShowsText('> [Pasted text #1 +40 lines]', huge)).toBe(true)
+    expect(paneShowsText('> [Pasted text #1]', huge)).toBe(true)
     const multiline = Array.from({ length: 24 }, () => 'a long message').join('\n')
     expect(paneShowsText('> [Paste #1 - 24 lines]', multiline)).toBe(true)
     expect(paneShowsText('> [Paste #1 - 24 lines]', huge)).toBe(false)
@@ -5470,7 +5721,7 @@ describe('paneShowsText', () => {
     // retry put a second copy in the prompt.
     const content = `${'a very long message '.repeat(60)}\nok`
     expect(
-      paneShowsText('> [Pasted text #1 +40 lines]', 'ok', 0, content),
+      paneShowsText('> [Pasted text #1 +2 lines]', 'ok', 0, content),
     ).toBe(true)
     expect(
       paneShowsText('> [Paste #1 - 2 lines]', 'ok', 0, content),

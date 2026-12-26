@@ -54,12 +54,13 @@ export function projectSessionResponse(
   ) return incoming
 
   // Keep hydration and mutation results, but an older request cannot undo an
-  // intervening recovery event at the same durable revision.
+  // intervening recovery or queue-wait event at the same durable revision.
   return rememberSessionResponse({
     ...incoming,
     failedPrompt: current.failedPrompt,
     recoveryAcknowledgementPending: current.recoveryAcknowledgementPending,
     queueState: current.queueState,
+    deliveryHeldBy: current.deliveryHeldBy,
   }, startedAt)
 }
 

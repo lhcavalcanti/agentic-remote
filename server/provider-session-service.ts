@@ -27,9 +27,10 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
   WorkspaceSearchResponse,
+  SideQuestionAnswer,
   SideQuestionExchange,
 } from '../shared/contracts.js'
-import { dispatchConfirmedQueuedPromptOnOwner, type SessionService } from './session-service.js'
+import { dispatchConfirmedQueuedPromptOnOwner, skipFailedPromptOnOwner, type SessionService } from './session-service.js'
 import { steerOnOwner } from './steering.js'
 import { readBackgroundTaskFrom } from './background-task-tracker.js'
 import type { SessionKnowledgeBaseLocation } from './session-directory.js'
@@ -367,6 +368,10 @@ export class ProviderSessionService
     return this.serviceFor(sessionId).reorderQueuedPrompts(sessionId, order)
   }
 
+  skipFailedPrompt(sessionId: string, failedAt: string): Promise<SessionDetail> {
+    return skipFailedPromptOnOwner(this.serviceFor(sessionId), sessionId, failedAt)
+  }
+
   async steerMessage(sessionId: string, input: SteerMessageInput): Promise<SessionDetail> {
     return steerOnOwner(this.serviceFor(sessionId), sessionId, input)
   }
@@ -466,7 +471,7 @@ export class ProviderSessionService
     sessionId: string,
     question: string,
     earlier?: readonly SideQuestionExchange[],
-  ): Promise<string> {
+  ): Promise<SideQuestionAnswer> {
     const service = this.serviceFor(sessionId)
     const provider = service.getSession(sessionId)?.provider || 'copilot'
     if (!service.askSession || !service.providers().some((capability) =>

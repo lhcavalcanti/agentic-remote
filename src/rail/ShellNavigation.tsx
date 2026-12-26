@@ -1,4 +1,4 @@
-import { Bell, CalendarClock, Monitor, Plus, Settings, SlidersVertical } from 'lucide-react'
+import { Plus, Settings, SlidersVertical } from 'lucide-react'
 import { useContext } from 'react'
 import type { ReactNode } from 'react'
 import { OracleIcon } from '../oracle-icon'
@@ -6,7 +6,20 @@ import { railEntries, type ClientFeature } from '../features/registry'
 import { usePreviewFeatures } from '../preview-features'
 import { initials, useDisplayName } from './display-name'
 import { SettingsPageNavigationContext } from '../settings/settings-page-navigation'
+import { shellFeatures } from './shell-features'
 import './rail.css'
+
+/** An icon-only entry, named on hover and to assistive technology. */
+export function ShellEntryButton({ feature: { label, icon: Icon, railEntry, open }, current = false }: {
+  feature: ClientFeature
+  current?: boolean
+}) {
+  return <button type="button" className="shell-rail__entry" aria-label={railEntry?.badge ? `${label}, ${railEntry.badge} unread` : label}
+    aria-current={current ? 'page' : undefined} title={label} onClick={(event) => open(event.currentTarget)}>
+    <Icon aria-hidden="true" size={20} />
+    {!!railEntry?.badge && <span className="shell-badge" aria-hidden="true">{railEntry.badge > 99 ? '99+' : railEntry.badge}</span>}
+  </button>
+}
 
 export function ShellNavigation({ layout = 'legacy', primary, desktopFooter, displayName, onNewSession, onSettings, onOracle, onOpen, unreadCount = 0, offscreen = false, oracleAvailable = false }: {
   layout?: 'legacy' | 'v2-desktop' | 'v2-inline'
@@ -27,9 +40,8 @@ export function ShellNavigation({ layout = 'legacy', primary, desktopFooter, dis
   const rail = legacyRail || layout === 'v2-desktop'
   const name = useDisplayName(displayName, legacyRail) || 'User'
   const features: ClientFeature[] = [
-    ...(effective.hostMonitorView ? [{ id: 'host', label: 'Host monitor', icon: Monitor, railEntry: { order: 10 }, open: () => onOpen?.('host') }] : []),
-    ...(effective.notificationPanel ? [{ id: 'notifications', label: 'Notifications', icon: Bell, railEntry: { order: 20, badge: unreadCount }, open: () => onOpen?.('notifications') }] : []),
-    ...(effective.schedulerView ? [{ id: 'scheduler', label: 'Scheduler', icon: CalendarClock, railEntry: { order: 30 }, open: () => onOpen?.('scheduler') }] : []),
+    // The v2 desktop rail places these among its own ordered entries.
+    ...(layout === 'v2-desktop' ? [] : shellFeatures(effective, unreadCount, onOpen)),
     ...(rail ? [{ id: 'settings', label: 'App settings', icon: layout === 'v2-desktop' ? SlidersVertical : Settings, railEntry: { order: 100 }, open: onSettings }] : []),
   ]
   const entries = railEntries(features)
@@ -50,12 +62,8 @@ export function ShellNavigation({ layout = 'legacy', primary, desktopFooter, dis
       {/* Icons only, named on hover and to assistive technology. */}
       <div className="shell-rail__entries">
         {layout === 'v2-desktop' ? desktopFooter : null}
-        {entries.map(({ id, label, icon: Icon, railEntry, open }) =>
-          <button key={id} type="button" className="shell-rail__entry" aria-label={railEntry?.badge ? `${label}, ${railEntry.badge} unread` : label}
-            aria-current={settingsCurrent && id === 'settings' ? 'page' : undefined} title={label} onClick={(event) => open(event.currentTarget)}>
-            <Icon aria-hidden="true" size={20} />
-            {!!railEntry?.badge && <span className="shell-badge" aria-hidden="true">{railEntry.badge > 99 ? '99+' : railEntry.badge}</span>}
-          </button>)}
+        {entries.map((feature) =>
+          <ShellEntryButton key={feature.id} feature={feature} current={settingsCurrent && feature.id === 'settings'} />)}
       </div>
     </div>
   </nav>

@@ -1,4 +1,6 @@
+import { createReadStream } from 'node:fs'
 import { open, readFile, stat } from 'node:fs/promises'
+import { createInterface } from 'node:readline'
 import type { FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 import type { SessionEvent } from '@github/copilot-sdk'
@@ -152,6 +154,20 @@ function isForegroundLifecycleEvent(event: SessionEvent): boolean {
   )
 }
 
+/**
+ * Set on each lifecycle event the reader carries over from before its retained
+ * window. Those come first; the log is contiguous from the first event without
+ * it.
+ */
+export const CARRIED_FROM_BEFORE_WINDOW = 'carriedFromBeforeWindow'
+
+/** Where the contiguous part of a read log begins: after the events carried over from before its window. */
+export function contiguousLogStart(events: readonly SessionEvent[]): number {
+  let index = 0
+  while ((events[index] as Record<string, unknown> | undefined)?.[CARRIED_FROM_BEFORE_WINDOW] === true) index += 1
+  return index
+}
+
 function lifecycleEvent(line: Buffer): SessionEvent | undefined {
   if (!lifecycleTypeNeedles.some((needle) => line.includes(needle))) return undefined
   try {
@@ -212,7 +228,7 @@ async function readLifecycleEventsBefore(
         if (foregroundLifecycleResetTypes.has(event.type)) {
           events.length = 0
         } else {
-          events.push(event)
+          events.push(Object.assign(event, { [CARRIED_FROM_BEFORE_WINDOW]: true }))
           if (events.length > maxRetainedLifecycleEvents) events.shift()
         }
       }
@@ -335,6 +351,41 @@ async function readAppendedEvents(
     return events
   } finally {
     await handle.close()
+  }
+}
+
+/**
+ * The first event in a session's log that `matches`, read from the start of
+ * the file, which a long log's retained window may not reach. Aborting
+ * `signal` stops the read and rejects.
+ */
+export async function findFirstSessionEvent(
+  sessionId: string,
+  matches: (event: SessionEvent) => boolean,
+  signal?: AbortSignal,
+): Promise<SessionEvent | undefined> {
+  signal?.throwIfAborted()
+  const stream = createReadStream(eventLogPath(sessionId), { encoding: 'utf8', ...(signal ? { signal } : {}) })
+  const lines = createInterface({ input: stream, crlfDelay: Infinity })
+  try {
+    for await (const line of lines) {
+      signal?.throwIfAborted()
+      let event: SessionEvent
+      try {
+        event = JSON.parse(line) as SessionEvent
+      } catch {
+        continue
+      }
+      if (matches(event)) return event
+    }
+    signal?.throwIfAborted()
+    return undefined
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  } finally {
+    lines.close()
+    stream.destroy()
   }
 }
 

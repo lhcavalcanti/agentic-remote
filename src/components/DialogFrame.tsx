@@ -4,10 +4,13 @@ import { X } from 'lucide-react'
 import { hubSignInExpired, subscribeHubSignIn } from '../hub-sign-in'
 import { SignInExpiredNotice } from '../SignInExpiredNotice'
 import { usePreviewFeature } from '../preview-features'
+import { sessionActionsButton } from '../session-actions-focus'
 import { innermostDialogFrame, isolateDialogBackground, openDialogFrame, subscribeDialogFrames } from './dialog-stack'
 
+// `a[*|href]` also takes an SVG link, such as a Mermaid node's, whose href is
+// often in the XLink namespace.
 const dialogFocusable =
-  'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
+  'a[href], a[*|href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
 
 const sheetQuery = '(max-width: 960px)'
 
@@ -120,15 +123,17 @@ export function DialogFrame({
         return
       }
       const reachable = [
-        ...dialog.current.querySelectorAll<HTMLElement>(dialogFocusable),
+        ...dialog.current.querySelectorAll<HTMLElement | SVGElement>(dialogFocusable),
       ].filter(
         (element) =>
           !element.matches(':disabled') &&
           element.getAttribute('tabindex') !== '-1' &&
           element.getAttribute('aria-hidden') !== 'true' &&
-          (element.offsetWidth > 0 ||
-            element.offsetHeight > 0 ||
-            element === document.activeElement),
+          !element.closest('[inert]') &&
+          (element === document.activeElement ||
+            (element instanceof HTMLElement
+              ? element.offsetWidth > 0 || element.offsetHeight > 0
+              : element.getClientRects().length > 0)),
       )
       if (reachable.length === 0) {
         event.preventDefault()
@@ -181,6 +186,19 @@ export function DialogFrame({
       ].at(-1)
       if (!remaining || (opener && remaining.contains(opener))) {
         if (opener?.isConnected) opener.focus()
+        // An opener removed, hidden or disabled meanwhile can't take the focus
+        // back, and it would fall to the page. It goes to the dialog still
+        // open, or after a frame to Session actions, unless the caller has
+        // placed it by then. A workspace drawn after this one isn't touched.
+        const lost = () => !document.activeElement || document.activeElement === document.body ||
+          !document.activeElement.isConnected
+        if (lost()) {
+          if (remaining) remaining.focus()
+          else {
+            const fallback = sessionActionsButton()
+            if (fallback) window.requestAnimationFrame(() => { if (lost()) fallback.focus({ preventScroll: true }) })
+          }
+        }
       } else if (!remaining.contains(document.activeElement)) {
         remaining.focus()
       }

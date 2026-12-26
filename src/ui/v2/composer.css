@@ -523,3 +523,48 @@
     padding-inline: var(--space-1);
   }
 }
+
+/* In a short window a fork status takes the status row's place: the row keeps
+   its cell, hidden, and the strip covers that cell at the row's height (with
+   its tasks button), just above the message box area. No other height
+   changes, so the header, the transcript and its scroll position stay put.
+   The row holds no live region; Session actions lists Background tasks while
+   a strip shows. With the keyboard closed the row is always at least the
+   strip's height here, with or without a strip or its tasks button, so the
+   swap can't change a height. The keyboard hides the strip, so the row then
+   keeps its own height. */
+@media (max-height: 420px) {
+  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) :is(.conversation > .web-statusline, .conversation > .phone-statusline > .web-statusline) {
+    min-block-size: calc(var(--target-min) + 2 * var(--space-1));
+  }
+
+  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .conversation:has(.composer-area .fork-status) > :is(.phone-statusline, .web-statusline) {
+    visibility: hidden;
+  }
+
+  :root[data-ui="v2"] .conversation:has(> :is(.phone-statusline, .web-statusline)) .composer-context > .fork-status {
+    position: absolute;
+    inset-block-end: 100%;
+    inset-inline: max(var(--composer-gutter), var(--app-safe-area-left)) max(var(--composer-gutter), var(--app-safe-area-right));
+    box-sizing: border-box;
+    /* Fills the row's cell, however tall the row is (App.tsx copies its height). */
+    block-size: max(calc(var(--target-min) + 2 * var(--space-1)), var(--fork-status-row-size, 0px));
+    margin: 0;
+    padding-block: var(--space-1);
+  }
+
+  /* A held queue's line (#1052) takes the status row's room, and a fork
+     strip goes back into the context below it rather than over that row.
+     Copilot's own wait (#1127) answers nothing and leaves the row, whose
+     task count leads to the commands it waits for, unless a strip is there
+     too: covering the row's cell, the strip would cover that line. */
+  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .conversation:has(.composer-area > .queue-hold > .queue-hold__actions, .composer-area > .queue-hold ~ .composer-context > .fork-status) > :is(.phone-statusline, .web-statusline) {
+    display: none;
+  }
+
+  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .conversation:has(.composer-area > .queue-hold) .composer-context > .fork-status {
+    position: static;
+    block-size: auto;
+    margin: 0 0 8px;
+  }
+}

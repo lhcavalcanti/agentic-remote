@@ -3,9 +3,11 @@ import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
 import { userInputReplySchema } from './user-input-reply.js'
 import { steerMessageSchema } from './steering.js'
-import { CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, updateQueuedPromptSchema } from './queued-prompt-input.js'
+import {
+  CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, skipFailedPromptSchema, updateQueuedPromptSchema,
+} from './queued-prompt-input.js'
 import { retainedDeleteQuerySchema } from './session-service.js'
-import { USER_INPUT_REPLY_BODY_LIMIT } from '../shared/contracts.js'
+import { USER_INPUT_REPLY_BODY_LIMIT, type SideQuestionAnswer } from '../shared/contracts.js'
 import {
   SIDE_QUESTION_EARLIER_ANSWER_MAX_LENGTH,
   SIDE_QUESTION_EARLIER_LIMIT,
@@ -181,6 +183,7 @@ const configureRuntimeSchema = z.object({
   reasoningEffort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
   contextTier: z.enum(['default', 'long_context']),
   mode: z.enum(['interactive', 'plan', 'autopilot']).optional(),
+  baseModel: z.string().trim().min(1).max(200).optional(),
 })
 
 const recoverConversationSchema = z.object({
@@ -1163,7 +1166,7 @@ export async function registerHubRoutes(
           () => categoryLifecycle && session.id !== sessionId
             ? categoryLifecycle.replace(computerId, sessionId, session.id)
             : undefined,
-          `${completed}, but its category could not be kept. Use Move to category to put it back.`,
+          `${completed}, but its category could not be kept. Drag it back into the category in Custom order.`,
         ),
       ])
       assertCurrent()
@@ -1299,6 +1302,16 @@ export async function registerHubRoutes(
     },
   )
 
+  app.post<{ Params: SessionParams }>(
+    '/api/computers/:computerId/sessions/:sessionId/failed-prompt/skip',
+    async (request) => {
+      const input = skipFailedPromptSchema.parse(request.body)
+      return {
+        session: await manager.skipFailedPrompt(pairedComputer(request), request.params.sessionId, input.failedAt),
+      }
+    },
+  )
+
   app.put<{ Params: SessionParams }>(
     '/api/computers/:computerId/sessions/:sessionId/queue',
     async (request) => {
@@ -1389,14 +1402,12 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions/:sessionId/ask',
     async (request) => {
       const input = sideQuestionSchema.parse(request.body)
-      return {
-        answer: await manager.askSession(
-          pairedComputer(request),
-          request.params.sessionId,
-          input.question,
-          input.earlier,
-        ),
-      }
+      return await manager.askSession(
+        pairedComputer(request),
+        request.params.sessionId,
+        input.question,
+        input.earlier,
+      ) satisfies SideQuestionAnswer
     },
   )
 

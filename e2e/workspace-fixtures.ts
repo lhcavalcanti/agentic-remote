@@ -901,6 +901,10 @@ export interface WorkspaceFixtureOptions {
   manager?: ManagerSnapshot
   dreamer?: DreamerSnapshot
   sessionForks?: boolean
+  /** The Copilot provider queues `/model <id>` for a model-only change. */
+  modelSwitchCommand?: boolean
+  /** Every provider can skip a failed message (#1052). */
+  skipFailedPrompt?: boolean
   /** Keeps a speech model download or switch where it is, for a still picture of it. */
   holdSpeechModelProgress?: boolean
   /** Omitted keeps the hub notification center disabled, as in production. */
@@ -1501,11 +1505,17 @@ export async function setupWorkspaceFixture(
     }
     if (method === 'GET' && path === '/api/computers') {
       await respond({
-        computers: options.sessionForks ? fixtureComputers.map((computer) => ({
-          ...computer,
-          providers: computer.providers?.map((provider) =>
-            provider.id === 'copilot' ? { ...provider, supportsSessionFork: true } : provider),
-        })) : fixtureComputers,
+        computers: options.sessionForks || options.modelSwitchCommand || options.skipFailedPrompt
+          ? fixtureComputers.map((computer) => ({
+            ...computer,
+            providers: computer.providers?.map((provider) => ({
+              ...provider,
+              ...(provider.id === 'copilot' && options.sessionForks ? { supportsSessionFork: true, supportsForkContextTier: true } : {}),
+              ...(provider.id === 'copilot' && options.modelSwitchCommand ? { supportsModelSwitchCommand: true } : {}),
+              ...(options.skipFailedPrompt ? { supportsSkipFailedPrompt: true } : {}),
+            })),
+          }))
+          : fixtureComputers,
       })
       return
     }
@@ -2118,7 +2128,11 @@ export async function setupWorkspaceFixture(
         cwd: input.workspace === 'worktree' ? '/home/demo/field-notes-search' : session.cwd,
         provider: 'copilot', executionMode: session.executionMode,
         revision: 1, updatedAt: FIXTURE_NOW, status: 'idle', isOpen: true, messages: session.messages,
-        runtime: { ...session.runtime, allowAllPermissions: false },
+        runtime: {
+          ...session.runtime, allowAllPermissions: false,
+          ...(input.model ? { model: input.model } : {}),
+          ...(input.contextTier ? { contextTier: input.contextTier } : {}),
+        },
         forkedFrom: { sessionId: session.id, title: session.title, forkedAt: FIXTURE_NOW },
       }
       sessions.push(child)
@@ -2178,7 +2192,7 @@ export async function setupWorkspaceFixture(
       }
       if (method === 'POST' && action === '/commands') {
         const input = request.postDataJSON() as { command?: unknown; enqueue?: unknown; replaceTerminalDraft?: unknown }
-        if (typeof input.command !== 'string' || !/^\/help(?:\s|$)/.test(input.command.trim()) ||
+        if (typeof input.command !== 'string' || !/^\/(?:help(?:\s|$)|model\s+\S+$)/.test(input.command.trim()) ||
           input.command.trim().length > 10_000 ||
           (input.enqueue !== undefined && typeof input.enqueue !== 'boolean') ||
           (input.replaceTerminalDraft !== undefined && typeof input.replaceTerminalDraft !== 'boolean')) {
@@ -2188,7 +2202,7 @@ export async function setupWorkspaceFixture(
         const content = input.command.trim()
         const id = `fixture-command-${session.revision}`
         if (input.enqueue) {
-          session.queuedPrompts = [...(session.queuedPrompts ?? []), { id, content, createdAt: FIXTURE_NOW }]
+          session.queuedPrompts = [...(session.queuedPrompts ?? []), { id, content, createdAt: FIXTURE_NOW, command: true }]
           session.queuedCount = session.queuedPrompts.length
         } else {
           session.messages.push({ id, role: 'user', content, createdAt: FIXTURE_NOW })

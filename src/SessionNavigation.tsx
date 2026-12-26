@@ -22,6 +22,7 @@ import {
   Monitor,
   MonitorCog,
   LayersPlus,
+  Pin,
   Plus,
   RefreshCw,
   Search,
@@ -33,6 +34,7 @@ import type {
   ManagedSession,
 } from '../shared/contracts'
 import { CLOSED_SESSION_RETENTION_DAYS } from '../shared/closed-sessions'
+import { forkUnsupported } from './session-fork'
 import { SessionActions as ActionDisclosure } from './SessionActions'
 import {
   computerTone,
@@ -85,6 +87,8 @@ type SessionActions = {
   onCloseSession: (session: ManagedSession) => void
   /** `computerId:sessionId` of the sessions whose close is in flight. */
   closingSessions: ReadonlySet<string>
+  /** `computerId:sessionId` of the sessions with a fork in flight from this browser. */
+  forkingSessions?: ReadonlySet<string>
   /** `computerId:sessionId` of the sessions left out of the list. */
   hiddenSessions: ReadonlySet<string>
   /** `computerId:sessionId` of the sessions whose hide or show is being saved. */
@@ -97,13 +101,8 @@ type SessionActions = {
   onToggleSessionUnread: (session: ManagedSession) => void
   /** Opens Fork session for a row's session; rows offer it in UI v2. */
   onForkSession?: (session: ManagedSession) => void
-}
-
-/** A Copilot session whose owning computer can fork it. */
-function forkableOn(computer: ComputerSummary | undefined, session: ManagedSession): boolean {
-  return (session.provider ?? 'copilot') === 'copilot' && Boolean(computer?.providers?.some(
-    (provider) => provider.id === 'copilot' && provider.supportsSessionFork === true,
-  ))
+  /** Why a session can't be forked now, as the header's Fork session… says. */
+  forkBlocked?: (session: ManagedSession) => string | undefined
 }
 
 export function SessionState({ presentation, activityTitle }: {
@@ -128,7 +127,7 @@ function CompactSessionText({ title, unread, state, session, details, time }: {
   title: string
   unread?: boolean
   state: ReactNode
-  session: Pick<ManagedSession, 'provider' | 'executionMode' | 'provenance' | 'forkedFrom'>
+  session: Pick<ManagedSession, 'provider' | 'executionMode' | 'provenance' | 'forkedFrom' | 'retention'>
   details: ReactNode
   time?: ReactNode
 }) {
@@ -138,9 +137,15 @@ function CompactSessionText({ title, unread, state, session, details, time }: {
     <span className="session-item__text session-item__text--compact">
       {unread ? <span aria-hidden="true" className="session-item__unread-dot" /> : null}
       <strong>{title}</strong>
-      {origin || session.forkedFrom ? (
+      {origin || session.forkedFrom || session.retention?.pinned ? (
         <span className="session-item__provenance">
           {session.forkedFrom ? <GitFork aria-hidden="true" className="session-fork-row-icon" size={14} /> : null}
+          {/* The row's accessible name says it too; this is the visible mark. */}
+          {session.retention?.pinned ? (
+            <span className="session-item__pinned" title="Kept for review: protected from automatic archival">
+              <Pin aria-hidden="true" size={14} />
+            </span>
+          ) : null}
           <SessionOriginBadge compact provenance={origin} />
         </span>
       ) : null}
@@ -253,6 +258,7 @@ function SortableSessionItem({
   onOpenScheduleRun,
   onCloseSession,
   closingSessions,
+  forkingSessions,
   hiddenSessions,
   hidingSessions,
   onToggleSessionHidden,
@@ -260,8 +266,8 @@ function SortableSessionItem({
   markingUnreadSessions,
   onToggleSessionUnread,
   onForkSession,
+  forkBlocked,
   recoverableClose,
-  forkable,
   showComputer = false,
 }: SessionActions & {
   session: ManagedSession
@@ -273,8 +279,6 @@ function SortableSessionItem({
   sorting: boolean
   /** The owning computer keeps a closed session to reopen. */
   recoverableClose: boolean
-  /** The owning computer can fork this session. */
-  forkable: boolean
   /** Names its computer, as a category's rows come from several. */
   showComputer?: boolean
 }) {
@@ -301,18 +305,8 @@ function SortableSessionItem({
   // serializes lifecycle work per session, so others can go at the same time.
   const closing = closingSessions.has(sessionKey(session))
   const closeUnavailable = !online || closing
-  // As the header's Fork session: only an open, uninterrupted session on a
-  // connected computer can be forked.
-  const forkUnavailable = closeUnavailable || !session.isOpen || Boolean(session.archivedAt || session.interruption)
-  const forkReason = !online
-    ? `Reconnect ${computerName} to fork this session`
-    : closing
-      ? 'Can’t fork while this session closes'
-      : session.interruption
-        ? 'Reopen this session to fork it'
-        : forkUnavailable
-          ? 'Only an open session can be forked'
-          : undefined
+  // A computer that can't fork shows no Fork.
+  const forkReason = uiV2 && onForkSession && forkBlocked ? forkBlocked(session) : forkUnsupported
   const forkReasonId = useId()
   // The hub keeps this, not the owning computer, so it works offline too.
   const hidden = hiddenSessions.has(sessionKey(session))
@@ -320,10 +314,14 @@ function SortableSessionItem({
   // Hub-owned too, and shared by every browser on it.
   const unread = unreadSessions.has(sessionKey(session))
   const markingUnread = markingUnreadSessions.has(sessionKey(session))
-  const rowPresentation: SessionPresentation = uiV2 && presentation.state === 'tasks'
-    ? { ...presentation, state: 'running', label: 'Working', description: 'Working' }
-    : presentation
-  const state = !uiV2 && presentation.state === 'tasks' && runningBackgroundTasks > 0
+  // Anything asking for the reader wins over a fork in flight.
+  const forking = Boolean(forkingSessions?.has(sessionKey(session))) && !presentation.needsAttention
+  const rowPresentation: SessionPresentation = forking
+    ? { ...presentation, state: 'running', label: 'Forking…', description: 'Forking…' }
+    : uiV2 && presentation.state === 'tasks'
+      ? { ...presentation, state: 'running', label: 'Working', description: 'Working' }
+      : presentation
+  const state = rowPresentation === presentation && !uiV2 && presentation.state === 'tasks' && runningBackgroundTasks > 0
     ? null
     : <SessionState presentation={rowPresentation} activityTitle={uiV2 ? activity.title : undefined} />
   const badges = !uiV2 && (
@@ -388,6 +386,7 @@ function SortableSessionItem({
         selected ? 'session-item--active' : ''
       } ${closing ? 'session-item--closing' : ''} ${isDragging ? 'sortable-dragging' : ''}`}
       data-actions-open={uiV2 && actionsOpen ? '' : undefined}
+      data-session-row={sessionKey(session)}
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       {...press}
@@ -395,6 +394,7 @@ function SortableSessionItem({
       <span
         aria-label={`Reorder ${session.title}`}
         className="drag-handle"
+        data-session-handle={sessionKey(session)}
         ref={setActivatorNodeRef}
         {...attributes}
         {...keys}
@@ -521,18 +521,20 @@ function SortableSessionItem({
         >
           {unread ? <MailOpen aria-hidden="true" size={13} /> : <Mail aria-hidden="true" size={13} />}
         </button>
-        {uiV2 && forkable && onForkSession ? (
+        {forkReason !== forkUnsupported ? (
           <>
+            {/* Held rather than disabled, as Try again is, so the focus the
+                dialog gives back here stays while the fork starts. */}
             <button
               aria-describedby={forkReason ? forkReasonId : undefined}
+              aria-disabled={forkReason ? true : undefined}
               aria-label={`Fork ${session.title}`}
               className="session-item__fork"
-              disabled={forkUnavailable}
               onClick={(event) => {
                 // A tap in Safari doesn't focus a button; the dialog returns
                 // the focus to what had it.
                 event.currentTarget.focus()
-                onForkSession(session)
+                if (!forkReason) onForkSession?.(session)
               }}
               title={forkReason ?? 'Fork into a new session'}
               type="button"
@@ -672,7 +674,6 @@ function SortableComputerGroup({
                 recoverableClose={Boolean(computer.providers?.some(
                   (provider) => provider.supportsRecoverableClose === true,
                 ))}
-                forkable={forkableOn(computer, session)}
                 selected={sessionKey(session) === selectedKey}
                 session={session}
               />
@@ -888,6 +889,9 @@ function SessionCategorySectionView({
   const start = categoryNewSession(section.latest, computers)
   // A session dropped anywhere on the category, header included, goes into it.
   const { setNodeRef } = useDroppable({ id: `category:${category.id}` })
+  // The header is a stop of its own for the arrow keys, so a keyboard drag
+  // reaches it rather than ranking the whole section against single rows.
+  const { setNodeRef: setHeaderRef } = useDroppable({ id: `category-header:${category.id}` })
   const { active, over } = useDndContext()
   const forkRows = groupSessionForks(section.sessions)
   const rowIds = sessionForkDisplayOrder(forkRows).map((session) => `session:${sessionKey(session)}`)
@@ -901,12 +905,13 @@ function SessionCategorySectionView({
         dropping ? ' session-category--drop-target' : ''}`}
       ref={setNodeRef}
     >
-      <header className="session-category__header">
+      <header className="session-category__header" ref={setHeaderRef}>
         <button
           aria-controls={listId}
           aria-expanded={!section.collapsed}
           aria-label={categoryHeaderLabel(section, filtering)}
           className="session-category__toggle"
+          data-category-toggle={category.id}
           disabled={filtering}
           onClick={() => categoryActions.onToggleCategory(category.id, !section.collapsed)}
           title={filtering ? 'Clear the search and filters to close it' : undefined}
@@ -988,7 +993,6 @@ function SessionCategorySectionView({
                 recoverableClose={Boolean(computer?.providers?.some(
                   (provider) => provider.supportsRecoverableClose === true,
                 ))}
-                forkable={forkableOn(computer, session)}
                 reorderDisabled={reorderDisabled}
                 selected={sessionKey(session) === selectedKey}
                 session={session}
@@ -1010,9 +1014,7 @@ function SessionCategorySectionView({
         ) : null}
         {!section.collapsed && section.sessions.length === 0 ? (
           <p className="session-category__empty">
-            {sorting
-              ? "Use Move to category in a session's actions"
-              : "Drag sessions here, or use Move to category in a session's actions"}
+            {sorting ? 'Choose Custom order to drag sessions here' : 'Drag sessions here'}
           </p>
         ) : null}
       </div>

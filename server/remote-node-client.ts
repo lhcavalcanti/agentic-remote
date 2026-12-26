@@ -822,6 +822,13 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     )
   }
 
+  async skipFailedPrompt(sessionId: string, failedAt: string): Promise<SessionDetail> {
+    return this.request<SessionDetail>(
+      `/node-api/sessions/${encodeURIComponent(sessionId)}/failed-prompt/skip`,
+      { method: 'POST', body: JSON.stringify({ failedAt }) },
+    )
+  }
+
   async runtimeOptions(sessionId: string): Promise<RuntimeOptions> {
     return this.request<RuntimeOptions>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/runtime`,
@@ -1020,7 +1027,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     sessionId: string,
     question: string,
     earlier?: readonly SideQuestionExchange[],
-  ): Promise<string> {
+  ): Promise<SideQuestionAnswer> {
     const response = await this.request<SideQuestionAnswer>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/ask`,
       {
@@ -1031,14 +1038,15 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         } satisfies SideQuestionInput),
       },
     )
-    return response.answer
+    // A node older than the trimming flag sends the answer alone.
+    return { answer: response.answer, ...(response.contextTrimmed === true ? { contextTrimmed: true } : {}) }
   }
 
   async forkSession(sessionId: string, input: ForkSessionInput, assertActive?: () => void): Promise<SessionDetail> {
     const response = await this.request<{ session: SessionDetail }>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/fork`,
       { method: 'POST', body: JSON.stringify(input) },
-      undefined, true, assertActive,
+      undefined, true, assertActive, FORK_REFUSAL_STATUSES,
     )
     if (response?.session?.forkedFrom?.sessionId !== sessionId || response.session.id === sessionId) {
       throw new RemoteNodeRequestError('The owning computer did not confirm the new fork. Reload sessions before retrying.', 502, undefined, true)
@@ -1332,6 +1340,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       : 15_000,
     markOnline = true,
     assertActive?: () => void,
+    definiteStatuses?: ReadonlySet<number>,
   ): Promise<TResult> {
     const callerSignal = init.signal ?? undefined
     const checkIdentity = path !== '/node-api/info' && this.onIdentityMismatch !== undefined
@@ -1412,6 +1421,8 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         parseSubmissionReceipt(payload?.submission),
         payload?.uncertainDelivery,
         payload?.terminalDraftConflict,
+        // A body that can't be read may have stated a doubt.
+        payload ? definiteStatuses : undefined,
       )
     }
     if (markOnline) {
@@ -1475,4 +1486,4 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     this.emit('status', online)
   }
 }
-import type { ForkSessionInput } from '../shared/session-fork.js'
+import { FORK_REFUSAL_STATUSES, type ForkSessionInput } from '../shared/session-fork.js'

@@ -1874,11 +1874,14 @@ Questions and permissions are the highest-priority UI state.
   keeps it saved, and one that sees a different pane question keeps the card
   while the session log still shows the saved one pending, or when the answer
   was saved during its probe. A permission that replaces the question queues
-  the answer, which waits until the permission is answered. Closing the
+  the answer, which waits until the permission is answered and then goes into
+  the turn that goes on. Closing the
   session, or a stopping launch, discards it with the rest of the queue. The
   reply wakes the queue and answers once the clear is written; if a clear in
   the same write as the save already queued the answer, the reply is accepted
-  and no key is pressed. A refused or failed clear keeps the card and its
+  and no key is pressed. A tool that completes during the save is treated as
+  one that completed before it: no key is pressed and the clear queues only an
+  earlier attempt's answer. A refused or failed clear keeps the card and its
   saved answer, so a retry dismisses again or, once the tool has completed,
   queues it. A dismissal that throws keeps the answer saved and returns HTTP
   409 with `uncertainDelivery: true` unless the tool then completes; such a
@@ -1892,7 +1895,8 @@ Questions and permissions are the highest-priority UI state.
   without the dismissal) withdraws the saved answer, in the same write as the
   clear where there is one; if a refresh already cleared the card and queued
   the answer, the reply is accepted instead, so one answer is never both
-  queued and handed back. Cancel and decline withdraw a saved answer that
+  queued and handed back. That is decided at the withdrawal's own write, not
+  from the state after its write batch. Cancel and decline withdraw a saved answer that
   nothing is delivering and go on. While an answer is saved a form is not
   filled again, and an automatic SDK drain does not claim a queue a live
   terminal owns; it is woken once discovery drops that owner. An automatic
@@ -1916,7 +1920,10 @@ Questions and permissions are the highest-priority UI state.
   (both drains claim the head under one serialized claim, so it is sent once);
   or that Cancel or Decline after an uncertain form reply withdraws it: they
   stay refused, since a second Escape could interrupt the running turn, and
-  the answer can be removed from the queue once it is there.
+  the answer can be removed from the queue once it is there; or that a
+  free-text dismissal waiting behind other terminal work looks at the log
+  again before its Escape, as on main: a tool completed in that wait can see
+  its turn interrupted.
 - A persisted question whose form neither fills nor dismisses is stale only
   when a bounded, read-only probe sees an empty, input-ready composer. A probe
   that fails or outlives the reply budget MUST count as not ready, return

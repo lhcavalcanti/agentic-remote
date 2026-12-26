@@ -2552,7 +2552,7 @@ describe('Answers queued with the clear of their question', () => {
       const f = await clearedAnswerFixture(site)
       stubWake(f)
       const save = f.store.saveAnswer.bind(f.store)
-      let returned: SessionDetail | undefined
+      let returned: { session: SessionDetail } | undefined
       vi.spyOn(f.store, 'saveAnswer').mockImplementationOnce(async (...args) => {
         const saving = save(...args)
         void f.store.replaceTranscript(sessionId, (session) => session.messages, 'idle', undefined, undefined, undefined, false, null)
@@ -2562,7 +2562,7 @@ describe('Answers queued with the clear of their question', () => {
 
       await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
 
-      expect(returned?.pendingUserInput).toBeUndefined()
+      expect(returned?.session.pendingUserInput).toBeUndefined()
       expect(f.dismiss).not.toHaveBeenCalled()
       expect(queuedContents(f)).toEqual([f.content])
     },
@@ -2607,6 +2607,81 @@ describe('Answers queued with the clear of their question', () => {
     expect(queuedContents(f)).toEqual([f.content])
   })
 
+  it('reports the refusal and queues nothing when its withdrawal and a clear land in one write batch', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    f.dismiss.mockResolvedValueOnce(false)
+    f.inputReady.mockResolvedValue(false)
+    const save = f.store.saveAnswer.bind(f.store)
+    vi.spyOn(f.store, 'saveAnswer').mockImplementation(async (...args) => {
+      const saving = save(...args)
+      if (args[2] === undefined) {
+        void f.store.replaceTranscript(sessionId, (session) => session.messages, 'idle', undefined, undefined, undefined, false, null)
+      }
+      return saving
+    })
+
+    await expect(f.reply()).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
+
+    expect(f.store.get(sessionId)?.pendingUserInput).toBeUndefined()
+    expect(queuedContents(f) ?? []).toEqual([])
+  })
+
+  it.each([
+    ['free-text', false], ['free-text', true], ['form', false], ['form', true],
+  ] as const)('presses no key when the tool completes during the %s save (saved earlier: %s)', async (site, savedEarlier) => {
+    const f = await clearedAnswerFixture(site)
+    stubWake(f)
+    if (savedEarlier) await f.store.saveAnswer(sessionId, f.requestId, f.content)
+    const save = f.store.saveAnswer.bind(f.store)
+    vi.spyOn(f.store, 'saveAnswer').mockImplementationOnce(async (...args) => {
+      const saved = await save(...args)
+      f.complete.mockResolvedValue(true)
+      return saved
+    })
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+
+    expect(f.dismiss).not.toHaveBeenCalled()
+    // An earlier attempt's key may have closed it; otherwise nothing of ours did.
+    expect(queuedContents(f) ?? []).toEqual(savedEarlier ? [f.content] : [])
+  })
+
+  it('steers an answer queued behind a permission into the turn once the pane sync clears that permission', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    f.service['externalSessionIds'].add(sessionId)
+    f.service['activePrompts'].delete(sessionId)
+    const at = (second: number) => `2026-09-06T00:00:${String(second).padStart(2, '0')}.000Z`
+    const events = [
+      { type: 'user.message', id: 'e1', parentId: null, timestamp: at(1), data: { content: 'Ask me' } },
+      { type: 'assistant.turn_start', id: 'e2', parentId: 'e1', timestamp: at(2), data: { turnId: '1' } },
+      { type: 'tool.execution_complete', id: 'e3', parentId: 'e2', timestamp: at(9), data: { toolCallId: 'ask-call', success: true } },
+    ]
+    const internals = f.service as never as Record<'sessionEventReader' | 'sessionEventVersion', unknown>
+    internals.sessionEventReader = async () => events
+    internals.sessionEventVersion = async () => `events-v${events.length}`
+    await f.store.saveAnswer(sessionId, f.requestId, f.content)
+    await f.store.update(sessionId, (session) => { session.status = 'running' })
+    let permission: object | undefined = {
+      requestId: 'terminal-permission:request', title: 'Run the build', kind: 'terminal',
+      options: [{ optionId: 'terminal:allow', name: 'Yes', kind: 'allow_once' }],
+    }
+    f.terminal.pendingPermission = vi.fn(async () => permission) as never
+    f.service['terminalApprovalRequests'] = vi.fn(async () => [])
+    f.service['terminalContinuationState'] = vi.fn(async () => ({ status: 'running', activity: 'Continuing' })) as never
+    await f.service['syncTerminalUserInput'](sessionId)
+    expect(queuedContents(f)).toEqual([f.content])
+
+    permission = undefined
+    f.capture.mockResolvedValue(workingComposer)
+    await f.service['syncTerminalUserInput'](sessionId)
+    expect(f.store.get(sessionId)).toMatchObject({ status: 'running', pendingPermission: undefined })
+
+    await vi.waitFor(() => expect(f.send).toHaveBeenCalledExactlyOnceWith(
+      sessionId, f.content, false, { allowDuringAgentExecution: true },
+    ), { timeout: 10_000 })
+  })
+
   it('refuses before saving anything when the terminal session\'s owner is not found', async () => {
     const f = await clearedAnswerFixture('free-text')
     f.service['externalSessionIds'].add(sessionId)
@@ -2624,7 +2699,8 @@ describe('Answers queued with the clear of their question', () => {
   it('drops the answer in the one write that clears its question when the tool completed without a dismissal', async () => {
     const f = await clearedAnswerFixture('free-text')
     stubWake(f)
-    f.complete.mockResolvedValueOnce(false).mockResolvedValue(true)
+    // Not complete before the save nor right after it; complete after the dismissal.
+    f.complete.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValue(true)
     f.dismiss.mockImplementationOnce(async () => {
       vi.mocked(rename).mockRejectedValueOnce(new Error('disk full'))
       return false

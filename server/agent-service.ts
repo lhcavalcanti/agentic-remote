@@ -9669,6 +9669,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       sessionId, 'pendingPermission', requestId, continuation, folderTrust,
     )
     this.publish(updated)
+    this.claimSteerLeftRunning(sessionId, updated)
     if (folderTrust === 'allow' && updated.queuedPrompts?.length) {
       this.clearTerminalQueueRetry(sessionId)
       this.wakeTerminalQueue(sessionId)
@@ -9752,6 +9753,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const continuation = await this.terminalApprovalContinuationState(sessionId, providerRequestId)
     const updated = await this.store.clearPendingRequest(sessionId, 'pendingPermission', reply.requestId, continuation)
     this.publish(updated)
+    this.claimSteerLeftRunning(sessionId, updated)
     return updated
   }
 
@@ -10057,8 +10059,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * and the answer is never both queued and handed back.
    */
   private async withdrawAnswer(sessionId: string, requestId: string): Promise<SessionDetail | undefined> {
-    const session = await this.store.saveAnswer(sessionId, requestId)
-    return session.pendingUserInput?.requestId === requestId ? undefined : session
+    const { session, owned } = await this.store.saveAnswer(sessionId, requestId)
+    return owned ? undefined : session
   }
 
   private async dismissTerminalFormForContinuation(
@@ -10344,9 +10346,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         this.answeredPersistedInputs.delete(sessionId)
         throw Object.assign(queueConflict('The agent\'s terminal was not found, so the answer was not sent. Try again.'), { uncertainDelivery: false })
       }
-      const saved = await this.store.saveAnswer(sessionId, requestId, content)
-      // A clear in the same write batch has already queued the answer.
+      const { session: saved } = await this.store.saveAnswer(sessionId, requestId, content)
+      // This write saved it, so a later clear in the same batch queued it.
       if (saved.pendingUserInput?.requestId !== requestId) return this.publicSession(saved)
+      // Completed before any key of ours: only an earlier attempt's answer goes, as above.
+      if (terminalBacked && await this.isToolCallComplete(sessionId, toolCallId)) {
+        this.answeredPersistedInputs.delete(sessionId)
+        return this.publicSession(await this.releaseQuestion(sessionId, requestId, true, undefined, !request.savedAnswer))
+      }
       if (terminalBacked && request.form) {
         return this.dismissTerminalFormForContinuation(sessionId, request, input, formDeadline)
       }
@@ -11647,10 +11654,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         if (!wasIdle) this.clearTerminalQueueRetry(sessionId)
         await this.drainTerminalQueue(sessionId)
       }
-    } else if (!this.pendingTerminalQueueClaims.has(sessionId) &&
-      this.terminalSteerRetryDelay(sessionId, updated) !== undefined) {
-      // A steer this pass left at the head of a running turn (an answer
-      // queued with the clear of its card) goes into that turn.
+    } else this.claimSteerLeftRunning(sessionId, updated)
+  }
+
+  /** A steer left at the head of a running turn (an answer queued with the clear of its card) goes into that turn. */
+  private claimSteerLeftRunning(sessionId: string, session: SessionDetail): void {
+    if (!this.pendingTerminalQueueClaims.has(sessionId) && this.terminalSteerRetryDelay(sessionId, session) !== undefined) {
       this.retryTerminalQueueClaim(sessionId)
     }
   }
@@ -12157,7 +12166,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         session.activity = continuation.activity
         return true
       })
-      if (updated) this.publish(updated)
+      if (updated) {
+        this.publish(updated)
+        this.claimSteerLeftRunning(sessionId, updated)
+      }
     }
     const answered = this.answeredTerminalInputs.get(sessionId)
     if (answered && answered.expiresAt <= now) this.answeredTerminalInputs.delete(sessionId)

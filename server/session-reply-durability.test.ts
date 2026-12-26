@@ -2151,6 +2151,20 @@ describe('Answers queued with the clear of their question', () => {
     },
   )
 
+  it('queues a second answer of the same turn behind the first one still waiting', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    await queueOlder(f)
+    stubWake(f)
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+    await f.store.update(sessionId, (session) => {
+      session.pendingUserInput = { requestId: 'persisted-user-input:next', question: 'Which tag?', choices: [], allowFreeform: true }
+    })
+
+    await f.service.replyUserInput(sessionId, 'persisted-user-input:next', { answer: 'Use v2', wasFreeform: true })
+
+    expect(queuedContents(f)).toEqual([f.content, 'Use v2', ...olderContents])
+  })
+
   it('queues the answer first behind a failed message, which keeps it waiting', async () => {
     const f = await clearedAnswerFixture('free-text')
     await queueOlder(f, (session: { failedPrompt?: unknown }) => {
@@ -2459,6 +2473,40 @@ describe('Answers queued with the clear of their question', () => {
     ), { timeout: 10_000 })
   })
 
+  it('steers the answer into the running turn when the refresh clears the card before the reply does', async () => {
+    const f = await clearedAnswerFixture('form')
+    f.service['externalSessionIds'].add(sessionId)
+    f.service['activePrompts'].delete(sessionId)
+    const at = (second: number) => `2026-09-06T00:00:${String(second).padStart(2, '0')}.000Z`
+    let events: SessionEvent[] = []
+    const internals = f.service as never as Record<'sessionEventReader' | 'sessionEventVersion', unknown>
+    internals.sessionEventReader = async () => events
+    internals.sessionEventVersion = async () => `events-v${events.length}`
+    let refreshed: SessionDetail | undefined
+    // Declining completes the tool; the watcher takes that in before the
+    // reply's own look, with the turn still going on.
+    f.dismiss.mockImplementationOnce(async () => {
+      f.capture.mockResolvedValue(workingComposer)
+      events = [
+        { type: 'user.message', id: 'e1', parentId: null, timestamp: at(1), data: { content: 'Ask me' } },
+        { type: 'assistant.turn_start', id: 'e2', parentId: 'e1', timestamp: at(2), data: { turnId: '1' } },
+        { type: 'tool.execution_complete', id: 'e3', parentId: 'e2', timestamp: at(9), data: { toolCallId: 'form-call', success: true } },
+      ] as never
+      await f.service.refreshTranscripts()
+      refreshed = structuredClone(f.store.get(sessionId))
+      return true
+    })
+
+    await f.reply().catch(() => undefined)
+
+    expect(refreshed).toMatchObject({ status: 'running', pendingUserInput: undefined })
+    expect(refreshed?.queuedPrompts?.[0]).toMatchObject({ content: f.content, steer: true })
+
+    await vi.waitFor(() => expect(f.send).toHaveBeenCalledExactlyOnceWith(
+      sessionId, f.content, false, { allowDuringAgentExecution: true },
+    ), { timeout: 10_000 })
+  })
+
   it('keeps a question whose answer is saved while the log still waits on it, whatever the pane shows', async () => {
     const f = await clearedAnswerFixture('free-text')
     stubWake(f)
@@ -2520,6 +2568,24 @@ describe('Answers queued with the clear of their question', () => {
     expect(f.store.get(sessionId)?.pendingUserInput?.savedAnswer?.content).toBe(f.content)
     expect(queuedContents(f) ?? []).toEqual([])
   })
+
+  it.each(['free-text', 'form'] as const)(
+    'claims a Copilot started outside the app when the %s dismissal is unconfirmed, so the saved answer is sent', async (site) => {
+      const f = await clearedAnswerFixture(site)
+      stubWake(f)
+      // A Copilot started outside the app: open, but never sent to by it.
+      await f.store.setBackend(sessionId, 'terminal')
+      await f.store.setOpen(sessionId, false, true)
+      await f.store.setOpen(sessionId, true)
+      f.dismiss.mockRejectedValueOnce(new TerminalFormReplyError('Unconfirmed Escape', 'uncertain'))
+      f.wait.mockResolvedValue(false)
+
+      await expect(f.reply()).rejects.toMatchObject({ uncertainDelivery: true })
+
+      expect(f.store.get(sessionId)?.pendingUserInput?.savedAnswer?.content).toBe(f.content)
+      expect(f.store.isManagedOpen(sessionId)).toBe(true)
+    },
+  )
 
   it('queues the saved answer when the dismissal throws but the tool completes', async () => {
     const f = await clearedAnswerFixture('free-text')

@@ -9873,6 +9873,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (receipt.delivered) return this.settleDeliveredTerminalFormAnswer(sessionId, requestId)
     if (!receipt.dismissed) {
       if (!(await this.isToolCallComplete(sessionId, requestId.slice('persisted-user-input:'.length)))) {
+        // The key may have gone out; the saved answer is sent once it closes.
+        await this.store.claimTerminalRecovery(sessionId).catch(() => undefined)
         throw receipt.dismissalError
       }
       receipt.dismissed = true
@@ -9906,7 +9908,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       : await write()
     this.terminalFormContinuations.delete(JSON.stringify([sessionId, requestId]))
     if (saved && (terminalOwner || this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal')) {
-      this.terminalDrainRequested.add(sessionId)
       this.resumeQueueAfterMutation(sessionId, released, true)
     } else if (saved) this.wakeSdkQueue(sessionId)
     try {
@@ -10340,7 +10341,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           // The key may have gone out, so the answer stays saved; the log decides.
           dismissed = await this.waitForToolCompletion(sessionId, toolCallId)
           const unsure = 'The question may not have closed. Your answer is saved and is sent once it closes; do not send it again.'
-          if (!dismissed) throw Object.assign(queueConflict(unsure), { uncertainDelivery: true, cause: error })
+          if (!dismissed) {
+            await this.store.claimTerminalRecovery(sessionId).catch(() => undefined)
+            throw Object.assign(queueConflict(unsure), { uncertainDelivery: true, cause: error })
+          }
         }
         if (dismissed) {
           await this.store.claimTerminalRecovery(sessionId)
@@ -11625,6 +11629,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         if (!wasIdle) this.clearTerminalQueueRetry(sessionId)
         await this.drainTerminalQueue(sessionId)
       }
+    } else if (!this.pendingTerminalQueueClaims.has(sessionId) &&
+      this.terminalSteerRetryDelay(sessionId, updated) !== undefined) {
+      // A steer this pass left at the head of a running turn (an answer
+      // queued with the clear of its card) goes into that turn.
+      this.retryTerminalQueueClaim(sessionId)
     }
   }
 

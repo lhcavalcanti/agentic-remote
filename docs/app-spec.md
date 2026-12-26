@@ -1878,7 +1878,11 @@ Questions and permissions are the highest-priority UI state.
   failed clear keeps the card and its saved answer, so a retry dismisses again
   or, once the tool has completed, queues it. A dismissal that throws keeps
   the answer saved and returns HTTP 409 with `uncertainDelivery: true` unless
-  the tool then completes. A terminal session whose owner is not found is
+  the tool then completes; such a session is claimed for recovery, so a
+  Copilot started outside the app still receives the answer once it closes.
+  Two answers of one turn are queued in the order they were given, and a
+  steer that a refresh leaves at the head of a running turn is typed into
+  that turn. A terminal session whose owner is not found is
   refused before anything is saved. A definite refusal (nothing dismissed, the
   prompt still showing, a form typed directly, or a tool that completed
   without the dismissal) withdraws the saved answer, in the same write as the
@@ -1894,7 +1898,9 @@ Questions and permissions are the highest-priority UI state.
   SDK-only clear across a crash; that a second reply to an open form with
   an answer already saved fills it rather than declining it; or that it
   steers its turn when Restart or a runtime change relaunches Copilot first:
-  the relaunched session then takes it as an ordinary message.
+  the relaunched session then takes it as an ordinary message; or that it
+  goes ahead of an earlier failed message, which holds it, as it holds the
+  rest of the queue, until that message is sent again or skipped.
 - A persisted question whose form neither fills nor dismisses is stale only
   when a bounded, read-only probe sees an empty, input-ready composer. A probe
   that fails or outlives the reply budget MUST count as not ready, return

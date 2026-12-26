@@ -2036,7 +2036,7 @@
     "server/session-patches.ts": "633521f91df523724d866fbb30e3584b18261c5abc9511e42655265c2bd365f2",
     "server/session-provenance.test.ts": "58da9f34b5f0b220c39c821069fcdc63b727ef0f84ae3c03b72c0cb645a2ad00",
     "server/session-provenance.ts": "e5367af4390ae7233b17346c665c7dc06fbf520e70deeef57eef84ea8d52495a",
-    "server/session-reply-durability.test.ts": "7bae22c48595f8e9102aa7147517b0c1da2321531da5d613913fbc6b8c6c6211",
+    "server/session-reply-durability.test.ts": "b0321020987d93915910529456441dcd32eca8196bd1170e8a869df0a00b2648",
     "server/session-resource-cancellation.test.ts": "cda2bdb53d746f5062c123d18289a61b745fb1b9da5ee642c3142d01310b06a8",
     "server/session-resource-clear.test.ts": "7e17af8ab6d0a0319f0adc0e6d19693176ab2f37582f76d4b5560e8e1765f47c",
     "server/session-resource-providers.test.ts": "f37d050324717151b783d1d6cb75367a42bfc23faad66da6e6f22c84e22d3848",
@@ -2999,17 +2999,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "242b0de3e25874e1d6faaa511c58a47e7a65634e651ebab97779523cab9e6f4a",
+    "GRAPH_REPORT.md": "66c63c255a591c8feaf901931e7790d091ba926f069f777483719e75a4994e9d",
     "communities.json": "a240b1eadc4e5688ec5f5ff03bf3a5b75a3f66c6401e84f47c4c3cbb1c2a21c8",
-    "graph.html": "778fbaaabca55dcdf721979bb7306a3cc07bb7558d849557981c1afedc51a90d",
-    "graph.json": "6b6a590656ce432bc62a7c25c933cbe7b14091d239cb879f510788e32f283993"
+    "graph.html": "b6175d9f84844e0ad0918c09f4f013ba151dbf50dfef92fc179d7a540b005a84",
+    "graph.json": "e6537371ef057b31b80f63de74c3cdb856b83242fe2e3de02e83a26a5560270a"
   },
   "schema_version": 1,
-  "source_commit": "357deee1e5d0a3faa7ad7b5a84fa8cf23a4b3056",
-  "source_fingerprint": "d6aa2d2638b644a8287740a759b2dc28f64c07b654ac6c9760368f4014ff1f37",
+  "source_commit": "ce2e4048746f075a9691a26ac9d73bcffc295262",
+  "source_fingerprint": "12379278a68e5f6916fb13fe65964983dbcf4d0e039dd31cbe432ef2ccbf8610",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/agent-service.ts",
     "server/session-reply-durability.test.ts"
   ]
 }

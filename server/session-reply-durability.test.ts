@@ -2621,7 +2621,7 @@ describe('Answers queued with the clear of their question', () => {
         requestId: 'terminal-permission:request', title: 'Run the build', kind: 'terminal',
         options: [{ optionId: 'terminal:allow', name: 'Yes', kind: 'allow_once' }],
       })) as never
-      f.terminal.inputReady.mockResolvedValue(false)
+      f.terminal.inputReady = vi.fn(async () => false)
       await f.service['syncTerminalUserInput'](sessionId)
       pressed = await (args[3] as { stillPending: () => Promise<boolean> }).stillPending()
       return pressed

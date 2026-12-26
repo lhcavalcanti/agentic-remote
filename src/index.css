@@ -10374,9 +10374,8 @@ button {
     --bottom-notices-reserve: 188px;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    /* A short window, on its side or above an upright phone's keyboard, keeps
-       room for the message box and Send, leaving the bar a notice's height to
-       scroll in. */
+    /* A short window keeps room for the message box and Send, leaving the bar
+       a notice's height to scroll in. */
     grid-template-rows: minmax(0, 1fr)
       fit-content(min(40%, max(48px, 100% - var(--v2-phone-nav-space, 0px) - var(--bottom-notices-reserve))))
       var(--v2-phone-nav-space, 0px);
@@ -10394,35 +10393,11 @@ button {
     padding-bottom: var(--bottom-notices-safe-area, var(--app-safe-area-bottom));
   }
 
-  .app-shell--keyboard-open {
-    --bottom-notices-safe-area: 0px;
-  }
-
-  /* Above the keyboard each notice keeps to its controls' height. */
-  .app-shell--keyboard-open > .bottom-notices > .update-toast {
-    min-height: 44px;
-    padding-block: 2px;
-  }
-
   @media (max-height: 480px) {
     /* In a short window the reserve leaves the conversation no room for its
        padding, which would push the message box under the bar. */
     .app-shell--bottom-notices:not(.app-shell--keyboard-open) .timeline {
       padding-block: 0;
-    }
-
-    /* On its side the keyboard leaves no room to share, so the bar waits
-       until it closes: no height, but its notices are still announced. */
-    .app-shell--keyboard-open > .bottom-notices {
-      max-height: 0;
-      padding: 0;
-      overflow: hidden;
-      border: 0;
-    }
-
-    /* Its actions wait too, out of the tab order; the words still speak. */
-    .app-shell--keyboard-open > .bottom-notices button {
-      visibility: hidden;
     }
   }
 
@@ -10433,6 +10408,20 @@ button {
     width: auto;
     height: auto;
   }
+}
+
+/* While the on-screen keyboard is open the bar waits at no height, as main's
+   notices waited behind the keyboard; its text stays in the accessibility tree,
+   and its actions wait out of the tab order. */
+.app-shell--keyboard-open > .bottom-notices {
+  max-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+}
+
+.app-shell--keyboard-open > .bottom-notices button {
+  visibility: hidden;
 }
 
 @media (max-width: 500px) {

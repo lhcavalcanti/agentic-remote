@@ -320,22 +320,27 @@ for (const phone of phones) {
       }
     })
 
-    test('keeps an update notice above the keyboard, and the composer above the notice', async ({ page, baseURL }) => {
+    test('holds an update notice back while the keyboard is open, and shows it above the composer once it closes', async ({ page, baseURL }) => {
       const fixture = await launch(page, baseURL!, { standalone: true })
       try {
         await message(page).focus()
         const visible = phone.viewport.height - keyboard
         await report(page, { visualHeight: visible }, ['viewport-resize'])
-        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--keyboard-open/)
+        const shell = page.locator('.app-shell')
+        await expect(shell).toHaveClass(/app-shell--keyboard-open/)
+        await expect.poll(async () => (await layout(page)).composer).toBe(visible)
         await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
+        await expect(page.getByRole('status').filter({ hasText: 'An Agentic Remote update is ready.' })).toHaveCount(1)
+        await expect.poll(() => page.locator('.bottom-notices').evaluate((bar) => bar.getBoundingClientRect().height)).toBe(0)
+        expect((await layout(page)).composer).toBe(visible)
+
+        await message(page).blur()
+        await report(page, {}, ['viewport-resize'])
+        await expect(shell).not.toHaveClass(/app-shell--keyboard-open/)
         const toast = page.locator('.update-toast')
-        await expect(toast).toBeVisible()
-        const edges = () => toast.evaluate((element) => {
-          const rect = element.getBoundingClientRect()
-          return { top: Math.round(rect.top), bottom: Math.round(rect.bottom) }
-        })
-        await expect.poll(async () => (await edges()).bottom).toBeLessThanOrEqual(visible)
-        expect((await layout(page)).composer).toBeLessThanOrEqual((await edges()).top)
+        await expect(toast).toBeInViewport({ ratio: 1 })
+        const top = await toast.evaluate((element) => Math.round(element.getBoundingClientRect().top))
+        expect((await layout(page)).composer).toBeLessThanOrEqual(top)
       } finally {
         fixture.assertHealthy()
       }

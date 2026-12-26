@@ -3755,22 +3755,21 @@ Priority order:
   cover none of their controls and never hide the keyboard focus. A refused
   move's notice comes first, in reading and Tab order. On a phone (960 px and
   narrower) the bar takes the screen's width at the bottom, above the v2 phone
-  navigation and the on-screen keyboard, and the app lays out in the height
-  above it. On a desktop it lies under the workspace (the conversation and any
+  navigation, and the app lays out in the height above it. On a desktop it lies under the workspace (the conversation and any
   docked side panel) alone: the rail and session list keep their full height,
   and floating Oracle ends above it. The bar is at most 40% of the window's
   height and scrolls its notices beyond that.
-- On a short phone, on its side or above the keyboard, the bar MUST leave a
-  one-line message box with nothing above it (no fork strip or held queue's
-  line) and Send in sight whenever the window has room for them without it,
-  scrolling its own notices instead. A longer draft can still push Send under
-  the bar in a short window, where a notice covered it before; dismissing the
-  notice brings it back. On a phone on its side (480 px high or less) the
-  keyboard leaves no room to share, so while it is open the bar waits at no
-  height, out of sight as it would be behind the keyboard: the text of a notice
-  that arrives meanwhile stays in the accessibility tree and is announced as it
-  is anywhere else, its actions wait out of the tab order, and the bar MUST
-  return when the keyboard closes. In a short v2 window, keyboard closed, the bar
+- While the on-screen keyboard is open the bar waits at no height, as main's
+  notices were behind it, at every size and in both UIs: a notice's text stays
+  in the accessibility tree and is announced as it is anywhere else, its
+  actions wait out of the tab order, and the bar MUST return when the keyboard
+  closes.
+- In a short window with the keyboard closed, the bar MUST leave a one-line
+  message box with nothing above it (no fork strip or held queue's line) and
+  Send in sight whenever the window has room for them without it, scrolling
+  its own notices instead. A longer draft can still push Send under the bar,
+  where a notice covered it before; dismissing the notice brings it back. In a
+  short v2 window, the bar
   takes the session status row's room while it shows, as a held queue's line
   does, moving focus from that row to Session actions, which MUST then list
   Background tasks. A

@@ -252,7 +252,8 @@ memory text, scope value, query text, or rejected payload is recorded.
 Acceptance budgets on the development host:
 
 - representative-store p95 retrieval plus prompt assembly: at most 10 ms;
-- documented stress-store p95: at most 25 ms;
+- documented stress-store p95: at most 25 ms (for both, the test gate checks
+  ratios to a calibration loop instead, #994);
 - no extra model or network request;
 - no prompt over 6,000 structured-memory characters;
 - bounded startup, RSS, file growth, and open handles;

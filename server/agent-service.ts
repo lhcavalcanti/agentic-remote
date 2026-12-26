@@ -1479,6 +1479,11 @@ export class SessionEventProjection {
   endedInContiguousPart(): boolean {
     return this.contiguousStart !== undefined && this.lastEndIndex >= this.contiguousStart
   }
+
+  /** Whether the read log has a part after the records carried in front of it. */
+  hasContiguousPart(): boolean {
+    return this.contiguousStart !== undefined
+  }
 }
 
 /**
@@ -1551,8 +1556,9 @@ function deliveryOutcome(
     if (outcome === 'dropped') {
       // Our text overrules the stop only until the process typed into ends:
       // the same text typed again after that is a new message.
-      const end = marks.findIndex((next, at) => at >= index && endsProcess(next, at, marks))
-      const ran = marks.slice(index + 1, end === -1 ? undefined : end).find(ours)
+      const rest = marks.slice(index)
+      const end = rest.findIndex((next, at) => endsProcess(next, at, rest))
+      const ran = rest.slice(1, end === -1 ? undefined : end).find(ours)
       return ran
         ? { kind: 'started', index: ran.index, id: ran.id }
         : { kind: 'dropped', index: mark.index, id: mark.id, ended: end !== -1 }
@@ -1606,8 +1612,9 @@ function handoffFinished(
     if (echo !== undefined) return projection.endedAfter(echo)
     // Its turn may have ended before the window too: no root turn open (the
     // reader carries lifecycle events in front of it) and nothing waiting.
-    return projection.endedInContiguousPart() ||
-      (projection.status() !== 'waiting' && !foregroundTurnOpen(events, projection.metadataStart))
+    // A log that briefly reads empty finishes nothing.
+    return projection.endedInContiguousPart() || (projection.hasContiguousPart() &&
+      projection.status() !== 'waiting' && !foregroundTurnOpen(events, projection.metadataStart))
   }
   const outcome = deliveryOutcome(projection, handoff, events)
   return outcome?.kind === 'started' && projection.endedAfter(outcome.index)

@@ -14530,6 +14530,21 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([])
       })
 
+      it('is not finished by a log that briefly reads empty once its start was seen', async () => {
+        const { service, sessionId, log, keyAt, forget, logged } = await deliveredBehindTurn()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId))
+          .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+
+        forget(logged())
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+      })
+
       it('expires when only a background agent idled without completing, its message never logged', async () => {
         const { service, sessionId, log, keyAt, wait } = await deliveredBehindTurn()
         log('subagent.started', { toolCallId: 'review-call', agentId: 'reviewer', agentName: 'reviewer', executionMode: 'background' }, keyAt + 200)

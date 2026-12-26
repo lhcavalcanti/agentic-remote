@@ -1933,7 +1933,9 @@ Questions and permissions are the highest-priority UI state.
   its event ID, so a later message with the same text never stands in for it,
   also after it has left the part of the log the hub still reads; then the
   delivery is finished also when the log shows no root turn open and nothing
-  waiting.
+  waiting. A message sent while a delivery's start is still unconfirmed quotes
+  it in a notice to check before sending it again; one whose start was seen
+  is replaced without a notice.
 - A stop, or Copilot shutting down or resuming, before its message drops it
   with Copilot's own queue, unless its own message follows before the
   process typed into ends (the same text typed after that is a new message).

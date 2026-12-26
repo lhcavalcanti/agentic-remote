@@ -481,7 +481,7 @@ function steerBehindDelivery(session: StoredSession, handoff?: TerminalHandoff):
 
 function recordTerminalHandoff(session: StoredSession, handoff: TerminalHandoff): void {
   const previous = session.terminalHandoff
-  if (previous && previous.id !== handoff.id) {
+  if (previous && previous.id !== handoff.id && previous.startedEventId === undefined) {
     session.messages.push({
       id: `${terminalHandoffNoticePrefix}${previous.id}`, role: 'notice',
       content: `The previous message was delivered, but its start had not been confirmed when another message was sent. Check the conversation before sending it again.\n\n${previous.content}`,

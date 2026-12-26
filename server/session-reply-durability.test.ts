@@ -2307,6 +2307,26 @@ describe('Answers whose card was cleared before a refused send', () => {
     },
   )
 
+  it('does not queue an SDK follow-up answer whose receipt was lost when recording the failure fails', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    // No tmux owner: the terminal declines it and the live SDK turn takes it.
+    f.terminal.has = vi.fn(async () => false)
+    f.send.mockResolvedValue(false)
+    await f.store.update(sessionId, (session) => {
+      session.messages.push({ id: 'running-turn', role: 'assistant', content: '', createdAt: '2026-09-06T00:00:05.000Z' })
+    })
+    f.service['activePrompts'].set(sessionId, { assistantMessageId: 'running-turn' })
+    const sdkSend = vi.fn(async () => { throw new Error('Synthetic lost receipt') })
+    f.service['sessions'].set(sessionId, { sessionId, send: sdkSend, on: () => () => {} } as never)
+    vi.spyOn(f.store, 'failSdkFollowUp').mockRejectedValueOnce(new Error('Synthetic write failure'))
+    stubWake(f)
+
+    await expect(f.reply()).rejects.toMatchObject({ message: 'Synthetic lost receipt', uncertainDelivery: true })
+
+    expect(sdkSend).toHaveBeenCalledOnce()
+    expect(f.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
+  })
+
   it('queues one answer when two tabs send the same reply at once', async () => {
     const f = await clearedAnswerFixture('free-text')
     await queueOlder(f)

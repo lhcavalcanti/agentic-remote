@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "8ae166d0d0f7b9077fbd10b59c3dcec52c0f938d",
+  "built_at_commit": "127761e9a2197876bb4571c0d6c05f9e30cb3a86",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -206433,7 +206433,7 @@
       "relation": "calls",
       "source": "server_background_task_adapter_createbackgroundtaskprojector",
       "source_file": "server/background-task-adapter.ts",
-      "source_location": "L2095",
+      "source_location": "L2102",
       "target": "server_background_task_adapter_backgroundhandoff",
       "weight": 1.0
     },
@@ -206457,7 +206457,7 @@
       "relation": "calls",
       "source": "server_background_task_adapter_createbackgroundtaskprojector",
       "source_file": "server/background-task-adapter.ts",
-      "source_location": "L2356",
+      "source_location": "L2363",
       "target": "server_background_task_adapter_copytask",
       "weight": 1.0
     },
@@ -206517,7 +206517,7 @@
       "relation": "calls",
       "source": "server_background_task_adapter_createbackgroundtaskprojector",
       "source_file": "server/background-task-adapter.ts",
-      "source_location": "L1937",
+      "source_location": "L1944",
       "target": "server_background_task_adapter_executionmodevalue",
       "weight": 1.0
     },
@@ -206565,7 +206565,7 @@
       "relation": "calls",
       "source": "server_background_task_adapter_createbackgroundtaskprojector",
       "source_file": "server/background-task-adapter.ts",
-      "source_location": "L2018",
+      "source_location": "L2025",
       "target": "server_background_task_adapter_isshellstoptool",
       "weight": 1.0
     },
@@ -206661,7 +206661,7 @@
       "relation": "calls",
       "source": "server_background_task_adapter_createbackgroundtaskprojector",
       "source_file": "server/background-task-adapter.ts",
-      "source_location": "L1991",
+      "source_location": "L1998",
       "target": "server_background_task_adapter_rawtailtext",
       "weight": 1.0
     },
@@ -206709,7 +206709,7 @@
       "relation": "calls",
       "source": "server_background_task_adapter_createbackgroundtaskprojector",
       "source_file": "server/background-task-adapter.ts",
-      "source_location": "L1991",
+      "source_location": "L1998",
       "target": "server_background_task_adapter_shellexitfromfooter",
       "weight": 1.0
     },
@@ -206721,7 +206721,7 @@
       "relation": "calls",
       "source": "server_background_task_adapter_createbackgroundtaskprojector",
       "source_file": "server/background-task-adapter.ts",
-      "source_location": "L1983",
+      "source_location": "L1990",
       "target": "server_background_task_adapter_shellexitfromvalue",
       "weight": 1.0
     },
@@ -206745,7 +206745,7 @@
       "relation": "calls",
       "source": "server_background_task_adapter_createbackgroundtaskprojector",
       "source_file": "server/background-task-adapter.ts",
-      "source_location": "L2025",
+      "source_location": "L2032",
       "target": "server_background_task_adapter_shellstopacknowledged",
       "weight": 1.0
     },
@@ -207620,7 +207620,7 @@
       "relation": "contains",
       "source": "server_background_task_adapter_test",
       "source_file": "server/background-task-adapter.test.ts",
-      "source_location": "L2266",
+      "source_location": "L2287",
       "target": "server_background_task_adapter_test_lifecycleevent",
       "weight": 1.0
     },
@@ -207631,7 +207631,7 @@
       "relation": "contains",
       "source": "server_background_task_adapter_test",
       "source_file": "server/background-task-adapter.test.ts",
-      "source_location": "L2277",
+      "source_location": "L2298",
       "target": "server_background_task_adapter_test_subagentshell",
       "weight": 1.0
     },
@@ -207642,7 +207642,7 @@
       "relation": "contains",
       "source": "server_background_task_adapter_test",
       "source_file": "server/background-task-adapter.test.ts",
-      "source_location": "L2083",
+      "source_location": "L2104",
       "target": "server_background_task_adapter_test_syntheticlog",
       "weight": 1.0
     },
@@ -207690,7 +207690,7 @@
       "relation": "calls",
       "source": "server_background_task_adapter_test_subagentshell",
       "source_file": "server/background-task-adapter.test.ts",
-      "source_location": "L2280",
+      "source_location": "L2301",
       "target": "server_background_task_adapter_test_lifecycleevent",
       "weight": 1.0
     },
@@ -207702,7 +207702,7 @@
       "relation": "calls",
       "source": "server_background_task_adapter_test_syntheticlog",
       "source_file": "server/background-task-adapter.test.ts",
-      "source_location": "L2084",
+      "source_location": "L2105",
       "target": "server_projection_test_helpers_seededrandom",
       "weight": 1.0
     },
@@ -617081,7 +617081,7 @@
       "label": "lifecycleEvent()",
       "norm_label": "lifecycleevent()",
       "source_file": "server/background-task-adapter.test.ts",
-      "source_location": "L2266"
+      "source_location": "L2287"
     },
     {
       "_callable": true,
@@ -617093,7 +617093,7 @@
       "label": "subagentShell()",
       "norm_label": "subagentshell()",
       "source_file": "server/background-task-adapter.test.ts",
-      "source_location": "L2277"
+      "source_location": "L2298"
     },
     {
       "_callable": true,
@@ -617105,7 +617105,7 @@
       "label": "syntheticLog()",
       "norm_label": "syntheticlog()",
       "source_file": "server/background-task-adapter.test.ts",
-      "source_location": "L2083"
+      "source_location": "L2104"
     },
     {
       "_callable": true,

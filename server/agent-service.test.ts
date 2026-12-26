@@ -13033,6 +13033,374 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  describe('a queue left at rest on an idle terminal session (#1130)', () => {
+    afterEach(() => { vi.useRealTimers() })
+
+    async function idleTerminal() {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] })
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      client.models = [configurableModel()]
+      const sessionId = client.session.sessionId
+      let eventVersion = 'events-v0'
+      let events: SessionEvent[] = []
+      let paneBusy = false
+      let drainHeld = false
+      const terminal = {
+        has: vi.fn(async () => true),
+        send: vi.fn(async (_sessionId: string, _content: string): Promise<boolean> => true),
+        cancel: vi.fn(async () => true),
+        capture: vi.fn(async () => [
+          '\u257b\u2584\u2584', '\u2503', '\u2579\u2580\u2580',
+          paneBusy ? ' ◉ Working · esc interrupt' : ' / commands',
+        ].join('\n')),
+      }
+      let duringRead: (() => void) | undefined
+      const service = new AgentService(
+        new SessionStore(path.join(directory, 'state')),
+        client,
+        async () => [{ id: sessionId, cwd: directory, title: 'Active Copilot session', updatedAt: new Date().toISOString() }],
+        async () => undefined,
+        async () => {
+          const read = events
+          duringRead?.()
+          duringRead = undefined
+          return read
+        },
+        async () => eventVersion,
+        terminal,
+      )
+      await service.start()
+      // Only the passes a row runs itself read the log.
+      const timers = service as unknown as Record<'discoveryTimer' | 'transcriptTimer' | 'transcriptWakeTimer', NodeJS.Timeout>
+      clearInterval(timers.discoveryTimer)
+      clearInterval(timers.transcriptTimer)
+      clearInterval(timers.transcriptWakeTimer)
+      await service.store.updateStatus(sessionId, 'running')
+      const log = (type: string, at: number, data: Record<string, unknown> = {}) => {
+        events = JSON.parse(JSON.stringify([...events, {
+          type, id: `event-${events.length}`, parentId: events.at(-1)?.id ?? null,
+          timestamp: new Date(at).toISOString(), data,
+        }])) as SessionEvent[]
+        eventVersion = `events-v${events.length}`
+      }
+      const sent = () => terminal.send.mock.calls.map(([, content]) => content)
+      // Drains a pass or a wake started run on beside it, as they would in
+      // the hub; each is waited for before the next pass.
+      const settle = async () => {
+        const wakes: Map<string, Promise<void>> = service['terminalQueueWakeups']
+        const draining: Set<string> = service['drainingSessions']
+        for (let rounds = 0; wakes.size || (draining.size && !drainHeld); rounds += 1) {
+          if (rounds > 200) throw new Error('The queue never settled')
+          await Promise.all(wakes.values())
+          await new Promise((resolve) => setTimeout(resolve, 5))
+        }
+      }
+      // The transcript watcher's passes, one every 750 ms, for the given time.
+      const passes = async (ms: number) => {
+        await settle()
+        for (let elapsed = 0; elapsed < ms; elapsed += 750) {
+          vi.advanceTimersByTime(750)
+          await service.refreshTranscripts()
+          await settle()
+        }
+      }
+      const setPaneBusy = (busy: boolean) => { paneBusy = busy }
+      // Another drain of this queue, still running.
+      const holdDrain = () => {
+        drainHeld = true
+        service['drainingSessions'].add(sessionId)
+      }
+      // Something logged while the next read of the log is under way.
+      const logDuringRead = (append: () => void) => { duringRead = append }
+      return { service, sessionId, terminal, log, sent, passes, settle, setPaneBusy, holdDrain, logDuringRead }
+    }
+
+    it('sends a message queued after the logged end of the turn within 3 s', async () => {
+      const { service, sessionId, log, sent, passes } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.sendMessage(sessionId, 'queued after the end', true)
+        await service.refreshTranscripts()
+        expect(service.store.get(sessionId)?.status).toBe('idle')
+
+        await passes(3_000)
+
+        expect(sent()).toEqual(['queued after the end'])
+        expect(service.store.get(sessionId)).toMatchObject({ queuedCount: 0 })
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('leaves a head due at rest alone when the same pass takes in a new turn', async () => {
+      const { service, sessionId, log, sent, passes, settle } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.sendMessage(sessionId, 'queued after the end', true)
+        await service.refreshTranscripts()
+        await passes(750)
+        const atRest: Map<string, { since: number }> = service['queuesAtRest']
+        const since = atRest.get(sessionId)?.since ?? Number.NaN
+        while (performance.now() + 750 - since < 1_500) await passes(750)
+        expect(sent()).toEqual([])
+
+        // The pass in which the head falls due reads a turn that started.
+        log('user.message', Date.now(), { content: 'typed in the pane' })
+        log('assistant.turn_start', Date.now(), { turnId: '1' })
+        vi.advanceTimersByTime(750)
+        await service.refreshTranscripts()
+        await settle()
+
+        expect(service.store.get(sessionId)?.status).not.toBe('idle')
+        expect(sent()).toEqual([])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('sends a message whose enqueue read running while the hub took in the end within 3 s', async () => {
+      const { service, sessionId, log, sent, passes, settle } = await idleTerminal()
+      try {
+        // Between the status read and the queue's own lock, the hub takes in
+        // the end, and whatever that wakes finds nothing queued yet.
+        const internals = service as unknown as { enqueuePrompt: (...args: unknown[]) => Promise<unknown> }
+        const enqueue = internals.enqueuePrompt.bind(service)
+        vi.spyOn(internals, 'enqueuePrompt').mockImplementationOnce(async (...args) => {
+          log('session.idle', Date.now() - 500)
+          await service.refreshTranscripts()
+          await settle()
+          expect(service.store.get(sessionId)?.status).toBe('idle')
+          return enqueue(...args)
+        })
+        await service.sendMessage(sessionId, 'queued across the end', true)
+        await passes(3_000)
+
+        expect(sent()).toEqual(['queued across the end'])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('leaves the usual case to the end of the turn, which sends it once', async () => {
+      const { service, sessionId, log, sent, passes } = await idleTerminal()
+      try {
+        await service.sendMessage(sessionId, 'queued during the turn', true)
+        log('session.idle', Date.now() + 500)
+        await service.refreshTranscripts()
+        expect(sent()).toEqual(['queued during the turn'])
+
+        log('session.idle', Date.now() + 1_000)
+        await passes(3_000)
+
+        expect(sent()).toEqual(['queued during the turn'])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    const blockers: Array<[string, (service: AgentService, sessionId: string, holdDrain: () => void) => unknown]> = [
+      ['a question is open', (service, sessionId) => service.store.update(sessionId, (session) => {
+        session.pendingUserInput = { requestId: 'terminal:question', question: 'Choose', choices: ['A'], allowFreeform: false }
+      })],
+      ['a permission is open', (service, sessionId) => service.store.update(sessionId, (session) => {
+        session.pendingPermission = { requestId: 'terminal:permission', title: 'Run it?', options: [] }
+      })],
+      ['a send failed', (service, sessionId) => service.store.update(sessionId, (session) => {
+        session.failedPrompt = { content: 'failed', failedAt: new Date().toISOString() }
+      })],
+      ['the head shows an error', (service, sessionId) => service.store.update(sessionId, (session) => {
+        session.queueState = { state: 'error', promptId: 'left-queued', message: 'Failed', updatedAt: new Date().toISOString() }
+      })],
+      ['the session is interrupted', (service, sessionId) => service.store.update(sessionId, (session) => {
+        session.interruption = { detectedAt: new Date().toISOString(), previousStatus: 'idle', cause: 'terminal-stopped' }
+      })],
+      ['the session is archived', (service, sessionId) => service.store.update(sessionId, (session) => {
+        session.archivedAt = new Date().toISOString()
+      })],
+      ['the queue is held', (service, sessionId) => { service['heldTerminalQueues'].set(sessionId, 1) }],
+      ['startup owns the queue', (service, sessionId) => { service['startupTerminalQueues'].add(sessionId) }],
+      ['a claim retry is pending', (service, sessionId) => {
+        service['pendingTerminalQueueClaims'].set(sessionId, { retryAt: Date.now() + 60_000, retryDelay: 60_000 })
+      }],
+      ['a drain is running', (_service, _sessionId, holdDrain) => { holdDrain() }],
+      ['rediscovery owns the queue', (service, sessionId) => { service['rediscoveredTerminalQueues'].set(sessionId, 'resume') }],
+      ['the queue waits for Reopen', (service, sessionId) => {
+        service['terminalQueueStates'].set(sessionId, {
+          state: 'waiting', promptId: 'left-queued', message: 'Reopen the session to resume queued delivery.',
+          updatedAt: new Date().toISOString(),
+        })
+      }],
+    ]
+
+    it.each(blockers)('leaves a queue at rest alone while %s', async (_name, block) => {
+      const { service, sessionId, log, sent, passes, holdDrain } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.refreshTranscripts()
+        expect(service.store.get(sessionId)?.status).toBe('idle')
+        await service.store.enqueuePrompt(sessionId, {
+          id: 'left-queued', content: 'left queued', createdAt: new Date().toISOString(),
+        })
+        await block(service, sessionId, holdDrain)
+
+        await passes(3_000)
+
+        expect(sent()).toEqual([])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('leaves a folder-trust head at rest alone', async () => {
+      const { service, sessionId, log, sent, passes } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.refreshTranscripts()
+        await service.store.enqueuePrompt(sessionId, {
+          id: 'left-queued', content: 'left queued', createdAt: new Date().toISOString(),
+          folderTrustRequestId: 'trust-1',
+        })
+
+        await passes(3_000)
+
+        expect(sent()).toEqual([])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('hands a busy pane to the drain’s own retry, which sends once', async () => {
+      const { service, sessionId, log, sent, passes, setPaneBusy, terminal } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.sendMessage(sessionId, 'queued after the end', true)
+        await service.refreshTranscripts()
+        setPaneBusy(true)
+
+        await passes(3_000)
+        expect(sent()).toEqual([])
+        expect(terminal.capture).toHaveBeenCalled()
+        expect(service['pendingTerminalQueueClaims'].has(sessionId)).toBe(true)
+
+        setPaneBusy(false)
+        await passes(10_000)
+
+        expect(sent()).toEqual(['queued after the end'])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('leaves a due head to the pass that takes in a log changed since the last one', async () => {
+      const { service, sessionId, terminal, log, sent, passes, settle } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.sendMessage(sessionId, 'queued after the end', true)
+        await service.refreshTranscripts()
+        // The due check reads the terminal, and the log grows meanwhile.
+        const before = terminal.has.mock.calls.length
+        terminal.has.mockImplementationOnce(async () => {
+          log('session.idle', Date.now() - 400)
+          return true
+        })
+        let checks = 0
+        while (terminal.has.mock.calls.length === before) {
+          if ((checks += 1) > 10) throw new Error('The head never fell due')
+          await passes(750)
+        }
+        expect(sent()).toEqual([])
+
+        vi.advanceTimersByTime(750)
+        await service.refreshTranscripts()
+        await settle()
+
+        expect(sent()).toEqual(['queued after the end'])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('leaves a due head queued when a turn starts while the check reads the log', async () => {
+      const { service, sessionId, terminal, log, sent, passes, settle, logDuringRead } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.sendMessage(sessionId, 'queued after the end', true)
+        await service.refreshTranscripts()
+        // The due check's read of the log is the first one after the terminal answers.
+        const before = terminal.has.mock.calls.length
+        terminal.has.mockImplementationOnce(async () => {
+          logDuringRead(() => {
+            log('user.message', Date.now(), { content: 'typed in the pane' })
+            log('assistant.turn_start', Date.now(), { turnId: '1' })
+          })
+          return true
+        })
+        let checks = 0
+        while (terminal.has.mock.calls.length === before) {
+          if ((checks += 1) > 10) throw new Error('The head never fell due')
+          await passes(750)
+        }
+        vi.advanceTimersByTime(750)
+        await service.refreshTranscripts()
+        await settle()
+
+        expect(service.store.get(sessionId)?.status).not.toBe('idle')
+        expect(sent()).toEqual([])
+        const [queued] = service.store.get(sessionId)?.queuedPrompts ?? []
+        expect(queued).toMatchObject({ content: 'queued after the end' })
+        await service.updateQueuedPrompt(sessionId, queued!.id, 'edited while the turn runs')
+        expect(service.store.get(sessionId)?.queuedPrompts?.[0]).toMatchObject({ content: 'edited while the turn runs' })
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('leaves a queue alone when the log ends in a shutdown and the terminal still answers', async () => {
+      const { service, sessionId, terminal, log, sent, passes } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 1_000)
+        log('session.shutdown', Date.now() - 500, { shutdownType: 'routine' })
+        await service.sendMessage(sessionId, 'queued after the shutdown', true)
+        await service.refreshTranscripts()
+
+        await passes(3_000)
+
+        expect(terminal.has).toHaveBeenCalled()
+        expect(sent()).toEqual([])
+        expect(service.store.get(sessionId)).toMatchObject({ queuedCount: 1 })
+        expect(service.store.get(sessionId)?.failedPrompt).toBeUndefined()
+        expect(service.store.get(sessionId)?.queueState).toBeUndefined()
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('forgets a queue at rest whose session discovery dropped', async () => {
+      const { service, sessionId, log, sent, passes } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.sendMessage(sessionId, 'queued after the end', true)
+        await service.refreshTranscripts()
+        await passes(750)
+        const external: Set<string> = service['externalSessionIds']
+        external.delete(sessionId)
+        await passes(3_000)
+
+        // Back after discovery: it rests 1.5 s again before it goes.
+        external.add(sessionId)
+        await passes(750)
+        expect(sent()).toEqual([])
+        await passes(1_500)
+
+        expect(sent()).toEqual(['queued after the end'])
+      } finally {
+        await service.stop()
+      }
+    })
+  })
+
   it('retries an idle terminal queue in FIFO order after its composer becomes ready', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))

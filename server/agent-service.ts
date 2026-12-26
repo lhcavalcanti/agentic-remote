@@ -7037,13 +7037,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           ) {
             Reflect.set(error, 'uncertainDelivery', true)
           }
-          const failed = await this.store.failSdkFollowUp(
-            sessionId,
-            assistantId,
-            error instanceof Error ? error.message : String(error),
-            content,
-          )
-          this.publish(failed)
+          // Recording the failure never replaces the send's own uncertain error (#1083).
+          try {
+            this.publish(await this.store.failSdkFollowUp(
+              sessionId,
+              assistantId,
+              error instanceof Error ? error.message : String(error),
+              content,
+            ))
+          } catch (writeError) {
+            this.publishError(sessionId, writeError)
+          }
         }
       } finally {
         releasePending()

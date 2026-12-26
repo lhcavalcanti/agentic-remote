@@ -134,6 +134,7 @@ import {
   Bookmark,
   BookOpen,
   Bot,
+  CircleAlert,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -265,6 +266,7 @@ import {
 import remarkGfm from 'remark-gfm'
 import { remarkSafeBreaks } from './remark-safe-breaks'
 import { SideQuestionPanel } from './SideQuestions'
+import { SettingsNotice } from './settings/SettingsNotice'
 import { sideQuestionCommand } from './side-question-command'
 import { phoneEnterCreatesNewline } from './enter-behavior'
 import type { SideQuestionEntry, SideThread } from './SideQuestions'
@@ -5349,26 +5351,34 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // A keyboard move the hub refused, reported in a notice that every layout
   // shows, the list staying open, until dismissed or a later change commits.
   const [refusedCategoryMove, setRefusedCategoryMove] = useState<RefusedCategoryMove>()
-  // A notice already in the corner keeps its place; the refusal goes above it,
-  // measured again whenever one notice takes the other's place.
-  const noticeToastRef = useRef<HTMLDivElement>(null)
+  // The update or settings notice and, above it, a refused move share one
+  // bar in the shell's own layout: the panes lay out in the height it leaves,
+  // so none of their controls, or the focus, is ever under it.
+  const bottomNoticesRef = useRef<HTMLDivElement>(null)
   const noticeToast = updateRegistration && !updateToastDismissed
     ? 'update'
     : settingsNotice(settingsProfile) ? 'settings' : undefined
-  const [refusalToastLift, setRefusalToastLift] = useState(0)
+  const bottomNotices = Boolean(noticeToast || (refusedCategoryMove && !signInExpired))
+  const [bottomNoticeHeight, setBottomNoticeHeight] = useState(0)
   useLayoutEffect(() => {
-    const notice = refusedCategoryMove && noticeToast ? noticeToastRef.current : null
-    if (!notice) {
-      setRefusalToastLift(0)
+    const bar = bottomNotices ? bottomNoticesRef.current : null
+    if (!bar) {
+      setBottomNoticeHeight(0)
       return
     }
-    const lift = () => setRefusalToastLift(notice.getBoundingClientRect().height + 8)
-    lift()
-    if (typeof ResizeObserver !== 'function') return
-    const observer = new ResizeObserver(lift)
-    observer.observe(notice)
-    return () => observer.disconnect()
-  }, [noticeToast, refusedCategoryMove])
+    const measure = () => setBottomNoticeHeight(Math.ceil(bar.getBoundingClientRect().height))
+    measure()
+    // A short v2 window hides the status row for the bar (ui/v2/composer.css).
+    const conversation = bar.closest('.app-shell')?.querySelector<HTMLElement>('.conversation')
+    const stopKeepingFocus = conversation ? keepStatusRowFocus(conversation) : undefined
+    if (typeof ResizeObserver !== 'function') return stopKeepingFocus
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    return () => {
+      observer.disconnect()
+      stopKeepingFocus?.()
+    }
+  }, [bottomNotices])
   const sessionSort: SessionSort = profile.sessionSort ?? 'custom'
   const [sessionQuery, setSessionQuery] = useState(initialSessionNavigation.current.query)
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>(
@@ -9627,6 +9637,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useLayoutEffect(() => {
     pinTimelineIfFollowing()
   }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, forkingSessions, forkOutcomes, selectedComputerOnline, selectedForkBlocked, uiV2])
+  // The bar shortens the transcript. A reader following it stays at its end.
+  useLayoutEffect(() => {
+    pinTimelineIfFollowing()
+  }, [bottomNoticeHeight, pinTimelineIfFollowing])
 
   function timelineScrolled() {
     const timeline = timelineRef.current
@@ -17044,6 +17058,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       } ${
         signInExpired ? 'app-shell--signed-out' : ''
       } ${
+        bottomNotices ? 'app-shell--bottom-notices' : ''
+      } ${
         !v2Desktop &&
         oracleOpen &&
         oracleIndicator.available &&
@@ -17076,6 +17092,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           '--sidebar-width': `${sidebarWidth}px`,
           ...(v2Desktop ? { '--v2-rail-width': `${railWidth}px` } : {}),
           '--oracle-panel-width': `${oraclePanelWidth ?? 440}px`,
+          ...(bottomNotices ? { '--bottom-notices-height': `${bottomNoticeHeight}px` } : {}),
         } as CSSProperties
       }
     >
@@ -18347,6 +18364,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         appearance={appearanceSetting}
         onAppearanceChange={(next) => saveSetting('appearance', next)}
         settingsSync={settingsProfile}
+        // The app's notices wait behind a dialog, so classic App settings
+        // shows this one itself; v2's Settings page leaves the bar in sight.
+        settingsNotice={uiV2 ? undefined : settingsNotice(settingsProfile)}
+        onDismissSettingsNotice={() => settingsClient.dismissNotice()}
         oracleResponseStyle={profile.oracleResponseStyle ?? 'balanced'}
         onOracleResponseStyleChange={(next) => saveSetting('oracleResponseStyle', next)}
         notificationScope={profile.notificationScope ?? 'all'}
@@ -18416,56 +18437,50 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // Everything else would fail the same way, so this stands alone.
         <SignInExpiredNotice placement="floating" />
       ) : null}
-      {settingsNotice(settingsProfile) && !(updateRegistration && !updateToastDismissed) ? (
-        <div className="update-toast settings-toast" ref={noticeToastRef} role="status">
-          <span>{settingsNotice(settingsProfile)}</span>
-          <button
-            aria-label="Dismiss settings notice"
-            className="update-toast__dismiss"
-            onClick={() => settingsClient.dismissNotice()}
-            type="button"
-          >
-            <X size={16} />
-          </button>
-        </div>
-      ) : null}
-      {updateRegistration && !updateToastDismissed ? (
-        <div className="update-toast" ref={noticeToastRef} role="status">
-          <span>An Agentic Remote update is ready.</span>
-          <button
-            className="primary-button"
-            disabled={updatingApp}
-            onClick={() => void applyPwaUpdate()}
-            type="button"
-          >
-            {updatingApp ? 'Updating…' : 'Update now'}
-          </button>
-          <button
-            aria-label="Dismiss update"
-            className="update-toast__dismiss"
-            onClick={() => setUpdateToastDismissed(true)}
-            type="button"
-          >
-            <X size={16} />
-          </button>
-        </div>
-      ) : null}
-      {refusedCategoryMove && !signInExpired ? (
-        // An expired sign-in is the whole story, and its own notice says it.
-        <div
-          className="update-toast category-refusal-toast"
-          role="alert"
-          style={refusalToastLift ? { translate: `0 -${refusalToastLift}px` } : undefined}
-        >
-          <span>{refusedCategoryMove.message}</span>
-          <button
-            aria-label="Dismiss category error"
-            className="update-toast__dismiss"
-            onClick={dismissCategoryRefusal}
-            type="button"
-          >
-            <X size={16} />
-          </button>
+      {bottomNotices ? (
+        // A row of the shell's layout, not a layer over it. A dialog covers the
+        // app; the notices wait behind it, keeping their place.
+        <div className="bottom-notices" inert={modalOpen} ref={bottomNoticesRef}>
+          {refusedCategoryMove && !signInExpired ? (
+            // An expired sign-in is the whole story, and its own notice says it.
+            <div className="update-toast category-refusal-toast" role="alert">
+              <CircleAlert aria-hidden="true" className="update-toast__icon" size={16} />
+              <span>{refusedCategoryMove.message}</span>
+              <button
+                aria-label="Dismiss category error"
+                className="update-toast__dismiss"
+                onClick={dismissCategoryRefusal}
+                type="button"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          ) : null}
+          {noticeToast === 'settings' ? (
+            <SettingsNotice message={settingsNotice(settingsProfile)!} onDismiss={() => settingsClient.dismissNotice()} />
+          ) : null}
+          {noticeToast === 'update' ? (
+            <div className="update-toast" role="status">
+              <RefreshCw aria-hidden="true" className="update-toast__icon" size={16} />
+              <span>An Agentic Remote update is ready.</span>
+              <button
+                className="primary-button"
+                disabled={updatingApp}
+                onClick={() => void applyPwaUpdate()}
+                type="button"
+              >
+                {updatingApp ? 'Updating…' : 'Update now'}
+              </button>
+              <button
+                aria-label="Dismiss update"
+                className="update-toast__dismiss"
+                onClick={() => setUpdateToastDismissed(true)}
+                type="button"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
       <RenameSessionDialog

@@ -203,7 +203,7 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   shows only counts, the focus goes to its header. If the hub refuses a keyboard
   move, the row MUST go back where it was and stay in sight there with the focus
   on its handle, unless the user has gone elsewhere since, and the list stays
-  open. The refusal is reported once, in a notice over the app that every
+  open. The refusal is reported once, in the notices bar that every
   layout shows, rather than as the conversation's error; a later committed
   change clears it, and dismissing it gives the focus to the row, its
   category, the list's Clear filters when a search or filter hides them, its
@@ -3749,6 +3749,27 @@ Priority order:
 - Update checks SHOULD run at startup, foreground return, and on demand.
 - Update now MUST activate/reload the deployed release.
 - The prompt MAY be dismissed without discarding update availability.
+- The update prompt, a settings notice, and a refused category move's notice
+  MUST show in a bar of the app's own layout, never over its panes, so they
+  cover none of their controls and never hide the keyboard focus. A refused
+  move's notice comes first, in reading and Tab order. On a phone (960 px and
+  narrower) the bar takes the screen's width at the bottom, above the v2 phone
+  navigation and the on-screen keyboard, and the app lays out in the height
+  above it. On a desktop it lies under the workspace (the conversation and any
+  docked side panel) alone: the rail and session list keep their full height,
+  and floating Oracle ends above it. The bar is at most 40% of the window's
+  height and scrolls its notices beyond that.
+- On a short phone, on its side or above the keyboard, the bar MUST leave the
+  message box and Send in sight whenever the window has room for them without
+  it, scrolling its own notices instead. In a short v2 window, keyboard
+  closed, the bar takes the session status row's room while it shows, as a
+  held queue's line does, moving focus from that row to Session actions. A
+  conversation following its latest message MUST keep following it when the
+  bar appears or changes height.
+- While a dialog is open, in either UI, the notices MUST be hidden and out of
+  reach, and they MUST return when it closes. Classic App settings, a dialog,
+  MUST therefore report a refused or conflicting setting itself, inside the
+  dialog and dismissible there, keeping the focus within the dialog.
 - A deployed UI change required to expose a newly available provider MUST
   trigger the main-shell update prompt; provider capability MUST NOT depend on
   visiting App settings to discover that an update exists.

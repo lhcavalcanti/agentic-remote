@@ -292,11 +292,39 @@
   :root[data-ui="v2"] .app-shell {
     --v2-phone-nav-height: 62px;
     --v2-phone-nav-bottom: calc(var(--app-safe-area-bottom) + var(--space-3));
-    --v2-phone-nav-inset: calc(96px + var(--app-safe-area-bottom));
+    --v2-phone-nav-space: calc(96px + var(--app-safe-area-bottom));
+    --v2-phone-nav-inset: var(--v2-phone-nav-space);
   }
 
   :root[data-ui="v2"] .app-shell--keyboard-open {
+    --v2-phone-nav-space: 0px;
+  }
+
+  /* The bar sits between the layers and the navigation, which keeps its own
+     row below it; the layers end above the bar instead. */
+  :root[data-ui="v2"] .app-shell--bottom-notices {
     --v2-phone-nav-inset: 0px;
+    /* Header 77 + message box and its action row 131 + 4 slack. */
+    --bottom-notices-reserve: 212px;
+  }
+
+  @media (max-height: 480px) {
+    :root[data-ui="v2"] .app-shell--bottom-notices .timeline {
+      padding-block: 0;
+    }
+  }
+
+  :root[data-ui="v2"] .app-shell--bottom-notices:not(.app-shell--keyboard-open) > .bottom-notices {
+    --bottom-notices-safe-area: 0px;
+  }
+
+  /* Settings hides the navigation until it can leave the page. */
+  :root[data-ui="v2"] .app-shell--bottom-notices[data-settings-page]:not(:has(> .v2-phone-nav[data-settings-active])) {
+    --v2-phone-nav-space: 0px;
+  }
+
+  :root[data-ui="v2"] .app-shell--bottom-notices[data-settings-page]:not(:has(> .v2-phone-nav[data-settings-active])) > .bottom-notices {
+    --bottom-notices-safe-area: var(--app-safe-area-bottom);
   }
 
   :root[data-ui="v2"] .app-shell[data-sidebar-view="sessions"] > .sidebar {
@@ -322,10 +350,6 @@
   :root[data-ui="v2"] .sidebar-settings > .shell-rail--inline .shell-rail__entry {
     min-width: var(--target-min);
     min-height: var(--target-min);
-  }
-
-  :root[data-ui="v2"] .app-shell .update-toast {
-    bottom: max(var(--v2-phone-nav-inset), var(--app-safe-area-bottom), var(--space-2));
   }
 
   :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .mobile-menu,

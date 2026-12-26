@@ -4535,7 +4535,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // #1052: the failure whose copy the person emptied out of the box during a
   // hold. It is not put back for that failure; stamps are unique, so a renamed
   // one may be offered again.
-  const declinedFailures = useRef(new Map<string, string>())
+  // Kept across a reload beside the other recovery records.
+  const declinedFailures = useRef(new Map<string, string>(Object.entries(
+    readStoredOrder<Record<string, string>>('agentic-remote:composer-declined-failures', {}),
+  )))
+  function persistDeclinedFailures() {
+    writeStored(
+      'agentic-remote:composer-declined-failures',
+      JSON.stringify(Object.fromEntries(declinedFailures.current)),
+    )
+  }
   // Which draft was put in the composer by a recovery, and for which failure.
   // Survives a reload beside the draft itself, because after one the text is
   // all that is left and identical text is not proof of where it came from.
@@ -9975,7 +9984,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // screen has an offline tab resending it when it comes back.
         const held = restoredDraftStamps.current[key]
         const stamp = failed.failedAt || failed.content
-        if (held !== undefined && held !== stamp && !protectedDraft) {
+        const draft = composerDrafts[key]
+        if (
+          held !== undefined && held !== stamp && !protectedDraft &&
+          restoredDraftContents.current[key] === failed.content &&
+          draft && durableComposerDraft(key, draft).text
+        ) {
+          // The same message under a new name (#1052): what was handed is
+          // what the hub still holds, so the copy, untouched or edited,
+          // answers it under its new token.
+          rememberRestoredDraft(key, stamp, failed.content)
+          handledFailures.current.set(key, stamp)
+          restoredFailures.current.set(key, stamp)
+        } else if (held !== undefined && held !== stamp && !protectedDraft) {
           const handed = restoredDraftContents.current[key]
           if (handed !== undefined) {
             removeUntouchedRecovery(key, handed)
@@ -10022,6 +10043,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       handledFailures.current.delete(key)
       restoredFailures.current.delete(key)
       unshownFailures.current.delete(key)
+      if (declinedFailures.current.delete(key)) persistDeclinedFailures()
       forgetRestoredDraft(key)
     }
   }, [sessions, sending, composerDrafts])
@@ -10064,7 +10086,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       forgetRestoredDraft(key)
       restoredFailures.current.delete(key)
       const declined = session.failedPrompt?.failedAt || session.failedPrompt?.content
-      if (declined) declinedFailures.current.set(key, declined)
+      if (declined && declinedFailures.current.get(key) !== declined) {
+        declinedFailures.current.set(key, declined)
+        persistDeclinedFailures()
+      }
     }
   }, [sessions, sending, composerDrafts, dictationTarget, dictationStatus])
 
@@ -10136,9 +10161,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const restored = restoredFailures.current.get(fromKey)
     const unshown = unshownFailures.current.get(fromKey)
     const declined = declinedFailures.current.get(fromKey)
-    declinedFailures.current.delete(fromKey)
-    if (declined !== undefined && !declinedFailures.current.has(toKey)) {
-      declinedFailures.current.set(toKey, declined)
+    if (declined !== undefined) {
+      declinedFailures.current.delete(fromKey)
+      if (!declinedFailures.current.has(toKey)) declinedFailures.current.set(toKey, declined)
+      persistDeclinedFailures()
     }
     handledFailures.current.delete(fromKey)
     restoredFailures.current.delete(fromKey)
@@ -13307,8 +13333,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // can tell that one from a failure it has not answered.
     let acknowledgedStamp: string | undefined
     const acknowledgedFailure = submission.acknowledgesFailure
-    // The failure on screen as this Send left: one it caused cannot have been.
-    const shownAtSend = failureStampFor(targetKey)
     let admitted = false
     // What became of a held message, for its queue.
     let outcome: HeldDeliveryOutcome | undefined
@@ -13518,13 +13542,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           })
           outcome = refusal
         } else {
-          // A refusal of a Send without a token that names the failure already
-          // on screen is about that failure's own open resend, not this Send:
-          // the words stay the person's own (#1052).
-          const othersFailure = acknowledgedFailure === undefined && submittedRecoveryToken === undefined &&
-            receipt?.failedAt !== undefined && receipt.failedAt === shownAtSend
-          const token = othersFailure ? undefined :
-            receipt?.failedAt ??
+          const token = receipt?.failedAt ??
             acknowledgedFailure ??
             submittedRecoveryToken
           // #1052: a refusal of a token nothing answers to any more releases

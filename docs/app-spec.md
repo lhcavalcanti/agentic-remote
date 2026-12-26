@@ -2438,17 +2438,22 @@ is empty, with no queued edit open and no dictation listening or finishing
 into it, MUST carry no failure token, however it was emptied (typing, a
 dictation that leaves nothing, a deleted history preview), and the copy of
 that failure MUST NOT be put back, not even after a later Send while the
-failure still holds (a renamed failure may be offered again), so words typed
-after it are a new message; selecting the copy and
+failure still holds, nor after a reload (a renamed failure may be offered
+again), so words typed after it are a new message; selecting the copy and
 typing over it never empties the box, so that stays an edited copy. A box
 emptied by its own Send on its way is not empty here, since that Send's answer
 decides about the token. After a reload, the unconfirmed Send's text comes
-back with the token of the failure still shown (an untouched copy follows a
-renamed failure); once no failure is shown, it comes back with its "Delivery
-could not be confirmed" warning and no token. A Send carrying no token whose
-refusal names the failure already shown when it left is about that failure's
-open resend, not this Send: it MUST bind nothing, and the words stay the
-person's own. Otherwise Send
+back with the token of the failure still shown; once no failure is shown, it
+comes back with its "Delivery could not be confirmed" warning and no token. A
+copy, untouched or edited, MUST follow its failure's new name, also when the
+rename came while its Send was out and a reload followed: while the box has
+text and the failure's text is still what was handed over, it is the same
+message, and the copy takes the new token rather than being cleared or
+unbound. The hub's refusal of other work while a recovery's resend awaits its
+receipt is about somebody else's message and is decided before anything of
+this one is claimed or written: it MUST be a definite 409
+(`uncertainDelivery: false`) that names no failure, so the words come back as
+the person's own, without a token or a warning. Otherwise Send
 again MUST send
 the original with the failure's token, classified as the box classifies it,
 refuse one this app would answer itself, and leave the box, and any dictation
@@ -2480,7 +2485,9 @@ live; while it is hidden so, no window restores, clears or unbinds a copy of
 it, even into a box cleared meanwhile, and a refused Send again shows it
 again. A computer
 that does not advertise Skip it MUST NOT show it, and the line then MUST NOT
-mention skipping.
+mention skipping. Skip it MUST stay at the line's right edge whether or not
+Send again is beside it, and Send again leaving while it has focus (the box
+takes the copy) MUST hand focus to Skip it.
 
 While the hub's own Ctrl+Q delivery has not started, and the event log shows
 the turn over, no card waiting, no question or permission pending in the log

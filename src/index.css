@@ -5431,8 +5431,11 @@ button {
 .queue-hold__actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
   max-width: 100%;
+  /* Skip stays at the right edge when Send again goes, wrapped or not. */
+  margin-inline-start: auto;
 }
 
 .queue-hold__actions .queued-edit-banner__save {

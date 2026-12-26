@@ -544,9 +544,10 @@ describe('Durable recovery resend ownership', () => {
     }))
     await expect(context.send(context.service)).rejects.toMatchObject({ submission: { accepted: false } })
     const token = context.service.store.get(sessionId)!.failedPrompt!.failedAt
-    await expect(context.service.sendMessage(sessionId, context.submitted)).rejects.toMatchObject({
-      statusCode: 409, submission: { failedAt: token, accepted: false },
-    })
+    const refusal = await context.service.sendMessage(sessionId, context.submitted)
+      .then(() => undefined, (error: unknown) => error)
+    expect(refusal).toMatchObject({ statusCode: 409, uncertainDelivery: false })
+    expect(refusal).not.toHaveProperty('submission')
     expect(context.service.store.get(sessionId)?.failedPrompt?.failedAt).toBe(token)
     expect(context.pastes).toEqual([])
     const decision = await prepareDecision(context, context.service, token)
@@ -645,6 +646,30 @@ describe('Durable recovery resend ownership', () => {
       expect(context.pastes).toEqual([context.submitted, context.submitted])
       expect((await context.persisted()).sessions[sessionId].failedPrompt).toBeUndefined()
       await expect(context.send(reloaded, durableAttempt.failedAt)).rejects.toMatchObject({ statusCode: 409 })
+    },
+  )
+
+  // About somebody else's message: nothing of this one was handed over, and
+  // it names no failure, so its words stay its sender's own.
+  it.each(['message', 'command'] as const)(
+    'refuses other work during an unresolved %s resend as a definite no that names no failure',
+    async (kind) => {
+      const context = await fixture(kind)
+      context.terminal.send.mockImplementationOnce(async (_id, content) => {
+        context.pastes.push(content)
+        throw Object.assign(new Error('The native paste receipt was lost'), { statusCode: 409, uncertainDelivery: true })
+      })
+      await expect(context.send(context.service)).rejects.toMatchObject({ statusCode: 409 })
+      const refusal = await (kind === 'message'
+        ? context.service.sendMessage(sessionId, 'Synthetic own words')
+        : context.service.executeCommand(sessionId, '/usage own')
+      ).then(() => undefined, (error: unknown) => error)
+      expect(refusal).toMatchObject({
+        message: 'A recovery attempt is still awaiting a durable delivery receipt. Resolve it before sending other work.',
+        statusCode: 409, uncertainDelivery: false,
+      })
+      expect(refusal).not.toHaveProperty('submission')
+      expect(context.pastes).toEqual([context.submitted])
     },
   )
 

@@ -2427,8 +2427,9 @@ on-screen keyboard hides the line (and the #1127 line), and the note MUST then
 show for a copy of an uncertain failure. The line MUST NOT write the message
 box and reads one thing from it: whether the box holds this failure's copy,
 that is, whether the session's draft (the parked one behind a history preview)
-is not empty, is not a queued edit, and carries this failure's token. While it
-does, the line MUST NOT quote the message or offer Send again, since the box's
+is not empty, is not a queued edit, and carries this failure's token; a Send
+from the box carrying that token holds it while it is on its way, though it
+empties the box. While it does, the line MUST NOT quote the message or offer Send again, since the box's
 own Send is that answer; it says "2 messages are waiting behind the one in the
 message box, which may not have arrived. Sending it again may deliver it
 twice: send it from the message box, or skip it." (or "which wasn't sent. Send
@@ -2462,9 +2463,8 @@ this message is claimed or written: it MUST be a definite 409
 (`uncertainDelivery: false`) whose receipt names that recovery's failure. A
 refusal of a Send that carried no token (a history preview's Send carries
 none, and the copy parked behind it keeps its own binding, also when that Send
-is accepted; a refused one returns its text to the draft parked behind it, as
-before, so both are in the box before the next Send, which answers the failure
-with what the box then shows), while messages still wait behind the
+is accepted; a refused or failed one leaves that draft as it was and does not
+put its text back, since it is still in history, one ArrowUp away), while messages still wait behind the
 session's failure, binds nothing, since the line answers that failure: the
 words come back as the person's own, without a token or a warning. With
 nothing waiting there is no line, and the words take the receipt's token, so

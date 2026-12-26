@@ -545,6 +545,8 @@ describe('queuedSubmitKey', () => {
     ['a scrolled tail seen with its joiner, now scrolled to its exact end', composer(joined.split('\n').at(-1)!), undefined, joined, 'queue', seen(joined.split('\n').slice(-2).join(''))],
     ['a scrolled tail seen with one of two joiners, now without it', composer(oneOfTwo.join('\n┃ ').replace('\u200d', '')), undefined, twoJoined, undefined, seen(oneOfTwo.join(''))],
     ['a scrolled tail seen with one of two joiners, unchanged', composer(oneOfTwo.join('\n┃ ')), undefined, twoJoined, 'queue', seen(oneOfTwo.join(''))],
+    ['a joiner added after a confirmation of our text without one', composer('Synthetic 👩\u200d💻'), undefined, 'Synthetic 👩💻', undefined, seen('Synthetic 👩💻')],
+    ['our joiner absent from the confirmation, shown by a tail scrolled into view', composer(joined.split('\n').at(-1)!), undefined, joined, 'queue', seen(joined.split('\n').slice(-2).join('').replace('\u200d', ''))],
     ['a joiner missing from both drawings', composer('Synthetic 👩💻'), undefined, 'Synthetic 👩\u200d💻', 'queue', seen('Synthetic 👩💻')],
     ['a scrolled tail a terminal drew without its joiner', composer(joined.split('\n').at(-1)!.replace('\u200d', '')), undefined, joined, 'queue', seen(joined.split('\n').slice(-2).join('').replace('\u200d', ''))],
     ['no prompt drawn', ' ◉ Working ctrl+c interrupt\n', undefined, text, undefined],

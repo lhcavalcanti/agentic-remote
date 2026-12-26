@@ -4078,7 +4078,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.isTerminalRecoveryPending(sessionId)) {
       throw Object.assign(
         new Error('Terminal discovery has not settled. Wait for ownership to be confirmed before sending work.'),
-        { statusCode: 409 },
+        { statusCode: 409, uncertainDelivery: false },
       )
     }
   }
@@ -5984,12 +5984,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     releaseTerminalImmediate?: () => void,
   ): Promise<SessionDetail> {
     const content = rawContent.trim()
-    if (this.stopped) throw queueConflict('The session service is stopping.')
+    if (this.stopped) throw Object.assign(queueConflict('The session service is stopping.'), { uncertainDelivery: false })
     if (this.store.get(sessionId)?.queuedDispatch && (!enqueue || acknowledgedFailure)) {
       this.queuedDispatches.assertAvailable(sessionId)
     }
     if (!content) {
-      throw new Error('Message cannot be empty')
+      throw Object.assign(new Error('Message cannot be empty'), { uncertainDelivery: false })
     }
     this.assertFitsTerminal(sessionId, content)
     if (replaceTerminalDraft && enqueue) {
@@ -6031,6 +6031,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         // unclassified it was reported as a generic server error,
         // which says nothing about what to do next.
         statusCode: 409,
+        uncertainDelivery: false,
       })
     }
     const claim = await this.claimFailure(sessionId, content, acknowledgedFailure)
@@ -6139,7 +6140,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.claimedFailures.has(key)) {
       throw Object.assign(
         new Error('That recovery decision is still being dispatched.'),
-        { statusCode: 409 },
+        { statusCode: 409, uncertainDelivery: false },
       )
     }
     // Distinct from timestamp-based queue failures, including in the same
@@ -6195,7 +6196,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
     }
     if (acknowledged !== undefined && this.claimedFailures.has(`${sessionId}:${acknowledged}`)) {
-      throw Object.assign(new Error('That recovery decision is still being dispatched.'), { statusCode: 409 })
+      throw Object.assign(new Error('That recovery decision is still being dispatched.'), {
+        statusCode: 409, uncertainDelivery: false,
+      })
     }
   }
 
@@ -14410,7 +14413,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     allowRecoveryPending = false,
   ): void {
     if (this.stopped) {
-      throw new Error('The session service is stopping')
+      throw Object.assign(new Error('The session service is stopping'), { uncertainDelivery: false })
     }
     if (!allowRecoveryPending) this.assertTerminalRecoverySettled(sessionId)
     if (this.store.terminalQueueDispatch(sessionId) ||

@@ -2279,6 +2279,34 @@ describe('Answers whose card was cleared before a refused send', () => {
     },
   )
 
+  const prechecks = {
+    'terminal discovery has not settled': async (f: { store: SessionStore; service: AgentService }) => {
+      await f.store.setBackend(sessionId, 'terminal')
+      f.service['terminalRecoveryStates'] = new Map([[sessionId, 'pending']])
+    },
+    'the session is still reopening': async (f: { service: AgentService }) => {
+      f.service['admissionClosed'].add(sessionId)
+    },
+  }
+  it.each((['free-text', 'form'] as const).flatMap((site) =>
+    Object.keys(prechecks).map((precheck) => [site, precheck] as [typeof site, keyof typeof prechecks])))(
+    'queues the %s answer when the send is refused because %s', async (site, precheck) => {
+      const f = await clearedAnswerFixture(site)
+      stubWake(f)
+      const admitted = f.service as never as AdmittedSend
+      const send = admitted.sendAdmittedMessage.bind(f.service)
+      vi.spyOn(admitted, 'sendAdmittedMessage').mockImplementationOnce(async (...args) => {
+        await prechecks[precheck](f)
+        return send(...args)
+      })
+
+      await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+
+      expect(f.send).not.toHaveBeenCalled()
+      expect(queuedContents(f)).toEqual([f.content])
+    },
+  )
+
   it('queues one answer when two tabs send the same reply at once', async () => {
     const f = await clearedAnswerFixture('free-text')
     await queueOlder(f)

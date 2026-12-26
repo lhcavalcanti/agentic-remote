@@ -81,6 +81,22 @@ test.describe('a touch screen at desktop width', () => {
       expect(box.x).toBeGreaterThanOrEqual(bounds.x)
       expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width + 0.5)
       expect(await reason.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0)
+      // Still held once focus leaves the open row, with nothing hovering it: only
+      // its icon dims, so the focus ring it gets from the keyboard keeps its contrast.
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+      await page.mouse.move(bounds.x + bounds.width + 200, bounds.y)
+      const fork = row.getByRole('button', { name: `Fork ${offline.title}`, exact: true })
+      await expect(fork).toBeVisible()
+      expect(await row.evaluate((element) => element.matches(':hover, :focus-within'))).toBe(false)
+      await expect(fork.locator('svg')).toHaveCSS('opacity', '0.35')
+      await expect(fork).toHaveCSS('opacity', '1')
+      await row.getByRole('button', { name: `Session actions for ${offline.title}`, exact: true }).focus()
+      for (let step = 0; step < 6 && !(await fork.evaluate((element) => element === document.activeElement)); step++) {
+        await page.keyboard.press('Tab')
+      }
+      await expect(fork).toBeFocused()
+      await expect(fork).toHaveCSS('opacity', '1')
+      await expect(fork).toHaveCSS('outline-style', 'solid')
     } finally { fixture.assertHealthy() }
   })
 })

@@ -912,8 +912,13 @@
     row-gap: var(--space-3);
   }
 
-  :root[data-ui="v2"] .session-item__controls > button:not(:disabled, [aria-disabled="true"]) {
+  :root[data-ui="v2"] .session-item__controls > button:not(:disabled) {
     opacity: 1;
+  }
+
+  /* Only the icon dims, so a held Fork's focus ring keeps its contrast. */
+  :root[data-ui="v2"] .session-item__controls > [aria-disabled="true"] svg {
+    opacity: 0.35;
   }
 }
 

@@ -10505,7 +10505,7 @@ button {
 
 .session-item__unread:hover,
 .session-item__hide:hover,
-.session-item__fork:hover {
+.session-item__fork:not([aria-disabled="true"]):hover {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text);
 }
@@ -10529,11 +10529,9 @@ button {
 .session-item:hover .session-item__close:disabled,
 .session-item:hover .session-item__unread:disabled,
 .session-item:hover .session-item__hide:disabled,
-.session-item:hover .session-item__fork[aria-disabled="true"],
 .session-item:focus-within .session-item__close:disabled,
 .session-item:focus-within .session-item__unread:disabled,
 .session-item:focus-within .session-item__hide:disabled,
-.session-item:focus-within .session-item__fork[aria-disabled="true"],
 .session-item__close:disabled:focus-visible,
 .session-item__unread:disabled:focus-visible,
 .session-item__hide:disabled:focus-visible {

@@ -3327,13 +3327,14 @@ export class SessionStore {
     token: string,
     isCurrent: (session: Readonly<SessionDetail>) => boolean,
   ): Promise<SessionDetail> {
+    // Both refusals come before anything is stored: a definite no.
     return this.mutate(sessionId, (session) => {
       if (!token || session.failedPrompt?.failedAt !== token || session.lastClaimedRecovery === token) {
-        throw Object.assign(new Error('That recovery has already been handled or replaced; refresh before retrying.'), { statusCode: 409 })
+        throw Object.assign(new Error('That recovery has already been handled or replaced; refresh before retrying.'), { statusCode: 409, uncertainDelivery: false })
       }
       if (session.launchStopping || session.recoverySeed || session.terminalQueueDispatch || session.sdkQueueAdmission ||
           !isCurrent(session)) {
-        throw Object.assign(new Error('The session changed before recovery admission; the recovery was not consumed.'), { statusCode: 409 })
+        throw Object.assign(new Error('The session changed before recovery admission; the recovery was not consumed.'), { statusCode: 409, uncertainDelivery: false })
       }
       // Consumption and retained work are one durable operation. A replay
       // cannot append another copy or clear a different recovery.

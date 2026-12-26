@@ -11765,8 +11765,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     const outcome = deliveryOutcome(projection, handoff, events)
     const heldBy = this.terminalHandoffHeldBy(handoff, projection, events)
+    // A question or permission open in the log holds it, not the shells; this
+    // publish can run before the sync has stored that input on the session.
     this.showTerminalHandoffShellHold(sessionId, handoff.id, !ownerGone && outcome?.kind !== 'dropped' &&
-      handoff.startedEventId === undefined && heldBy === 'shells')
+      handoff.startedEventId === undefined && heldBy === 'shells' &&
+      projection.pendingUserInput() === undefined && projection.terminalPermissionRequestIds().length === 0)
     if (ownerGone) {
       // Its process and queue went with the terminal: nothing can start it
       // now. Not sent only if the log shows a stop or the process ending after

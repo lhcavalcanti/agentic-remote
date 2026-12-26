@@ -212,7 +212,9 @@ describe('Claude recovered draft admission', () => {
 
   it('does not clear a newer recovery with a stale or copied consumed token', async () => {
     const runtime = await fixture(true, false)
-    await expect(runtime.combined.sendMessage(id, 'A', false, 'stale-token')).rejects.toMatchObject({ statusCode: 409 })
+    // Refused before anything is stored: a definite no for the browser.
+    await expect(runtime.combined.sendMessage(id, 'A', false, 'stale-token'))
+      .rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
     expect(runtime.store.get(id)?.failedPrompt?.failedAt).toBe(runtime.token)
     await runtime.combined.sendMessage(id, 'A', false, runtime.token)
     await vi.waitFor(() => expect(runtime.calls).toEqual(['A']))
@@ -313,7 +315,7 @@ describe('Claude recovered draft admission', () => {
     })
     await runtime.combined.sendMessage(id, 'busy')
     await expect(runtime.combined.sendMessage(id, 'A', false, runtime.token))
-      .rejects.toMatchObject({ statusCode: 409 })
+      .rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
     expect(runtime.store.get(id)?.failedPrompt?.failedAt).toBe(runtime.token)
     await runtime.combined.sendMessage(id, 'A', true, runtime.token)
     expect(runtime.store.get(id)?.failedPrompt).toBeUndefined()

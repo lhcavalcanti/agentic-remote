@@ -904,78 +904,84 @@ test.describe('on a phone with the keyboard open', () => {
   }
 })
 
-// On its side the keyboard leaves about 220 px, room for the message box and
-// Send but none to share. The bar waits at no height until the keyboard
-// closes, as main's toast waited behind the keyboard, and a notice that
-// arrives meanwhile is announced at once.
+// On its side the keyboard leaves room for the message box and Send but none
+// to share (classic's header is shorter, so v2 gets a larger phone). The bar
+// waits at no height until the keyboard closes, as main's toast waited behind
+// the keyboard, and the text of a notice that arrives meanwhile stays in the
+// accessibility tree.
 test.describe('on a phone on its side with the keyboard open', () => {
-  const visible = 220
   const update = 'An Agentic Remote update is ready.'
   const refusal = 'Could not move Draft the weekly summary to Reviews'
-  test.use({ hasTouch: true, viewport: { width: 667, height: 375 } })
 
-  for (const ui of ['classic', 'v2'] as const) for (const arrival of [
-    { name: 'stacked notices, raised before it opened', before: 'both', during: false },
-    { name: 'an update that arrives meanwhile', before: 'none', during: true },
-    { name: 'an update that arrives beside a refusal', before: 'refusal', during: true },
-  ] as const) test(`keeps Send where it is without a notice, and holds back ${arrival.name}, in ${ui}`, async ({ page }, testInfo) => {
-    await emulateKeyboard(page)
-    const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, withReviewsCategory)
-    await refuseCategoryMoves(page)
-    try {
-      const message = page.getByRole('textbox', { name: 'Message', exact: true })
-      const send = page.getByRole('button', { name: 'Send message', exact: true })
-      await message.focus()
-      await message.fill('A synthetic message for the notice check.')
-      await openKeyboard(page, visible)
-      await expect.poll(async () => Math.round((await bounds(page.locator('.app-shell'))).height)).toBe(visible)
-      // Where Send lies above the keyboard with no notice, as on main.
-      const unnoticed = await bounds(send)
-      expect(unnoticed.y + unnoticed.height, 'Send fits above the keyboard').toBeLessThanOrEqual(visible + 0.5)
+  for (const { ui, width, height, visible } of [
+    { ui: 'classic', width: 667, height: 375, visible: 220 },
+    { ui: 'v2', width: 932, height: 430, visible: 260 },
+  ] as const) test.describe(`${width}x${height}, ${visible} px above the keyboard`, () => {
+    test.use({ hasTouch: true, viewport: { width, height } })
 
-      if (arrival.before !== 'none') {
-        await closeKeyboard(page)
-        if (arrival.before === 'both') await stackNotices(page, ui)
-        else {
-          const { list, close } = await openList(page, ui)
-          await moveIntoReviews(page, list)
-          await close()
-        }
+    for (const arrival of [
+      { name: 'stacked notices, raised before it opened', before: 'both', during: false },
+      { name: 'an update that arrives meanwhile', before: 'none', during: true },
+      { name: 'an update that arrives beside a refusal', before: 'refusal', during: true },
+    ] as const) test(`keeps Send where it is without a notice, and holds back ${arrival.name}, in ${ui}`, async ({ page }, testInfo) => {
+      await emulateKeyboard(page)
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, withReviewsCategory)
+      await refuseCategoryMoves(page)
+      try {
+        const message = page.getByRole('textbox', { name: 'Message', exact: true })
+        const send = page.getByRole('button', { name: 'Send message', exact: true })
         await message.focus()
+        await message.fill('A synthetic message for the notice check.')
         await openKeyboard(page, visible)
-      }
-      if (arrival.during) {
-        await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
-      }
+        await expect.poll(async () => Math.round((await bounds(page.locator('.app-shell'))).height)).toBe(visible)
+        // Where Send lies above the keyboard with no notice, as on main.
+        const unnoticed = await bounds(send)
+        expect(unnoticed.y + unnoticed.height, 'Send fits above the keyboard').toBeLessThanOrEqual(visible + 0.5)
 
-      await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
-      await expect.poll(() => page.locator('.bottom-notices').evaluate((bar) => bar.getBoundingClientRect().height), 'the bar waits at no height').toBe(0)
-      await expect(page.getByRole('status').filter({ hasText: update }), 'the update is announced').toHaveCount(1)
-      if (arrival.before !== 'none') {
-        await expect(page.getByRole('alert').filter({ hasText: refusal }), 'the refusal is announced').toHaveCount(1)
-      }
-      // Its actions wait with it, out of the tree and out of reach of the focus.
-      await expect(page.locator('.bottom-notices').getByRole('button')).toHaveCount(0)
-      expect(await page.locator('.bottom-notices button').evaluateAll((buttons) => buttons.filter((button) => {
-        (button as HTMLElement).focus()
-        return document.activeElement === button
-      }).length), 'buttons in the waiting bar that take the focus').toBe(0)
-      await expect(page.locator('.bottom-notices button')).not.toHaveCount(0)
-      await expect(message).toBeFocused()
-      const noticed = await bounds(send)
-      for (const edge of ['x', 'y', 'width', 'height'] as const) {
-        expect(noticed[edge], `Send's ${edge} with the bar waiting`).toBeCloseTo(unnoticed[edge], 0)
-      }
-      await expectInSight(send, 'Send above the keyboard')
-      await expect(message).toBeFocused()
-      await screenshot(page, `keyboard-on-its-side-${ui}-${arrival.before}`)
+        if (arrival.before !== 'none') {
+          await closeKeyboard(page)
+          if (arrival.before === 'both') await stackNotices(page, ui)
+          else {
+            const { list, close } = await openList(page, ui)
+            await moveIntoReviews(page, list)
+            await close()
+          }
+          await message.focus()
+          await openKeyboard(page, visible)
+        }
+        if (arrival.during) {
+          await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
+        }
 
-      await closeKeyboard(page)
-      await expect.poll(async () => (await barBounds(page)).height, 'the bar is back').toBeGreaterThan(40)
-      await expect(page.locator('.update-toast').filter({ hasText: update })).toBeInViewport()
-      await expectClearOfNotices(page, send, 'Send once the keyboard closes')
-    } finally {
-      fixture.assertHealthy()
-    }
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+        await expect.poll(() => page.locator('.bottom-notices').evaluate((bar) => bar.getBoundingClientRect().height), 'the bar waits at no height').toBe(0)
+        await expect(page.getByRole('status').filter({ hasText: update }), 'the update is announced').toHaveCount(1)
+        if (arrival.before !== 'none') {
+          await expect(page.getByRole('alert').filter({ hasText: refusal }), 'the refusal is announced').toHaveCount(1)
+        }
+        // Its actions wait with it, out of the tree and out of reach of the focus.
+        await expect(page.locator('.bottom-notices').getByRole('button')).toHaveCount(0)
+        expect(await page.locator('.bottom-notices button').evaluateAll((buttons) => buttons.filter((button) => {
+          (button as HTMLElement).focus()
+          return document.activeElement === button
+        }).length), 'buttons in the waiting bar that take the focus').toBe(0)
+        await expect(page.locator('.bottom-notices button')).not.toHaveCount(0)
+        await expect(message).toBeFocused()
+        const noticed = await bounds(send)
+        for (const edge of ['x', 'y', 'width', 'height'] as const) {
+          expect(noticed[edge], `Send's ${edge} with the bar waiting`).toBeCloseTo(unnoticed[edge], 0)
+        }
+        await expectInSight(send, 'Send above the keyboard')
+        await expect(message).toBeFocused()
+        await screenshot(page, `keyboard-on-its-side-${ui}-${arrival.before}`)
+
+        await closeKeyboard(page)
+        await expect.poll(async () => (await barBounds(page)).height, 'the bar is back').toBeGreaterThan(40)
+        await expect(page.locator('.update-toast').filter({ hasText: update })).toBeInViewport()
+        await expectClearOfNotices(page, send, 'Send once the keyboard closes')
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
   })
 })

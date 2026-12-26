@@ -3761,13 +3761,16 @@ Priority order:
   and floating Oracle ends above it. The bar is at most 40% of the window's
   height and scrolls its notices beyond that.
 - On a short phone, on its side or above the keyboard, the bar MUST leave a
-  message box with nothing above it (no fork strip or held queue's line) and
-  Send in sight whenever the window has room for them without it, scrolling
-  its own notices instead. On a phone on its side (480 px high or less) the
+  one-line message box with nothing above it (no fork strip or held queue's
+  line) and Send in sight whenever the window has room for them without it,
+  scrolling its own notices instead. A longer draft can still push Send under
+  the bar in a short window, where a notice covered it before; dismissing the
+  notice brings it back. On a phone on its side (480 px high or less) the
   keyboard leaves no room to share, so while it is open the bar waits at no
-  height, out of sight as it would be behind the keyboard: a notice that arrives
-  meanwhile MUST still be announced at once, its actions wait out of the tab
-  order, and the bar MUST return when the keyboard closes. In a short v2 window, keyboard closed, the bar
+  height, out of sight as it would be behind the keyboard: the text of a notice
+  that arrives meanwhile stays in the accessibility tree and is announced as it
+  is anywhere else, its actions wait out of the tab order, and the bar MUST
+  return when the keyboard closes. In a short v2 window, keyboard closed, the bar
   takes the session status row's room while it shows, as a held queue's line
   does, moving focus from that row to Session actions, which MUST then list
   Background tasks. A

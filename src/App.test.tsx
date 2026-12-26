@@ -36354,11 +36354,23 @@ describe('App', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAttribute('aria-current', 'page'))
       const forkAction = await findSessionAction('Fork session…')
 
-      await fork.finish(child(session, 'Try a cache'))
-      fireEvent.click(forkAction)
-      const dialog = await screen.findByRole('dialog', { name: 'Fork session' })
-      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)) })
-      expect(announcement()).toBeEmptyDOMElement()
+      // The announcement waits a short timer. Its clock stands still until the
+      // dialog is open, so the order holds however slow the host is; a real
+      // wait before the click stands for a slow host (#1153).
+      const realSetTimeout = globalThis.setTimeout
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      let dialog: HTMLElement
+      try {
+        await fork.finish(child(session, 'Try a cache'))
+        expect(screen.getByRole('button', { name: /^Project chat,/ })).not.toHaveAccessibleName(expect.stringContaining('Forking…'))
+        await act(async () => { await new Promise((resolve) => realSetTimeout(resolve, 150)) })
+        fireEvent.click(forkAction)
+        dialog = screen.getByRole('dialog', { name: 'Fork session' })
+        act(() => { vi.advanceTimersByTime(150) })
+        expect(announcement()).toBeEmptyDOMElement()
+      } finally {
+        vi.useRealTimers()
+      }
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
       await waitFor(() => expect(announcement()).toHaveTextContent('Forked Project chat as Try a cache.'))
     })

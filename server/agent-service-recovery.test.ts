@@ -3358,3 +3358,52 @@ describe('Interruption causes', () => {
     expect(f.store.get('pending')?.interruption).toBeUndefined()
   })
 })
+
+describe('A queue left at rest after a logged shutdown (#1130)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance'] })
+    vi.setSystemTime(new Date('2026-09-06T01:00:00Z'))
+  })
+
+  afterEach(() => { vi.useRealTimers() })
+
+  it('leaves it to Reopen once the terminal is gone, which sends it once', async () => {
+    const f = await fixture()
+    f.ownership.aggregateError = undefined
+    f.ownership.owners.add('pending')
+    const idle = {
+      id: 'idle', parentId: null, timestamp, type: 'session.idle', data: {}, ephemeral: true,
+    } as SessionEvent
+    f.readEvents.mockResolvedValue([idle])
+    f.eventVersion.mockResolvedValue('idle')
+    await f.service.start()
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ status: 'idle' })
+    // Copilot logs its exit and goes; discovery has not seen that yet, and
+    // a message is queued after it.
+    f.readEvents.mockResolvedValue([idle, {
+      id: 'shutdown', parentId: 'idle', timestamp: new Date(Date.now() - 100).toISOString(),
+      type: 'session.shutdown', data: {},
+    } as unknown as SessionEvent])
+    f.eventVersion.mockResolvedValue('shutdown')
+    f.ownership.owners.delete('pending')
+    const left = { id: 'left', content: 'left', createdAt: new Date().toISOString() }
+    await f.store.enqueuePrompt('pending', left)
+
+    for (let elapsed = 0; elapsed < 3_000; elapsed += 750) {
+      vi.advanceTimersByTime(750)
+      await f.service.refreshTranscripts()
+    }
+
+    expect(f.terminal.send).not.toHaveBeenCalled()
+    expect(f.service.getSession('pending')).toMatchObject({ queuedPrompts: [left] })
+    expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
+    expect(f.service.getSession('pending')?.queueState).toBeUndefined()
+
+    await f.service['discoverSessions']()
+    expect(f.service.getSession('pending')?.interruption).toBeDefined()
+    await f.service.activateSession('pending')
+
+    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'left', false)
+  })
+})

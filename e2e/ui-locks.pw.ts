@@ -6045,6 +6045,31 @@ for (const viewport of [uiViewports[0], phone]) {
         await expect(page.locator('.composer-area')).toHaveScreenshot(`${viewport.name}-composer-recording.png`, lockedScreenshot)
       } finally { fixture.assertHealthy() }
     })
+
+    // The strip takes over the buttons' element, so a transition, even a
+    // reduced-motion one, would keep their margin in the frame of the swap (#986).
+    test('has its inset in the frame it replaces the buttons', async ({ page, baseURL }) => {
+      type Probe = Window & { stripInset?: Promise<number> }
+      await mockMicrophone(page)
+      const fixture = await openScene(page, baseURL, 'conversation')
+      try {
+        await page.locator('.composer').evaluate((composer) => {
+          (window as Probe).stripInset = new Promise((resolve) => {
+            // A mutation callback runs before the browser draws the next frame.
+            const observer = new MutationObserver(() => {
+              const strip = composer.querySelector(':scope > .recording-panel')
+              if (!strip) return
+              observer.disconnect()
+              resolve(strip.getBoundingClientRect().left - composer.getBoundingClientRect().left
+                - parseFloat(getComputedStyle(composer).borderLeftWidth))
+            })
+            observer.observe(composer, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+          })
+        })
+        await page.getByRole('button', { name: 'Start microphone recording', exact: true }).click()
+        expect(await page.evaluate(() => (window as Probe).stripInset!)).toBeGreaterThanOrEqual(5.5)
+      } finally { fixture.assertHealthy() }
+    })
   })
 
   test.describe(`session rows ${viewport.name}`, () => {

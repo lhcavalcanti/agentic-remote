@@ -9397,9 +9397,10 @@ describe('App', () => {
     })
 
     it.each([
-      ['untouched', 'Ship the synthetic report', ''],
-      ['edited', 'Ship the edited synthetic report', 'Ship the edited synthetic report'],
-    ])('drops the %s copy a refused send bound to the failure once Skip succeeds', async (_kind, typed, left) => {
+      ['untouched', 'Ship the synthetic report', '', false],
+      ['untouched, uncertain,', 'Ship the synthetic report', '', true],
+      ['edited', 'Ship the edited synthetic report', 'Ship the edited synthetic report', false],
+    ])('drops the %s copy a refused send bound to the failure once Skip succeeds', async (_kind, typed, left, uncertainDelivery) => {
       vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
       holding(heldSession)
       vi.mocked(skipFailedPrompt).mockResolvedValue({ ...heldSession, failedPrompt: undefined, queuedPrompts: [] })
@@ -9409,7 +9410,7 @@ describe('App', () => {
       await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
       fireEvent.change(box, { target: { value: typed } })
       vi.mocked(sendMessage).mockRejectedValueOnce(Object.assign(new SubmissionError('Not sent.', 409), {
-        submission: { sessionId: 'session-1', failedAt: 'failure-1', accepted: false }, uncertainDelivery: false,
+        submission: { sessionId: 'session-1', failedAt: 'failure-1', accepted: false }, uncertainDelivery,
       }))
       fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Send message' }))
       await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
@@ -9420,6 +9421,7 @@ describe('App', () => {
       await waitFor(() => expect(box).toHaveValue(left))
       expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}'))
         .not.toHaveProperty(['computer-1:session-1'])
+      expect(screen.queryByText(/Delivery could not be confirmed/)).not.toBeInTheDocument()
       if (!left) return
       await waitFor(() => expect(within(screen.getByRole('main')).getByRole('button', { name: 'Send message' })).toBeEnabled())
       fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Send message' }))

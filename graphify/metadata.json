@@ -2223,8 +2223,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "a137e1b29efa3e769d92b23f0d1e7fcfc061e4aae26eb9ea9d7be031cb95e119",
-    "src/App.tsx": "4e51ec861df69429016edbaa00ad04d958fa013d28f5e6b9f49e4e241c02790a",
+    "src/App.test.tsx": "de9af7c8aa1fd312ffa00b952a8a90ad305cf93da97accaba52d632b735d2fa5",
+    "src/App.tsx": "d13b9161ca6839e2009a4f15ec9435c2d1f24a70bb3cb2c8b4c1f60ccdc435b6",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -3003,26 +3003,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "38ef981113a67f7fd0a5d78b8933c262d3284750d821ae97674c74c315515bec",
+    "GRAPH_REPORT.md": "1fd642a946d082e386747ce958fb57ecca4a69869e047a734481377529d9f84b",
     "communities.json": "ab6b9dd09a05012b6966ca5ce67dd86bdb579aeeaf3cb131716139b807a59877",
-    "graph.html": "fc6ea0ec55a50fbab4ed24297bae55763f0ce089a9759eb5ce28781b9564599f",
-    "graph.json": "f1f974e5455df54030043c7e21c060383ab18e0ad411e56af7fb913b6cfb5478"
+    "graph.html": "5e0d20de46522276251022c243b162943d74cff911283b7e87fc5eec0c65d7f7",
+    "graph.json": "412b25c3a75560a001f10362c5f4f2f4199251f7b36f243a1a991c4a881d56eb"
   },
   "schema_version": 1,
-  "source_commit": "811913080b6e3df67f83fcb3a505f0dd7d375d40",
-  "source_fingerprint": "601cfa8081d656ddb88c34a0fa41ca2979433f11e8afcc9b1187e64684cd2b97",
+  "source_commit": "f85b9e21bf7f01dc2b9ebcaa413b8738e59ff483",
+  "source_fingerprint": "1feec6877732a870c2181bde6be14fb694d4ad9380a44a24c8290f1e31927fae",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "e2e/session-fork.pw.ts",
-    "server/agent-service.ts",
-    "server/claude-agent-service.ts",
-    "server/recovery-resend-durability.test.ts",
     "src/App.test.tsx",
-    "src/App.tsx",
-    "src/composer/Composer.tsx",
-    "src/composer/types.ts",
-    "src/queue-hold.test.ts",
-    "src/queue-hold.ts",
-    "src/ui/v2/composer.css"
+    "src/App.tsx"
   ]
 }

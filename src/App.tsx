@@ -14822,10 +14822,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // it: untouched it would read as waiting to be sent, and an edited
         // one keeps its words but no longer answers anything.
         if ((restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]) === failedAt) {
-          if (untouchedCopy !== undefined) removeUntouchedRecovery(key, untouchedCopy)
-          forgetRestoredDraft(key)
-          restoredFailures.current.delete(key)
-          handledFailures.current.delete(key)
+          // Cleared outright: an uncertain send leaves the copy marked
+          // uncertain, which the recovery cleanup would keep.
+          if (untouchedCopy !== undefined && composerDraftsRef.current[key]?.text === untouchedCopy) {
+            setComposerForKey(key, '')
+          } else {
+            forgetRestoredDraft(key)
+            restoredFailures.current.delete(key)
+            handledFailures.current.delete(key)
+          }
         }
       } else {
         const content = failed.content

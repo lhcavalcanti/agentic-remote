@@ -1872,9 +1872,11 @@ Questions and permissions are the highest-priority UI state.
   awaiting its receipt, terminal discovery or a Reopen still in progress) MUST
   put the answer first in the queue, behind a prompt the drain has already taken
   or is taking, and wake the queue, so the next wake sends it before the older
-  prompts still waiting. A failed queue head stays in front, with the answer
-  directly behind it. A send that may have been typed MUST NOT be queued, so the
-  answer is never both sent and queued. If the queue refuses the answer too, the
+  prompts still waiting. While terminal discovery is pending, the queue waits
+  until discovery has said who owns the session. A failed queue head stays in
+  front, with the answer directly behind it. A send that may have been typed
+  MUST NOT be queued, so the answer is never both sent and queued, even when
+  recording its failure fails. If the queue refuses the answer too, the
   send's own refusal is reported. As on main, this does not promise delivery
   when the hub stops or its write fails between the dismissal and the send; when
   the log refresh or the pane sync clears or replaces the card while a reply

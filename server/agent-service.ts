@@ -7046,7 +7046,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
               content,
             ))
           } catch (writeError) {
-            this.publishError(sessionId, writeError)
+            console.error('Recording the lost SDK follow-up receipt failed', writeError)
           }
         }
       } finally {
@@ -13486,7 +13486,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private wakeDeferredQueue(sessionId: string): void {
     const session = this.store.get(sessionId)
-    if (this.stopped || !session) return
+    // Until discovery says who owns the session, the SDK must not claim its queue.
+    if (this.stopped || !session || this.isTerminalRecoveryPending(sessionId)) return
     if (this.externalSessionIds.has(sessionId) && session.status === 'idle' &&
         this.terminalDrainRequested.has(sessionId)) {
       this.wakeTerminalQueue(sessionId)

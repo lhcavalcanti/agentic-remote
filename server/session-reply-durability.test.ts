@@ -2605,6 +2605,51 @@ describe('Answers queued with the clear of their question', () => {
     }
   })
 
+  it('presses no key and accepts the reply when a pass replaces the card while the reply waits past its hold', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    questionLog(f, 'ask-call')
+    let now = 1_000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    f.service['terminalApprovalRequests'] = vi.fn(async () => [])
+    let pressed: boolean | undefined
+    f.dismiss.mockImplementationOnce(async (...args: unknown[]) => {
+      // The reply waited for the terminal past its 90 s hold, and a permission
+      // took the pane; Copilot hasn't logged the question's end yet.
+      now += 91_000
+      f.terminal.pendingPermission = vi.fn(async () => ({
+        requestId: 'terminal-permission:request', title: 'Run the build', kind: 'terminal',
+        options: [{ optionId: 'terminal:allow', name: 'Yes', kind: 'allow_once' }],
+      })) as never
+      f.terminal.inputReady.mockResolvedValue(false)
+      await f.service['syncTerminalUserInput'](sessionId)
+      pressed = await (args[3] as { stillPending: () => Promise<boolean> }).stillPending()
+      return pressed
+    })
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingPermission: { requestId: 'terminal-permission:request' } })
+
+    expect(pressed).toBe(false)
+    expect(deliveredCopies(f, f.content)).toBe(1)
+  })
+
+  it('keeps the card when an uncertain reply saves its answer and ends while the pane probe runs', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    f.dismiss.mockRejectedValueOnce(new Error('tmux went away'))
+    f.wait.mockResolvedValue(false)
+    f.service['terminalApprovalRequests'] = vi.fn(async () => [])
+    f.terminal.pendingUserInput = vi.fn(async () => {
+      await expect(f.reply()).rejects.toMatchObject({ uncertainDelivery: true })
+      return { requestId: 'terminal:ask', question: 'Which branch next?', choices: ['main'], allowFreeform: true }
+    }) as never
+
+    await f.service['syncTerminalUserInput'](sessionId)
+
+    expect(f.store.get(sessionId)?.pendingUserInput).toMatchObject({ requestId: f.requestId, savedAnswer: { content: f.content } })
+    expect(queuedContents(f) ?? []).toEqual([])
+  })
+
   it('queues the newest answer when a retry with other text finds the tool completed', async () => {
     const f = await clearedAnswerFixture('free-text')
     stubWake(f)

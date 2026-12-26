@@ -1876,11 +1876,13 @@ Questions and permissions are the highest-priority UI state.
   meanwhile. Outside a reply, a refresh
   that observes the same question keeps the answer saved, and one that sees a
   different pane question keeps the card while the session log still shows
-  the saved one pending. A permission that replaces the question queues the
+  the saved one pending, or when the answer was saved during its probe. A permission that replaces the question queues the
   answer, which waits until the permission is answered and then goes into the
   turn that goes on. Closing the session, or a stopping launch, discards it
   with the rest of the queue. The reply wakes the queue and answers once the
-  clear is written. A tool that completes before the dismissal key, during
+  clear is written; if a pass cleared or replaced the card while the reply
+  waited for the terminal past its hold, that clear queued the answer, so no
+  key is pressed and the reply is accepted. A tool that completes before the dismissal key, during
   the save or while a free-text Escape waits for the terminal, is treated as
   one that completed before the reply: no key is pressed and the clear queues
   only an earlier attempt's answer, replaced by the newest text when a retry

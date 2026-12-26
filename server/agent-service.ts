@@ -10346,7 +10346,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         let dismissed: boolean | undefined
         try {
           dismissed = await this.terminalController.dismissUserInput?.(sessionId, undefined, undefined, {
-            stillPending: async () => !(await this.isToolCallComplete(sessionId, toolCallId)),
+            stillPending: async () => this.store.get(sessionId)?.pendingUserInput?.requestId === requestId &&
+              !(await this.isToolCallComplete(sessionId, toolCallId)),
           })
         } catch (error) {
           // The key may have gone out, so the answer stays saved; the log decides.
@@ -10357,6 +10358,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             throw Object.assign(queueConflict(unsure), { uncertainDelivery: true, cause: error })
           }
         }
+        // A pass that cleared or replaced the card meanwhile has queued the answer.
+        const current = this.store.get(sessionId)
+        if (!dismissed && current && current.pendingUserInput?.requestId !== requestId) return this.publicSession(current)
         // Not dismissed: the prompt is probed before the log is read, so a
         // completion during the probe still counts.
         const ready = !dismissed && await this.terminalHasEmptyReadyComposer(sessionId, Infinity)
@@ -12199,6 +12203,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (stored.savedAnswer && !(await this.isToolCallComplete(sessionId, stored.userInputId!.slice('persisted-user-input:'.length)))) return
       const updated = await this.store.updateIf(sessionId, (session) => {
         if (!stillObserved(session) || isDeepStrictEqual(session.pendingUserInput, pending)) return false
+        // Saved during the probe by a reply that has ended: the next pass asks the log first.
+        if (session.pendingUserInput?.savedAnswer && !stored.savedAnswer) return false
         if (livePlan?.nativeId) {
           const delivery = session.terminalPlanDeliveries?.find((entry) => entry.nativeId === livePlan.nativeId)
           const state = pending.planApproval?.terminalState

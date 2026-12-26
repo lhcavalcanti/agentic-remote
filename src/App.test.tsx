@@ -9493,6 +9493,42 @@ describe('App', () => {
       expect(buttons(line)).toEqual(['Skip it'])
     })
 
+    it('leaves the copy parked behind a history preview its own when the preview\'s refused Send names the open attempt', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      const earlier = { id: 'sent-1', role: 'user' as const, content: 'Synthetic earlier message', createdAt: '2026-07-22T00:00:01.000Z' }
+      const opened = {
+        ...heldSession,
+        messages: [...heldSession.messages, earlier],
+        failedPrompt: { content: 'Ship the synthetic report', failedAt: 'resend:synthetic', uncertain: true },
+      }
+      holding(opened)
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      const box = screen.getByLabelText('Message')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
+      await waitFor(() => expect(box).toHaveValue('Synthetic earlier message'))
+      expect(buttons(line)).toEqual(['Skip it'])
+      const api = await vi.importActual<typeof import('./api')>('./api')
+      const hub = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
+        error: 'A recovery attempt is still awaiting a durable delivery receipt. Resolve it before sending other work.',
+        submission: { sessionId: 'session-1', failedAt: 'resend:synthetic', accepted: false },
+        uncertainDelivery: false,
+      }), { status: 409, headers: { 'content-type': 'application/json' } }))
+      const refusal = await api.sendMessage('computer-1', 'session-1', { content: 'Synthetic', enqueue: false })
+        .then(() => { throw new Error('The synthetic hub accepted it.') }, (error: unknown) => error)
+      hub.mockRestore()
+      vi.mocked(sendMessage).mockRejectedValueOnce(refusal)
+      fireEvent.click(sendButton())
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+      expect(vi.mocked(sendMessage).mock.calls[0][2].acknowledgesFailure).toBeUndefined()
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      expect(failures()).not.toHaveProperty(['computer-1:session-1'])
+      expect(JSON.parse(localStorage.getItem('agentic-remote:composer-draft-failures') || '{}'))
+        .toHaveProperty(['computer-1:session-1'], 'resend:synthetic')
+      expect(buttons(line)).toEqual(['Skip it'])
+    })
+
     it('names the failure again, with Send again, while the box holds a queued message with the same words', async () => {
       vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
       holding({ ...heldSession, queuedPrompts: [
@@ -9972,6 +10008,48 @@ describe('App', () => {
       fireEvent.click(sendButton())
       await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(3))
       expect(vi.mocked(sendMessage).mock.calls[2][2]).toMatchObject({ acknowledgesFailure: 'resend:synthetic' })
+    })
+
+    it('keeps the box empty once a copy whose failure was renamed is cleared', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      holding(heldSession)
+      render(<App />)
+      const box = await screen.findByLabelText('Message')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      const renamed = {
+        ...heldSession,
+        failedPrompt: { ...heldSession.failedPrompt, failedAt: 'resend:synthetic', uncertain: true, replaces: ['failure-1'] },
+      }
+      holding(renamed)
+      act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: renamed }),
+      } as MessageEvent))
+      await waitFor(() => expect(buttons(screen.getByRole('group', { name: 'Queue on hold' }))).toEqual(['Skip it']))
+      fireEvent.change(box, { target: { value: '' } })
+      await waitFor(() => expect(buttons(screen.getByRole('group', { name: 'Queue on hold' }))).toEqual(['Send again', 'Skip it']))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(box).toHaveValue('')
+      expect(buttons(screen.getByRole('group', { name: 'Queue on hold' }))).toEqual(['Send again', 'Skip it'])
+    })
+
+    it('offers the copy of a different failure that arrives while the box is empty under an old token', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      holding({ ...heldSession, queuedPrompts: [] })
+      render(<App />)
+      const box = await screen.findByLabelText('Message')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      fireEvent.change(box, { target: { value: '' } })
+      const other = {
+        ...heldSession,
+        failedPrompt: { content: 'Synthetic second report', failedAt: 'failure-2', uncertain: true },
+      }
+      holding(other)
+      act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: other }),
+      } as MessageEvent))
+      await screen.findByRole('group', { name: 'Queue on hold' })
+      await waitFor(() => expect(box).toHaveValue('Synthetic second report'))
+      expect(buttons(screen.getByRole('group', { name: 'Queue on hold' }))).toEqual(['Skip it'])
     })
 
     it('keeps the token of a copy under an earlier name when a definite 409 without a receipt refuses it', async () => {

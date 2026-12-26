@@ -2437,9 +2437,11 @@ hold, a session's draft (the parked one behind an open history preview) that
 is empty, with no queued edit open and no dictation listening or finishing
 into it, MUST carry no failure token, however it was emptied (typing, a
 dictation that leaves nothing, a deleted history preview), and the copy of
-that failure MUST NOT be put back, not even after a later Send while the
-failure still holds, nor after a reload (a renamed failure may be offered
-again), so words typed after it are a new message; selecting the copy and
+the failure the token answers (by its current or an earlier name) MUST NOT be
+put back, not even after a later Send while the failure still holds, nor after
+a reload (a renamed failure may be offered again), so words typed after it are
+a new message. A different failure that arrived meanwhile is not declined, and
+its copy is offered. Selecting the copy and
 typing over it never empties the box, so that stays an edited copy. A box
 emptied by its own Send on its way is not empty here, since that Send's answer
 decides about the token. After a reload, the unconfirmed Send's text comes
@@ -2458,13 +2460,17 @@ the copy is treated as another failure's. The hub's refusal of other work
 while a recovery's resend awaits its receipt is decided before anything of
 this message is claimed or written: it MUST be a definite 409
 (`uncertainDelivery: false`) whose receipt names that recovery's failure. A
-refusal of a Send that carried no token, while messages still wait behind the
+refusal of a Send that carried no token (a history preview's Send carries
+none, and the copy parked behind it keeps its own binding), while messages still wait behind the
 session's failure, binds nothing, since the line answers that failure: the
 words come back as the person's own, without a token or a warning. With
 nothing waiting there is no line, and the words take the receipt's token, so
 the next Send answers that failure. A declined copy belongs to its session's
 line: when /clear replaces the session the decline is dropped, and the new
-session offers the copy again. Otherwise Send
+session offers the copy again. This does not promise anything more for older
+paired computers: one that renames without `replaces`, or that names an open
+resend while nothing waits, behaves as before this change; with messages
+waiting, own words stay unbound with them too. Otherwise Send
 again MUST send
 the original with the failure's token, classified as the box classifies it,
 refuse one this app would answer itself, and leave the box, and any dictation

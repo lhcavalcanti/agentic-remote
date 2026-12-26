@@ -9890,12 +9890,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   // #1052: a failure somebody skipped, from this window or another. Its copy
   // in the box goes with it, even one a refused send bound to it: untouched
-  // (`untouched` is that text, still in the box) it would read as waiting to
+  // (`untouched` is that text, still the draft) it would read as waiting to
   // be sent, and an edited one keeps its words but no longer answers
-  // anything, so its Send is a new message.
+  // anything, so its Send is a new message. The draft is the one parked
+  // behind a history preview, never the preview.
   function dropSkippedFailure(key: string, failedAt: string, untouched: string | undefined) {
     if ((restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]) !== failedAt) return
-    if (untouched !== undefined && composerDraftsRef.current[key]?.text === untouched) {
+    const existing = composerDraftsRef.current[key]
+    if (untouched !== undefined && existing && durableComposerDraft(key, existing).text === untouched) {
       // Cleared outright: an uncertain send leaves the copy marked uncertain,
       // which the recovery cleanup would keep.
       setComposerForKey(key, '')
@@ -9932,7 +9934,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         ? undefined
         : session.messages.find((message) => message.role === 'notice' && skippedFailure(message.id) === held)
       if (held !== undefined && skipped) {
-        const draft = composerDrafts[key]
+        const existing = composerDrafts[key]
+        const draft = existing && durableComposerDraft(key, existing)
         const text = draft && expandComposerPastes(draft.text, activeComposerPastes(draft.text, draft.pastes || []))
         dropSkippedFailure(key, held, text !== undefined && skippedMessageQuotes(skipped.content, text) ? draft!.text : undefined)
       }

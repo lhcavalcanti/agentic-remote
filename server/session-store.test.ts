@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { SessionStore } from './session-store.js'
 import type { ChatMessage } from '../shared/contracts.js'
-import { skippedFailure } from '../shared/skipped-message.js'
+import { skippedFailure, skippedMessageNotice } from '../shared/skipped-message.js'
 import { filterSentMessages } from '../src/composer/composer-state.js'
 import { queueHold } from '../src/queue-hold.js'
 
@@ -2315,6 +2315,11 @@ describe('SessionStore', () => {
       // A provider transcript replacing the conversation keeps the notice.
       await store.replaceMessages('held', [])
       expect(store.get('held')?.messages.map((message) => message.id)).toEqual([notice.id])
+    })
+
+    it('quotes a text with more backtick runs than a call takes arguments', () => {
+      const text = 'a`'.repeat(200_000)
+      expect(skippedMessageNotice(text, false).endsWith(`\n${text}\n\`\`\``)).toBe(true)
     })
 
     it('says a skipped message may already have arrived when its delivery was unconfirmed', async () => {

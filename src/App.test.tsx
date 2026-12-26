@@ -9434,8 +9434,8 @@ describe('App', () => {
 
     // Another window's answer arrives only as the hub's update; this one's
     // copy is bound to the failure by its own refused send.
-    const boundCopy = async (typed: string) => {
-      holding({ ...heldSession, failedPrompt: { ...heldSession.failedPrompt, uncertain: false } })
+    const boundCopy = async (typed: string, messages = heldSession.messages) => {
+      holding({ ...heldSession, messages, failedPrompt: { ...heldSession.failedPrompt, uncertain: false } })
       render(<App />)
       await screen.findByRole('group', { name: 'Queue on hold' })
       const box = screen.getByLabelText('Message')
@@ -9483,6 +9483,25 @@ describe('App', () => {
       await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
       expect(vi.mocked(sendMessage).mock.calls[1][2]).toMatchObject({ content: left })
       expect(vi.mocked(sendMessage).mock.calls[1][2].acknowledgesFailure).toBeUndefined()
+    })
+
+    it('lets go of an edited copy parked behind a sent message that reads as the skipped one', async () => {
+      const sent = { id: 'sent-1', role: 'user' as const, content: 'Ship the synthetic report', createdAt: '2026-07-22T00:00:01.000Z' }
+      const { box, emit } = await boundCopy('Ship the edited synthetic report', [...heldSession.messages, sent])
+      fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      const skipped = {
+        ...heldSession, messages: [...heldSession.messages, sent, {
+          id: skippedMessageNoticeId('failure-1', 'synthetic'), role: 'notice' as const, createdAt: '2026-07-22T00:00:05.000Z',
+          content: skippedMessageNotice('Ship the synthetic report', false),
+        }], failedPrompt: undefined, queuedPrompts: [],
+      }
+      holding(skipped)
+      emit({ type: 'session.upserted', session: skipped })
+      await waitFor(() => expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}'))
+        .not.toHaveProperty(['computer-1:session-1']))
+      fireEvent.keyDown(box, { key: 'ArrowDown' })
+      await waitFor(() => expect(box).toHaveValue('Ship the edited synthetic report'))
     })
 
     it('keeps a bound copy bound while another window\'s Send again is out', async () => {

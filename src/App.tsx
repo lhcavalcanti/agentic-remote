@@ -4552,8 +4552,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // is cleared as soon as the composer is restored, but a refresh can have
   // omitted the row before that cleanup runs.
   const submissionAnchors = useRef(new Set<string>())
-  // Failures that could not be shown because newer text was in the way, and
-  // the stamp of the one a session's composer is currently holding.
+  // Failures that could not be shown because newer text was in the way,
+  // deferred until the composer is free to offer them.
   const unshownFailures = useRef(
     new Map<string, { content: string; stamp: string }>(),
   )

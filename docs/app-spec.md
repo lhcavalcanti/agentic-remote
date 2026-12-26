@@ -1872,28 +1872,31 @@ Questions and permissions are the highest-priority UI state.
   failed head, so a turn that goes on after the dismissal receives it and an
   idle prompt takes it normally; a refresh that observes the same question
   keeps it saved, and one that sees a different pane question keeps the card
-  while the session log still shows the saved one pending. Closing the
+  while the session log still shows the saved one pending, or when the answer
+  was saved during its probe. A permission that replaces the question queues
+  the answer, which waits until the permission is answered. Closing the
   session, or a stopping launch, discards it with the rest of the queue. The
-  reply wakes the queue and answers once the clear is written. A refused or
-  failed clear keeps the card and its saved answer, so a retry dismisses again
-  or, once the tool has completed, queues it. A dismissal that throws keeps
-  the answer saved and returns HTTP 409 with `uncertainDelivery: true` unless
-  the tool then completes; such a session is claimed for recovery, so a
-  Copilot started outside the app that discovery has classified still receives
-  the answer once it closes. Two answers of one turn are queued in the order
-  they were given, ahead of older ordinary steers, and a steer that a refresh
-  leaves at the head of a running turn is typed into that turn. A terminal
-  session whose owner is not found is refused before anything is saved. A
-  definite refusal (nothing dismissed, the prompt still showing, a form typed
-  directly, or a tool that completed without the dismissal) withdraws the
-  saved answer, in the same write as the clear where there is one; if a
-  refresh already cleared the card and queued the answer, the reply is
-  accepted instead, so one answer is never both queued and handed back. Cancel
-  and decline withdraw a saved answer that nothing is delivering and go on.
-  While an answer is saved a form is not filled again, and an automatic SDK
-  drain does not claim a queue a live terminal owns; it is woken once
-  discovery drops that owner. An automatic drain claims only the queue's
-  current head.
+  reply wakes the queue and answers once the clear is written; if a clear in
+  the same write as the save already queued the answer, the reply is accepted
+  and no key is pressed. A refused or failed clear keeps the card and its
+  saved answer, so a retry dismisses again or, once the tool has completed,
+  queues it. A dismissal that throws keeps the answer saved and returns HTTP
+  409 with `uncertainDelivery: true` unless the tool then completes; such a
+  session is claimed for recovery, so a Copilot started outside the app that
+  discovery has classified still receives the answer once it closes. Two
+  answers of one turn are queued in the order they were given, ahead of older
+  ordinary steers, and a steer that a refresh leaves at the head of a running
+  turn is typed into that turn. A terminal session whose owner is not found is
+  refused before anything is saved. A definite refusal (nothing dismissed, the
+  prompt still showing, a form typed directly, or a tool that completed
+  without the dismissal) withdraws the saved answer, in the same write as the
+  clear where there is one; if a refresh already cleared the card and queued
+  the answer, the reply is accepted instead, so one answer is never both
+  queued and handed back. Cancel and decline withdraw a saved answer that
+  nothing is delivering and go on. While an answer is saved a form is not
+  filled again, and an automatic SDK drain does not claim a queue a live
+  terminal owns; it is woken once discovery drops that owner. An automatic
+  drain claims only the queue's current head.
 - The saved answer does not promise: exactly one delivery when the service
   restarts between saving it and pressing the dismissal key, or when
   withdrawing it fails after a definite refusal (both can deliver it twice);
@@ -1910,7 +1913,10 @@ Questions and permissions are the highest-priority UI state.
   not classified when the dismissal is unconfirmed, more than waiting for
   Reopen; or, on a managed SDK session whose live tmux owner discovery has not
   classified, that it goes through that owner rather than the SDK runtime
-  (both drains claim the head under one serialized claim, so it is sent once).
+  (both drains claim the head under one serialized claim, so it is sent once);
+  or that Cancel or Decline after an uncertain form reply withdraws it: they
+  stay refused, since a second Escape could interrupt the running turn, and
+  the answer can be removed from the queue once it is there.
 - A persisted question whose form neither fills nor dismisses is stale only
   when a bounded, read-only probe sees an empty, input-ready composer. A probe
   that fails or outlives the reply budget MUST count as not ready, return

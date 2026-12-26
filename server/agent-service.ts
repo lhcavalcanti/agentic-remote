@@ -10345,8 +10345,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         throw Object.assign(queueConflict('The agent\'s terminal was not found, so the answer was not sent. Try again.'), { uncertainDelivery: false })
       }
       const saved = await this.store.saveAnswer(sessionId, requestId, content)
+      // A clear in the same write batch has already queued the answer.
+      if (saved.pendingUserInput?.requestId !== requestId) return this.publicSession(saved)
       if (terminalBacked && request.form) {
-        return this.dismissTerminalFormForContinuation(sessionId, saved.pendingUserInput!, input, formDeadline)
+        return this.dismissTerminalFormForContinuation(sessionId, request, input, formDeadline)
       }
       if (terminalBacked) {
         let dismissed: boolean | undefined
@@ -12185,6 +12187,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (stored.savedAnswer && !(await this.isToolCallComplete(sessionId, stored.userInputId!.slice('persisted-user-input:'.length)))) return
       const updated = await this.store.updateIf(sessionId, (session) => {
         if (!stillObserved(session) || isDeepStrictEqual(session.pendingUserInput, pending)) return false
+        // Saved during the probe: the next pass asks the log first.
+        if (session.pendingUserInput?.savedAnswer && !stored.savedAnswer) return false
         if (livePlan?.nativeId) {
           const delivery = session.terminalPlanDeliveries?.find((entry) => entry.nativeId === livePlan.nativeId)
           const state = pending.planApproval?.terminalState

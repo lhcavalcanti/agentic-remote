@@ -2547,6 +2547,66 @@ describe('Answers queued with the clear of their question', () => {
     expect(queuedContents(f)).toEqual([f.content])
   })
 
+  it.each(['free-text', 'form'] as const)(
+    'accepts the %s reply without pressing a key when a clear lands in the same write batch as the save', async (site) => {
+      const f = await clearedAnswerFixture(site)
+      stubWake(f)
+      const save = f.store.saveAnswer.bind(f.store)
+      let returned: SessionDetail | undefined
+      vi.spyOn(f.store, 'saveAnswer').mockImplementationOnce(async (...args) => {
+        const saving = save(...args)
+        void f.store.replaceTranscript(sessionId, (session) => session.messages, 'idle', undefined, undefined, undefined, false, null)
+        returned = await saving
+        return returned
+      })
+
+      await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+
+      expect(returned?.pendingUserInput).toBeUndefined()
+      expect(f.dismiss).not.toHaveBeenCalled()
+      expect(queuedContents(f)).toEqual([f.content])
+    },
+  )
+
+  it('keeps the card when its answer is saved while the pane probe runs', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    f.terminal.pendingUserInput = vi.fn(async () => {
+      await f.store.saveAnswer(sessionId, f.requestId, f.content)
+      return { requestId: 'terminal:ask', question: 'Which branch?', choices: ['main'], allowFreeform: true }
+    }) as never
+    f.service['terminalApprovalRequests'] = vi.fn(async () => [])
+
+    await f.service['syncTerminalUserInput'](sessionId)
+
+    expect(f.store.get(sessionId)?.pendingUserInput).toMatchObject({ requestId: f.requestId, savedAnswer: { content: f.content } })
+    expect(queuedContents(f) ?? []).toEqual([])
+  })
+
+  it('queues a saved answer behind the permission that replaced its question and sends nothing while it shows', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    f.service['externalSessionIds'].add(sessionId)
+    f.service['activePrompts'].delete(sessionId)
+    await f.store.saveAnswer(sessionId, f.requestId, f.content)
+    await f.store.update(sessionId, (session) => { session.status = 'running' })
+    f.terminal.pendingPermission = vi.fn(async () => ({
+      requestId: 'terminal-permission:request', title: 'Run the build', kind: 'terminal',
+      options: [{ optionId: 'terminal:allow', name: 'Yes', kind: 'allow_once' }],
+    })) as never
+    f.service['terminalApprovalRequests'] = vi.fn(async () => [])
+
+    await f.service['syncTerminalUserInput'](sessionId)
+
+    expect(f.store.get(sessionId)).toMatchObject({
+      status: 'waiting', pendingUserInput: undefined, pendingPermission: { requestId: 'terminal-permission:request' },
+    })
+    expect(queuedContents(f)).toEqual([f.content])
+    expect(f.service['terminalSteerRetryDelay'](sessionId)).toBeUndefined()
+    await f.service['drainTerminalQueue'](sessionId)
+    expect(f.send).not.toHaveBeenCalled()
+    expect(queuedContents(f)).toEqual([f.content])
+  })
+
   it('refuses before saving anything when the terminal session\'s owner is not found', async () => {
     const f = await clearedAnswerFixture('free-text')
     f.service['externalSessionIds'].add(sessionId)

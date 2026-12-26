@@ -10863,6 +10863,44 @@ describe('App', () => {
     },
   )
 
+  it.each([
+    { name: 'a network error with a parked draft', parked: 'Synthetic parked draft', definite: false },
+    { name: 'a network error without a parked draft', parked: '', definite: false },
+    { name: 'a definite refusal with a parked draft', parked: 'Synthetic parked draft', definite: true },
+  ])('says what happened to a failed history preview Send after $name (#1147)', async ({ parked, definite }) => {
+    const previewed = {
+      ...session,
+      messages: [{ ...session.messages[0]!, content: 'Synthetic earlier message' }],
+    }
+    vi.mocked(listSessions).mockResolvedValue([previewed])
+    vi.mocked(getSession).mockResolvedValue(previewed)
+    vi.mocked(sendMessage).mockRejectedValueOnce(definite
+      ? new SubmissionError('Synthetic hub refusal', 409, undefined, { uncertainDelivery: false })
+      : new Error('Synthetic network failure'))
+    render(<App />)
+    const textarea = (await screen.findByLabelText('Message')) as HTMLTextAreaElement
+    if (parked) fireEvent.change(textarea, { target: { value: parked } })
+    fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
+    expect(textarea).toHaveValue('Synthetic earlier message')
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+    const alert = await within(screen.getByRole('main')).findByRole('alert')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled())
+    if (!parked) {
+      // Nothing to mix with: the words come back with the note, as on main.
+      expect(textarea).toHaveValue('Synthetic earlier message')
+      expect(screen.getByText(/Delivery could not be confirmed/)).toBeInTheDocument()
+      expect(alert).toHaveTextContent('Synthetic network failure')
+      return
+    }
+    expect(textarea).toHaveValue(parked)
+    // The box looks the same after a sent and a refused preview, so the
+    // banner says which happened and where the words are.
+    expect(alert).toHaveTextContent(definite
+      ? 'Your message from history wasn\'t sent: Synthetic hub refusal. It\'s still in Sent messages.'
+      : 'Your message from history may already have been sent. Check the conversation before sending it again. It\'s still in Sent messages.')
+  })
+
   it.each(['/statusline off', '/clear', '/restart', '/cwd'])(
     'keeps the hidden paste for local command preview %s',
     async (command) => {

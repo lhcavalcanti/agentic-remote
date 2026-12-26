@@ -325,8 +325,8 @@
   }
 
   /* Settings hides the navigation until it can leave the page, so the bar
-     takes the safe area, unless the keyboard covers it. */
-  :root[data-ui="v2"] .app-shell--bottom-notices[data-settings-page]:not(.app-shell--keyboard-open, :has(> .v2-phone-nav[data-settings-active])) {
+     takes the safe area. */
+  :root[data-ui="v2"] .app-shell--bottom-notices[data-settings-page]:not(:has(> .v2-phone-nav[data-settings-active])) {
     --v2-phone-nav-space: 0px;
     --bottom-notices-safe-area: var(--app-safe-area-bottom);
   }

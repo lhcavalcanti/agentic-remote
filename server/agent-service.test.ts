@@ -14877,6 +14877,11 @@ describe('AgentService deletion', () => {
 
       it('does not say background commands hold it while a question still waits on the person', async () => {
         const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        // Every one published, including any before the sync stores the question.
+        const held: Array<SessionDetail['deliveryHeldBy']> = []
+        service.on('event', (event: ServerEvent) => {
+          if (event.type === 'session.upserted' && event.session.id === sessionId) held.push(event.session.deliveryHeldBy)
+        })
         log('system.notification', { kind: { type: 'shell_started', shellId: '7' } }, keyAt + 100)
         log('tool.execution_start', {
           toolCallId: 'synthetic-ask', toolName: 'ask_user', arguments: { question: 'Synthetic question?', choices: ['Yes'] },
@@ -14886,6 +14891,8 @@ describe('AgentService deletion', () => {
         await service.refreshTranscripts()
         expect(service.getSession(sessionId)?.pendingUserInput).toBeDefined()
         expect(service.getSession(sessionId)?.deliveryHeldBy).toBeUndefined()
+        expect(held.length).toBeGreaterThan(0)
+        expect(held.filter(Boolean)).toEqual([])
       })
 
       it('stops saying Copilot holds it once its message starts a turn', async () => {

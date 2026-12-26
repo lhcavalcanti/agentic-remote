@@ -2436,11 +2436,19 @@ it from the message box, or skip it.") and offers Skip it only. During a
 hold, a session's draft (the parked one behind an open history preview) that
 is empty, with no queued edit open and no dictation listening or finishing
 into it, MUST carry no failure token, however it was emptied (typing, a
-dictation that leaves nothing, a deleted history preview), and the copy is not
-put back; a box emptied by its own Send on its way is not empty here, since
-that Send's answer decides about the token, and after a reload it holds the
-unconfirmed Send's text again, so words typed after it are a new message; selecting the copy and
-typing over it never empties the box, so that stays an edited copy. Otherwise Send
+dictation that leaves nothing, a deleted history preview), and the copy of
+that failure MUST NOT be put back, not even after a later Send while the
+failure still holds (a renamed failure may be offered again), so words typed
+after it are a new message; selecting the copy and
+typing over it never empties the box, so that stays an edited copy. A box
+emptied by its own Send on its way is not empty here, since that Send's answer
+decides about the token. After a reload, the unconfirmed Send's text comes
+back with the token of the failure still shown (an untouched copy follows a
+renamed failure); once no failure is shown, it comes back with its "Delivery
+could not be confirmed" warning and no token. A Send carrying no token whose
+refusal names the failure already shown when it left is about that failure's
+open resend, not this Send: it MUST bind nothing, and the words stay the
+person's own. Otherwise Send
 again MUST send
 the original with the failure's token, classified as the box classifies it,
 refuse one this app would answer itself, and leave the box, and any dictation
@@ -2462,7 +2470,8 @@ live and the session no longer shows a failure under that token, MUST let go of
 the token, keep the text and the "Delivery could not be confirmed" warning, so
 the next Send is a new message; a lost answer, or a 409 whose body is
 missing, cut or unreadable, keeps the token. The hub's refusal of a recovery
-token that has already been used is decided before anything is handed over,
+token that has already been used (and, for Claude, of a recovery the session
+changed before admitting) is decided before anything is handed over or stored,
 so it MUST say so (`uncertainDelivery: false`); an older computer that omits
 it keeps the token, as before.
 While an answer from the line is out, neither the line nor the box MUST send
@@ -2474,8 +2483,8 @@ that does not advertise Skip it MUST NOT show it, and the line then MUST NOT
 mention skipping.
 
 While the hub's own Ctrl+Q delivery has not started, and the event log shows
-the turn over, no card waiting, no question or permission pending on the
-session, no background agent and an attached
+the turn over, no card waiting, no question or permission pending in the log
+or on the session, no background agent and an attached
 background shell running, the same place MUST say "Copilot is holding the last
 message sent from the queue until its background commands end.", with nothing
 to answer, until the message starts or those shells end. It is derived on each

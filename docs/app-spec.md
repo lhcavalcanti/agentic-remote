@@ -1973,7 +1973,7 @@ Questions and permissions are the highest-priority UI state.
   confirmation saw it: empty, the whole paste and anything more, a draft typed
   over or beside it however short, or an earlier line edited since, a changed
   sign, symbol, accent or emoji included; zero-width joiners count, in place,
-  once the confirmation drew ours where we wrote them. A blank repaint is not a refusal:
+  once the confirmation drew any and the prompt changed since. A blank repaint is not a refusal:
   the log and the pane are read again, briefly, before the send is refused.
   The prompt may show the paste's end scrolled into view, unless its
   confirmation saw all of it or its collapse marker; a marker it saw stays

@@ -1912,7 +1912,7 @@ export function createBackgroundTaskProjector(
             : undefined
         if (orphan) tasks.delete(eventAgentId!)
         const known = tasks.get(id)
-        const previous = known || (orphan && { ...orphan, id })
+        const previous = known || (orphan && { ...orphan, id, executionMode: undefined })
         if (previous && !known) tasks.set(id, previous)
         const current =
           event.type === 'subagent.started' &&

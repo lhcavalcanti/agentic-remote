@@ -1406,6 +1406,24 @@ describe('background task adapter', () => {
     expect(tasks[0].progress?.recentActivity).toEqual(seen)
   })
 
+  it('takes over the work seen under the agent ID alone without its sync shell\'s mode', () => {
+    const events = [
+      {
+        type: 'tool.execution_start', id: 'agent-tool', parentId: null, agentId: 'agent-1',
+        timestamp: '2026-09-02T08:00:10.000Z',
+        data: { toolCallId: 'agent-shell', toolName: 'bash', executionMode: 'sync', arguments: { command: 'pnpm test', mode: 'sync' } },
+      },
+      {
+        type: 'subagent.completed', id: 'agent-done', parentId: null,
+        timestamp: '2026-09-02T08:00:20.000Z', data: { toolCallId: 'task-call', agentId: 'agent-1' },
+      },
+    ] as unknown as SessionEvent[]
+
+    const tasks = backgroundTasksFromEvents(events, { assumeBackground: true })
+
+    expect(tasks.map((task) => [task.id, task.executionMode])).toEqual([['task-call', 'background']])
+  })
+
   it('ends an idle multi-turn agent and works it again only while a message wakes it', () => {
     const events = [
       lifecycleEvent('start', 'subagent.started', '2026-09-03T08:00:00.000Z', {

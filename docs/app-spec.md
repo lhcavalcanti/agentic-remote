@@ -2266,7 +2266,8 @@ Questions and permissions are the highest-priority UI state.
   silently turning a retry into an independent message.
 - A failed message the hub reports MUST NOT be restored into, or cleared from,
   a message box while a queued message is being rewritten in it or dictation
-  into it is listening or finishing. A restore waits until that is over. When
+  into it is listening or finishing; dictation that is still connecting does
+  not count. A restore waits until that is over. When
   the failure goes away meanwhile, the box keeps its text and only loses the
   failure's token, as an edited copy does. The person's own send that the
   computer refuses still comes back into the box at once.

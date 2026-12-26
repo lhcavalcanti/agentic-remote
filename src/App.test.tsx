@@ -241,6 +241,8 @@ function finishQueueReorder(from: string, to: string) {
 // uploads, as before. A test that turns it on drives the client by hand.
 const liveDictationFake = vi.hoisted(() => ({
   capabilities: undefined as undefined | { live: boolean; reason?: string; computerName: string },
+  // Holds a new client's start, and dictation in 'connecting', while set.
+  startGate: undefined as undefined | Promise<void>,
   clients: [] as Array<{
     callbacks: {
       onText(state: { committed: string; tentative: string }): void
@@ -257,7 +259,7 @@ const liveDictationFake = vi.hoisted(() => ({
 vi.mock('./dictation/live-dictation-client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./dictation/live-dictation-client')>()
   class FakeLiveDictationClient {
-    readonly start = vi.fn(async () => undefined)
+    readonly start = vi.fn(async () => { await liveDictationFake.startGate })
     readonly stop = vi.fn(async () => undefined)
     readonly cancel = vi.fn()
     readonly callbacks: (typeof liveDictationFake.clients)[number]['callbacks']
@@ -11487,6 +11489,7 @@ describe('App', () => {
 
     afterEach(() => {
       liveDictationFake.capabilities = undefined
+      liveDictationFake.startGate = undefined
       Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: originalMediaDevices })
       vi.unstubAllGlobals()
     })
@@ -11834,6 +11837,79 @@ describe('App', () => {
 
       fireEvent.change(textarea, { target: { value: '' } })
       await waitFor(() => expect(textarea).toHaveValue('Synthetic failed request'))
+    })
+
+    it('restores a failed message that arrives while dictation is finishing only once it has ended (#1132)', async () => {
+      render(<App />)
+      const { textarea, client } = await startDictating('')
+      act(() => client.callbacks.onText({ committed: '', tentative: 'spoken' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Stop dictation' }))
+      act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({
+          type: 'session.upserted',
+          session: {
+            ...session, revision: (session.revision || 0) + 3,
+            failedPrompt: { content: 'Synthetic failed request', failedAt: '2026-09-03T00:00:00.000Z' },
+          },
+        }),
+      } as MessageEvent))
+      await act(async () => { await Promise.resolve() })
+      expect(textarea).not.toHaveValue(expect.stringContaining('Synthetic failed request'))
+      act(() => client.callbacks.onFinal('spoken'))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Start microphone recording' })).toBeEnabled())
+      expect(textarea).toHaveValue('spoken')
+
+      fireEvent.change(textarea, { target: { value: '' } })
+      await waitFor(() => expect(textarea).toHaveValue('Synthetic failed request'))
+    })
+
+    it('keeps an untouched failed copy that goes away while dictation is finishing, unbound (#1132)', async () => {
+      const failed: ManagedSession = {
+        ...session,
+        failedPrompt: { content: 'Synthetic failed request', failedAt: '2026-09-03T00:00:00.000Z' },
+      }
+      vi.mocked(listSessions).mockResolvedValue([failed])
+      vi.mocked(getSession).mockResolvedValue(failed)
+      render(<App />)
+      const textarea = await screen.findByLabelText('Message')
+      await waitFor(() => expect(textarea).toHaveValue('Synthetic failed request'))
+      fireEvent.click(screen.getByRole('button', { name: 'Start microphone recording' }))
+      await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+      await screen.findByText('Listening · 0:00')
+      const client = liveDictationFake.clients[0]
+      act(() => client.callbacks.onText({ committed: '', tentative: 'today' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Stop dictation' }))
+      act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: { ...session, revision: (session.revision || 0) + 3 } }),
+      } as MessageEvent))
+      await act(async () => { await Promise.resolve() })
+      act(() => client.callbacks.onFinal('today'))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Start microphone recording' })).toBeEnabled())
+      expect(textarea).toHaveValue('today Synthetic failed request')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+      expect(vi.mocked(sendMessage).mock.calls[0][2].acknowledgesFailure).toBeUndefined()
+    })
+
+    it('clears an untouched failed copy that goes away while dictation is still connecting, as without dictation (#1132)', async () => {
+      const failed: ManagedSession = {
+        ...session,
+        failedPrompt: { content: 'Synthetic failed request', failedAt: '2026-09-03T00:00:00.000Z' },
+      }
+      vi.mocked(listSessions).mockResolvedValue([failed])
+      vi.mocked(getSession).mockResolvedValue(failed)
+      liveDictationFake.startGate = new Promise(() => {})
+      render(<App />)
+      const textarea = await screen.findByLabelText('Message')
+      await waitFor(() => expect(textarea).toHaveValue('Synthetic failed request'))
+      fireEvent.click(screen.getByRole('button', { name: 'Start microphone recording' }))
+      await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+      act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: { ...session, revision: (session.revision || 0) + 3 } }),
+      } as MessageEvent))
+      await waitFor(() => expect(textarea).toHaveValue(''))
+      expect(screen.queryByText(/Listening/)).not.toBeInTheDocument()
     })
 
     it('keeps an untouched failed copy and the words dictated onto it, unbound, when the failure goes (#1132)', async () => {

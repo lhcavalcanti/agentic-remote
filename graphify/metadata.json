@@ -1054,9 +1054,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 337,
+  "communities": 358,
   "community_algorithm": "louvain-seed-42",
-  "edges": 46274,
+  "edges": 46287,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1308,7 +1308,7 @@
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
     "docs/app-spec.md": "4cef8c22379350aeb66f63fe6211beeef62f9c1284f64c26565a633cc2deaa5a",
-    "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
+    "docs/architecture.md": "0fda42b724efef5f01b070791f1165ab7bb11a0b306c03467d13c5c9228f74b6",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
     "docs/background-tasks-running.svg": "d89bfcfd46ce5b83500e7cd4320de812c5729bd41ae063351138d61d38b716df",
@@ -1757,10 +1757,10 @@
     "server/activity-details.ts": "3f11a14d5880c4131478abc431211b5f5f3e75447d800a941bbd174327833bf8",
     "server/activity-spacing.test.ts": "b03df98ba6b03ed89042a63d1cfa61ced6230f09dc435ff74b2280589641d55e",
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
-    "server/agent-service-recovery.test.ts": "d92ba09b45ba5db37918d8c95b2d0509c774f30a3a59f379ce41d3b974ddb757",
+    "server/agent-service-recovery.test.ts": "3963911633f4ed28ecacacd841f84580fc26135b256252a0ea1f089d1ff953ab",
     "server/agent-service-side-question.test.ts": "89f5c3ae391f010adcec80982de8749df2133b20243d016c8472224207ab7dec",
-    "server/agent-service.test.ts": "29d0b465caacc3e0a8f318339f67d25a85c83feb0124b31fe918e0158d6de7fe",
-    "server/agent-service.ts": "a82329e41cc3493856434cc8e6316eb8cf7af858d6e591fec28b9642191ea8a2",
+    "server/agent-service.test.ts": "8e6e65fb53abc57a2f5c4dfe82796eddb9e810204d898b58a718f3ff965bad40",
+    "server/agent-service.ts": "4d58c0ff61aee5cff1d51f8a93cf376d8a93dd839af2cec967117c53a6d57c22",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -2555,7 +2555,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 15992,
+  "nodes": 15994,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2999,13 +2999,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "d7c8713509c8fa2a66f25bec55e3a485e6c8b46db40f602377f52916ec40613a",
-    "communities.json": "34736e332a103838f105e29e59514ca60934ea7af6b0241f4d60f0b172c81729",
-    "graph.html": "57ca522603710bba6209d346099790f3bd75328ad6c03657b4661090e22a8e63",
-    "graph.json": "9545c96a04dc7b1607a9f2e9b085e93998612226cfd78519290784781dab3a1f"
+    "GRAPH_REPORT.md": "979e043ece86d79e5bae2151050ecbbc98342734fe056fbf618fd399b405520b",
+    "communities.json": "2a707978229cc8338bda02ec7b2bd6e21c0ea65084f14f90f95c872015629f00",
+    "graph.html": "2c892f0b1bb85030bf4e2e45186baa7ae7bbb277ffa2c6f02dfa070d34965cc8",
+    "graph.json": "34555e501b10a7bcdd8a7b99ccd56ff04193d485ccb513cdb0014a15ede96af1"
   },
   "schema_version": 1,
-  "source_commit": "439ec9125ff904f6cfa3c1a18c2327e65257e6e5",
-  "source_fingerprint": "c0b7c5337303ab61126f42038f788af8ecd8e28df84c0e80d3355ebba1db22f3",
-  "working_tree_changes": []
+  "source_commit": "ae21e9b5c1a15b48edfffb4f110fa936dd5214a2",
+  "source_fingerprint": "e4cb924b796e4462280379d651797216b3986c9bef55e7492f7f65658953de8d",
+  "working_tree_changes": [
+    "docs/architecture.md",
+    "server/agent-service-recovery.test.ts",
+    "server/agent-service.test.ts",
+    "server/agent-service.ts"
+  ]
 }

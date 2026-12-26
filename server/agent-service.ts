@@ -533,6 +533,9 @@ function isUncertainDelivery(error: unknown): boolean {
 // The watcher's pass over every session, and how often a session's event log
 // is checked for something new between passes.
 const TRANSCRIPT_POLL_MS = 750
+// How long a terminal queue may stay at rest on an idle session before the
+// watcher sends its head itself (#1130).
+const QUEUE_AT_REST_MS = 1_500
 const TERMINAL_PERMISSION_ACK_MS = 3_000
 
 interface TerminalPermissionReplyState {
@@ -2863,6 +2866,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private readonly terminalQueueRetryTimers = new Map<string, NodeJS.Timeout>()
   /** What the reader is shown of a waiting terminal queue head. */
   private readonly terminalQueueStates = new Map<string, QueueState>()
+  /** Queue heads seen at rest, and since when (monotonic). */
+  private readonly queuesAtRest = new Map<string, { promptId: string; since: number }>()
   /**
    * The head each terminal queue is known to be waiting with, whether or not
    * the reader is told: a wait for Copilot's prompt usually ends by itself.
@@ -3927,6 +3932,37 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
+  /**
+   * A level check behind every wake of a terminal queue: a head left at rest
+   * on an idle session, with nothing else owning its next step, is drained
+   * as a message queued on an idle session would be. It goes however old the
+   * last completion is, since the hub tracks its own dispatches. A terminal
+   * that is gone is left to discovery and Reopen.
+   */
+  private async drainQueueAtRest(sessionId: string): Promise<void> {
+    const promptId = this.store.inspect(sessionId, (session) => {
+      const head = session.queuedPrompts?.[0]
+      return this.externalSessionIds.has(sessionId) && session.status === 'idle' && head &&
+        !head.folderTrustRequestId && !session.failedPrompt && !session.queuedDispatch &&
+        !session.recoverySeed && !session.terminalQueueDispatch && session.queueState?.state !== 'error' &&
+        !session.interruption && !session.archivedAt && !session.pendingPermission && !session.pendingUserInput
+        ? head.id : undefined
+    })
+    const atRest = this.queuesAtRest.get(sessionId)
+    if (!promptId || this.stopped || this.deletedSessionIds.has(sessionId) || this.isTerminalRecoveryPending(sessionId) ||
+        this.pendingTerminalQueueClaims.has(sessionId) || this.pendingTerminalQueueSettlements.has(sessionId) ||
+        this.drainingSessions.has(sessionId) || this.pendingTerminalPromptDispatches.has(sessionId) ||
+        this.heldTerminalQueues.has(sessionId) || this.startupTerminalQueues.has(sessionId) ||
+        this.terminalQueueStates.get(sessionId)?.message === QUEUE_REOPEN_MESSAGE) {
+      this.queuesAtRest.delete(sessionId)
+    } else if (atRest?.promptId !== promptId) {
+      this.queuesAtRest.set(sessionId, { promptId, since: performance.now() })
+    } else if (performance.now() - atRest.since >= QUEUE_AT_REST_MS) {
+      this.queuesAtRest.delete(sessionId)
+      if (await this.terminalController.has(sessionId).catch(() => false)) await this.drainTerminalQueue(sessionId)
+    }
+  }
+
   private isTerminalRecoveryPending(sessionId: string): boolean {
     const backend = this.store.backend(sessionId)
     if (this.startupRecoveryPending && backend === undefined) {
@@ -4016,6 +4052,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.resourceReads.stop()
     this.resourceEpoch += 1
     this.stopped = true
+    this.queuesAtRest.clear()
     for (const scan of this.sideQuestionScans) scan.abort()
     this.stopTask ??= this.stopSettled()
     return this.stopTask
@@ -9108,6 +9145,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.clearTerminalQueueRetry(sessionId)
     this.forgetTerminalQueueWait(sessionId)
     this.startupTerminalQueues.delete(sessionId)
+    this.queuesAtRest.delete(sessionId)
     this.workspaceVersions.delete(sessionId)
     this.transcriptTakeInCosts.delete(sessionId)
     this.terminalHandoffRechecks.delete(sessionId)
@@ -11274,11 +11312,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       return running.then(again, again)
     }
-    const sync = this.syncTranscriptFor(sessionId, pacedAt).finally(() => {
-      if (this.transcriptSessionSyncs.get(sessionId) === sync) {
-        this.transcriptSessionSyncs.delete(sessionId)
-      }
-    })
+    // The at-rest check reads the status this pass took in, never one it is
+    // about to change; a failed take-in skips it.
+    const sync = this.syncTranscriptFor(sessionId, pacedAt)
+      .then(() => this.drainQueueAtRest(sessionId))
+      .finally(() => {
+        if (this.transcriptSessionSyncs.get(sessionId) === sync) {
+          this.transcriptSessionSyncs.delete(sessionId)
+        }
+      })
     this.transcriptSessionSyncs.set(sessionId, sync)
     return sync
   }

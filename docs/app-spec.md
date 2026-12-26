@@ -2413,10 +2413,14 @@ progress, MUST show as a held queue: a line above the message box quoting the
 failed message's first 30 graphemes (cut at a space among the last 10 when
 there is one) and how many messages wait, with Send again and Skip it. The
 session row's status MUST be "Queue held", or Working while a turn runs. While
-the line shows, the red "may still be in the terminal" warning for the same
-failure MUST NOT show. Answering from the line MUST be the same as answering from
-another tab, with one text per failure: while the message box holds that
-failure's copy, restored or bound to its token, Send again MUST be the box's
+the line is on screen, the red "may still be in the terminal" warning for the
+same failure, and the "Delivery could not be confirmed" note for a copy of it in
+the box, MUST NOT show; the open on-screen keyboard hides the line (and the
+#1127 line), and those then MUST show. Answering from the line MUST be the same
+as answering from another tab, with one text per failure: while the message box
+shows that failure's copy, restored or bound to its token, as the session's own
+draft (not behind a side question, a queued edit, a history preview or
+dictation), Send again MUST be the box's
 Send with what the box holds now, and the line MUST say so once that copy is
 edited. Otherwise Send again MUST send the original with the failure's token,
 classified as the box classifies it, refuse one this app would answer itself,

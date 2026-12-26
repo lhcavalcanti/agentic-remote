@@ -3056,8 +3056,9 @@ button {
 }
 
 /* A held queue's line (#1052) waits for the keyboard the same way; its
-   announcement sits beside it and doesn't wait. */
-.app-shell--keyboard-open .queue-hold {
+   announcement sits beside it and doesn't wait. App.tsx's holdLineHidden
+   sets this, so what leaves its saying to the line knows it is hidden. */
+.queue-hold--hidden {
   display: none;
 }
 

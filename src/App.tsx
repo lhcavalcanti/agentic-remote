@@ -6575,6 +6575,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     selectedKey === dictationTarget
   // What the text box shows: while dictating here, the draft with the words in it.
   const composerShown = dictationHere && liveDictation.draft !== undefined ? liveDictation.draft : composer
+  // The one thing that hides a held queue's line (#1052) or #1127's while it
+  // is there: the open on-screen keyboard. Whatever leaves its saying to the
+  // line reads this too.
+  const holdLineHidden = keyboardOpen
 
   // Opening another session finishes dictation into the one it started in, and
   // drops a send waiting on its words, even if the reader comes back before
@@ -9966,8 +9970,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // they are not, it was consumed on their behalf: selecting that
         // session cleared the banner, and this would not say it again.
         const reading = Boolean(selectedRef.current && sessionKey(selectedRef.current) === key)
-        if (failed.uncertain && reading && queueHold(session)) {
-          // The hold's line says it instead (#1052), for as long as it shows.
+        if (failed.uncertain && reading && queueHold(session) && !holdLineHidden) {
+          // The hold's line says it instead (#1052), for as long as it shows;
+          // hidden again by the keyboard, it is said here again.
+          warnedUncertain.current.delete(key)
           setError((current) => current === uncertainDeliveryWarning ? undefined : current)
         } else if (failed.uncertain && reading && warnedUncertain.current.get(key) !== stamped) {
           warnedUncertain.current.set(key, stamped)
@@ -9996,7 +10002,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       unshownFailures.current.delete(key)
       forgetRestoredDraft(key)
     }
-  }, [sessions, sending, composerDrafts])
+  }, [sessions, sending, composerDrafts, holdLineHidden])
 
   // A failure that had to wait is offered again as soon as the composer it
   // was meant for is free. Without this it stayed invisible while its marker
@@ -14819,13 +14825,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return { trimmedContent, isCommand, commandName, command, effectiveCommandName, appLocal }
   }
 
-  // Whether the message box holds the copy of the failure a queue is held by
-  // (#1052): restored there or bound to its token, with no history preview or
-  // queued edit over it. Edited when its text is no longer the failure's.
+  // Whether the message box shows the copy of the failure a queue is held by
+  // (#1052): restored there or bound to its token, and on screen as the
+  // session's own draft, not behind a side question, a queued edit, a history
+  // preview or dictation. Edited when its text is no longer the failure's.
   function queueHoldBoxCopy(session: ManagedSession | undefined): 'untouched' | 'edited' | undefined {
     const failed = session?.failedPrompt
-    if (!session || !failed || editingQueuedPromptId || !composer.trim()) return undefined
+    if (!session || !failed || editingQueuedPromptId || askingAside || composerShown !== composer || !composer.trim()) return undefined
     const key = sessionKey(session)
+    if (key !== selectedKey) return undefined
     if ((restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]) !== failed.failedAt) return undefined
     const history = composerHistoryRef.current[key]
     if (history && history.index < history.messages.length) return undefined
@@ -17732,9 +17740,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             expandedComposer={terminalDraftExpandedContent}
             uploadingFile={uploadingFile}
             transcribing={transcribing}
-            // A held queue's line already says its copy in the box may not have arrived.
+            // A held queue's line already says its copy in the box may not
+            // have arrived, but only while the line is on screen.
             deliveryUncertain={Boolean(selectedKey && composerDrafts[selectedKey]?.deliveryUncertain) &&
-              !(selected && queueHold(selected) && queueHoldBoxCopy(selected))}
+              !(selected && queueHold(selected) && !holdLineHidden && queueHoldBoxCopy(selected))}
+            holdLineHidden={holdLineHidden}
             composerStorageError={composerStorageError}
             acceptanceReceiptMissing={acceptanceReceiptMissing}
             missingAcceptanceOwners={missingAcceptanceOwners}

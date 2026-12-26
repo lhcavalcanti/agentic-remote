@@ -9642,6 +9642,111 @@ describe('App', () => {
       expect(screen.queryByText(/Delivery could not be confirmed/) !== null).toBe(warned)
     })
 
+    it('sends the original from the line while the edited copy is parked behind a side question', async () => {
+      const asking = withSkip(true)
+      vi.mocked(listComputers).mockResolvedValue([{
+        ...asking,
+        providers: asking.providers?.map((provider) => ({ ...provider, supportsSideQuestions: true })),
+      }])
+      await boundCopy('Ship the edited synthetic report')
+      const toggle = await screen.findByRole('button', { name: 'Ask a side question' })
+      await waitFor(() => expect(toggle).toBeEnabled())
+      fireEvent.click(toggle)
+      await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'true'))
+      vi.mocked(sendMessage).mockResolvedValueOnce({ ...heldSession, failedPrompt: undefined, queuedPrompts: [] })
+      fireEvent.click(within(screen.getByRole('group', { name: 'Queue on hold' })).getByRole('button', { name: 'Send again' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+      expect(vi.mocked(sendMessage).mock.calls[1][2]).toMatchObject({
+        content: 'Ship the synthetic report', acknowledgesFailure: 'failure-1',
+      })
+      fireEvent.click(toggle)
+      await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'false'))
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue('Ship the edited synthetic report'))
+    })
+
+    it('shows the delivery note while the open keyboard hides the line, and leaves it to the line once it closes', async () => {
+      const originalVisualViewport = window.visualViewport
+      const visualViewport = new EventTarget() as VisualViewport
+      const resize = (height: number) => {
+        Object.defineProperty(visualViewport, 'height', { configurable: true, value: height, writable: true })
+        act(() => visualViewport.dispatchEvent(new Event('resize')))
+      }
+      Object.defineProperties(visualViewport, {
+        height: { configurable: true, value: 844, writable: true },
+        offsetTop: { configurable: true, value: 0, writable: true },
+      })
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: visualViewport })
+      try {
+        holding(heldSession)
+        let refuse: (error: unknown) => void = () => {}
+        vi.mocked(sendMessage).mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject }))
+        render(<App />)
+        const box = await screen.findByLabelText('Message')
+        await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+        fireEvent.click(within(await screen.findByRole('group', { name: 'Queue on hold' })).getByRole('button', { name: 'Send again' }))
+        await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+        act(() => MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify({ type: 'session.upserted', session: {
+          ...heldSession, failedPrompt: { content: 'Ship the synthetic report', failedAt: 'resend:synthetic', uncertain: true },
+        } }) } as MessageEvent))
+        await act(async () => {
+          refuse(Object.assign(new SubmissionError('Delivery could not be confirmed.', 409), {
+            submission: { sessionId: 'session-1', failedAt: 'resend:synthetic', accepted: false },
+            uncertainDelivery: true,
+          }))
+        })
+        const line = await screen.findByRole('group', { name: 'Queue on hold' })
+        await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+        expect(document.getElementById('composer-delivery-warning')).toBeNull()
+        box.focus()
+        resize(510)
+        await waitFor(() => expect(document.querySelector('.app-shell')).toHaveClass('app-shell--keyboard-open'))
+        expect(line).toHaveClass('queue-hold--hidden')
+        await waitFor(() => expect(document.getElementById('composer-delivery-warning')).not.toBeNull())
+        box.blur()
+        resize(844)
+        await waitFor(() => expect(document.querySelector('.app-shell')).not.toHaveClass('app-shell--keyboard-open'))
+        await waitFor(() => expect(document.getElementById('composer-delivery-warning')).toBeNull())
+        expect(screen.getByRole('group', { name: 'Queue on hold' })).not.toHaveClass('queue-hold--hidden')
+      } finally {
+        Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+      }
+    })
+
+    it('says a restored copy may still be in the terminal each time the open keyboard hides the line', async () => {
+      const originalVisualViewport = window.visualViewport
+      const visualViewport = new EventTarget() as VisualViewport
+      const resize = (height: number) => {
+        Object.defineProperty(visualViewport, 'height', { configurable: true, value: height, writable: true })
+        act(() => visualViewport.dispatchEvent(new Event('resize')))
+      }
+      Object.defineProperties(visualViewport, {
+        height: { configurable: true, value: 844, writable: true },
+        offsetTop: { configurable: true, value: 0, writable: true },
+      })
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: visualViewport })
+      const shell = () => document.querySelector('.app-shell')
+      try {
+        holding(heldSession)
+        render(<App />)
+        await screen.findByRole('group', { name: 'Queue on hold' })
+        const box = screen.getByLabelText('Message')
+        await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+        expect(within(screen.getByRole('main')).queryByText(/may still be in the terminal/)).not.toBeInTheDocument()
+        for (let round = 0; round < 2; round += 1) {
+          box.focus()
+          resize(510)
+          await waitFor(() => expect(shell()).toHaveClass('app-shell--keyboard-open'))
+          await waitFor(() => expect(within(screen.getByRole('main')).getByText(/may still be in the terminal/)).toBeInTheDocument())
+          box.blur()
+          resize(844)
+          await waitFor(() => expect(shell()).not.toHaveClass('app-shell--keyboard-open'))
+          await waitFor(() => expect(within(screen.getByRole('main')).queryByText(/may still be in the terminal/)).not.toBeInTheDocument())
+        }
+      } finally {
+        Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+      }
+    })
+
     it('keeps an edited copy parked behind a preview that reads as the skipped text', async () => {
       vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
       const sent = { id: 'sent-1', role: 'user' as const, content: 'Ship the synthetic report', createdAt: '2026-07-22T00:00:01.000Z' }

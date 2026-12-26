@@ -45,6 +45,7 @@ export function Composer(props: ComposerProps) {
     onQueueHoldFocusLost,
     queueHoldSkip,
     queueHoldEditedCopy,
+    holdLineHidden,
     onSaveQueuedPromptEdit,
     onCancelQueuedPromptEdit,
     onDragOver,
@@ -110,6 +111,7 @@ export function Composer(props: ComposerProps) {
         <QueueHoldLine
           disabled={Boolean(queueActionId) || sending || uploadingFile || transcribing || selectedRetained}
           editedCopy={queueHoldEditedCopy}
+          hidden={holdLineHidden}
           hold={hold}
           key={`${sessionKey(selected)}\n${hold.acknowledges}`}
           onFocusLost={onQueueHoldFocusLost}
@@ -117,7 +119,7 @@ export function Composer(props: ComposerProps) {
           quote={queueHoldQuote(selected)}
           skipAvailable={Boolean(queueHoldSkip)}
         />
-      ) : wait ? <DeliveryWaitLine key={sessionKey(selected)} reason={wait} /> : null}
+      ) : wait ? <DeliveryWaitLine hidden={holdLineHidden} key={sessionKey(selected)} reason={wait} /> : null}
       <div className="composer-context">
         {notice}
         {selected.queuedDispatch || queuedEditUnconfirmed ? (

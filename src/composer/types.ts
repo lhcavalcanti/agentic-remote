@@ -94,6 +94,8 @@ export type ComposerProps = {
   queueHoldSkip?: boolean
   /** The message box holds this failure's copy, edited: Send again sends it. */
   queueHoldEditedCopy?: boolean
+  /** The open on-screen keyboard hides the held queue's line or #1127's. */
+  holdLineHidden?: boolean
   onSaveQueuedPromptEdit: () => void
   onCancelQueuedPromptEdit: () => void
   onDragOver: DragEventHandler<HTMLDivElement>

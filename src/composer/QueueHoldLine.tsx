@@ -17,8 +17,10 @@ export type QueueHoldAction = 'send' | 'skip'
  * buttons of its own. When the line goes away while holding focus, it says
  * so, so focus can be put somewhere instead of falling to the page.
  */
-export function QueueHoldLine({ hold, quote, disabled, skipAvailable, editedCopy, onResolve, onFocusLost }: {
+export function QueueHoldLine({ hold, quote, disabled, skipAvailable, editedCopy, hidden, onResolve, onFocusLost }: {
   hold: QueueHold
+  /** Out of sight while the on-screen keyboard is open. */
+  hidden?: boolean
   /** The start of the held message, which names it. */
   quote?: string
   disabled: boolean
@@ -70,7 +72,7 @@ export function QueueHoldLine({ hold, quote, disabled, skipAvailable, editedCopy
   // the on-screen keyboard is open, and the news does not.
   return (
     <>
-    <div aria-label="Queue on hold" className="queued-edit-banner queue-hold" ref={root} role="group">
+    <div aria-label="Queue on hold" className={`queued-edit-banner queue-hold${hidden ? ' queue-hold--hidden' : ''}`} ref={root} role="group">
       {/* The quote is isolated, so right-to-left text in it cannot move the
           quote marks or the comma around it. */}
       <span>{parts.before}{parts.quote !== undefined ? <bdi className="queue-hold__quote">{parts.quote}</bdi> : null}{parts.after} <span id={`${id}-consequences`}>{queueHoldConsequences(hold, { skip: skipAvailable, editedCopy })}</span></span>
@@ -111,7 +113,7 @@ export function QueueHoldLine({ hold, quote, disabled, skipAvailable, editedCopy
  * queue's place and size, with nothing to answer. Announced once per reason,
  * beside the line, as the held queue is.
  */
-export function DeliveryWaitLine({ reason }: { reason: string }) {
+export function DeliveryWaitLine({ reason, hidden }: { reason: string, hidden?: boolean }) {
   const [announcement, setAnnouncement] = useState('')
   useEffect(() => {
     const timer = window.setTimeout(() => setAnnouncement(reason), 100)
@@ -119,7 +121,7 @@ export function DeliveryWaitLine({ reason }: { reason: string }) {
   }, [reason])
   return (
     <>
-      <div aria-label="Message held" className="queued-edit-banner queue-hold" role="group">
+      <div aria-label="Message held" className={`queued-edit-banner queue-hold${hidden ? ' queue-hold--hidden' : ''}`} role="group">
         <span>{reason}</span>
       </div>
       <span aria-live="polite" className="visually-hidden" role="status">{announcement}</span>

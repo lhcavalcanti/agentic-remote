@@ -13568,12 +13568,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             return writeComposerContent({ ...current, [liveKey]: remaining }, liveKey, remaining)
           })
           outcome = refusal
+        } else if (preview) {
+          // #1147: a history preview's words are still in history, one ArrowUp
+          // away. Put back into the box they would mix with the draft parked
+          // behind the preview, so that draft stays as it was, binding included.
+          updateComposerDrafts([], (current) => {
+            const draft = current[liveKey]
+            if (draft?.pendingSubmission?.id !== submission.id) {
+              return current
+            }
+            const { pendingSubmission: _refused, ...remaining } = draft
+            return writeComposerContent({ ...current, [liveKey]: remaining }, liveKey, remaining)
+          })
         } else {
           // A refusal of a Send that carried no token names the failure whose
           // resend is still open. While a queue waits behind that failure,
-          // its line answers it, so the words stay the person's own (and a
-          // copy parked behind a preview keeps its own binding); with nothing
-          // waiting there is no line, and they take it on.
+          // its line answers it, so the words stay the person's own; with
+          // nothing waiting there is no line, and they take it on.
           const othersFailure = acknowledgedFailure === undefined &&
             receipt?.failedAt !== undefined && Boolean(liveSessionFor(liveKey)?.queuedPrompts?.length)
           const token = othersFailure ? undefined : receipt?.failedAt ?? acknowledgedFailure
@@ -13583,7 +13594,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           // perhaps by sending it, so the copy says it may already have
           // arrived. A lost answer keeps the token, and so does a 409 whose
           // body did not confirm the refusal, or a send that did not carry
-          // the copy's token, such as one from a history preview.
+          // the copy's token.
           const copyToken = restoredFailures.current.get(liveKey) ?? restoredDraftStamps.current[liveKey]
           const spent = acknowledgedFailure !== undefined && acknowledgedFailure === copyToken &&
             !receipt && caught instanceof SubmissionError && caught.statusCode === 409 &&
@@ -14946,6 +14957,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const key = sessionKey(session)
     const draft = composerDrafts[key]
     if (!draft || draft.queuedEdit) return false
+    // #1142: its Send empties the box while it is on its way; it is still
+    // the box's answer until it settles.
+    if (answersFailure(draft.pendingSubmission?.acknowledgesFailure, failed)) return true
     if (!answersFailure(restoredFailures.current.get(key) ?? restoredDraftStamps.current[key], failed)) return false
     const history = composerHistoryRef.current[key]
     const text = history && history.index < history.messages.length ? history.draft : draft.text

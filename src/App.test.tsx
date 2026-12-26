@@ -9232,6 +9232,25 @@ describe('App', () => {
       expect(skipFailedPrompt).not.toHaveBeenCalled()
     })
 
+    it('offers only Skip it while the box\'s own Send of the copy is on its way, and after it fails (#1142)', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      holding(heldSession)
+      let fail!: (error: unknown) => void
+      vi.mocked(sendMessage).mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject }))
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      const box = screen.getByLabelText('Message')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      expect(buttons(line)).toEqual(['Skip it'])
+      fireEvent.click(sendButton())
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+      expect(box).toHaveValue('')
+      expect(buttons(line)).toEqual(['Skip it'])
+      await act(async () => fail(new Error('Synthetic network failure')))
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      expect(buttons(line)).toEqual(['Skip it'])
+    })
+
     // Emptied during a hold, the box lets go of the failure: new words typed
     // into it are a new message, not its copy (select-all and typing over the
     // copy never empties it, so that stays an edited copy).
@@ -9556,6 +9575,13 @@ describe('App', () => {
       expect(JSON.parse(localStorage.getItem('agentic-remote:composer-draft-failures') || '{}'))
         .toHaveProperty(['computer-1:session-1'], 'resend:synthetic')
       expect(buttons(line)).toEqual(['Skip it'])
+      // #1147: the preview's words stay in history, one ArrowUp away; the box
+      // shows the parked copy alone, and its Send answers the failure with it.
+      expect(box).toHaveValue('Ship the synthetic report')
+      fireEvent.click(sendButton())
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+      expect(vi.mocked(sendMessage).mock.calls[1][2])
+        .toMatchObject({ content: 'Ship the synthetic report', acknowledgesFailure: 'resend:synthetic' })
     })
 
     it('leaves the copy parked behind a history preview its token when the preview\'s Send is accepted and then fails', async () => {
@@ -10440,8 +10466,9 @@ describe('App', () => {
       await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
         .toHaveTextContent(spentTokenRefusal))
       expect(failures()).toHaveProperty(['computer-1:session-1'], 'failure-1')
-      // Main's restore puts the refused preview text back above the draft.
-      await waitFor(() => expect(box).toHaveValue('Synthetic earlier message\n\nShip the edited synthetic report'))
+      // #1147: the refused preview's words stay in history; the parked draft stays as it was.
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      expect(box).toHaveValue('Ship the edited synthetic report')
       expect(screen.queryByText(/Delivery could not be confirmed/) !== null).toBe(warned)
     })
 
@@ -10814,17 +10841,12 @@ describe('App', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
       await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
       expect(vi.mocked(sendMessage).mock.calls[0]?.[2].acknowledgesFailure).toBeUndefined()
-      await waitFor(() =>
-        expect(textarea).toHaveValue(outcome === 'accepted'
-          ? '[Paste #1 - 21 lines]'
-          : 'Unrelated history preview\n\n[Paste #1 - 21 lines]'),
-      )
+      // #1147: refused or accepted, the preview's words stay in history and the parked draft stays as it was.
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled())
+      expect(textarea).toHaveValue('[Paste #1 - 21 lines]')
       expect(JSON.parse(
         localStorage.getItem('agentic-remote:composer-draft-failures') || '{}',
       )['computer-1:session-1']).toBe(failed.failedPrompt.failedAt)
-      if (outcome === 'refused') {
-        fireEvent.change(textarea, { target: { value: '[Paste #1 - 21 lines]' } })
-      }
       fireEvent.change(textarea, { target: { value: '[Paste #1 - 21 lines] continued' } })
       rendered.unmount()
       vi.mocked(sendMessage).mockResolvedValueOnce({ ...failed, failedPrompt: undefined })

@@ -4704,17 +4704,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // bare id left the next session in edit mode, and Enter, Send and Escape all
   // acted on a message that was not in front of the reader.
   const [queueActionId, setQueueActionId] = useState<string>()
-  // The sessions whose held queue has an answer out (#1052): that line's
-  // buttons are busy, another session's are not.
-  const [queueHoldPending, setQueueHoldPending] = useState<ReadonlySet<string>>(() => new Set())
-  const queueHoldAnswering = useRef<ReadonlySet<string>>(new Set())
-  const answeringQueueHold = (key: string, out: boolean) => {
-    const next = new Set(queueHoldAnswering.current)
-    if (out) next.add(key)
-    else next.delete(key)
-    queueHoldAnswering.current = next
-    setQueueHoldPending(next)
-  }
   // Keyed by session: the owning computer serializes lifecycle work per
   // session, so closing one never has to hold back another. The ref answers
   // a second click before React has rendered the first one.
@@ -14815,14 +14804,29 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       await submitMessage(false)
       return
     }
+    // An answer is a send: the message box waits for it, as it waits for its
+    // own, or its Send would meet this failure's refusal and take its token.
+    if (sending || transcribing || uploadingFile) return
     const key = sessionKey(target)
-    if (queueHoldAnswering.current.has(key)) return
-    answeringQueueHold(key, true)
+    // The box's copy as it is now; only that text goes after a Skip.
+    const untouchedCopy = action === 'skip' && queueHoldBoxCopy(target) === 'untouched'
+      ? composerDraftsRef.current[key]?.text
+      : undefined
+    setSending(true)
     setError(undefined)
     try {
       let updated: ManagedSession
       if (action === 'skip') {
         updated = await skipFailedPrompt(target.computerId, target.id, failedAt)
+        // The box's copy of it goes with it, even one a refused send bound to
+        // it: untouched it would read as waiting to be sent, and an edited
+        // one keeps its words but no longer answers anything.
+        if ((restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]) === failedAt) {
+          if (untouchedCopy !== undefined) removeUntouchedRecovery(key, untouchedCopy)
+          forgetRestoredDraft(key)
+          restoredFailures.current.delete(key)
+          handledFailures.current.delete(key)
+        }
       } else {
         const content = failed.content
         const { isCommand, command, appLocal } = readSend(content)
@@ -14848,7 +14852,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         setError(caught instanceof Error ? caught.message : String(caught))
       }
     } finally {
-      answeringQueueHold(key, false)
+      setSending(false)
     }
   }
 
@@ -17243,9 +17247,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 </button>
               ) : null}
               {/* The status line's task count opens them; while it's hidden, this does. A v2 short
-                  screen gives the status row to a fork strip, so the strip lists them here too. */}
+                  screen gives the status row to a fork strip or a held queue's line, so either
+                  lists them here too. */}
               {selectedSupportsBackgroundTasks && (!(statusline.enabled && statusline.backgroundTasks) ||
-                (uiV2 && (selectedForking || selectedForkOutcome))) ? (
+                (uiV2 && (selectedForking || selectedForkOutcome || Boolean(selected && queueHold(selected))))) ? (
                 <button className="session-action" onClick={openBackgroundTasks} type="button">
                   <ListTodo aria-hidden="true" size={17} />
                   <span>Background tasks</span>
@@ -17676,7 +17681,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             expandedComposer={terminalDraftExpandedContent}
             uploadingFile={uploadingFile}
             transcribing={transcribing}
-            deliveryUncertain={Boolean(selectedKey && composerDrafts[selectedKey]?.deliveryUncertain)}
+            // A held queue's line already says its copy in the box may not have arrived.
+            deliveryUncertain={Boolean(selectedKey && composerDrafts[selectedKey]?.deliveryUncertain) &&
+              !(selected && queueHold(selected) && queueHoldBoxCopy(selected))}
             composerStorageError={composerStorageError}
             acceptanceReceiptMissing={acceptanceReceiptMissing}
             missingAcceptanceOwners={missingAcceptanceOwners}
@@ -17737,7 +17744,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             }}
             onResolveQueueHold={(action, failedAt) => void answerQueueHold(action, failedAt)}
             onQueueHoldFocusLost={refocusLostQueueHold}
-            queueHoldPending={selectedKey !== undefined && queueHoldPending.has(selectedKey)}
             queueHoldSkip={selectedProviderCapability?.supportsSkipFailedPrompt === true}
             queueHoldEditedCopy={queueHoldBoxCopy(selected) === 'edited'}
             onSaveQueuedPromptEdit={() => void saveQueuedPromptEdit()}

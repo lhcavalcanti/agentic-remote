@@ -554,8 +554,11 @@
   }
 
   /* A held queue's line (#1052) takes the status row's room, and a fork
-     strip goes back into the context below it rather than over that row. */
-  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .conversation:has(.composer-area > .queue-hold) > :is(.phone-statusline, .web-statusline) {
+     strip goes back into the context below it rather than over that row.
+     Copilot's own wait (#1127) answers nothing and leaves the row, whose
+     task count leads to the commands it waits for, unless a strip is there
+     too: covering the row's cell, the strip would cover that line. */
+  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .conversation:has(.composer-area > .queue-hold > .queue-hold__actions, .composer-area > .queue-hold ~ .composer-context > .fork-status) > :is(.phone-statusline, .web-statusline) {
     display: none;
   }
 

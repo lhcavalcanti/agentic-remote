@@ -3119,11 +3119,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private readonly terminalDropsSeen = new Map<string, { key: string; at: number }>()
   // By session: since when, in monotonic time, nothing was seen holding its
   // handoff, and whether the last pass saw the log, or the last look the
-  // pane, hold it. In memory only: a restart starts the start timeout again.
-  private readonly terminalHandoffQuiet = new Map<string, { id: string; since: number; held: boolean; paneHeld: boolean }>()
-  // By session: the Ctrl+Q handoff the log last showed Copilot holding only
-  // for its background shells (#1127). Derived on each pass, never stored.
-  private readonly terminalHandoffShellHolds = new Map<string, string>()
+  // pane, hold it, and whether the log showed Copilot holding a Ctrl+Q one not
+  // yet started only for its background shells (#1127). In memory only: a
+  // restart starts the start timeout again.
+  private readonly terminalHandoffQuiet = new Map<string, {
+    id: string; since: number; held: boolean; paneHeld: boolean; shells?: boolean
+  }>()
   private externalSessionIds = new Set<string>()
   private readonly launchingTerminalSessionIds = new Set<string>()
   private readonly movingSdkToTerminal = new Set<string>()
@@ -5676,7 +5677,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.terminalHandoffRechecks.delete(id)
       this.terminalDropsSeen.delete(id)
       this.terminalHandoffQuiet.delete(id)
-      this.terminalHandoffShellHolds.delete(id)
       this.workspaceVersions.delete(id)
       this.backgroundTaskSyncs.delete(id)
       this.backgroundTaskTracker.remove(id)
@@ -6077,6 +6077,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.claimedFailures.delete(key)
       this.claimedFailures.delete(replacementKey)
       this.recoveryClaims.delete(failedAt)
+      // Hidden while it was out; a refused resend has to show again.
+      const current = this.store.get(this.recoverySessionId(sessionId))
+      if (current) {
+        try {
+          this.publish(current)
+        } catch {
+          // The caller's own error says what happened to the resend.
+        }
+      }
     }
     const claim: RecoveryResendClaim = { failedAt, accepted: false, release }
     let claimed: SessionDetail
@@ -9142,7 +9151,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.terminalHandoffRechecks.delete(sessionId)
     this.terminalDropsSeen.delete(sessionId)
     this.terminalHandoffQuiet.delete(sessionId)
-    this.terminalHandoffShellHolds.delete(sessionId)
     this.backgroundTaskSyncs.delete(sessionId)
     this.backgroundTaskTracker.remove(sessionId)
     this.liveActivityEvents.delete(sessionId)
@@ -11581,44 +11589,31 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   /**
-   * Whether the log shows Copilot holding a queue delivery: behind a root
-   * turn that is open or waits on a card, or for a Ctrl+Q one behind live
-   * background agents and attached shells too. Never by the aggregate status,
-   * which reads running for an agent idled without completing.
+   * What the log shows Copilot holding a queue delivery for: a root turn that
+   * is open or waits on a card, or, for a Ctrl+Q one, live background agents,
+   * or, with its turn over, only attached shells (#1127). Never the aggregate
+   * status, which reads running for an agent idled without completing.
    */
-  private terminalHandoffHeld(
+  private terminalHandoffHeldBy(
     handoff: TerminalHandoff,
     projection: SessionEventProjection,
     events: readonly SessionEvent[],
-  ): boolean {
-    if (handoff.submitKey === undefined) return false
-    if (projection.status() === 'waiting' || foregroundTurnOpen(events, projection.metadataStart)) return true
-    if (handoff.submitKey !== 'queue') return false
+  ): 'turn' | 'agents' | 'shells' | undefined {
+    if (handoff.submitKey === undefined) return undefined
+    if (projection.status() === 'waiting' || foregroundTurnOpen(events, projection.metadataStart)) return 'turn'
+    if (handoff.submitKey !== 'queue') return undefined
     const work = attachedWork(projection)
-    return !work.turnOver || work.shellsRunning
+    return !work.turnOver ? 'agents' : work.shellsRunning ? 'shells' : undefined
   }
 
-  /**
-   * Whether the log shows Copilot holding a Ctrl+Q delivery that has not
-   * started for its background shells alone (#1127): its turn is over, no
-   * card waits, no background agent runs, and an attached shell does.
-   */
-  private terminalHandoffShellHeld(
-    handoff: TerminalHandoff,
-    projection: SessionEventProjection,
-    events: readonly SessionEvent[],
-  ): boolean {
-    if (handoff.submitKey !== 'queue' || handoff.startedEventId !== undefined) return false
-    if (projection.status() === 'waiting' || foregroundTurnOpen(events, projection.metadataStart)) return false
-    const work = attachedWork(projection)
-    return work.turnOver && work.shellsRunning
-  }
-
-  /** Records which handoff, if any, Copilot holds for its shells, and publishes a change. */
-  private showTerminalHandoffShellHold(sessionId: string, handoffId: string | undefined): void {
-    if (this.terminalHandoffShellHolds.get(sessionId) === handoffId) return
-    if (handoffId === undefined) this.terminalHandoffShellHolds.delete(sessionId)
-    else this.terminalHandoffShellHolds.set(sessionId, handoffId)
+  /** Records whether Copilot holds this handoff for its shells alone, and publishes a change. */
+  private showTerminalHandoffShellHold(sessionId: string, handoffId: string, shells: boolean): void {
+    const quiet = this.terminalHandoffQuiet.get(sessionId)
+    const current = quiet?.id === handoffId ? quiet : undefined
+    if ((current?.shells === true) === shells) return
+    this.terminalHandoffQuiet.set(sessionId, current
+      ? { ...current, shells }
+      : { id: handoffId, since: performance.now(), held: true, paneHeld: false, shells })
     const session = this.store.get(sessionId)
     if (session) this.publish(session)
   }
@@ -11668,11 +11663,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.terminalHandoffRechecks.delete(sessionId)
       this.terminalDropsSeen.delete(sessionId)
       this.terminalHandoffQuiet.delete(sessionId)
-      this.terminalHandoffShellHolds.delete(sessionId)
       return detail
     }
     if (handoffStarted(projection, handoff, events)) {
-      this.showTerminalHandoffShellHold(sessionId, undefined)
+      this.showTerminalHandoffShellHold(sessionId, handoff.id, false)
       if (handoff.submitKey === undefined) {
         await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed)
         return settled()
@@ -11702,12 +11696,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return finished
     }
     const outcome = deliveryOutcome(projection, handoff, events)
-    this.showTerminalHandoffShellHold(
-      sessionId,
-      !ownerGone && outcome?.kind !== 'dropped' && this.terminalHandoffShellHeld(handoff, projection, events)
-        ? handoff.id
-        : undefined,
-    )
+    const heldBy = this.terminalHandoffHeldBy(handoff, projection, events)
+    this.showTerminalHandoffShellHold(sessionId, handoff.id, !ownerGone && outcome?.kind !== 'dropped' &&
+      handoff.startedEventId === undefined && heldBy === 'shells')
     if (ownerGone) {
       // Its process and queue went with the terminal: nothing can start it
       // now. Not sent only if the log shows a stop or the process ending after
@@ -11743,9 +11734,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const now = performance.now()
       const same = this.terminalHandoffQuiet.get(sessionId)
       const quiet = same?.id === handoff.id ? same : undefined
-      const held = this.terminalHandoffHeld(handoff, projection, events)
+      const held = heldBy !== undefined
       const since = !quiet || held || quiet.held ? now : quiet.since
-      this.terminalHandoffQuiet.set(sessionId, { id: handoff.id, since, held, paneHeld: !held && quiet?.paneHeld === true })
+      this.terminalHandoffQuiet.set(sessionId, {
+        id: handoff.id, since, held, paneHeld: !held && quiet?.paneHeld === true, shells: quiet?.shells,
+      })
       if (now < since + TERMINAL_HANDOFF_START_TIMEOUT_MS) {
         this.terminalHandoffRechecks.set(sessionId, since + TERMINAL_HANDOFF_START_TIMEOUT_MS)
         return
@@ -11764,7 +11757,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // look after one that saw work held only starts the timeout again.
       const restarted = this.terminalHandoffQuiet.get(sessionId)?.paneHeld === true
       if (paneHeld || (pane !== undefined && restarted && terminalInputReady(pane, true))) {
-        this.terminalHandoffQuiet.set(sessionId, { id: handoff.id, since: performance.now(), held: false, paneHeld })
+        this.terminalHandoffQuiet.set(sessionId, { id: handoff.id, since: performance.now(), held: false, paneHeld, shells: false })
       }
       if (pane === undefined || paneHeld || restarted || !terminalInputReady(pane, true)) {
         this.terminalHandoffRechecks.set(sessionId, performance.now() + TERMINAL_HANDOFF_START_TIMEOUT_MS)
@@ -11810,7 +11803,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.terminalHandoffRechecks.delete(sessionId)
       this.terminalDropsSeen.delete(sessionId)
       this.terminalHandoffQuiet.delete(sessionId)
-      this.terminalHandoffShellHolds.delete(sessionId)
       // Its start was seen: it ran, whatever ended it.
       const settled = handoff.startedEventId !== undefined
         ? this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed, { endDispatch: true })
@@ -14791,19 +14783,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       : session.queueState
         ? { ...session, queueState: undefined }
         : session
-    const shellHold = this.terminalHandoffShellHolds.get(session.id)
-    const handoff = shellHold === undefined ? undefined : this.store.terminalHandoff(session.id)
-    session = handoff !== undefined && handoff.id === shellHold && handoff.startedEventId === undefined
-      ? { ...session, deliveryHeldBy: 'background-commands' }
-      : session.deliveryHeldBy
-        ? { ...session, deliveryHeldBy: undefined }
-        : session
+    const quiet = this.terminalHandoffQuiet.get(session.id)
+    const handoff = quiet?.shells ? this.store.terminalHandoff(session.id) : undefined
+    if (handoff !== undefined && handoff.id === quiet?.id && handoff.startedEventId === undefined) {
+      session = { ...session, deliveryHeldBy: 'background-commands' }
+    }
     const failed = session.failedPrompt
     if (!failed) return session
     const current = this.store.failedPrompt(session.id)
     const receipt = this.store.recoveryResend(session.id)
     const obsolete = !current || current.failedAt !== failed.failedAt || current.content !== failed.content
-    const accepted = this.recoveryClaims.get(failed.failedAt)?.accepted ||
+    // A resend still out is hidden too: shown under its new token, the line
+    // would flip to a different failure mid-send and lose its button.
+    const accepted = this.recoveryClaims.has(failed.failedAt) ||
       (receipt && receipt.failedAt === failed.failedAt && receipt.accepted)
     return obsolete
       ? { ...session, failedPrompt: undefined }

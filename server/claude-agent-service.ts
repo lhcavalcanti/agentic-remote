@@ -2681,7 +2681,7 @@ export class ClaudeAgentService
     const skipped = await this.store.skipFailedPrompt(sessionId, failedAt, this.active.has(sessionId))
     this.publish(skipped)
     if (skipped.queuedPrompts?.length) this.wakeQueue(sessionId)
-    return skipped
+    return this.queuedDispatches.view(skipped)
   }
 
   private wakeQueue(sessionId: string): void {

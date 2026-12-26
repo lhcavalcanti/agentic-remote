@@ -88,7 +88,7 @@ describe('a delivery Copilot holds for its background commands (#1127)', () => {
   const waiting = (overrides: Partial<ManagedSession> = {}) => ({ deliveryHeldBy: 'background-commands' as const, ...overrides })
 
   it('says so in one sentence', () => {
-    expect(deliveryWait(waiting())).toBe('Copilot is holding this message until its background commands end.')
+    expect(deliveryWait(waiting())).toBe('Copilot is holding the last message sent from the queue until its background commands end.')
     expect(deliveryWait({})).toBeUndefined()
   })
 

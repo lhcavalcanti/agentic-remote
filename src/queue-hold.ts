@@ -56,7 +56,7 @@ export function queueHold(session: HeldSession): QueueHold | undefined {
 export function deliveryWait(session: HeldSession): string | undefined {
   if (session.deliveryHeldBy !== 'background-commands' || session.interruption || session.archivedAt ||
       session.closedAt || queueHold(session)) return undefined
-  return 'Copilot is holding this message until its background commands end.'
+  return 'Copilot is holding the last message sent from the queue until its background commands end.'
 }
 
 const quoteLength = 30

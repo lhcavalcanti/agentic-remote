@@ -9176,11 +9176,32 @@ describe('App', () => {
       holding({ ...session, deliveryHeldBy: 'background-commands' })
       render(<App />)
       const line = await screen.findByRole('group', { name: 'Message held' })
-      expect(line).toHaveTextContent(/^Copilot is holding this message until its background commands end\.$/)
+      expect(line).toHaveTextContent(/^Copilot is holding the last message sent from the queue until its background commands end\.$/)
       expect(line).toHaveClass('queued-edit-banner', 'queue-hold')
       expect(line.parentElement).toHaveClass('composer-area')
       expect(within(line).queryByRole('button')).not.toBeInTheDocument()
       expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument()
+    })
+
+    it.each([
+      [true, 'answers'], [false, 'answers'], [true, 'wait'],
+    ] as const)('lists Background tasks in Session actions for a v2 line that takes the status row (v2 %s, %s)', async (uiV2, kind) => {
+      seedHubSettings({ previewFeatures: { uiV2 }, statusline: { enabled: true, backgroundTasks: true } })
+      vi.mocked(listComputers).mockResolvedValue([{
+        ...computer,
+        providers: computer.providers?.map((provider) => ({ ...provider, supportsBackgroundTasks: provider.id === 'copilot' })),
+      }])
+      vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
+      holding(kind === 'answers' ? heldSession : { ...session, deliveryHeldBy: 'background-commands' })
+      const { container } = render(<App />)
+      await screen.findByRole('group', { name: kind === 'answers' ? 'Queue on hold' : 'Message held' })
+      const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
+      fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
+      const tasksAction = within(header.getByRole('group', { name: 'Session actions' }))
+        .queryByRole('button', { name: 'Background tasks' })
+      // Copilot's own wait leaves the row, whose count leads to those commands.
+      if (uiV2 && kind === 'answers') expect(tasksAction).toBeVisible()
+      else expect(tasksAction).toBeNull()
     })
 
     it('sends the untouched copy in the message box once, naming the failure, in place of the red warning', async () => {
@@ -9237,6 +9258,118 @@ describe('App', () => {
       expect(screen.getByLabelText('Message')).toHaveValue('Synthetic words of my own')
     })
 
+    it('sends nothing from the message box while Send again is out, and leaves its words unbound', async () => {
+      ownWords()
+      holding(heldSession)
+      let answer: (value: ManagedSession) => void = () => {}
+      vi.mocked(sendMessage).mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      fireEvent.click(within(line).getByRole('button', { name: 'Send again' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+      const box = screen.getByLabelText('Message')
+      fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Send message' }))
+      fireEvent.keyDown(box, { key: 'Enter' })
+      await act(async () => { await Promise.resolve() })
+      expect(sendMessage).toHaveBeenCalledTimes(1)
+      expect(box).toHaveValue('Synthetic words of my own')
+      await act(async () => { answer({ ...heldSession, failedPrompt: undefined, queuedPrompts: [] }) })
+      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('button', { name: 'Send message' })).toBeEnabled())
+      fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Send message' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+      expect(vi.mocked(sendMessage).mock.calls[1][2]).toMatchObject({ content: 'Synthetic words of my own' })
+      expect(vi.mocked(sendMessage).mock.calls[1][2].acknowledgesFailure).toBeUndefined()
+    })
+
+    it('follows the hub through a refused Send again: hidden while out, back under its new token', async () => {
+      ownWords()
+      holding({ ...heldSession, failedPrompt: { ...heldSession.failedPrompt, uncertain: false } })
+      let refuse: (error: unknown) => void = () => {}
+      vi.mocked(sendMessage).mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject }))
+      render(<App />)
+      await screen.findByRole('group', { name: 'Queue on hold' })
+      const emit = (event: unknown) => act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify(event),
+      } as MessageEvent))
+      fireEvent.click(within(screen.getByRole('group', { name: 'Queue on hold' })).getByRole('button', { name: 'Send again' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+      // The hub's claim: the failure is hidden while its resend is out.
+      emit({ type: 'session.upserted', session: {
+        ...heldSession, failedPrompt: undefined, recoveryAcknowledgementPending: true,
+      } })
+      expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument()
+      expect(screen.queryByText(/may not have arrived/)).not.toBeInTheDocument()
+      // Its release after the refusal shows the failure under its new token.
+      emit({ type: 'session.upserted', session: {
+        ...heldSession, failedPrompt: { content: 'Ship the synthetic report', failedAt: 'resend:synthetic', uncertain: true },
+      } })
+      await act(async () => {
+        refuse(Object.assign(new SubmissionError('Check the conversation before trying again.', 409), {
+          submission: { sessionId: 'session-1', failedAt: 'resend:synthetic', accepted: false },
+        }))
+      })
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      expect(line).toHaveTextContent('which may not have arrived')
+      await waitFor(() => expect(within(line).getByRole('button', { name: 'Send again' })).toBeEnabled())
+      expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent('Check the conversation before trying again.')
+      expect(screen.getByLabelText('Message')).toHaveValue('Synthetic words of my own')
+      expect(sendMessage).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves the line alone to say a copy in the message box may not have arrived', async () => {
+      holding(heldSession)
+      let refuse: (error: unknown) => void = () => {}
+      vi.mocked(sendMessage).mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject }))
+      render(<App />)
+      const box = await screen.findByLabelText('Message')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      fireEvent.click(within(await screen.findByRole('group', { name: 'Queue on hold' })).getByRole('button', { name: 'Send again' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+      const emit = (event: unknown) => act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify(event),
+      } as MessageEvent))
+      emit({ type: 'session.upserted', session: {
+        ...heldSession, failedPrompt: { content: 'Ship the synthetic report', failedAt: 'resend:synthetic', uncertain: true },
+      } })
+      await act(async () => {
+        refuse(Object.assign(new SubmissionError('Delivery could not be confirmed.', 409), {
+          submission: { sessionId: 'session-1', failedAt: 'resend:synthetic', accepted: false },
+          uncertainDelivery: true,
+        }))
+      })
+      await screen.findByRole('group', { name: 'Queue on hold' })
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      expect(JSON.parse(localStorage.getItem('agentic-remote:composer-drafts-v2') || '{}')['computer-1:session-1']?.deliveryUncertain).toBe(true)
+      expect(document.getElementById('composer-delivery-warning')).toBeNull()
+      expect(box).not.toHaveAttribute('aria-describedby', expect.stringContaining('composer-delivery-warning'))
+      // Not the line's copy once it is skipped elsewhere: the note is back.
+      emit({ type: 'session.upserted', session: { ...heldSession, failedPrompt: undefined, queuedPrompts: [] } })
+      await waitFor(() => expect(document.getElementById('composer-delivery-warning')).not.toBeNull())
+    })
+
+    it('sends nothing again while a file is still uploading', async () => {
+      ownWords()
+      holding(heldSession)
+      let finishUpload!: () => void
+      vi.mocked(uploadSessionFile).mockReturnValueOnce(new Promise((resolve) => {
+        finishUpload = () => resolve({ name: 'notes.txt', path: '/synthetic/notes.txt', size: 4 })
+      }))
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      fireEvent.change(screen.getByLabelText('File attachment'), {
+        target: { files: [new File(['data'], 'notes.txt', { type: 'text/plain' })] },
+      })
+      await waitFor(() => expect(uploadSessionFile).toHaveBeenCalledOnce())
+      const again = within(line).getByRole('button', { name: 'Send again' })
+      await waitFor(() => expect(again).toHaveAttribute('aria-disabled', 'true'))
+      fireEvent.click(again)
+      await act(async () => { finishUpload() })
+      expect(sendMessage).not.toHaveBeenCalled()
+      await waitFor(() => expect(again).not.toHaveAttribute('aria-disabled'))
+      fireEvent.click(again)
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+    })
+
     it('never hands an original the message box would answer in this app to the session', async () => {
       ownWords()
       holding({ ...heldSession, failedPrompt: { content: '/statusline', failedAt: 'failure-1' } })
@@ -9261,6 +9394,38 @@ describe('App', () => {
       await waitFor(() => expect(skipFailedPrompt).toHaveBeenCalledExactlyOnceWith('computer-1', 'session-1', 'failure-1'))
       await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument())
       expect(sendMessage).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['untouched', 'Ship the synthetic report', ''],
+      ['edited', 'Ship the edited synthetic report', 'Ship the edited synthetic report'],
+    ])('drops the %s copy a refused send bound to the failure once Skip succeeds', async (_kind, typed, left) => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      holding(heldSession)
+      vi.mocked(skipFailedPrompt).mockResolvedValue({ ...heldSession, failedPrompt: undefined, queuedPrompts: [] })
+      render(<App />)
+      await screen.findByRole('group', { name: 'Queue on hold' })
+      const box = screen.getByLabelText('Message')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      fireEvent.change(box, { target: { value: typed } })
+      vi.mocked(sendMessage).mockRejectedValueOnce(Object.assign(new SubmissionError('Not sent.', 409), {
+        submission: { sessionId: 'session-1', failedAt: 'failure-1', accepted: false }, uncertainDelivery: false,
+      }))
+      fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Send message' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(box).toHaveValue(typed))
+      const line = screen.getByRole('group', { name: 'Queue on hold' })
+      fireEvent.click(await within(line).findByRole('button', { name: 'Skip it' }))
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument())
+      await waitFor(() => expect(box).toHaveValue(left))
+      expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}'))
+        .not.toHaveProperty(['computer-1:session-1'])
+      if (!left) return
+      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('button', { name: 'Send message' })).toBeEnabled())
+      fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Send message' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+      expect(vi.mocked(sendMessage).mock.calls[1][2]).toMatchObject({ content: left })
+      expect(vi.mocked(sendMessage).mock.calls[1][2].acknowledgesFailure).toBeUndefined()
     })
 
     it('keeps the line and says why when the answer is refused', async () => {

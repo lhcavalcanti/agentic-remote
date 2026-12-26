@@ -2423,16 +2423,23 @@ classified as the box classifies it, refuse one this app would answer itself,
 and leave the box as it is. Skip it MUST be refused with 409 unless the token
 still matches, while the session is retained, and while a delivery or recovery
 is pending; otherwise it clears the failure, settles an error status, leaves a
-notice quoting its text and wakes the queue. A computer
+notice quoting its text and wakes the queue; the message box's copy of that
+failure then MUST stop answering it, and an untouched copy MUST go with it.
+While an answer from the line is out, neither the line nor the box MUST send
+again, and the hub MUST NOT show the failure while a recovery claim on it is
+live; a refused Send again shows it again. A computer
 that does not advertise Skip it MUST NOT show it, and the line then MUST NOT
 mention skipping.
 
 While the hub's own Ctrl+Q delivery has not started, and the event log shows
 the turn over, no card waiting, no background agent and an attached
-background shell running, the same place MUST say "Copilot is holding this
-message until its background commands end.", with nothing to answer, until
-the message starts or those shells end. It is derived on each read of the log
-and never stored; a held queue shows instead when both apply (#1127).
+background shell running, the same place MUST say "Copilot is holding the last
+message sent from the queue until its background commands end.", with nothing
+to answer, until the message starts or those shells end. It is derived on each
+read of the log and never stored; a held queue shows instead when both apply
+(#1127). In a short UI v2 window the held queue's line takes the status row's
+place and Session actions MUST then list Background tasks; this line leaves
+the row in place, since its task count leads to those commands.
 
 If provider lookup fails before a query is registered, its unstarted queued
 admission MUST be restored before completion cleanup can erase it. Refused

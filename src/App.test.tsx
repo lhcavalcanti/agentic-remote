@@ -9232,6 +9232,25 @@ describe('App', () => {
       expect(skipFailedPrompt).not.toHaveBeenCalled()
     })
 
+    it('offers only Skip it while the box\'s own Send of the copy is on its way, and after it fails (#1142)', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      holding(heldSession)
+      let fail!: (error: unknown) => void
+      vi.mocked(sendMessage).mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject }))
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      const box = screen.getByLabelText('Message')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      expect(buttons(line)).toEqual(['Skip it'])
+      fireEvent.click(sendButton())
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+      expect(box).toHaveValue('')
+      expect(buttons(line)).toEqual(['Skip it'])
+      await act(async () => fail(new Error('Synthetic network failure')))
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      expect(buttons(line)).toEqual(['Skip it'])
+    })
+
     // Emptied during a hold, the box lets go of the failure: new words typed
     // into it are a new message, not its copy (select-all and typing over the
     // copy never empties it, so that stays an edited copy).

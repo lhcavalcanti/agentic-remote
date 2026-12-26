@@ -1864,6 +1864,27 @@ Questions and permissions are the highest-priority UI state.
   The running service MUST retain the original answer continuation across late
   dismissal confirmation and refuse conflicting retries or replay after an
   uncertain send. A receipt for an earlier question MUST NOT clear a newer one.
+- An answer typed as a message after its card was cleared (a free-text or
+  fallback answer, or the retained form continuation) has nowhere else to wait.
+  A refusal of that send that typed none of it (`uncertainDelivery: false` and
+  no receipt that says accepted: older prompts waiting, the drain claiming an
+  older prompt, a Send now that started meanwhile, a recovery attempt still
+  awaiting its receipt, terminal discovery or a Reopen still in progress) MUST
+  put the answer first in the queue, behind a prompt the drain has already taken
+  or is taking, and wake the queue, so the next wake sends it before the older
+  prompts still waiting. While terminal discovery is pending, the queue waits
+  until discovery has said who owns the session. A failed queue head stays in
+  front, with the answer directly behind it. A send that may have been typed
+  MUST NOT be queued, so the answer is never both sent and queued, even when
+  recording its failure fails. If the queue refuses the answer too, the
+  send's own refusal is reported. As on main, this does not promise delivery
+  when the hub stops or its write fails between the dismissal and the send; when
+  the log refresh or the pane sync clears or replaces the card while a reply
+  runs; or within a form reply's limit when the reply waits behind a Send now. A
+  drain that starts after the card was cleared may already be taking an older
+  prompt: that prompt goes first and the answer second. An uncertain send is
+  never queued, and a session interrupted during the reply keeps the answer in
+  its queue until it is reopened.
 - A persisted question whose form neither fills nor dismisses is stale only
   when a bounded, read-only probe sees an empty, input-ready composer. A probe
   that fails or outlives the reply budget MUST count as not ready, return
@@ -2427,8 +2448,9 @@ on-screen keyboard hides the line (and the #1127 line), and the note MUST then
 show for a copy of an uncertain failure. The line MUST NOT write the message
 box and reads one thing from it: whether the box holds this failure's copy,
 that is, whether the session's draft (the parked one behind a history preview)
-is not empty, is not a queued edit, and carries this failure's token. While it
-does, the line MUST NOT quote the message or offer Send again, since the box's
+is not empty, is not a queued edit, and carries this failure's token; a Send
+from the box carrying that token holds it while it is on its way, though it
+empties the box. While it does, the line MUST NOT quote the message or offer Send again, since the box's
 own Send is that answer; it says "2 messages are waiting behind the one in the
 message box, which may not have arrived. Sending it again may deliver it
 twice: send it from the message box, or skip it." (or "which wasn't sent. Send

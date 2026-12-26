@@ -1730,6 +1730,24 @@ describe('SessionStore', () => {
     expect(updated!.revision).toBeGreaterThan(before?.revision || 0)
   })
 
+  it('quotes no notice for a replaced handoff whose start was already seen', async () => {
+    const { store } = await createStore()
+    await store.create({
+      id: 'session-1', cwd: '/tmp/project', title: 'Project',
+      updatedAt: '2026-07-22T00:00:00.000Z', status: 'idle', messages: [],
+    })
+    const handoff = (id: string, at: string) => ({
+      id, dispatchedAt: at, content: `Synthetic ${id}`, handedAt: at, submitKey: 'queue' as const, keyAfter: '',
+    })
+    await store.markTerminalPromptDispatched('session-1', '2026-07-22T00:00:01.000Z', 'Sent', handoff('delivered', '2026-07-22T00:00:01.000Z'))
+    await store.confirmTerminalHandoffStart('session-1', 'delivered', 'user.message-1')
+
+    await store.markTerminalPromptDispatched('session-1', '2026-07-22T00:00:02.000Z', 'Sent', handoff('direct', '2026-07-22T00:00:02.000Z'))
+
+    expect(store.get('session-1')?.messages.filter((message) => message.role === 'notice')).toEqual([])
+    expect(store.terminalHandoff('session-1')).toMatchObject({ id: 'direct' })
+  })
+
   it('does not clear a newer terminal dispatch with an older completion', async () => {
     const { store } = await createStore()
     await store.create({

@@ -24,10 +24,12 @@ import {
   sessionScopeAvailable,
 } from './session-scope.js'
 import type {
+  AgentMode,
   ConfigureRuntimeInput,
   PendingPermission,
   PendingUserInput,
   PlanApproval,
+  RuntimeReasoningEffort,
   SessionRuntimeInfo,
 } from '../shared/contracts.js'
 
@@ -100,7 +102,9 @@ export interface TerminalSendOptions {
    * Set only by the queue's own message deliveries. Right before the key,
    * `shellEvidence` and then the pane choose it: Enter while the turn is over
    * with only shells running and the pane shows nothing more than that wait,
-   * otherwise Ctrl+Q at a live prompt holding this paste, otherwise nothing.
+   * by both that reading and a second one (the log, then the pane) taken
+   * after it, which decides; otherwise Ctrl+Q at a live prompt holding this
+   * paste, otherwise nothing.
    * Every other send keeps Enter after the checks above.
    */
   queueDelivery?: { shellEvidence: () => Promise<BackgroundShellsEvidence> }
@@ -113,9 +117,9 @@ export interface TerminalSendOptions {
   confirm?: () => void
   /**
    * Reports the last confirmed composer frame only after submission succeeds,
-   * with the time taken right before the key was sent.
+   * with the key that was sent.
    */
-  onSubmitted?: (working: boolean | undefined, keyAt: number, key: SubmitKey) => void
+  onSubmitted?: (working: boolean | undefined, key: SubmitKey) => void
 }
 
 export interface TerminalCancelOptions {
@@ -199,6 +203,17 @@ export class TerminalApprovalDeliveryUncertain extends Error {
   }
 }
 
+/**
+ * What a relaunched Copilot starts on. A field given replaces the command
+ * line's flag, `null` removes it, and one left out keeps the flag it had.
+ */
+export interface RelaunchRuntime {
+  model?: string
+  reasoningEffort?: RuntimeReasoningEffort | null
+  contextTier?: 'default' | 'long_context' | null
+  mode?: AgentMode | null
+}
+
 export interface TerminalSessionController {
   listSessionPaneRoots?(): Promise<SessionPaneRoot[]>
   create?(
@@ -221,15 +236,18 @@ export interface TerminalSessionController {
     sessionId: string,
     cwd: string,
     input: ConfigureRuntimeInput,
+    /** What a failed change rolls back to; the command line otherwise. */
+    current?: RelaunchRuntime,
   ): Promise<boolean>
   reset?(
     sessionId: string,
     replacementId: string,
     cwd: string,
-    input: ConfigureRuntimeInput | undefined,
+    input: RelaunchRuntime | undefined,
     commitReplacement: () => Promise<void>,
   ): Promise<boolean>
-  restart?(sessionId: string, cwd: string): Promise<boolean>
+  /** Starts `runtime` where given, the command line it was started with otherwise. */
+  restart?(sessionId: string, cwd: string, runtime?: RelaunchRuntime): Promise<boolean>
   /** True only when a previously identified owner is confirmed gone. */
   ownerStopped?(sessionId: string): Promise<boolean>
   pendingPermission?(sessionId: string, readApprovals?: ReadTerminalApprovals): Promise<PendingPermission | undefined>
@@ -516,6 +534,9 @@ const REPLACEMENT_COMPOSER_TIMEOUT_MS = 30_000
 const PASTE_CONFIRMATION_TIMEOUT_MS = 30_000
 // Polling slows down, and a confirmation is logged as slow, after this long.
 const SLOW_PASTE_CONFIRMATION_MS = 5_000
+// How often, and how far apart, a last reading that chooses no key is taken again.
+const LAST_READING_RETRIES = 10
+const LAST_READING_RETRY_MS = 50
 // Copilot CLI 1.0.129 saves a longer paste to a file in its session and shows
 // only a reference to it, which cannot be confirmed as this message (#1073).
 // It counts UTF-8 bytes after turning each tab into four spaces.
@@ -953,6 +974,7 @@ export class TmuxTerminalSessionController
     sessionId: string,
     cwd: string,
     input: ConfigureRuntimeInput,
+    current?: RelaunchRuntime,
   ): Promise<boolean> {
     return this.serialize(sessionId, async () => {
       const resolvedCwd = await realpath(cwd)
@@ -963,9 +985,12 @@ export class TmuxTerminalSessionController
       if (!owner) {
         return false
       }
-      const originalCommand = await processCommand(owner.pid)
+      // A `/model` typed in Copilot leaves its command line on the old model.
+      const originalCommand = current
+        ? await copilotCommand(owner.pid, sessionId, current)
+        : await processCommand(owner.pid)
       const originalCwd = await readlink(`/proc/${owner.pid}/cwd`)
-      const command = await copilotCommand(owner.pid, sessionId, input)
+      const command = await copilotCommand(owner.pid, sessionId, configuredRuntime(input))
       this.inputReadySessions.delete(sessionId)
       this.automaticStartupSessions.delete(sessionId)
       try {
@@ -1014,7 +1039,7 @@ export class TmuxTerminalSessionController
     sessionId: string,
     replacementId: string,
     cwd: string,
-    input: ConfigureRuntimeInput | undefined,
+    input: RelaunchRuntime | undefined,
     commitReplacement: () => Promise<void>,
   ): Promise<boolean> {
     return this.serialize(sessionId, async () => {
@@ -1026,7 +1051,10 @@ export class TmuxTerminalSessionController
       if (!owner) {
         return false
       }
-      const originalCommand = await processCommand(owner.pid)
+      // What Restart would start, should the replacement fail.
+      const originalCommand = input
+        ? await copilotCommand(owner.pid, sessionId, input)
+        : await processCommand(owner.pid)
       const originalCwd = await readlink(`/proc/${owner.pid}/cwd`)
       const command = await copilotCommand(owner.pid, replacementId, input)
       this.inputReadySessions.delete(sessionId)
@@ -1103,13 +1131,19 @@ export class TmuxTerminalSessionController
     return true
   }
 
-  async restart(sessionId: string, cwd: string): Promise<boolean> {
+  async restart(
+    sessionId: string,
+    cwd: string,
+    runtime?: RelaunchRuntime,
+  ): Promise<boolean> {
     return this.serialize(sessionId, async () => {
       const owner = await this.boundOwner(sessionId)
       if (!owner) {
         return false
       }
-      const command = await processCommand(owner.pid)
+      const command = runtime
+        ? await copilotCommand(owner.pid, sessionId, runtime)
+        : await processCommand(owner.pid)
       this.inputReadySessions.delete(sessionId)
       this.automaticStartupSessions.delete(sessionId)
       await this.relaunch(owner.target, cwd, command, [owner.pid])
@@ -2486,6 +2520,7 @@ export class TmuxTerminalSessionController
     idleOnly: boolean,
     options: TerminalSendOptions = {},
   ): Promise<boolean> {
+    content = typedText(content)
     return this.serialize(sessionId, async () => {
       // Beside background shells, anything in the way before the paste is
       // refused quietly: nothing was typed, so the queued prompt waits.
@@ -2633,7 +2668,7 @@ export class TmuxTerminalSessionController
       // What the pane already holds is not evidence that this message
       // arrived: the same text may have been sent before, and an earlier
       // large paste leaves a placeholder of its own.
-      const confirmation = content.split('\n').at(-1) || content
+      const confirmation = confirmationLine(content)
       let paneBeforePaste = await capturePane(owner.target)
       // The previous submitted/queued prompt may still be awaiting repaint.
       // Wait briefly without typing, but never overwrite a draft that remains.
@@ -2970,13 +3005,34 @@ export class TmuxTerminalSessionController
         // Flow control goes off first, so the last reading is the one right
         // before the key: the log, then the pane, then the owner. It does no
         // harm if that reading picks Enter.
-        const { keyAt, key } = await withoutFlowControl(target, async () => {
-          const log = await queueDelivery.shellEvidence()
-          const key = queuedSubmitKey(await capturePane(target), log, content, paste.composer)
-          if (!key) throw new Error('The terminal changed before queued submission')
-          return { keyAt: await pressSubmitKey(target, key, sameOwner), key }
+        const pressed = await withoutFlowControl(target, async () => {
+          // One blank repaint must not leave the message in the prompt: a
+          // refusal is read again, the log and the pane, a few times first.
+          for (let reading = 0; ; reading += 1) {
+            const log = await queueDelivery.shellEvidence()
+            let key = queuedSubmitKey(await capturePane(target), log, content, paste.composer)
+            // The pane can't tell the shells' wait from a turn begun after the
+            // log was read: Copilot 1.0.122 at 80 to 100 columns, with a mode
+            // hint and text in the prompt, cuts that wait's row to its bare
+            // key, as it does a turn's. Requiring the row to name the wait
+            // left the message behind the shells. So Enter reads the log and
+            // then the pane again, and that second reading decides: the pane
+            // is always the last thing read before a key, so Enter never
+            // answers a dialog opened meanwhile, and a turn begun after the
+            // second log read is only steered.
+            if (key === 'Enter') {
+              const again = await queueDelivery.shellEvidence()
+              key = queuedSubmitKey(await capturePane(target), again, content, paste.composer)
+            }
+            if (key) {
+              await pressSubmitKey(target, key, sameOwner)
+              return key
+            }
+            if (reading >= LAST_READING_RETRIES) throw new Error('The terminal changed before queued submission')
+            await new Promise((resolve) => setTimeout(resolve, LAST_READING_RETRY_MS))
+          }
         })
-        onSubmitted?.(paste.working, keyAt, key)
+        onSubmitted?.(paste.working, pressed)
         return true
       }
       if (backgroundShellsOnly) {
@@ -2992,10 +3048,9 @@ export class TmuxTerminalSessionController
           throw new Error('The terminal changed before queued submission')
         }
       }
-      const keyAt = enqueue
-        ? await withoutFlowControl(target, () => pressSubmitKey(target, 'queue', sameOwner))
-        : await pressSubmitKey(target, 'Enter', sameOwner)
-      onSubmitted?.(paste.working, keyAt, enqueue ? 'queue' : 'Enter')
+      if (enqueue) await withoutFlowControl(target, () => pressSubmitKey(target, 'queue', sameOwner))
+      else await pressSubmitKey(target, 'Enter', sameOwner)
+      onSubmitted?.(paste.working, enqueue ? 'queue' : 'Enter')
       return true
   }
 
@@ -4095,6 +4150,7 @@ function parseCopilotBusyRow(line: string): CopilotBusyRow | undefined {
 // drop the interrupt key from this wait's row; see
 // parseBackgroundShellsWaitRow.
 const BACKGROUND_SHELLS_STATUS = 'Waiting for background shells'
+const BACKGROUND_AGENTS_STATUS = 'Waiting for background agents'
 // A cell after a busy row's status: the time spent, the output size, or a
 // count, such as `1m 06s`, `136 B`, `1.8 KiB` or `8`. Copilot cuts the last
 // one anywhere to fit, such as `5.3 Ki`, `5.` or `2m 5`.
@@ -4160,9 +4216,9 @@ function busyRowStatus(row: CopilotBusyRow): string {
  */
 function idleButForBackgroundShells(pane: string): 'idle' | 'shells' | undefined {
   const controls = terminalControlLines(pane).slice(-6)
-  // An older Copilot's Esc key for work, and background agents: their offer
-  // to stop them or, once the prompt holds text, their status.
-  if (/esc\s+(?:interrupt|edit\s+prompt)|\bstop\s+ag|Waiting for background a/i.test(controls.join(' '))) {
+  const footer = controls.join(' ')
+  // An older Copilot's Esc key for work, and background agents.
+  if (/esc\s+(?:interrupt|edit\s+prompt)|\bstop\s+ag|Waiting for background a/i.test(footer)) {
     return undefined
   }
   let shells = false
@@ -4177,12 +4233,26 @@ function idleButForBackgroundShells(pane: string): 'idle' | 'shells' | undefined
   return shells ? 'shells' : 'idle'
 }
 
+/** Whether the only work the pane's footer shows is the wait for background shells. */
+export function terminalWorkIsOnlyBackgroundShells(pane: string): boolean {
+  return idleButForBackgroundShells(pane) === 'shells'
+}
+
 /**
  * Whether the pane shows Copilot still at work: a turn, background agents, or
  * its wait for background shells. Queued text stays held while it does.
  */
 export function terminalHoldsQueuedText(pane: string): boolean {
-  return isTerminalAgentWorking(pane) || idleButForBackgroundShells(pane) === 'shells'
+  const controls = terminalControlLines(pane).slice(-6)
+  return isTerminalAgentWorking(pane) || idleButForBackgroundShells(pane) === 'shells' ||
+    // Their footer, an older Copilot's `esc esc stop agents` included.
+    /\bstop\s+ag|Waiting for background a/i.test(controls.join(' ')) ||
+    controls.some((line) => {
+      const row = parseCopilotBusyRow(line)
+      // The offer to stop them or, beside a draft, their status, cut or whole.
+      const status = row?.kind === 'clear' ? busyRowStatus(row) : ''
+      return row?.kind === 'background' || (status !== '' && BACKGROUND_AGENTS_STATUS.startsWith(status))
+    })
 }
 
 /**
@@ -4365,21 +4435,32 @@ function isUnrecognizedFooterRow(line: string): boolean {
     .test(trimmed)
 }
 
-function composerRowText(line: string, frame: TerminalComposerFrame): string {
+function composerRowText(line: string, frame: TerminalComposerFrame, right = true): string {
   if (frame.flat) return line.trim()
   // A frame found by the cursor may draw its sides with any line character.
   const [leading, trailing] = frame.marker === undefined
     ? [/^\s*[\u2502\u2503\u257d\u257f]\s?/u, /[\u2502\u2503\u257d\u257f]\s*$/u]
     : [/^\s*[\u2500-\u259f]\s?/u, /[\u2500-\u259f]\s*$/u]
-  return line.replace(leading, '').replace(trailing, '').trim()
+  const row = line.replace(leading, '')
+  return (right ? row.replace(trailing, '') : row).trim()
+}
+
+/**
+ * Whether a frame draws a right side: its top row ends in a corner, not in
+ * its fill. Without one, a line character at a row's end was typed.
+ */
+function composerHasRightSide(lines: string[], frame: TerminalComposerFrame): boolean {
+  const edge = lines[frame.top]?.trim() ?? ''
+  return !frame.flat && edge.length > 1 && edge.at(-1) !== edge.at(-2)
 }
 
 function composerFrameText(
   lines: string[],
   frame: TerminalComposerFrame,
 ): string {
+  const right = composerHasRightSide(lines, frame)
   return lines.slice(frame.top + 1, frame.bottom)
-    .map((line) => composerRowText(line, frame))
+    .map((line) => composerRowText(line, frame, right))
     .join(' ')
     .trim()
 }
@@ -6211,25 +6292,38 @@ async function processCommand(pid: number): Promise<string[]> {
 async function copilotCommand(
   pid: number,
   sessionId: string,
-  runtime?: ConfigureRuntimeInput,
+  runtime?: RelaunchRuntime,
 ): Promise<string[]> {
-  const original = await processCommand(pid)
+  return relaunchArguments(await processCommand(pid), sessionId, runtime)
+}
+
+/** A configured runtime replaces every runtime flag, an effort or mode it leaves out included. */
+function configuredRuntime(input: ConfigureRuntimeInput): RelaunchRuntime {
+  return { ...input, reasoningEffort: input.reasoningEffort ?? null, mode: input.mode ?? null }
+}
+
+/**
+ * The command line a relaunch runs: `original` on `sessionId`, with each
+ * runtime flag replaced where `runtime` names its field and kept where it
+ * doesn't. A field given as `null` is known to be empty, and its flag goes.
+ */
+export function relaunchArguments(
+  original: readonly string[],
+  sessionId: string,
+  runtime?: RelaunchRuntime,
+): string[] {
   const result = [original[0]]
-  const optionsWithValues = new Set([
-    '--session-id',
-    '--model',
-    '--effort',
-    '--reasoning-effort',
-    '--context',
-    '--mode',
-  ])
-  const runtimeOptions = new Set([
-    '--model',
-    '--effort',
-    '--reasoning-effort',
-    '--context',
-    '--mode',
-  ])
+  const fieldFlags: Record<keyof RelaunchRuntime, readonly string[]> = {
+    model: ['--model'],
+    reasoningEffort: ['--effort', '--reasoning-effort'],
+    contextTier: ['--context'],
+    mode: ['--mode'],
+  }
+  const replaced = new Set(
+    (Object.keys(fieldFlags) as Array<keyof RelaunchRuntime>)
+      .filter((field) => runtime?.[field] !== undefined)
+      .flatMap((field) => fieldFlags[field]),
+  )
   for (let index = 1; index < original.length; index += 1) {
     const argument = original[index]
     const option = argument.split('=', 1)[0]
@@ -6250,27 +6344,19 @@ async function copilotCommand(
       }
       continue
     }
-    if (runtime && runtimeOptions.has(option)) {
-      if (!argument.includes('=') && optionsWithValues.has(option)) {
-        index += 1
-      }
+    if (replaced.has(option)) {
+      if (!argument.includes('=')) index += 1
       continue
     }
+    // A named mode replaces the valueless mode flags too.
+    if (runtime?.mode !== undefined && (option === '--plan' || option === '--autopilot')) continue
     result.push(argument)
   }
   result.push('--session-id', sessionId)
-  if (runtime) {
-    result.push(
-      '--model',
-      runtime.model,
-      '--context',
-      runtime.contextTier,
-      ...(runtime.reasoningEffort
-        ? ['--effort', runtime.reasoningEffort]
-        : []),
-      ...(runtime.mode ? ['--mode', runtime.mode] : []),
-    )
-  }
+  if (runtime?.model) result.push('--model', runtime.model)
+  if (runtime?.contextTier) result.push('--context', runtime.contextTier)
+  if (runtime?.reasoningEffort) result.push('--effort', runtime.reasoningEffort)
+  if (runtime?.mode) result.push('--mode', runtime.mode)
   return result
 }
 
@@ -6577,6 +6663,14 @@ async function captureTerminal(
 }
 
 /**
+ * The line a paste's confirmation waits for: its last that draws anything.
+ * One of only escape codes, such as a trailing `ESC[0m`, never shows.
+ */
+export function confirmationLine(content: string): string {
+  return content.split('\n').findLast((line) => drawnText(line) !== '') ?? content
+}
+
+/**
  * Whether the composer has taken this paste, judged by what changed in it.
  *
  * Counting occurrences across the whole pane credits chrome the CLI was
@@ -6588,23 +6682,17 @@ async function captureTerminal(
 export function composerTookPaste(
   paneBefore: string,
   paneAfter: string,
-  expected: string,
-  pasted = expected,
+  expectedText: string,
+  pastedText = expectedText,
 ): boolean {
-  return composerShowsPaste(paneBefore, paneAfter, expected, pasted) !== undefined
-}
-
-/** How the composer shows the paste: as text, as one collapse marker, or not. */
-function composerShowsPaste(
-  paneBefore: string,
-  paneAfter: string,
-  expected: string,
-  pasted: string,
-): 'text' | 'collapsed' | undefined {
-  const compact = (value: string) => value.replace(/\s+/gu, '')
+  // A line that draws nothing is no sign of the paste.
+  const expected = asDrawn(drawnText(expectedText) ? expectedText : confirmationLine(pastedText))
+  const pasted = asDrawn(pastedText)
+  // What every drawing keeps, as the last reading and the log compare it.
+  const compact = visible
   const wanted = compact(expected)
   if (!wanted) {
-    return 'text'
+    return true
   }
   const drawnAfter = composerText(paneAfter)
   const drawnBefore = composerText(paneBefore)
@@ -6618,24 +6706,24 @@ function composerShowsPaste(
       pastedPlaceholderCount(compactAfter, pasted) -
       pastedPlaceholderCount(compactBefore, pasted)
     if (allAdded > 0) {
-      return allAdded === 1 &&
+      return (
+        allAdded === 1 &&
         qualifyingPasteCount(compactAfter, pasted) -
           qualifyingPasteCount(compactBefore, pasted) ===
           1
-        ? 'collapsed'
-        : undefined
+      )
     }
-    return paneEvidenceCount(paneAfter, expected, pasted) >
+    return (
+      paneEvidenceCount(paneAfter, expected, pasted) >
       paneEvidenceCount(paneBefore, expected, pasted)
-      ? 'text'
-      : undefined
+    )
   }
   // The CLI's own hint is not anybody's text, on either side of the paste.
   // Read as content it made a composer that is empty look like one holding
   // the very words being waited for.
   const after = composerHoldsText(paneAfter) ? compact(drawnAfter || '') : ''
   if (!after) {
-    return undefined
+    return false
   }
   // A composer holding only the CLI's own hint is holding nothing of anyone's,
   // and the hint names files and commands. Counted as text that was already
@@ -6651,8 +6739,6 @@ function composerShowsPaste(
     return newPlaceholders === 1 &&
       qualifyingPasteCount(after, pasted) - qualifyingPasteCount(before, pasted) === 1 &&
       plainAfter === plainBefore
-      ? 'collapsed'
-      : undefined
   }
   const occurrences = (haystack: string, needle: string) => {
     let found = 0
@@ -6669,7 +6755,7 @@ function composerShowsPaste(
   // One more than the composer already held. The same text may have been
   // typed there and left, and its mere presence would prove nothing.
   if (occurrences(plainAfter, wanted) > occurrences(plainBefore, wanted)) {
-    return 'text'
+    return true
   }
   // Long logical lines scroll within the CLI's bounded composer. An empty
   // composer gaining a substantial suffix of the paste is still evidence;
@@ -6679,8 +6765,6 @@ function composerShowsPaste(
     plainAfter.length >= 64 &&
     plainAfter.length < wanted.length &&
     wanted.endsWith(plainAfter)
-    ? 'text'
-    : undefined
 }
 
 /**
@@ -6710,11 +6794,12 @@ export type SubmitKey = 'Enter' | 'queue'
  * The key that submits a confirmed queued paste, from the last reading, the
  * event log read before the pane: Enter only when both show background shells
  * as all that runs -- the log's turn over with a shell running and no agent,
- * and the pane's own sign, its shells row or a drawn idle footer -- since
- * Copilot would hold Ctrl+Q until they end. Otherwise Ctrl+Q, which sends
- * from an idle prompt and waits behind a turn started since, so no reading
- * can be outrun. Nothing when no live prompt has the keyboard, or the prompt
- * visibly is not this paste.
+ * and the pane's busy row, which may be that wait -- since Copilot would hold
+ * Ctrl+Q until they end. Cut to its key, the row may also be a turn begun
+ * since the log was read, so the caller reads the log again before Enter.
+ * Without the row Copilot is idle: Ctrl+Q sends from an idle prompt and waits
+ * behind a turn, so no reading can be outrun. Nothing when no live prompt has
+ * the keyboard, or the prompt visibly is not this paste.
  *
  * The last reading takes a live prompt by the same rule as the reading before
  * the paste, a prompt without a footer included: a stricter one would leave a
@@ -6730,24 +6815,28 @@ export function queuedSubmitKey(
   if (!terminalInputReady(pane, true) || composerContradictsPaste(readComposer(pane)?.body, pasted, confirmed)) {
     return undefined
   }
-  const reading = idleButForBackgroundShells(pane)
-  const controls = terminalControlLines(pane)
-  const footerDrawn = controls.some((line, index) =>
-    /[^\s\u2500-\u259f]/u.test(line) && isKnownTerminalFooterRow(controls, index, undefined))
-  const besideShells = log?.turnOver === true && log.shellsRunning &&
-    (reading === 'shells' || (reading === 'idle' && footerDrawn))
+  const besideShells = log?.turnOver === true && log.shellsRunning && idleButForBackgroundShells(pane) === 'shells'
   return besideShells ? 'Enter' : 'queue'
 }
 
 /**
  * Whether the prompt, read without its own marker and compared without
  * whitespace, visibly is not this paste as its confirmation saw it
- * (`confirmed`). Unread, nothing is known. Empty contradicts. Drawn as the
- * confirmation drew it, a paste drawn differently or as one marker, it stays
- * what was confirmed. Otherwise only a marker is not the confirmed one, and
- * anything else must be a part of the paste long enough to be it, scrolled:
- * the whole paste, or at least 32 characters of it. A draft typed over the
- * paste, or beside it, is not.
+ * (`confirmed`). Unread, nothing is known; empty contradicts. All of the
+ * paste plus anything else is never ours alone, even when it was confirmed
+ * that way. A collapse marker our text doesn't quote is ours only as the one
+ * marker the confirmation drew. Otherwise what every drawing keeps, all a
+ * person sees but whitespace and variation selectors, decides. All of the
+ * paste is ours. What the confirmation saw allows only its own continuation:
+ * seen whole, only the whole; seen as its collapse marker, only that marker or
+ * the whole; seen as a part (scrolled, or longer than the prompt) or unread,
+ * also its end scrolled into view (a paste leaves the cursor there), long
+ * enough to be it (at least 32 characters, or all of a shorter paste's) or
+ * unchanged since the confirmation drew it. Unread means the confirmation
+ * found the paste in the pane but could not read a prompt, so nothing it saw
+ * narrows the part. A paste without any must be drawn as its confirmation
+ * drew it. Zero-width joiners count, in place, in every comparison once the
+ * prompt changed since the confirmation and either reading drew one.
  */
 export function composerContradictsPaste(
   composer: string | undefined,
@@ -6758,11 +6847,91 @@ export function composerContradictsPaste(
   const bare = composer.trim()
   if (!bare || COMPOSER_PLACEHOLDERS.some((pattern) => pattern.test(bare))) return true
   const drawn = compactComposer(composer)
-  if (drawn === confirmed) return false
-  const markers = [...drawn.matchAll(PASTED_PLACEHOLDERS)]
-  if (markers.length === 1 && markers[0][0] === drawn) return true
-  const own = compactComposer(pasted)
-  return !(own.includes(drawn) && drawn.length >= Math.min(own.length, 32))
+  // tmux draws a lone surrogate as the replacement character.
+  const own = compactComposer(asDrawn(pasted))
+  if (own && drawn.includes(own)) return drawn !== own
+  const markers = drawnPlaceholders(drawn, pasted)
+  if (markers.length) return !(markers.length === 1 && markers[0][0] === drawn && drawn === confirmed)
+  // Joiners count once the prompt changed since the confirmation and either
+  // reading drew one: the new reading must then match our text with its
+  // joiners. Unchanged, or none drawn (tmux or Copilot may drop them), they
+  // don't count. The cost: a terminal that drops some joiners and scrolls
+  // between the readings is refused.
+  const keepJoiners = confirmed !== undefined && drawn !== confirmed &&
+    (confirmed + drawn).includes('\u200d')
+  const ownVisible = visible(asDrawn(pasted), keepJoiners)
+  if (!ownVisible) return drawn !== confirmed
+  const drawnVisible = visible(drawn, keepJoiners)
+  if (drawnVisible === ownVisible) return false
+  // What the confirmation saw allows only its own continuation: seen whole or
+  // as its marker, only that (or, for the marker, the whole text) is ours. A
+  // part seen, or nothing read, may be a part of it now.
+  const saw = confirmed === undefined ? 'unread'
+    : visible(confirmed) === visible(asDrawn(pasted)) ? 'whole'
+      : drawnPlaceholders(confirmed, pasted).length ? 'marker'
+        : 'part'
+  if (saw === 'whole' || saw === 'marker') return true
+  return !(ownVisible.endsWith(drawnVisible) &&
+    (drawnVisible.length >= Math.min(ownVisible.length, 32) || drawn === confirmed))
+}
+
+/**
+ * What every drawing of a text keeps: everything a person sees, accents and
+ * symbols included (tmux gives them back as they are), composed canonically.
+ * Only whitespace (the prompt wraps lines), control and format characters
+ * and variation selectors go; zero-width joiners stay with `keepJoiners`.
+ */
+function visible(value: string, keepJoiners = false): string {
+  return value.normalize('NFC').replace(keepJoiners
+    ? /(?!\u200d)[\s\p{Cc}\p{Cf}\p{Variation_Selector}]/gu
+    : /[\s\p{Cc}\p{Cf}\p{Variation_Selector}]/gu, '')
+}
+
+const terminalEscape = String.fromCharCode(27)
+const terminalBell = String.fromCharCode(7)
+// Tried in order at each escape: CSI (colours, cursor moves); OSC (titles,
+// hyperlinks) ended by BEL or ST; DCS, SOS, PM and APC strings ended by ST;
+// any other escape with its final byte; and a stray escape or bell.
+const ansiSequence = new RegExp(
+  [
+    `${terminalEscape}\\[[0-?]*[ -/]*[@-~]`,
+    `${terminalEscape}\\][^${terminalBell}${terminalEscape}]*(?:${terminalBell}|${terminalEscape}\\\\)`,
+    `${terminalEscape}[PX^_][^${terminalEscape}]*${terminalEscape}\\\\`,
+    `${terminalEscape}[ -/]*[0-~]`,
+    `[${terminalEscape}${terminalBell}]`,
+  ].join('|'),
+  'g',
+)
+
+/** Text without terminal escape sequences: what a terminal draws of it. */
+export function stripAnsi(value: string): string {
+  return value.replace(ansiSequence, '')
+}
+
+/**
+ * A message as Copilot draws it: escape sequences as what they do, and a lone
+ * surrogate as the replacement character (`String.prototype.toWellFormed`,
+ * which the ES2023 library this builds against does not declare).
+ */
+export function asDrawn(value: string): string {
+  return stripAnsi(value).replace(/\p{Cs}/gu, '\ufffd')
+}
+
+/**
+ * A message as it is typed: every line break one line feed. tmux pastes each
+ * line feed as a carriage return, so a CRLF would arrive as two breaks, and
+ * Copilot's collapse marker would count lines the message doesn't have.
+ */
+export function typedText(value: string): string {
+  return value.replace(/\r\n|[\r\u0085\u2028\u2029]/gu, '\n')
+}
+
+/**
+ * The one text a message is compared by, in the prompt's last reading and in
+ * the log: what every drawing of it keeps.
+ */
+export function drawnText(value: string): string {
+  return visible(asDrawn(value))
 }
 
 /** A prompt's text without whitespace, as a paste's confirmation and the last reading compare it. */
@@ -6772,22 +6941,19 @@ function compactComposer(value: string): string {
 
 /**
  * Presses Enter, or Copilot's queue key Ctrl+Q, checking the owner right
- * before it, and returns the time taken right before the key. A terminal with
- * flow control on takes Ctrl+Q as XON before Copilot sees it, so it is off for
- * that key.
+ * before it. A terminal with flow control on takes Ctrl+Q as XON before
+ * Copilot sees it, so it is off for that key.
  */
 async function pressSubmitKey(
   target: string,
   key: SubmitKey,
   sameOwner: () => Promise<boolean>,
-): Promise<number> {
+): Promise<void> {
   const press = async (keys: string[]) => {
     if (!(await sameOwner())) {
       throw new Error('The terminal owner changed before the message was submitted')
     }
-    const keyAt = Date.now()
     await execTmux(['send-keys', '-t', target, ...keys])
-    return keyAt
   }
   // Ctrl+Q needs flow control off: see `withoutFlowControl`.
   return press(key === 'Enter' ? ['Enter'] : ['-H', '11'])
@@ -6871,8 +7037,9 @@ async function waitForComposerPaste(
   for (;;) {
     const pane = await capturePane(target)
     const drawn = composerText(pane)
-    const shown = composerShowsPaste(paneBefore, pane, expected, pasted)
-    if (shown) {
+    if (
+      composerTookPaste(paneBefore, pane, expected, pasted)
+    ) {
       const rendered = drawn ?? pane
       if (rendered === previousMatch) {
         const working = observeWorking

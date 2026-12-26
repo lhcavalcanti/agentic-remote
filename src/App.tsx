@@ -495,6 +495,7 @@ import {
   compactTokens,
   computerProviders,
   newSessionRuntimeInput,
+  switchesModelInPlace,
 } from './session-setup/runtime-presentation'
 import type {
   DefaultRuntimeSettings,
@@ -18264,12 +18265,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }} />}
       <RuntimeDialog
         onClose={() => setRuntimeOpen(false)}
-        onConfigured={(session) => {
+        onConfigured={(session, announcement) => {
           setSessions((current) => upsertSession(current, session))
           setRuntimeOpen(false)
+          if (announcement) {
+            announceCategory(announcement)
+          }
         }}
         open={runtimeOpen}
         session={selected}
+        modelSwitch={switchesModelInPlace(selected, selectedProviderCapability)}
       />
       {signInExpired && !modalOpen && !(uiV2 && settingsOpen) ? (
         // Everything else would fail the same way, so this stands alone.

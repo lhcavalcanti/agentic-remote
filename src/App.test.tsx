@@ -9172,6 +9172,17 @@ describe('App', () => {
       'computer-1:session-1': 'Synthetic words of my own',
     }))
 
+    it('says, in its place and with nothing to answer, that Copilot holds a Ctrl+Q message for its background commands (#1127)', async () => {
+      holding({ ...session, deliveryHeldBy: 'background-commands' })
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Message held' })
+      expect(line).toHaveTextContent(/^Copilot is holding this message until its background commands end\.$/)
+      expect(line).toHaveClass('queued-edit-banner', 'queue-hold')
+      expect(line.parentElement).toHaveClass('composer-area')
+      expect(within(line).queryByRole('button')).not.toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument()
+    })
+
     it('sends the untouched copy in the message box once, naming the failure, in place of the red warning', async () => {
       holding(heldSession)
       render(<App />)

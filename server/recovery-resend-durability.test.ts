@@ -1757,6 +1757,10 @@ describe('Review 5125727881 runtime boundaries', () => {
       })
       return service.reorderQueuedPrompts(sessionId, ['second', 'first'])
     },
+    skipFailedPrompt: async ({ service }, snapshot) => {
+      vi.spyOn(service.store, 'skipFailedPrompt').mockResolvedValue(snapshot)
+      return service.skipFailedPrompt(sessionId, 'independent-failure')
+    },
     sendMessage: async ({ service }, snapshot) => {
       service['sendAdmittedMessage'] = async () => snapshot
       return service.sendMessage(sessionId, 'Independent text')

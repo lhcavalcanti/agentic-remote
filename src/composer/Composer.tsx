@@ -4,8 +4,8 @@ import { AttachmentStrip } from './AttachmentStrip'
 import { ComposerActions } from './ComposerActions'
 import { HeldMessageList } from './HeldMessageList'
 import { QueuedPromptList } from './QueuedPromptList'
-import { QueueHoldLine } from './QueueHoldLine'
-import { queueHold, queueHoldQuote } from '../queue-hold'
+import { DeliveryWaitLine, QueueHoldLine } from './QueueHoldLine'
+import { deliveryWait, queueHold, queueHoldQuote } from '../queue-hold'
 import { sessionKey } from '../session-presentation'
 import { SlashCommandMenu } from './SlashCommandMenu'
 import type { ComposerProps } from './types'
@@ -103,6 +103,7 @@ export function Composer(props: ComposerProps) {
             )
             : null
   const hold = queueHold(selected)
+  const wait = deliveryWait(selected)
   return (
     <footer className="composer-area">
       {/* Outside the context's scroll, so no strip or list can push it out of sight. */}
@@ -117,7 +118,7 @@ export function Composer(props: ComposerProps) {
           quote={queueHoldQuote(selected)}
           skipAvailable={Boolean(queueHoldSkip)}
         />
-      ) : null}
+      ) : wait ? <DeliveryWaitLine key={sessionKey(selected)} reason={wait} /> : null}
       <div className="composer-context">
         {notice}
         {selected.queuedDispatch || queuedEditUnconfirmed ? (

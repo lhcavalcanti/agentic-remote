@@ -514,6 +514,11 @@ export interface SessionSummary {
   /** A queued message is being admitted to the SDK session. */
   sdkQueueAdmissionPending?: boolean
   /**
+   * Derived, never stored: Copilot holds the hub's Ctrl+Q delivery, not yet
+   * started, until the background commands its finished turn left end (#1127).
+   */
+  deliveryHeldBy?: 'background-commands'
+  /**
    * An accepted recovery resend is still clearing its marker. The marker stays
    * hidden so it cannot be sent twice, but queued work waits until it clears.
    */

@@ -1,4 +1,4 @@
-import type { ManagedSession } from '../shared/contracts'
+import type { ManagedSession } from '../shared/contracts.js'
 
 /**
  * A queue waiting behind a message that failed or may not have arrived
@@ -16,6 +16,7 @@ type HeldSession = Partial<Pick<
   ManagedSession,
   | 'failedPrompt' | 'queuedPrompts' | 'queuedCount' | 'interruption' | 'archivedAt' | 'closedAt'
   | 'terminalQueueDispatchPending' | 'sdkQueueAdmissionPending' | 'queuedDispatch' | 'recoverySeedState'
+  | 'deliveryHeldBy'
 >>
 
 /**
@@ -45,6 +46,17 @@ export function queueHold(session: HeldSession): QueueHold | undefined {
   if (!failed || count < 1 || session.interruption || session.archivedAt || session.closedAt ||
       deliveringOrRecovering(session)) return undefined
   return { reason: failed.uncertain ? 'unconfirmed' : 'failed', count, acknowledges: failed.failedAt }
+}
+
+/**
+ * What Copilot itself holds the hub's own delivery for (#1127), said in the
+ * held queue's place, with nothing to answer: it goes on by itself. A held
+ * queue needs an answer, and is shown instead.
+ */
+export function deliveryWait(session: HeldSession): string | undefined {
+  if (session.deliveryHeldBy !== 'background-commands' || session.interruption || session.archivedAt ||
+      session.closedAt || queueHold(session)) return undefined
+  return 'Copilot is holding this message until its background commands end.'
 }
 
 const quoteLength = 30

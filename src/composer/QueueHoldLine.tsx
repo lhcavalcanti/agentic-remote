@@ -105,3 +105,24 @@ export function QueueHoldLine({ hold, quote, disabled, skipAvailable, editedCopy
     </>
   )
 }
+
+/**
+ * Copilot holds the hub's own delivery by itself (#1127): said in the held
+ * queue's place and size, with nothing to answer. Announced once per reason,
+ * beside the line, as the held queue is.
+ */
+export function DeliveryWaitLine({ reason }: { reason: string }) {
+  const [announcement, setAnnouncement] = useState('')
+  useEffect(() => {
+    const timer = window.setTimeout(() => setAnnouncement(reason), 100)
+    return () => window.clearTimeout(timer)
+  }, [reason])
+  return (
+    <>
+      <div aria-label="Message held" className="queued-edit-banner queue-hold" role="group">
+        <span>{reason}</span>
+      </div>
+      <span aria-live="polite" className="visually-hidden" role="status">{announcement}</span>
+    </>
+  )
+}

@@ -2427,6 +2427,13 @@ notice quoting its text and wakes the queue. A computer
 that does not advertise Skip it MUST NOT show it, and the line then MUST NOT
 mention skipping.
 
+While the hub's own Ctrl+Q delivery has not started, and the event log shows
+the turn over, no card waiting, no background agent and an attached
+background shell running, the same place MUST say "Copilot is holding this
+message until its background commands end.", with nothing to answer, until
+the message starts or those shells end. It is derived on each read of the log
+and never stored; a held queue shows instead when both apply (#1127).
+
 If provider lookup fails before a query is registered, its unstarted queued
 admission MUST be restored before completion cleanup can erase it. Refused
 restoration MUST retain durable recovery, and cleanup MUST preserve newer owners.

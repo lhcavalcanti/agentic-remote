@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ManagedSession } from '../shared/contracts'
-import { queueHold, queueHoldConsequences, queueHoldQuote, queueHoldReason } from './queue-hold'
+import { deliveryWait, queueHold, queueHoldConsequences, queueHoldQuote, queueHoldReason } from './queue-hold'
 
 const queued = (count: number) => Array.from({ length: count }, (_, index) => ({
   id: `queued-${index}`, content: `Synthetic queued ${index}`, createdAt: '2026-09-05T00:00:00Z',
@@ -81,5 +81,23 @@ describe('queue hold (#1052)', () => {
     expect(queueHoldReason(hold, 'Ship it')).toBe('1 message is waiting behind “Ship it”, which wasn’t sent.')
     expect(queueHoldReason({ ...hold, reason: 'unconfirmed', count: 2 }))
       .toBe('2 messages are waiting behind your earlier message, which may not have arrived.')
+  })
+})
+
+describe('a delivery Copilot holds for its background commands (#1127)', () => {
+  const waiting = (overrides: Partial<ManagedSession> = {}) => ({ deliveryHeldBy: 'background-commands' as const, ...overrides })
+
+  it('says so in one sentence', () => {
+    expect(deliveryWait(waiting())).toBe('Copilot is holding this message until its background commands end.')
+    expect(deliveryWait({})).toBeUndefined()
+  })
+
+  it.each<[string, Partial<ManagedSession>]>([
+    ['an interruption', { interruption: { detectedAt: '2026-09-05T00:00:00Z', previousStatus: 'running' } }],
+    ['an archive', { archivedAt: '2026-09-05T00:00:00Z' }],
+    ['a closed session', { closedAt: '2026-09-05T00:00:00Z' }],
+    ['a held queue, which needs an answer first', held()],
+  ])('is not shown with %s', (_, overrides) => {
+    expect(deliveryWait(waiting(overrides))).toBeUndefined()
   })
 })

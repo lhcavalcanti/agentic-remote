@@ -4444,7 +4444,7 @@ describe('queued dispatch routing', () => {
   async function routingFixture(
     capability = true,
     middleContent = '  original middle\n',
-    providerOverrides: Partial<AgentProviderCapability> = {},
+    providerOverrides: Partial<Omit<AgentProviderCapability, 'id'>> = {},
     sessionOverrides: Partial<SessionDetail> = {},
   ) {
     const queued = {

@@ -680,10 +680,14 @@ test.describe('Mermaid viewer links in the expanded dialog', () => {
       const bar = viewer.locator('.mermaid-diagram svg rect[id$="-a"]')
       await expect(bar).toHaveCount(1, { timeout: 30_000 })
       const app = page.url()
-      const [popup] = await Promise.all([page.waitForEvent('popup'), bar.click()])
-      await expect.poll(() => popup.url()).toBe('https://example.com/gantt')
-      expect(page.url()).toBe(app)
-      expect(popups).toHaveLength(1)
+      // The bar's label covers its middle, so the edge reaches the bar itself.
+      const clicks = [() => bar.click({ position: { x: 4, y: 4 } }), () => viewer.locator('.mermaid-diagram svg text[id$="-a-text"]').click()]
+      for (const [index, click] of clicks.entries()) {
+        const [popup] = await Promise.all([page.waitForEvent('popup'), click()])
+        await expect.poll(() => popup.url()).toBe('https://example.com/gantt')
+        expect(page.url()).toBe(app)
+        expect(popups).toHaveLength(index + 1)
+      }
     } finally {
       fixture.assertHealthy()
     }

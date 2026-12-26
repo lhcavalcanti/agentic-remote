@@ -2445,17 +2445,26 @@ emptied by its own Send on its way is not empty here, since that Send's answer
 decides about the token. After a reload, the unconfirmed Send's text comes
 back with the token of the failure still shown; once no failure is shown, it
 comes back with its "Delivery could not be confirmed" warning and no token. A
-copy follows its failure's new name, which the hub gives: a failure renamed
-by a resend (its claim or a prepared decision) MUST list the tokens it had
-before (`replaces`, the last eight), and a new failure lists none. A copy whose
-token is among them, untouched, edited or bound by a refusal, MUST take the new
-token while the box has text, also when the rename came while its Send was out
-and a reload followed; an untouched copy whose words the hub no longer holds
-is replaced as before. The hub's refusal of other work while a recovery's resend awaits its
-receipt is about somebody else's message and is decided before anything of
-this one is claimed or written: it MUST be a definite 409
-(`uncertainDelivery: false`) that names no failure, so the words come back as
-the person's own, without a token or a warning. Otherwise Send
+copy in the box keeps the token it was handed: a failure renamed by a resend
+(its claim or a prepared decision) MUST list the tokens it had before
+(`replaces`, the last eight), and a new failure lists none. The line and the
+box treat a copy whose token is among them as this failure's copy while the
+box has text, and nothing in the browser is re-stamped. The hub MUST answer a
+Send carrying one of those earlier tokens without sending or writing anything:
+a 409 that may not have been delivered (`uncertainDelivery: true`) with a
+receipt naming the current token, so the box's next Send answers the current
+name. An older computer that renames without `replaces` behaves as before:
+the copy is treated as another failure's. The hub's refusal of other work
+while a recovery's resend awaits its receipt is decided before anything of
+this message is claimed or written: it MUST be a definite 409
+(`uncertainDelivery: false`) whose receipt names that recovery's failure. A
+refusal of a Send that carried no token, while messages still wait behind the
+session's failure, binds nothing, since the line answers that failure: the
+words come back as the person's own, without a token or a warning. With
+nothing waiting there is no line, and the words take the receipt's token, so
+the next Send answers that failure. A declined copy belongs to its session's
+line: when /clear replaces the session the decline is dropped, and the new
+session offers the copy again. Otherwise Send
 again MUST send
 the original with the failure's token, classified as the box classifies it,
 refuse one this app would answer itself, and leave the box, and any dictation
@@ -2473,9 +2482,10 @@ failure therefore keeps its text, warning and token after Skip until the next
 Send is refused once. A box Send carrying the
 token of the failure its copy answers that is refused with 409, no receipt and
 a whole body confirming nothing was handed over, while no recovery claim is
-live and the session no longer shows a failure under that token, MUST let go of
+live and the session's failure no longer answers to that token, MUST let go of
 the token, keep the text and the "Delivery could not be confirmed" warning, so
-the next Send is a new message; a lost answer, or a 409 whose body is
+the next Send is a new message (a token among the current failure's earlier
+names still answers it, and is kept); a lost answer, or a 409 whose body is
 missing, cut or unreadable, keeps the token. The hub's refusal of a recovery
 token that has already been used (and, for Claude, of a recovery the session
 changed before admitting) is decided before anything is handed over or stored,

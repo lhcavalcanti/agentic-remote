@@ -6084,13 +6084,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         { sessionId, failedAt: stored.failedAt, accepted: false },
       )
     }
-    if (acknowledged !== undefined && stored?.failedAt !== acknowledged) {
+    // A name this message had before a resend renamed it: the same message,
+    // sent again meanwhile, answered with its current name and never sent.
+    const renamed = acknowledged !== undefined && stored?.failedAt !== acknowledged &&
+      stored?.replaces?.includes(acknowledged) === true
+    if (acknowledged !== undefined && stored?.failedAt !== acknowledged && !renamed) {
       throw Object.assign(
         new Error(
           'That recovery decision has already been used. Review the current recovered prompt before sending it again.',
         ),
         // Refused before anything was handed over: a definite no.
         { statusCode: 409, uncertainDelivery: false },
+      )
+    }
+    if (renamed) {
+      // Nothing is written for an old name: the current one decides, as any
+      // Send that carries it.
+      throw new SubmissionError(
+        "This message was sent again meanwhile. Nothing was sent now: check the conversation, then send it again only if it's needed.",
+        409, { sessionId, failedAt: stored.failedAt, accepted: false }, { uncertainDelivery: true },
       )
     }
     if (!stored) {
@@ -6192,12 +6204,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): void {
     const attempt = this.store.recoveryResend(sessionId)
     if (!attempt || attempt.accepted || acknowledged !== undefined) return
-    // About somebody else's message, checked before anything of this one is
-    // claimed or written: a definite no that names no failure, so its words
-    // come back as their sender's own.
-    throw Object.assign(
-      new Error('A recovery attempt is still awaiting a durable delivery receipt. Resolve it before sending other work.'),
-      { statusCode: 409, uncertainDelivery: false },
+    // Checked before anything of this message is claimed or written: a
+    // definite no. Its receipt names the open attempt, which the browser
+    // binds the words to unless a queue waits behind that failure.
+    throw new SubmissionError(
+      'A recovery attempt is still awaiting a durable delivery receipt. Resolve it before sending other work.',
+      409,
+      { sessionId, failedAt: attempt.failedAt, accepted: false },
+      { uncertainDelivery: false },
     )
   }
 

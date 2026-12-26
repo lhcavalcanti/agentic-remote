@@ -1594,6 +1594,11 @@ export function createBackgroundTaskProjector(
         }
         tasks.set(current.id, current)
         aliases.set(current.id, current.id)
+        // A reported agent row replaces the task: its mode is stated, or gone.
+        if (current.type === 'agent') {
+          if (current.executionMode) statedModes.set(current.id, current.executionMode)
+          else statedModes.delete(current.id)
+        }
         // The CLI has reported this task itself, so nothing about it is being
         // assumed any more and the turn ending must not end it.
         assumedBackground.delete(current.id)

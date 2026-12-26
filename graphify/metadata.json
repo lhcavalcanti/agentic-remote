@@ -1769,8 +1769,8 @@
     "server/app.ts": "3e971758f9fa0d0ded7a78767d320e8aea4bc209b90d4ad0e67d04f33d150848",
     "server/audio-owners.test.ts": "ff158507d51a8f972511b8046a3ca20ea9d33c683345a3848bd4ffca1a1fdde8",
     "server/audio-owners.ts": "9a16bfb851ad6aa85c071fab7fb72cd63874be4925ca740defcb318986b296b2",
-    "server/background-task-adapter.test.ts": "075cba2e85455d9c636583f3bb251d413c2577c2f950786902f916c638856648",
-    "server/background-task-adapter.ts": "5ebd2949538a828bcc5aee25bd07370b19682f207e6b7f314d514cfb6a9333bf",
+    "server/background-task-adapter.test.ts": "eeb8f8f0654f854128e3459a9e69c9746d882fc8e9128f623e9e8cea0d15f2a0",
+    "server/background-task-adapter.ts": "8bd875fbbdbad02271e404cbb9e0eabfe94830d3416490b0ffa775fd1cfdadeb",
     "server/background-task-stop.test.ts": "590635785010a0739afc00a129242c08c8e92af2f7555b27e36f67e859d360a3",
     "server/background-task-tracker.test.ts": "50154bcfeb4996dd6a4129fc16c10696da63ff73b439249f28d6aa1864c63137",
     "server/background-task-tracker.ts": "2088a8018b6452f3b3fda96a9bc2eb8bc8b76a89d64f30d72e9bc6f388a2fd77",
@@ -3003,20 +3003,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "ae5e6cb23a67861daf6f6487dca77dd42f57293b2c2d0ddb74a8661412b68c8c",
+    "GRAPH_REPORT.md": "43e57099cb2762b278b0283a48b104a3f6fd86f3f016666354034fee7f96fee6",
     "communities.json": "51f02211b9e34928d2f3095b7a5ab414245b344e4e64944834111c6025ecffaf",
-    "graph.html": "9dc298e75d3f0602f01a5245e1b6c0f45c095fd5275fbe25a62709ef811568ac",
-    "graph.json": "d5d64ab0d35d8139b27f67ff3a6b0fff2b30468c65b018b5c5ae0d0cc8f055ff"
+    "graph.html": "1ae53ae7a256f6c41954427ad9d77f46070c8ba020889a2b9f4dcddf39267c83",
+    "graph.json": "bc0a13361ea71d198482f9fb6078ed8e8b944bc7ef19cd6f887cc3b5a1a1ba52"
   },
   "schema_version": 1,
-  "source_commit": "e673bb6375190cfb65f2882644ddba3bd7aa6bd4",
-  "source_fingerprint": "f4abbe3f5d6e3ef4ab688ff4b166862e7bd721570efda62449bdda65a1126e26",
+  "source_commit": "55eb72b76fe41b55879ed84058956a75f44710b3",
+  "source_fingerprint": "00387385cf7af21af2bdba3b734116ef1c0eefad767c560857bae4ae0007f2bc",
   "working_tree_changes": [
-    "e2e/session-fork.pw.ts",
-    "e2e/workspace-fixtures.ts",
     "server/background-task-adapter.test.ts",
-    "server/background-task-adapter.ts",
-    "src/App.test.tsx",
-    "src/App.tsx"
+    "server/background-task-adapter.ts"
   ]
 }

@@ -1488,6 +1488,31 @@ describe('background task adapter', () => {
     expect(tasks[0]).toMatchObject({ id: 'task-call', executionMode: 'sync', status: 'completed' })
   })
 
+  it('keeps the mode a task inventory reported for the task an older orphan joins', () => {
+    const events = [
+      {
+        type: 'subagent.started', id: 'start', parentId: null, timestamp: '2026-09-02T08:00:05.000Z',
+        data: { agentId: 'agent-1', agentName: 'reviewer', executionMode: 'sync' },
+      },
+      {
+        type: 'session.background_tasks_changed', id: 'inventory', parentId: null, timestamp: '2026-09-02T08:00:10.000Z',
+        data: { tasks: [{
+          type: 'agent', id: 'task-call', description: 'Synthetic review', status: 'running',
+          startedAt: '2026-09-02T08:00:04.000Z', executionMode: 'background',
+        }] },
+      },
+      {
+        type: 'subagent.completed', id: 'done', parentId: null, timestamp: '2026-09-02T08:00:20.000Z',
+        data: { toolCallId: 'task-call', agentId: 'agent-1' },
+      },
+    ] as unknown as SessionEvent[]
+
+    const tasks = backgroundTasksFromEvents(events, { assumeBackground: true })
+
+    expect(tasks).toHaveLength(1)
+    expect(tasks[0]).toMatchObject({ id: 'task-call', executionMode: 'background', status: 'completed' })
+  })
+
   it('keeps the newest activity, in time order, when an orphan joins a task with a full history', () => {
     const at = (second: number) => `2026-09-02T08:${String(Math.floor(second / 60)).padStart(2, '0')}:${String(second % 60).padStart(2, '0')}.000Z`
     const own = Array.from({ length: MAX_TASK_ACTIVITY_LINES + 5 }, (_, index) => ({

@@ -2461,7 +2461,10 @@ while a recovery's resend awaits its receipt is decided before anything of
 this message is claimed or written: it MUST be a definite 409
 (`uncertainDelivery: false`) whose receipt names that recovery's failure. A
 refusal of a Send that carried no token (a history preview's Send carries
-none, and the copy parked behind it keeps its own binding), while messages still wait behind the
+none, and the copy parked behind it keeps its own binding, also when that Send
+is accepted; a refused one returns its text to the draft parked behind it, as
+before, so both are in the box before the next Send, which answers the failure
+with what the box then shows), while messages still wait behind the
 session's failure, binds nothing, since the line answers that failure: the
 words come back as the person's own, without a token or a warning. With
 nothing waiting there is no line, and the words take the receipt's token, so

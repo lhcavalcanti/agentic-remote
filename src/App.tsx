@@ -13541,7 +13541,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           })
           retireAttachments(submittedAttachments)
           const tokens = acceptedSubmissionTokens.current.get(liveKey) ?? new Set<string>()
-          if (submittedRecoveryToken) tokens.add(submittedRecoveryToken)
+          if (acknowledgedFailure) tokens.add(acknowledgedFailure)
           if (receipt.failedAt) tokens.add(receipt.failedAt)
           acceptedSubmissionTokens.current.set(liveKey, tokens)
           const handed = restoredDraftStamps.current[liveKey]

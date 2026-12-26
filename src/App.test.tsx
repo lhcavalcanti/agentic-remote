@@ -9529,6 +9529,31 @@ describe('App', () => {
       expect(buttons(line)).toEqual(['Skip it'])
     })
 
+    it('leaves the copy parked behind a history preview its token when the preview\'s Send is accepted and then fails', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      const earlier = { id: 'sent-1', role: 'user' as const, content: 'Synthetic earlier message', createdAt: '2026-07-22T00:00:01.000Z' }
+      const held = { ...heldSession, messages: [...heldSession.messages, earlier] }
+      holding(held)
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      const box = screen.getByLabelText('Message')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
+      await waitFor(() => expect(box).toHaveValue('Synthetic earlier message'))
+      // Accepted, then something after the delivery failed: the error carries the receipt.
+      vi.mocked(sendMessage).mockRejectedValueOnce(
+        new SubmissionError('Synthetic follow-up failed after delivery.', 502, { sessionId: 'session-1', accepted: true }),
+      )
+      fireEvent.click(sendButton())
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+      expect(vi.mocked(sendMessage).mock.calls[0][2].acknowledgesFailure).toBeUndefined()
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      expect(JSON.parse(localStorage.getItem('agentic-remote:composer-draft-failures') || '{}'))
+        .toHaveProperty(['computer-1:session-1'], 'failure-1')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      expect(buttons(line)).toEqual(['Skip it'])
+    })
+
     it('names the failure again, with Send again, while the box holds a queued message with the same words', async () => {
       vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
       holding({ ...heldSession, queuedPrompts: [

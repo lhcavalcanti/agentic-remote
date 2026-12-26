@@ -36,7 +36,13 @@ export function skippedMessageNotice(content: string, uncertain: boolean): strin
   return `${lead} Its text, in case you need it:\n\n${quotedText(content)}`
 }
 
-/** Whether a skip notice quotes exactly this text. */
-export function skippedMessageQuotes(notice: string, content: string): boolean {
-  return notice === skippedMessageNotice(content, false) || notice === skippedMessageNotice(content, true)
+/** The text a skip notice quotes, exactly as it was written. */
+export function skippedMessageText(notice: string): string | undefined {
+  const body = notice.indexOf(' Its text, in case you need it:\n\n')
+  if (body < 0) return undefined
+  const quoted = notice.slice(body + ' Its text, in case you need it:\n\n'.length)
+  const fence = /^`+/.exec(quoted)?.[0]
+  if (!fence || !quoted.startsWith(`${fence}text\n`) || !quoted.endsWith(`\n${fence}`)) return undefined
+  const text = quoted.slice(fence.length + 5, -fence.length - 1)
+  return skippedMessageNotice(text, false) === notice || skippedMessageNotice(text, true) === notice ? text : undefined
 }

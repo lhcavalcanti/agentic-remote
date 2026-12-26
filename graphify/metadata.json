@@ -1057,9 +1057,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 372,
+  "communities": 373,
   "community_algorithm": "louvain-seed-42",
-  "edges": 46463,
+  "edges": 46466,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -2055,7 +2055,7 @@
     "server/session-store-durability.test.ts": "98c102fdc1cf166869c510cd4bf1ed96f5692926d48e9dda56cff90c58e325e6",
     "server/session-store-providers.test.ts": "da12c14985f9884c5179a638a293714f975d5d386553aab92575a8b244044a28",
     "server/session-store-serialization.test.ts": "71282d420e93f3c58082becfd38e0f5b7698f303412db76eb9c65a2b5853016c",
-    "server/session-store.test.ts": "57df76f82b99d8cf56074d70f2e86ac81e081aa85488b3cae0abf1f53f6db4a3",
+    "server/session-store.test.ts": "7cb5ef0e48b69c5f7a1bd3c788dd249f00cdb2b3ab968c88355a653d95a81dc7",
     "server/session-store.ts": "fe6183f91ed420e1e3bb0e1c781e8fb5b164324026f6ad79e8a4a9b55c89ab4d",
     "server/session-unread-tracker.test.ts": "cc894db2105329abb7a20d782454def4608cd19ac0eaf1d92d517bb8929ef9ca",
     "server/session-unread-tracker.ts": "e126fbb9d5bb6d23ab98a62a2848ec0586bcf64797f1350488285e11312d03b7",
@@ -2198,7 +2198,7 @@
     "shared/settings-profile.ts": "becf0e0e66b71fe8f4bd8f8effd1cb808febcd1eef599207f0f1df783d23dd20",
     "shared/side-question.ts": "026d2e3fae18f5348da782057d669400bb67ed91b7623fe3975c1f2d788ea855",
     "shared/skill-settings.ts": "839e4ab5fdb3e1a146c21e7762d8566793da1c78dbf3a2c838d8205485f361f0",
-    "shared/skipped-message.ts": "9d674bb506c346b1f879f44ae8058b4ce53c0c09f5d5b2acf24e0cc809b84c00",
+    "shared/skipped-message.ts": "278b41cf6d8d209fc403658ead83e57ebbfacd9291a7b6bf353a7be32dc9cc13",
     "shared/submission-error.ts": "175dc4a6dfa830a38a1ba83329551d9bd6717294f495041e1a8284fe8bcb0d9f",
     "shared/terminal-timing.ts": "911b7c377ae0b827e6a1e507c34a6ef6496cfb16367d2f2488e59524bcab4911",
     "shared/transcript-window.test.ts": "9395024e0d67371377bfef7e5d59d832f057d04986ea451b2b78e3d6a779e401",
@@ -2225,8 +2225,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "43c91752b16c8765c946f2c27c9137e1464bb41b645cf9fa277a1b912c97b4d2",
-    "src/App.tsx": "97a64f1d0a6b33edde10d4771c5e5bccb673512e911a0301718fb0a34b5884db",
+    "src/App.test.tsx": "44b010b30ebe8a8986f9efa6e805deacb6ff090b0816470d9adc7e9e00f0b04d",
+    "src/App.tsx": "ce1661ff7e347acd3c174a864140ce0ff06cd45072a79c1ce3bb941818d6487b",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -3005,14 +3005,14 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "3d29031e0bb3f98cac3b0e6b7355bb33e7dc6958ea6b909e1ee5adc920dafd6b",
-    "communities.json": "4be384d8e9397cec5a96e1c1fb13f32b64f1f8108e2ae2703883a341977aa548",
-    "graph.html": "703f73951733bffcadfdb847e8cc1b080b9f0269b09e00f8928dfb0c7eb7f3ae",
-    "graph.json": "de7b96f052a7d820b5f165735adb97b1621b0d759d6fc6f37ff29eab271149c5"
+    "GRAPH_REPORT.md": "2c5a044742776a6f9adbbe85a827918443f1265cdc4a9894d46dbe220690d977",
+    "communities.json": "bd7f6992e90f63012627d89daf622139cfd6ca5712c718608916e1d18aa566b0",
+    "graph.html": "13c3ea94854791e4c0b8bf056024c060672494724e443cd434de7c2ea6f00361",
+    "graph.json": "6891388976dc9b5755b84612f68f4687bd20855ff163f899f0cefef5e50a97d6"
   },
   "schema_version": 1,
-  "source_commit": "79bcb132d68ef88c8647dd499d2afe3bd7f12318",
-  "source_fingerprint": "3f3937b8fe834ad1a2e159e48c4b464433b25b837f5915b2ebe716cb11b378e7",
+  "source_commit": "24cebf9da6bf841f1f858dae771b55f4deb5ec06",
+  "source_fingerprint": "343e709ee127a9b0e179e991196f3f4d32fba432306b421d6bfdd0ec35f4efa0",
   "working_tree_changes": [
     "server/session-store.test.ts",
     "shared/skipped-message.ts",

@@ -9504,6 +9504,78 @@ describe('App', () => {
       await waitFor(() => expect(box).toHaveValue('Ship the edited synthetic report'))
     })
 
+    it.each([
+      ['untouched', 'Ship the synthetic report', ''],
+      ['edited', 'Ship the edited synthetic report', 'Ship the edited synthetic report'],
+    ])('decides the %s copy parked behind a history preview when Skip\'s answer comes before its notice', async (_kind, typed, left) => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      const earlier = { id: 'sent-1', role: 'user' as const, content: 'Synthetic earlier message', createdAt: '2026-07-22T00:00:01.000Z' }
+      const { box, emit } = await boundCopy(typed, [...heldSession.messages, earlier])
+      vi.mocked(skipFailedPrompt).mockResolvedValue({
+        ...heldSession, messages: [...heldSession.messages, earlier], failedPrompt: undefined, queuedPrompts: [],
+      })
+      fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
+      await waitFor(() => expect(box).toHaveValue('Synthetic earlier message'))
+      fireEvent.click(await within(screen.getByRole('group', { name: 'Queue on hold' })).findByRole('button', { name: 'Skip it' }))
+      await waitFor(() => expect(skipFailedPrompt).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}'))
+        .not.toHaveProperty(['computer-1:session-1']))
+      // The notice after the answer finds nothing left to do.
+      const skipped = {
+        ...heldSession, failedPrompt: undefined, queuedPrompts: [], messages: [...heldSession.messages, earlier, {
+          id: skippedMessageNoticeId('failure-1', 'synthetic'), role: 'notice' as const, createdAt: '2026-07-22T00:00:05.000Z',
+          content: skippedMessageNotice('Ship the synthetic report', false),
+        }],
+      }
+      holding(skipped)
+      emit({ type: 'session.upserted', session: skipped })
+      if (left) {
+        expect(box).toHaveValue('Synthetic earlier message')
+        fireEvent.keyDown(box, { key: 'ArrowDown' })
+      }
+      await waitFor(() => expect(box).toHaveValue(left))
+    })
+
+    it.each([
+      ['untouched', false, 'refused'], ['edited', true, 'refused'],
+      ['untouched', false, 'accepted'], ['edited', true, 'accepted'],
+    ] as const)('leaves the %s copy (edited: %s) alone while another window\'s Send again is out, until it is %s', async (_kind, edited, outcome) => {
+      const typed = edited ? 'Ship the edited synthetic report' : 'Ship the synthetic report'
+      const failures = () => JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}')
+      let emit: (event: unknown) => void
+      let box: HTMLElement
+      if (edited) {
+        ({ box, emit } = await boundCopy(typed))
+      } else {
+        holding({ ...heldSession, failedPrompt: { ...heldSession.failedPrompt, uncertain: false } })
+        render(<App />)
+        await screen.findByRole('group', { name: 'Queue on hold' })
+        box = screen.getByLabelText('Message')
+        await waitFor(() => expect(box).toHaveValue(typed))
+        emit = (event: unknown) => act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+          data: JSON.stringify(event),
+        } as MessageEvent))
+      }
+      const bound = failures()
+      emit({ type: 'session.upserted', session: {
+        ...heldSession, failedPrompt: undefined, recoveryAcknowledgementPending: true,
+      } })
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(box).toHaveValue(typed)
+      expect(failures()).toEqual(bound)
+      if (outcome === 'refused') {
+        emit({ type: 'session.upserted', session: {
+          ...heldSession, failedPrompt: { content: 'Ship the synthetic report', failedAt: 'resend:synthetic', uncertain: true },
+        } })
+        await screen.findByRole('group', { name: 'Queue on hold' })
+        expect(box).toHaveValue(typed)
+        return
+      }
+      emit({ type: 'session.upserted', session: { ...heldSession, failedPrompt: undefined, queuedPrompts: [] } })
+      // As before the claim: an untouched copy goes, an edited one stays.
+      await waitFor(() => expect(box).toHaveValue(edited ? typed : ''))
+    })
+
     it('keeps a bound copy bound while another window\'s Send again is out', async () => {
       const { box, emit } = await boundCopy('Ship the edited synthetic report')
       emit({ type: 'session.upserted', session: {

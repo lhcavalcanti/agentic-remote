@@ -1543,7 +1543,7 @@ describe('Recovery and admission integration', () => {
     const saved = (await context.persisted()).sessions[sessionId]
     await expect(context.service.store.claimFailedPrompt(
       sessionId, saved.failedPrompt, 'Edited admission', 'resend:must-not-own',
-    )).rejects.toMatchObject({ statusCode: 409 })
+    )).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
     expect((await context.persisted()).sessions[sessionId]).toEqual(saved)
     expect(context.calls).toEqual([])
     await context.service.stop()

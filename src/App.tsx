@@ -10048,13 +10048,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (!restoredFailures.current.has(key) && !(key in restoredDraftStamps.current)) continue
       const draft = composerDraftsRef.current[key]
       if (draft?.queuedEdit || boxBusyWriting(key)) continue
+      // A Send on its way empties the box; its answer decides about the token.
+      if (submissionInFlight(key) || draft?.pendingSubmission) continue
       const history = composerHistoryRef.current[key]
       const text = history && history.index < history.messages.length ? history.draft : draft?.text ?? ''
       if (text) continue
       forgetRestoredDraft(key)
       restoredFailures.current.delete(key)
     }
-  }, [sessions, composerDrafts, dictationTarget, dictationStatus])
+  }, [sessions, sending, composerDrafts, dictationTarget, dictationStatus])
 
   function rememberRestoredDraft(key: string, stamp: string, content: string, submitted = false) {
     restoredDraftStamps.current = {

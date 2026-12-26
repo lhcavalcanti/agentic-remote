@@ -6028,7 +6028,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         new Error(
           'That recovery decision has already been used. Review the current recovered prompt before sending it again.',
         ),
-        { statusCode: 409 },
+        // Refused before anything was handed over: a definite no.
+        { statusCode: 409, uncertainDelivery: false },
       )
     }
     if (!stored) {

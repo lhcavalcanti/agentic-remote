@@ -3373,8 +3373,8 @@ button {
   background: var(--panel-soft) !important;
   box-shadow: var(--shadow-popover);
   color: var(--text);
-  /* Mermaid fades it with script. A CSS transition, even reduced motion's
-     near-zero one, would keep it visible for a frame after it is hidden. */
+  /* Mermaid fades it with script. A CSS transition would keep it visible for
+     a frame after it is hidden. */
   transition: none !important;
 }
 
@@ -10356,10 +10356,13 @@ button {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* No transition at all: even a near-zero one keeps the old value for the
+       frame that made the change, which is what code and tests then read. */
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
   }
 
-  /* Mermaid measures labels as it sizes them; even a near-zero transition
+  /* Mermaid measures labels as it sizes them; even a near-zero animation
      would hand it their old size (see MermaidDiagram's measuringContainer). */
   .mermaid-measure,
   .mermaid-measure * {

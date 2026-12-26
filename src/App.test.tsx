@@ -9323,6 +9323,44 @@ describe('App', () => {
       await waitFor(() => expect(buttons(line)).toEqual(['Send again', 'Skip it']))
     })
 
+    it('keeps both answers while a queued item is removed', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      ownWords()
+      holding(heldSession)
+      vi.mocked(removeQueuedPrompt).mockReturnValue(new Promise(() => {}))
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      await waitFor(() => expect(within(line).getByRole('button', { name: 'Send again' })).not.toHaveAttribute('aria-disabled'))
+      fireEvent.click(screen.getByRole('button', { name: 'Remove queued prompt 1' }))
+      await waitFor(() => expect(removeQueuedPrompt).toHaveBeenCalledOnce())
+      for (const name of ['Send again', 'Skip it']) {
+        expect(within(line).getByRole('button', { name })).not.toHaveAttribute('aria-disabled')
+      }
+    })
+
+    it('disables both answers while this window dispatches a queued item', async () => {
+      const skipping = withSkip(true)
+      vi.mocked(listComputers).mockResolvedValue([{
+        ...skipping,
+        providers: skipping.providers?.map((provider) => ({ ...provider, supportsQueuedPromptDispatch: true })),
+      }])
+      holding(heldSession)
+      vi.mocked(dispatchQueuedPrompt).mockReturnValue(new Promise(() => {}))
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      const box = screen.getByLabelText('Message')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      fireEvent.change(box, { target: { value: '' } })
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit queued prompt 1' }))
+      await waitFor(() => expect(box).toHaveValue('Synthetic behind'))
+      await waitFor(() => expect(within(line).getByRole('button', { name: 'Skip it' })).not.toHaveAttribute('aria-disabled'))
+      fireEvent.click(screen.getByRole('button', { name: 'Send edited message' }))
+      await waitFor(() => expect(dispatchQueuedPrompt).toHaveBeenCalledOnce())
+      for (const name of ['Send again', 'Skip it']) {
+        expect(within(line).getByRole('button', { name })).toHaveAttribute('aria-disabled', 'true')
+      }
+    })
+
     it('leaves the message box alone when Skip is refused', async () => {
       vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
       holding(heldSession)
@@ -9566,7 +9604,25 @@ describe('App', () => {
     const failures = () => JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}')
     const sendButton = () => within(screen.getByRole('main')).getByRole('button', { name: 'Send message' })
     // The hub's answer to a token nothing answers to any more: 409, no receipt.
-    const spentToken = () => new SubmissionError('This message was already answered.', 409)
+    const spentToken = () => new SubmissionError('This message was already answered.', 409, undefined, { uncertainDelivery: false })
+
+    it('keeps the token of a copy when the 409 refusing it could not be read whole', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      const { box, emit } = await boundCopy('Ship the edited synthetic report')
+      emit({ type: 'session.upserted', session: { ...heldSession, failedPrompt: undefined, queuedPrompts: [] } })
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument())
+      // What a cut or unparsable body reads as: a 409 that does not say the
+      // message was refused before anything was handed over.
+      vi.mocked(sendMessage).mockRejectedValueOnce(
+        new SubmissionError('Request failed (409)', 409, undefined, { uncertainDelivery: true }),
+      )
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      fireEvent.click(sendButton())
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent('Request failed (409)'))
+      expect(box).toHaveValue('Ship the edited synthetic report')
+      expect(failures()).toHaveProperty(['computer-1:session-1'], 'failure-1')
+    })
 
     it('sends the copy of a skipped, renamed failure as a new message after one refusal', async () => {
       vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
@@ -9685,6 +9741,66 @@ describe('App', () => {
       expect(box).toHaveValue('Synthetic earlier message')
       fireEvent.keyDown(box, { key: 'ArrowDown' })
       await waitFor(() => expect(box).toHaveValue(''))
+    })
+
+    it('lets go of the copy when the history preview in front of it is deleted, so new words are a new message', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      const earlier = { id: 'sent-1', role: 'user' as const, content: 'Synthetic earlier message', createdAt: '2026-07-22T00:00:01.000Z' }
+      holding({ ...heldSession, messages: [...heldSession.messages, earlier] })
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      const box = screen.getByLabelText('Message')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
+      await waitFor(() => expect(box).toHaveValue('Synthetic earlier message'))
+      fireEvent.change(box, { target: { value: '' } })
+      await waitFor(() => expect(buttons(line)).toEqual(['Send again', 'Skip it']))
+      fireEvent.change(box, { target: { value: 'Synthetic new words' } })
+      await waitFor(() => expect(box).toHaveValue('Synthetic new words'))
+      expect(buttons(line)).toEqual(['Send again', 'Skip it'])
+      fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Send message' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+      expect(vi.mocked(sendMessage).mock.calls[0][2]).toMatchObject({ content: 'Synthetic new words' })
+      expect(vi.mocked(sendMessage).mock.calls[0][2].acknowledgesFailure).toBeUndefined()
+    })
+
+    it('lets go of the copy once dictation that replaced all of it with nothing has ended', async () => {
+      liveDictationFake.capabilities = { live: true, computerName: 'Development' }
+      liveDictationFake.clients.length = 0
+      vi.stubGlobal('AudioWorkletNode', class {})
+      const originalMediaDevices = navigator.mediaDevices
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [] })) },
+      })
+      onTestFinished(() => {
+        liveDictationFake.capabilities = undefined
+        Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: originalMediaDevices })
+        vi.unstubAllGlobals()
+      })
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      holding(heldSession)
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      const box = screen.getByLabelText('Message') as HTMLTextAreaElement
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      box.focus()
+      box.setSelectionRange(0, box.value.length)
+      fireEvent.click(screen.getByRole('button', { name: 'Start microphone recording' }))
+      await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+      await screen.findByText('Listening · 0:00')
+      const client = liveDictationFake.clients[0]
+      fireEvent.click(screen.getByRole('button', { name: 'Stop dictation' }))
+      act(() => client.callbacks.onFinal(''))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Start microphone recording' })).toBeEnabled())
+      await waitFor(() => expect(box).toHaveValue(''))
+      await waitFor(() => expect(buttons(line)).toEqual(['Send again', 'Skip it']))
+      fireEvent.change(box, { target: { value: 'Synthetic new words' } })
+      await waitFor(() => expect(box).toHaveValue('Synthetic new words'))
+      expect(buttons(line)).toEqual(['Send again', 'Skip it'])
+      fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Send message' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+      expect(vi.mocked(sendMessage).mock.calls[0][2].acknowledgesFailure).toBeUndefined()
     })
 
     it('keeps the parked copy\'s token and warning when a preview send is refused', async () => {

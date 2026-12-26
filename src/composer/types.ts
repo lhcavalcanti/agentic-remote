@@ -94,6 +94,8 @@ export type ComposerProps = {
   queueHoldSkip?: boolean
   /** The message box holds this failure's copy, so its Send is the answer. */
   queueHoldInBox?: boolean
+  /** A queued item of this session is on its way to it, from this window. */
+  queuedDispatching?: boolean
   /** The open on-screen keyboard hides the held queue's line or #1127's. */
   holdLineHidden?: boolean
   onSaveQueuedPromptEdit: () => void

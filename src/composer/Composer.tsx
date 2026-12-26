@@ -45,6 +45,7 @@ export function Composer(props: ComposerProps) {
     onQueueHoldFocusLost,
     queueHoldSkip,
     queueHoldInBox,
+    queuedDispatching,
     holdLineHidden,
     onSaveQueuedPromptEdit,
     onCancelQueuedPromptEdit,
@@ -109,7 +110,9 @@ export function Composer(props: ComposerProps) {
       {/* Outside the context's scroll, so no strip or list can push it out of sight. */}
       {hold ? (
         <QueueHoldLine
-          disabled={Boolean(queueActionId) || sending || selectedRetained}
+          // Only while a send or a queue dispatch is on its way: the hub
+          // refuses an answer then. Saving, removing or reordering an item does not.
+          disabled={sending || selectedRetained || Boolean(queuedDispatching)}
           inBox={queueHoldInBox}
           hidden={holdLineHidden}
           hold={hold}

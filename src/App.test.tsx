@@ -10895,10 +10895,37 @@ describe('App', () => {
     }
     expect(textarea).toHaveValue(parked)
     // The box looks the same after a sent and a refused preview, so the
-    // banner says which happened and where the words are.
-    expect(alert).toHaveTextContent(definite
-      ? 'Your message from history wasn\'t sent: Synthetic hub refusal. It\'s still in Sent messages.'
-      : 'Your message from history may already have been sent. Check the conversation before sending it again. It\'s still in Sent messages.')
+    // banner says which happened.
+    expect(alert.textContent).toBe(definite
+      ? 'Your message from history wasn\'t sent: Synthetic hub refusal.'
+      : 'Your message from history may have been sent. Check the conversation before sending it again.')
+  })
+
+  it('puts a failed history preview Send back into the box when the reader was in another session (#1147)', async () => {
+    let fail: ((error: Error) => void) | undefined
+    vi.mocked(sendMessage).mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject }))
+    const previewed = {
+      ...session,
+      messages: [{ ...session.messages[0]!, content: 'Synthetic earlier message' }],
+    }
+    vi.mocked(listSessions).mockResolvedValue([previewed, secondSession])
+    vi.mocked(getSession).mockImplementation(async (_computerId, sessionId) =>
+      sessionId === secondSession.id ? secondSession : previewed,
+    )
+    render(<App />)
+    const textarea = (await screen.findByLabelText('Message')) as HTMLTextAreaElement
+    fireEvent.change(textarea, { target: { value: 'Synthetic parked draft' } })
+    fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
+    expect(textarea).toHaveValue('Synthetic earlier message')
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+    fireEvent.click(screen.getByText('Second chat').closest('button')!)
+    await act(async () => { fail?.(new Error('Synthetic network failure')) })
+    fireEvent.click(screen.getByText('Project chat').closest('button')!)
+    // No banner said what happened, so the words come back as on main.
+    await waitFor(() => expect(textarea.value).toContain('Synthetic earlier message'))
+    expect(textarea.value).toContain('Synthetic parked draft')
+    expect(screen.getByText(/Delivery could not be confirmed/)).toBeInTheDocument()
   })
 
   it.each(['/statusline off', '/clear', '/restart', '/cwd'])(

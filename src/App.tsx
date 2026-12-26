@@ -686,13 +686,13 @@ function recordingDuration(seconds: number): string {
 }
 
 const uncertainDeliveryWarning = 'This message may still be in the terminal. Check there before sending it again.'
-const previewDeliveryWarning = 'Your message from history may already have been sent. Check the conversation before sending it again. It\'s still in Sent messages.'
+const previewDeliveryWarning = 'Your message from history may have been sent. Check the conversation before sending it again.'
 
 // The box looks the same after a sent and a refused history preview, so the
-// refusal says whose words it means and where they still are.
+// refusal says whose words it means.
 function previewRefusal(reason: string): string {
   const sentence = /[.!?]$/.test(reason.trim()) ? reason.trim() : `${reason.trim()}.`
-  return `Your message from history wasn't sent: ${sentence} It's still in Sent messages.`
+  return `Your message from history wasn't sent: ${sentence}`
 }
 
 const pendingSessionPrefix = 'pending-session-'
@@ -13537,6 +13537,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // The box shows the parked draft, not the words that failed, so a
       // banner about them says whose words it means.
       let message = refusal.message
+      const onScreen = (selectedRef.current && sessionKey(selectedRef.current) === liveKey) ||
+        (!selectedRef.current && selectedKey === liveKey)
       if (!removedSessions.current.has(liveKey) || clearingSessions.current.has(liveKey) || awaitingReplacement) {
         if (receipt?.accepted) {
           acknowledgedStamp = submission.acknowledgesFailure
@@ -13579,11 +13581,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             return writeComposerContent({ ...current, [liveKey]: remaining }, liveKey, remaining)
           })
           outcome = refusal
-        } else if (preview && preview.draft) {
-          // #1147: a history preview's words are still in Sent messages. Put
-          // back into the box they would mix with the draft parked behind the
-          // preview, so that draft stays as it was, binding included. With
-          // nothing parked they come back as on main.
+        } else if (preview && preview.draft && onScreen) {
+          // #1147: a history preview's words are still in the conversation.
+          // Put back into the box they would mix with the draft parked behind
+          // the preview, so that draft stays as it was, binding included. With
+          // nothing parked, or with no banner on screen to say what happened,
+          // they come back as on main.
           updateComposerDrafts([], (current) => {
             const draft = current[liveKey]
             if (draft?.pendingSubmission?.id !== submission.id) {
@@ -13628,12 +13631,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             spent || (deliveryUncertaintyFromError(caught) ?? true),
           )
         }
-        if (
-          !held && (
-            (selectedRef.current && sessionKey(selectedRef.current) === liveKey) ||
-            (!selectedRef.current && selectedKey === liveKey)
-          )
-        ) {
+        if (!held && onScreen) {
           setError(message)
         }
       } else if (held) {

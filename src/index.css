@@ -3055,6 +3055,14 @@ button {
   display: none;
 }
 
+/* A held queue's line (#1052) waits for the keyboard the same way; its
+   announcement sits beside it and doesn't wait. App.tsx's holdLineHidden
+   sets `hidden`, so what leaves its saying to the line knows it is hidden;
+   two parts, so it wins over .queued-edit-banner's display. */
+.queue-hold[hidden] {
+  display: none;
+}
+
 @media (pointer: coarse) {
   .fork-status__actions button {
     min-block-size: 40px;
@@ -4671,6 +4679,12 @@ button {
   overflow-x: auto;
 }
 
+/* A notice quotes a message to read back, not code: it wraps on a phone. */
+.message--notice .message__content pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .message__content table,
 .markdown-body table {
   display: block;
@@ -5284,7 +5298,8 @@ button {
 
 .composer-area > .composer,
 .composer-area > .composer-draft-status,
-.composer-area > .composer-hint {
+.composer-area > .composer-hint,
+.composer-area > .queue-hold {
   flex: 0 0 auto;
 }
 
@@ -5395,9 +5410,33 @@ button {
   cursor: pointer;
 }
 
-.queued-edit-banner__save:disabled {
+.queued-edit-banner__save:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* A held queue (#1052): both answers stay large enough to touch and wrap
+   under the text on the narrowest phone. */
+.queue-hold {
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 38%, transparent);
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
+}
+
+/* A quoted URL or long word breaks rather than widening the line. */
+.queue-hold__quote {
+  overflow-wrap: anywhere;
+}
+
+.queue-hold__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.queue-hold__actions .queued-edit-banner__save {
+  min-height: 40px;
 }
 
 .queued-prompt:last-child {
@@ -10137,7 +10176,8 @@ button {
   }
 
   .queued-edit-banner__save,
-  .queued-edit-banner > .icon-button {
+  .queued-edit-banner > .icon-button,
+  .queue-hold__actions .queued-edit-banner__save {
     min-height: 44px;
   }
 

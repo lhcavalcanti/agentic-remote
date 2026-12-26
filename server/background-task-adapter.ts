@@ -1180,6 +1180,10 @@ export function createBackgroundTaskProjector(
   // Log position at which each agent last stopped working. Positions, not
   // timestamps: events written in the same millisecond still have an order.
   const agentEndedOrder = new Map<string, number>()
+  // The mode an agent's own events stated, by task. A task seen under the
+  // agent's ID alone keeps it when an event first names its tool call; a mode
+  // its shell gave it is not the agent's and is not kept.
+  const statedModes = new Map<string, NonNullable<BackgroundTask['executionMode']>>()
   let eventOrder = -1
   type ShellIdentity = {
     startedAt: string
@@ -1590,6 +1594,11 @@ export function createBackgroundTaskProjector(
         }
         tasks.set(current.id, current)
         aliases.set(current.id, current.id)
+        // A reported agent row replaces the task: its mode is stated, or gone.
+        if (current.type === 'agent') {
+          if (current.executionMode) statedModes.set(current.id, current.executionMode)
+          else statedModes.delete(current.id)
+        }
         // The CLI has reported this task itself, so nothing about it is being
         // assumed any more and the turn ending must not end it.
         assumedBackground.delete(current.id)
@@ -1754,6 +1763,7 @@ export function createBackgroundTaskProjector(
               tasks.get(id) ||
               eventTask(agentId, event.timestamp, kind, assumeBackground)
             current.executionMode = 'background'
+            statedModes.set(id, 'background')
             current.description =
               boundedText(eventString(kind, 'description')) ||
               current.description
@@ -1910,7 +1920,11 @@ export function createBackgroundTaskProjector(
           toolCallId && eventAgentId && eventAgentId !== id
             ? tasks.get(eventAgentId)
             : undefined
-        if (orphan) tasks.delete(eventAgentId!)
+        const orphanMode = orphan ? statedModes.get(eventAgentId!) : undefined
+        if (orphan) {
+          tasks.delete(eventAgentId!)
+          statedModes.delete(eventAgentId!)
+        }
         const previous = tasks.get(id)
         const current =
           event.type === 'subagent.started' &&
@@ -1919,13 +1933,19 @@ export function createBackgroundTaskProjector(
             ? eventTask(id, event.timestamp, data, assumeBackground)
             : previous || eventTask(id, event.timestamp, data, assumeBackground)
         if (orphan) {
-          // What this event leaves out comes from the orphan, all but its mode.
+          // What this event leaves out comes from the orphan.
           if (!previous) {
             current.startedAt = orphan.startedAt
             if (current.description === 'Background agent') current.description = orphan.description
             current.agentType ||= orphan.agentType
             current.model ||= orphan.model
             current.prompt ||= orphan.prompt
+          }
+          // A mode the agent stated wins over one only assumed for the task,
+          // never over one stated for it.
+          if (orphanMode && !statedModes.has(id)) {
+            current.executionMode = orphanMode
+            statedModes.set(id, orphanMode)
           }
           // In time order, so the newest lines survive the cap.
           const lines = [
@@ -1946,6 +1966,7 @@ export function createBackgroundTaskProjector(
         )
         if (executionMode) {
           current.executionMode = executionMode
+          statedModes.set(id, executionMode)
         } else if (assumeBackground && !current.executionMode) {
           current.executionMode = 'background'
         }

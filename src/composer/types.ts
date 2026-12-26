@@ -11,6 +11,7 @@ import type {
 import type { DndContext, DragEndEvent } from '@dnd-kit/core'
 import type { AgentProviderCapability, ManagedSession, QueuedPrompt, SlashCommand } from '../../shared/contracts'
 import type { HeldQueue } from '../held-messages'
+import type { QueueHoldAction } from './QueueHoldLine'
 import type { SessionResourceTab } from '../session-resource-commands'
 import type { ListeningLevelSource } from '../dictation/level'
 
@@ -85,6 +86,16 @@ export type ComposerProps = {
   onEditQueuedPrompt: (prompt: QueuedPrompt) => void
   onRemoveQueuedPrompt: (promptId: string) => void
   onDiscardUnconfirmed: () => void
+  /** Answers a held queue (#1052), naming the failure it answers. */
+  onResolveQueueHold: (action: QueueHoldAction, failedAt: string) => void
+  /** The hold line went away, or was replaced, while it had focus. */
+  onQueueHoldFocusLost?: () => void
+  /** The session's computer can skip a failed message. */
+  queueHoldSkip?: boolean
+  /** The message box holds this failure's copy, so its Send is the answer. */
+  queueHoldInBox?: boolean
+  /** The open on-screen keyboard hides the held queue's line or #1127's. */
+  holdLineHidden?: boolean
   onSaveQueuedPromptEdit: () => void
   onCancelQueuedPromptEdit: () => void
   onDragOver: DragEventHandler<HTMLDivElement>

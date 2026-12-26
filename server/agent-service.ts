@@ -533,6 +533,9 @@ function isUncertainDelivery(error: unknown): boolean {
 // The watcher's pass over every session, and how often a session's event log
 // is checked for something new between passes.
 const TRANSCRIPT_POLL_MS = 750
+// How long a terminal queue may stay at rest on an idle session before the
+// watcher sends its head itself (#1130).
+const QUEUE_AT_REST_MS = 1_500
 const TERMINAL_PERMISSION_ACK_MS = 3_000
 
 interface TerminalPermissionReplyState {
@@ -1253,8 +1256,6 @@ export class SessionEventProjection {
   // The place in the log of the last root turn completion, or of Copilot
   // shutting down or resuming, either of which ends a turn.
   private lastEndIndex = -1
-  // Whether the last root end, start or resume is Copilot's process ending.
-  private shutDown = false
   // Every user message not sent by an agent, and every stop, in log order.
   private readonly keyMarks: KeyMark[] = []
   private readonly messageIndexById = new Map<string, number>()
@@ -1373,9 +1374,6 @@ export class SessionEventProjection {
       if (isForegroundCompletionEvent(event) || event.type === 'session.resume') {
         this.lastEndIndex = index
       }
-      if (isForegroundCompletionEvent(event) || event.type === 'session.start' || event.type === 'session.resume') {
-        this.shutDown = event.type === 'session.shutdown'
-      }
       if (isForegroundCompletionEvent(event)) {
         const time = Date.parse(event.timestamp)
         if (
@@ -1402,14 +1400,6 @@ export class SessionEventProjection {
 
   terminalPermissionRequestIds(): readonly string[] {
     return [...this.pendingTerminalPermissions]
-  }
-
-  /**
-   * Whether the last end the log shows is Copilot's process ending. A relaunch
-   * logs `session.resume` right after it, so nothing follows until then.
-   */
-  endedByShutdown(): boolean {
-    return this.shutDown
   }
 
   status(): SessionStatus {
@@ -2876,6 +2866,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private readonly terminalQueueRetryTimers = new Map<string, NodeJS.Timeout>()
   /** What the reader is shown of a waiting terminal queue head. */
   private readonly terminalQueueStates = new Map<string, QueueState>()
+  /** Queue heads seen at rest, and since when (monotonic). */
+  private readonly queuesAtRest = new Map<string, { promptId: string; since: number }>()
   /**
    * The head each terminal queue is known to be waiting with, whether or not
    * the reader is told: a wait for Copilot's prompt usually ends by itself.
@@ -3940,6 +3932,37 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
+  /**
+   * A level check behind every wake of a terminal queue: a head left at rest
+   * on an idle session, with nothing else owning its next step, is drained
+   * as a message queued on an idle session would be. It goes however old the
+   * last completion is, since the hub tracks its own dispatches. A terminal
+   * that is gone is left to discovery and Reopen.
+   */
+  private async drainQueueAtRest(sessionId: string): Promise<void> {
+    const promptId = this.store.inspect(sessionId, (session) => {
+      const head = session.queuedPrompts?.[0]
+      return this.externalSessionIds.has(sessionId) && session.status === 'idle' && head &&
+        !head.folderTrustRequestId && !session.failedPrompt && !session.queuedDispatch &&
+        !session.recoverySeed && !session.terminalQueueDispatch && session.queueState?.state !== 'error' &&
+        !session.interruption && !session.archivedAt && !session.pendingPermission && !session.pendingUserInput
+        ? head.id : undefined
+    })
+    const atRest = this.queuesAtRest.get(sessionId)
+    if (!promptId || this.stopped || this.deletedSessionIds.has(sessionId) ||
+        this.pendingTerminalQueueClaims.has(sessionId) || this.pendingTerminalQueueSettlements.has(sessionId) ||
+        this.drainingSessions.has(sessionId) || this.pendingTerminalPromptDispatches.has(sessionId) ||
+        this.heldTerminalQueues.has(sessionId) || this.startupTerminalQueues.has(sessionId) ||
+        this.terminalQueueStates.get(sessionId)?.message === QUEUE_REOPEN_MESSAGE) {
+      this.queuesAtRest.delete(sessionId)
+    } else if (atRest?.promptId !== promptId) {
+      this.queuesAtRest.set(sessionId, { promptId, since: performance.now() })
+    } else if (performance.now() - atRest.since >= QUEUE_AT_REST_MS) {
+      this.queuesAtRest.delete(sessionId)
+      if (await this.terminalController.has(sessionId).catch(() => false)) await this.drainTerminalQueue(sessionId)
+    }
+  }
+
   private isTerminalRecoveryPending(sessionId: string): boolean {
     const backend = this.store.backend(sessionId)
     if (this.startupRecoveryPending && backend === undefined) {
@@ -4029,6 +4052,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.resourceReads.stop()
     this.resourceEpoch += 1
     this.stopped = true
+    this.queuesAtRest.clear()
     for (const scan of this.sideQuestionScans) scan.abort()
     this.stopTask ??= this.stopSettled()
     return this.stopTask
@@ -5040,10 +5064,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       return stored
     }
-    const log = await this.sessionEventReader(stored.id)
-    // Kept current for wakeQueueLeftIdle, which asks it about a shutdown.
-    this.eventProjection(stored.id, log)
-    const events = this.liveForkEvents(stored.id, log)
+    const events = this.liveForkEvents(stored.id, await this.sessionEventReader(stored.id))
     const latestLifecycle = events.findLast(
       (event) =>
         isForegroundLifecycleEvent(event) &&
@@ -5078,7 +5099,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     })
     if (reconciled) {
       this.publish(reconciled)
-      void this.wakeQueueLeftIdle(stored.id, false, reconciled)
       return reconciled
     }
     return this.store.readAfterWrites(stored.id)
@@ -6759,7 +6779,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         dispatchedAt,
       )
       this.publish(untracked)
-      void this.wakeQueueLeftIdle(sessionId, false, untracked)
       return untracked
     }
     // The terminal declined the answer without typing it. It must never fall
@@ -7364,6 +7383,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
     assertTerminalMessageFits(content)
+    const wasIdle = this.store.get(sessionId)?.status === 'idle'
     // Every caller found the owner live, but only discovery grants it
     // recovery (see liveTerminalAdmissions). Recorded before the write so a
     // pass that lands with it still sees the admission.
@@ -7398,9 +7418,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw error
     }
     if (this.store.isManagedOpen(sessionId)) this.liveTerminalAdmissions.delete(sessionId)
-    // The status as it is now: a pass that took the turn's end in while this
-    // write waited found no queue to drain.
-    if (this.store.get(sessionId)?.status !== 'idle' || folderTrust) {
+    if (!wasIdle || folderTrust) {
       // Nothing else drains mid-turn, so the queue is polled for the composer.
       if (steer) this.retryTerminalQueueClaim(sessionId)
       return queued
@@ -7508,7 +7526,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           dispatchedAt,
         )
         this.publish(reconciled)
-        void this.wakeQueueLeftIdle(sessionId, false, reconciled)
       }),
     )
   }
@@ -9128,6 +9145,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.clearTerminalQueueRetry(sessionId)
     this.forgetTerminalQueueWait(sessionId)
     this.startupTerminalQueues.delete(sessionId)
+    this.queuesAtRest.delete(sessionId)
     this.workspaceVersions.delete(sessionId)
     this.transcriptTakeInCosts.delete(sessionId)
     this.terminalHandoffRechecks.delete(sessionId)
@@ -9617,7 +9635,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.answeredTerminalPermissions.get(sessionId)?.repliedAt,
         )
       : { status: 'running' as const, activity: 'Continuing' }
-    const wasIdle = this.isIdle(sessionId)
     const updated = await this.store.clearPendingRequest(
       sessionId, 'pendingPermission', requestId, continuation, folderTrust,
     )
@@ -9626,7 +9643,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.clearTerminalQueueRetry(sessionId)
       this.wakeTerminalQueue(sessionId)
     }
-    void this.wakeQueueLeftIdle(sessionId, wasIdle, updated)
     return this.publicSession(updated)
   }
 
@@ -9704,10 +9720,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.liveTranscriptWatermarks.set(sessionId, reply.repliedAt)
     await this.store.claimTerminalRecovery(sessionId)
     const continuation = await this.terminalApprovalContinuationState(sessionId, providerRequestId)
-    const wasIdle = this.isIdle(sessionId)
     const updated = await this.store.clearPendingRequest(sessionId, 'pendingPermission', reply.requestId, continuation)
     this.publish(updated)
-    void this.wakeQueueLeftIdle(sessionId, wasIdle, updated)
     return updated
   }
 
@@ -9918,7 +9932,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async clearAnsweredTerminalForm(sessionId: string, requestId: string): Promise<SessionDetail> {
     // A card left behind by a delivered answer: keep the turn's status, or
     // release a session that was only waiting on this question.
-    const wasIdle = this.isIdle(sessionId)
     const cleared = await this.store.clearPendingRequest(
       sessionId, 'pendingUserInput', requestId,
       (session) => session.status === 'waiting'
@@ -9926,7 +9939,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         : { status: session.status, activity: session.activity },
     )
     this.publish(cleared)
-    void this.wakeQueueLeftIdle(sessionId, wasIdle, cleared)
     return cleared
   }
 
@@ -10357,12 +10369,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.answeredTerminalInputs.get(sessionId)?.repliedAt,
         )
       : { status: 'running' as const, activity: 'Continuing' }
-    const wasIdle = this.isIdle(sessionId)
     const updated = await this.store.clearPendingRequest(
       sessionId, 'pendingUserInput', requestId, continuation,
     )
     this.publish(updated)
-    void this.wakeQueueLeftIdle(sessionId, wasIdle, updated)
     return this.publicSession(updated)
   }
 
@@ -11336,6 +11346,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       await this.drainTerminalQueue(sessionId)
     }
+    await this.drainQueueAtRest(sessionId)
     if (
       this.stopped ||
       this.activePrompts.has(sessionId) ||
@@ -11522,7 +11533,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       return
     }
-    const wasIdle = this.isIdle(sessionId)
+    const wasIdle = this.store.inspect(sessionId, (session) => session.status === 'idle') ?? false
     const updated = await this.store.replaceTranscript(
       sessionId,
       (session) => [
@@ -11561,40 +11572,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // What follows can wait on a terminal, which says nothing about how
     // costly taking this session's changes in is.
     takeIn.endedAt = performance.now()
-    await this.wakeQueueLeftIdle(sessionId, wasIdle, updated)
-  }
-
-  /**
-   * The one rule for a write that leaves a terminal session idle with a
-   * queue: it wakes the queue, and one that turned it idle also drops a claim
-   * retry, so the head goes now. The drain's own guards decide what is sent.
-   * A runnable head on an idle session goes, however old the last completion
-   * is: the hub tracks its own dispatches, so idle is never stale.
-   * A turn that ended with Copilot's process leaves the queue for Reopen:
-   * discovery has not seen the exit yet, so the head would be typed at a dead
-   * terminal. The session's projection answers that for every caller; before
-   * any log is read there is none, and the queue wakes. A held queue is woken
-   * by withTerminalQueueHeld when it is released.
-   */
-  private wakeQueueLeftIdle(
-    sessionId: string,
-    wasIdle: boolean,
-    updated: SessionDetail | undefined,
-  ): Promise<void> | undefined {
-    if (
-      updated?.status !== 'idle' || !updated.queuedPrompts?.length ||
-      !this.externalSessionIds.has(sessionId) || this.heldTerminalQueues.has(sessionId) ||
-      this.eventProjections.get(sessionId)?.endedByShutdown()
-    ) {
-      return undefined
+    const firstQueuedAt = updated.queuedPrompts?.[0]?.createdAt
+    if (status === 'idle' && this.externalSessionIds.has(sessionId) && firstQueuedAt) {
+      // A turn that handed its work to background agents ends before
+      // they do, so the last agent finishing is the completion a prompt
+      // queued behind them is waiting on.
+      const latestCompletionAt = events.findLast((event, index) =>
+        index >= (projection?.metadataStart ?? 0) && (isForegroundCompletionEvent(event) ||
+          event.type === 'subagent.completed' || event.type === 'subagent.failed'))?.timestamp
+      if (latestCompletionAt && Date.parse(latestCompletionAt) >= Date.parse(firstQueuedAt)) {
+        // The turn holding the queue just ended: its head goes in now, not
+        // when its wait for Copilot's prompt was next due to look.
+        if (!wasIdle) this.clearTerminalQueueRetry(sessionId)
+        await this.drainTerminalQueue(sessionId)
+      }
     }
-    if (!wasIdle) this.clearTerminalQueueRetry(sessionId)
-    this.wakeTerminalQueue(sessionId)
-    return this.terminalQueueWakeups.get(sessionId)
-  }
-
-  private isIdle(sessionId: string): boolean {
-    return this.store.inspect(sessionId, (session) => session.status === 'idle') ?? false
   }
 
   /**
@@ -12085,7 +12077,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const continuation = permissionStillPending
         ? { status: 'waiting' as const }
         : await this.terminalContinuationState(sessionId, this.answeredTerminalPermissions.get(sessionId)?.repliedAt)
-      let wasIdle = false
       const updated = await this.store.updateIf(sessionId, (session) => {
         const permission = session.pendingPermission
         if (!permission || permission.requestId !== stored.permissionId || currentEventReply()) return false
@@ -12094,16 +12085,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         if (isTerminalFolderTrustPermission(permission) &&
             this.terminalAdmissionOperations.has(sessionId) &&
             this.answeredTerminalPermissions.get(sessionId)?.requestId === permission.requestId) return false
-        wasIdle = session.status === 'idle'
         session.pendingPermission = undefined
         session.status = continuation.status
         session.activity = continuation.activity
         return true
       })
-      if (updated) {
-        this.publish(updated)
-        void this.wakeQueueLeftIdle(sessionId, wasIdle, updated)
-      }
+      if (updated) this.publish(updated)
     }
     const answered = this.answeredTerminalInputs.get(sessionId)
     if (answered && answered.expiresAt <= now) this.answeredTerminalInputs.delete(sessionId)
@@ -12148,19 +12135,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         sessionId,
         this.answeredTerminalInputs.get(sessionId)?.repliedAt,
       )
-      let wasIdle = false
       const updated = await this.store.updateIf(sessionId, (session) => {
         if (!stillObserved(session)) return false
-        wasIdle = session.status === 'idle'
         session.pendingUserInput = undefined
         session.status = continuation.status
         session.activity = continuation.activity
         return true
       })
-      if (updated) {
-        this.publish(updated)
-        void this.wakeQueueLeftIdle(sessionId, wasIdle, updated)
-      }
+      if (updated) this.publish(updated)
     }
   }
 
@@ -12264,10 +12246,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     since?: string,
   ): Promise<{ status: SessionStatus; activity?: string }> {
     try {
-      const log = await this.sessionEventReader(sessionId)
-      // Kept current for wakeQueueLeftIdle, which asks it about a shutdown.
-      this.eventProjection(sessionId, log)
-      const events = this.liveForkEvents(sessionId, log)
+      const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
       const relevant = since
         ? events.filter(
             (event) =>

@@ -1054,9 +1054,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 355,
+  "communities": 342,
   "community_algorithm": "louvain-seed-42",
-  "edges": 46300,
+  "edges": 46286,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1308,7 +1308,7 @@
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
     "docs/app-spec.md": "4cef8c22379350aeb66f63fe6211beeef62f9c1284f64c26565a633cc2deaa5a",
-    "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
+    "docs/architecture.md": "56b94c4c909205a38c1f3c9b13ba3b74154042eef29463501634a5854f966943",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
     "docs/background-tasks-running.svg": "d89bfcfd46ce5b83500e7cd4320de812c5729bd41ae063351138d61d38b716df",
@@ -1757,10 +1757,10 @@
     "server/activity-details.ts": "3f11a14d5880c4131478abc431211b5f5f3e75447d800a941bbd174327833bf8",
     "server/activity-spacing.test.ts": "b03df98ba6b03ed89042a63d1cfa61ced6230f09dc435ff74b2280589641d55e",
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
-    "server/agent-service-recovery.test.ts": "bbd84c8866462dc5e13707ab8bffa957df7b776e86f02f4b2581745989f3d608",
+    "server/agent-service-recovery.test.ts": "3963911633f4ed28ecacacd841f84580fc26135b256252a0ea1f089d1ff953ab",
     "server/agent-service-side-question.test.ts": "89f5c3ae391f010adcec80982de8749df2133b20243d016c8472224207ab7dec",
-    "server/agent-service.test.ts": "6aabfc483eff1040cbfadebf090004a40b24872194190f1942f7a28c6c191f84",
-    "server/agent-service.ts": "6398635e7c30c9fa859baddd5c1ad4fe2c3507b6a96eff5aa7b5981228a80520",
+    "server/agent-service.test.ts": "53471fe5a2714462dc6385526ac5309acebc1c5aefc29cf0df8a120a976df816",
+    "server/agent-service.ts": "a26e67efe883024794d6d99a636061ad52062cb0e5a9f23c06b3b8701f0bc8f9",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -2555,7 +2555,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 15996,
+  "nodes": 15994,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2999,15 +2999,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "e4509af9cd17cd718e128c268100826c93a9ccda7b907201dfc193e4c7fb2fa6",
-    "communities.json": "650a415df4ddc5fd5f0e0b5b8a886b9d2e7fecaa876fb614803d02a5cdbb17f6",
-    "graph.html": "52463dcdc106d16b143593ca1b4efbfca02e3e70fb50021f46d4b4d460cce3a0",
-    "graph.json": "ec63820665f84288b787738a415e4ca9a9df897e7a73cdd2d0a07cbb65c310da"
+    "GRAPH_REPORT.md": "05049e0bf8d511899149c2d6e4a3abba08e6e490613deb5633b321668c3d4ef2",
+    "communities.json": "587c6d58f95f4876a07e9aa286de7da9358f850990a34f4a768bbea96ce0a736",
+    "graph.html": "3217c76409365369b90b68ad52f883d4d970d82750b0a732f7bdde3bcb3e7b85",
+    "graph.json": "ba3cdf6c02e49ae55b14b27d48d671741d8b81b6b96fc2f228b80a0bf91d48a3"
   },
   "schema_version": 1,
-  "source_commit": "257e6c7f0dd2ded7747819ef490d1458a1b91b87",
-  "source_fingerprint": "2c6c4451cd6d9e347ba00632a7345f119e34cf1f2dc3c06910c688b165b103d2",
+  "source_commit": "ebb50ecd4879a246310ed6ac723617b6f2d7cf24",
+  "source_fingerprint": "e52a5c14a101d3360e73682778b140b1ddd89bc3077462dc658acf962c2471f6",
   "working_tree_changes": [
+    "docs/architecture.md",
     "server/agent-service-recovery.test.ts",
     "server/agent-service.test.ts",
     "server/agent-service.ts"

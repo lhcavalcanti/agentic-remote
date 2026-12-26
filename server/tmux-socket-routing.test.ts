@@ -832,6 +832,15 @@ it.each([true, false])('presses the free-text Escape only while the question is 
   expect(await keys().catch(() => [])).toEqual(pending ? [['Escape']] : [])
 })
 
+it('ends a terminal owner lookup that tmux does not answer within the call timeouts', async () => {
+  await fakeTmux()
+  vi.stubEnv('FAKE_TMUX_DELAY_MS', '12000')
+  await writeFile(path.join(roots.at(-1)!, 'ps'), '#!/bin/sh\n', { mode: 0o700 })
+  const lookup = new TmuxTerminalSessionController().has('fixture').then(() => 'answered', (error: Error) => error.message)
+  const hung = new Promise((resolve) => setTimeout(() => resolve('hung'), 10_000))
+  expect(await Promise.race([lookup, hung])).toMatch(/^Command failed: tmux/)
+}, 20_000)
+
 it('ends a free-text Escape that tmux does not answer within its call timeout', async () => {
   const { controller } = await fakePermission('│ > Type a message…             │')
   vi.stubEnv('FAKE_TMUX_DELAY_MS', '6000')

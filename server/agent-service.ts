@@ -10124,6 +10124,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.get(sessionId)) {
       throw new Error('Session is no longer available')
     }
+    const card = this.store.get(sessionId)!
+    if (card.pendingPermission && card.pendingUserInput?.requestId === requestId && requestId.startsWith('persisted-user-input:')) {
+      // Nothing is pressed beside a permission: the keys would reach the permission prompt.
+      const saved = card.pendingUserInput.savedAnswer && (input.action ?? 'accept') !== 'accept'
+      if (saved) await this.store.saveAnswer(sessionId, requestId)
+      throw Object.assign(new Error(`Answer the permission first.${saved ? ' Your saved answer was withdrawn.' : ''}`), { statusCode: 409, uncertainDelivery: false })
+    }
     if (this.terminalFormContinuations.has(JSON.stringify([sessionId, requestId]))) {
       return this.continueTerminalFormReply(sessionId, requestId, input)
     }

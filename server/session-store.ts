@@ -3903,14 +3903,11 @@ export class SessionStore {
     if (!requestId.startsWith('persisted-user-input:')) {
       throw new Error('An answer can be saved only on a persisted terminal question')
     }
-    // A permission beside the question refuses saving, never withdrawing.
     const owns = (session: SessionDetail) => session.pendingUserInput?.requestId === requestId
     return this.mutate(sessionId, (session) => {
       if (content === undefined) delete session.pendingUserInput!.savedAnswer
       else if (!owns(session)) {
         throw Object.assign(new Error('The question changed before its answer was saved. Nothing was sent.'), { statusCode: 409, uncertainDelivery: false })
-      } else if (session.pendingPermission) {
-        throw Object.assign(new Error('Answer the permission first.'), { statusCode: 409, uncertainDelivery: false })
       } else session.pendingUserInput!.savedAnswer = { content, at: new Date().toISOString() }
     }, (session) => content !== undefined || (owns(session) && Boolean(session.pendingUserInput!.savedAnswer)))
   }

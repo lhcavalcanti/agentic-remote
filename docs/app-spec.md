@@ -1884,8 +1884,10 @@ Questions and permissions are the highest-priority UI state.
   permission keeps such a question beside it by the same rule: both cards
   show, the permission first, nothing is typed while either is open, and the
   clear that follows once the log closes the question queues the answer.
-  Answering the question again meanwhile is refused with "Answer the
-  permission first.", and Cancel or Decline withdraws the saved answer. A
+  Any reply to a persisted question while a permission is pending presses
+  nothing and returns HTTP 409 with `uncertainDelivery: false`: an answer or
+  retry is refused with "Answer the permission first.", and Cancel or Decline
+  also withdraws a saved answer and says so, after a restart too. A
   permission that replaces a closed question queues the answer, which waits
   until the permission is answered and then goes into the turn that goes on. Closing the session, or a stopping launch, discards it
   with the rest of the queue. The reply wakes the queue and answers once the
@@ -1939,7 +1941,9 @@ Questions and permissions are the highest-priority UI state.
   session waiting as long; or, for a refresh whose write is already being
   stored when a reply starts, that a retry is not told "Nothing was sent" or
   a Cancel does not succeed although the earlier answer was just queued: it
-  is visible in the queue.
+  is visible in the queue; or that a hung local file read (the session log or
+  the owner lookup in /proc) ends the reply: its limit and the tmux call
+  timeouts cover the terminal, not the disk.
 - A persisted question whose form neither fills nor dismisses is stale only
   when a bounded, read-only probe sees an empty, input-ready composer. A probe
   that fails or outlives the reply budget MUST count as not ready, return

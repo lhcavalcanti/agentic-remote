@@ -2726,8 +2726,8 @@ describe('Answers queued with the clear of their question', () => {
     await f.store.saveAnswer(sessionId, f.requestId, f.content)
     await f.store.update(sessionId, (session) => { session.pendingPermission = structuredClone(beside) })
 
-    // Whether or not Cancel is then refused, it presses nothing at the permission.
-    await f.service.replyUserInput(sessionId, f.requestId, { answer: '', wasFreeform: false, action: 'cancel' }).catch(() => undefined)
+    await expect(f.service.replyUserInput(sessionId, f.requestId, { answer: '', wasFreeform: false, action: 'cancel' }))
+      .rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false, message: 'Answer the permission first. Your saved answer was withdrawn.' })
     expect(f.dismiss).not.toHaveBeenCalled()
     expect(f.store.get(sessionId)?.pendingUserInput?.savedAnswer).toBeUndefined()
     log.complete()
@@ -2736,6 +2736,33 @@ describe('Answers queued with the clear of their question', () => {
 
     expect(f.store.get(sessionId)?.pendingUserInput).toBeUndefined()
     expect(queuedContents(f) ?? []).toEqual([])
+  })
+
+  it('withdraws and presses nothing when a saved form is declined beside a permission after a restart', async () => {
+    const f = await clearedAnswerFixture('form')
+    stubWake(f)
+    // Restored state: the answer and the permission are on record, no reply in memory.
+    await f.store.saveAnswer(sessionId, f.requestId, f.content)
+    await f.store.update(sessionId, (session) => { session.pendingPermission = structuredClone(beside) })
+
+    await expect(f.service.replyUserInput(sessionId, f.requestId, { ...f.input, action: 'decline' }))
+      .rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false, message: 'Answer the permission first. Your saved answer was withdrawn.' })
+
+    expect(f.dismiss).not.toHaveBeenCalled()
+    expect(f.store.get(sessionId)?.pendingUserInput).toMatchObject({ requestId: f.requestId })
+    expect(f.store.get(sessionId)?.pendingUserInput?.savedAnswer).toBeUndefined()
+  })
+
+  it('asks for the permission first when a form reply is retried beside it', async () => {
+    const f = await clearedAnswerFixture('form')
+    stubWake(f)
+    f.wait.mockResolvedValue(false)
+    await f.reply().catch(() => undefined)
+    const presses = f.dismiss.mock.calls.length
+    await f.store.update(sessionId, (session) => { session.pendingPermission = structuredClone(beside) })
+
+    await expect(f.reply()).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false, message: 'Answer the permission first.' })
+    expect(f.dismiss).toHaveBeenCalledTimes(presses)
   })
 
   it('asks for the permission first when the question is answered again beside it', async () => {

@@ -7111,7 +7111,7 @@ async function listPaneTargets(socket?: string): Promise<string> {
         // time it is used -- and killing it would take somebody else's work.
         // A pane id belongs to one pane for as long as it exists.
         '#{pane_pid}\t#{pane_id}',
-      ], { socket })
+      ], { socket, timeout: 2_000 })
     ).stdout
   } catch (error) {
     if (tmuxNotInstalled(error)) {

@@ -252,7 +252,7 @@ async function listSocketPanePids(socket?: string): Promise<number[]> {
         '-a',
         '-F',
         '#{pane_pid}',
-      ], { socket })
+      ], { socket, timeout: 2_000 })
       return stdout
         .split('\n')
         .map((value) => Number.parseInt(value, 10))

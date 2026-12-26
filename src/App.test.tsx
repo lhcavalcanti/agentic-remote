@@ -9575,13 +9575,6 @@ describe('App', () => {
       expect(JSON.parse(localStorage.getItem('agentic-remote:composer-draft-failures') || '{}'))
         .toHaveProperty(['computer-1:session-1'], 'resend:synthetic')
       expect(buttons(line)).toEqual(['Skip it'])
-      // #1147: the preview's words stay in history, one ArrowUp away; the box
-      // shows the parked copy alone, and its Send answers the failure with it.
-      expect(box).toHaveValue('Ship the synthetic report')
-      fireEvent.click(sendButton())
-      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
-      expect(vi.mocked(sendMessage).mock.calls[1][2])
-        .toMatchObject({ content: 'Ship the synthetic report', acknowledgesFailure: 'resend:synthetic' })
     })
 
     it('leaves the copy parked behind a history preview its token when the preview\'s Send is accepted and then fails', async () => {
@@ -10466,9 +10459,8 @@ describe('App', () => {
       await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
         .toHaveTextContent(spentTokenRefusal))
       expect(failures()).toHaveProperty(['computer-1:session-1'], 'failure-1')
-      // #1147: the refused preview's words stay in history; the parked draft stays as it was.
-      await waitFor(() => expect(sendButton()).toBeEnabled())
-      expect(box).toHaveValue('Ship the edited synthetic report')
+      // Main's restore puts the refused preview text back above the draft.
+      await waitFor(() => expect(box).toHaveValue('Synthetic earlier message\n\nShip the edited synthetic report'))
       expect(screen.queryByText(/Delivery could not be confirmed/) !== null).toBe(warned)
     })
 
@@ -10841,12 +10833,17 @@ describe('App', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
       await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
       expect(vi.mocked(sendMessage).mock.calls[0]?.[2].acknowledgesFailure).toBeUndefined()
-      // #1147: refused or accepted, the preview's words stay in history and the parked draft stays as it was.
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled())
-      expect(textarea).toHaveValue('[Paste #1 - 21 lines]')
+      await waitFor(() =>
+        expect(textarea).toHaveValue(outcome === 'accepted'
+          ? '[Paste #1 - 21 lines]'
+          : 'Unrelated history preview\n\n[Paste #1 - 21 lines]'),
+      )
       expect(JSON.parse(
         localStorage.getItem('agentic-remote:composer-draft-failures') || '{}',
       )['computer-1:session-1']).toBe(failed.failedPrompt.failedAt)
+      if (outcome === 'refused') {
+        fireEvent.change(textarea, { target: { value: '[Paste #1 - 21 lines]' } })
+      }
       fireEvent.change(textarea, { target: { value: '[Paste #1 - 21 lines] continued' } })
       rendered.unmount()
       vi.mocked(sendMessage).mockResolvedValueOnce({ ...failed, failedPrompt: undefined })
@@ -10862,71 +10859,6 @@ describe('App', () => {
       )
     },
   )
-
-  it.each([
-    { name: 'a network error with a parked draft', parked: 'Synthetic parked draft', definite: false },
-    { name: 'a network error without a parked draft', parked: '', definite: false },
-    { name: 'a definite refusal with a parked draft', parked: 'Synthetic parked draft', definite: true },
-  ])('says what happened to a failed history preview Send after $name (#1147)', async ({ parked, definite }) => {
-    const previewed = {
-      ...session,
-      messages: [{ ...session.messages[0]!, content: 'Synthetic earlier message' }],
-    }
-    vi.mocked(listSessions).mockResolvedValue([previewed])
-    vi.mocked(getSession).mockResolvedValue(previewed)
-    vi.mocked(sendMessage).mockRejectedValueOnce(definite
-      ? new SubmissionError('Synthetic hub refusal', 409, undefined, { uncertainDelivery: false })
-      : new Error('Synthetic network failure'))
-    render(<App />)
-    const textarea = (await screen.findByLabelText('Message')) as HTMLTextAreaElement
-    if (parked) fireEvent.change(textarea, { target: { value: parked } })
-    fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
-    expect(textarea).toHaveValue('Synthetic earlier message')
-    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
-    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
-    const alert = await within(screen.getByRole('main')).findByRole('alert')
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled())
-    if (!parked) {
-      // Nothing to mix with: the words come back with the note, as on main.
-      expect(textarea).toHaveValue('Synthetic earlier message')
-      expect(screen.getByText(/Delivery could not be confirmed/)).toBeInTheDocument()
-      expect(alert).toHaveTextContent('Synthetic network failure')
-      return
-    }
-    expect(textarea).toHaveValue(parked)
-    // The box looks the same after a sent and a refused preview, so the
-    // banner says which happened.
-    expect(alert.textContent).toBe(definite
-      ? 'Your message from history wasn\'t sent: Synthetic hub refusal.'
-      : 'Your message from history may have been sent. Check the conversation before sending it again.')
-  })
-
-  it('puts a failed history preview Send back into the box when the reader was in another session (#1147)', async () => {
-    let fail: ((error: Error) => void) | undefined
-    vi.mocked(sendMessage).mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject }))
-    const previewed = {
-      ...session,
-      messages: [{ ...session.messages[0]!, content: 'Synthetic earlier message' }],
-    }
-    vi.mocked(listSessions).mockResolvedValue([previewed, secondSession])
-    vi.mocked(getSession).mockImplementation(async (_computerId, sessionId) =>
-      sessionId === secondSession.id ? secondSession : previewed,
-    )
-    render(<App />)
-    const textarea = (await screen.findByLabelText('Message')) as HTMLTextAreaElement
-    fireEvent.change(textarea, { target: { value: 'Synthetic parked draft' } })
-    fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
-    expect(textarea).toHaveValue('Synthetic earlier message')
-    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
-    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
-    fireEvent.click(screen.getByText('Second chat').closest('button')!)
-    await act(async () => { fail?.(new Error('Synthetic network failure')) })
-    fireEvent.click(screen.getByText('Project chat').closest('button')!)
-    // No banner said what happened, so the words come back as on main.
-    await waitFor(() => expect(textarea.value).toContain('Synthetic earlier message'))
-    expect(textarea.value).toContain('Synthetic parked draft')
-    expect(screen.getByText(/Delivery could not be confirmed/)).toBeInTheDocument()
-  })
 
   it.each(['/statusline off', '/clear', '/restart', '/cwd'])(
     'keeps the hidden paste for local command preview %s',

@@ -2482,12 +2482,9 @@ this message is claimed or written: it MUST be a definite 409
 (`uncertainDelivery: false`) whose receipt names that recovery's failure. A
 refusal of a Send that carried no token (a history preview's Send carries
 none, and the copy parked behind it keeps its own binding, also when that Send
-is accepted; a refused or failed one, while its session is on screen, leaves
-a nonempty parked draft as it was and does not put its text back, since it is
-still in the conversation, and its banner names the message from history and
-says what happened: "wasn't sent" with the hub's reason for a definite
-refusal, otherwise that it may have been sent; with nothing parked, or
-in a session not on screen, its text comes back as before), while messages still wait behind the
+is accepted; a refused one returns its text to the draft parked behind it, as
+before, so both are in the box before the next Send, which answers the failure
+with what the box then shows), while messages still wait behind the
 session's failure, binds nothing, since the line answers that failure: the
 words come back as the person's own, without a token or a warning. With
 nothing waiting there is no line, and the words take the receipt's token, so

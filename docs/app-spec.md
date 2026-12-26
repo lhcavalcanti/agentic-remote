@@ -2432,15 +2432,20 @@ does, the line MUST NOT quote the message or offer Send again, since the box's
 own Send is that answer; it says "2 messages are waiting behind the one in the
 message box, which may not have arrived. Sending it again may deliver it
 twice: send it from the message box, or skip it." (or "which wasn't sent. Send
-it from the message box, or skip it.") and offers Skip it only. Emptying the
-box during a hold MUST let go of the failure's token without putting the copy
-back, so words typed after it are a new message; selecting the copy and typing
-over it never empties the box, so that stays an edited copy. Otherwise Send
+it from the message box, or skip it.") and offers Skip it only. During a
+hold, a session's draft (the parked one behind an open history preview) that
+is empty, with no queued edit open and no dictation listening or finishing
+into it, MUST carry no failure token, however it was emptied (typing, a
+dictation that leaves nothing, a deleted history preview), and the copy is not
+put back, so words typed after it are a new message; selecting the copy and
+typing over it never empties the box, so that stays an edited copy. Otherwise Send
 again MUST send
 the original with the failure's token, classified as the box classifies it,
 refuse one this app would answer itself, and leave the box, and any dictation
-or recording into it, as it is. While the box is sending, both answers MUST be
-disabled; an upload or transcript into the box does not affect them. Skip it
+or recording into it, as it is. Both answers MUST be disabled only while a
+send from the box or this window's dispatch of a queued item is on its way;
+saving, removing or reordering a queued item, an upload or a transcript into
+the box does not affect them. Skip it
 MUST be refused with 409
 unless the token still matches, while the session is retained, and while a
 delivery or recovery is pending; otherwise it clears the failure, settles an
@@ -2449,10 +2454,12 @@ hub call only: the box's copy goes, or loses its token, by the rule for a
 failure that goes away. A copy this window's own refused Send bound to the
 failure therefore keeps its text, warning and token after Skip until the next
 Send is refused once. A box Send carrying the
-token of the failure its copy answers that is refused with 409 and no receipt, while no recovery claim is
+token of the failure its copy answers that is refused with 409, no receipt and
+a whole body confirming nothing was handed over, while no recovery claim is
 live and the session no longer shows a failure under that token, MUST let go of
 the token, keep the text and the "Delivery could not be confirmed" warning, so
-the next Send is a new message; a lost answer keeps the token.
+the next Send is a new message; a lost answer, or a 409 whose body is
+missing, cut or unreadable, keeps the token.
 While an answer from the line is out, neither the line nor the box MUST send
 again, and the hub MUST NOT show the failure while a recovery claim on it is
 live; while it is hidden so, no window restores, clears or unbinds a copy of
@@ -2462,7 +2469,8 @@ that does not advertise Skip it MUST NOT show it, and the line then MUST NOT
 mention skipping.
 
 While the hub's own Ctrl+Q delivery has not started, and the event log shows
-the turn over, no card waiting, no background agent and an attached
+the turn over, no card waiting, no question or permission pending on the
+session, no background agent and an attached
 background shell running, the same place MUST say "Copilot is holding the last
 message sent from the queue until its background commands end.", with nothing
 to answer, until the message starts or those shells end. It is derived on each

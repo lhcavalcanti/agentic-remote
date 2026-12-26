@@ -14785,7 +14785,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         : session
     const quiet = this.terminalHandoffQuiet.get(session.id)
     const handoff = quiet?.shells ? this.store.terminalHandoff(session.id) : undefined
-    if (handoff !== undefined && handoff.id === quiet?.id && handoff.startedEventId === undefined) {
+    // A question or permission still open is what the session waits on,
+    // whatever the log's status says once the turn is over.
+    if (
+      handoff !== undefined && handoff.id === quiet?.id && handoff.startedEventId === undefined &&
+      !session.pendingUserInput && !session.pendingPermission
+    ) {
       session = { ...session, deliveryHeldBy: 'background-commands' }
     }
     const failed = session.failedPrompt

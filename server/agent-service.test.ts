@@ -14875,6 +14875,19 @@ describe('AgentService deletion', () => {
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
       })
 
+      it('does not say background commands hold it while a question still waits on the person', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        log('system.notification', { kind: { type: 'shell_started', shellId: '7' } }, keyAt + 100)
+        log('tool.execution_start', {
+          toolCallId: 'synthetic-ask', toolName: 'ask_user', arguments: { question: 'Synthetic question?', choices: ['Yes'] },
+        }, keyAt + 500)
+        log('assistant.turn_end', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.getSession(sessionId)?.pendingUserInput).toBeDefined()
+        expect(service.getSession(sessionId)?.deliveryHeldBy).toBeUndefined()
+      })
+
       it('stops saying Copilot holds it once its message starts a turn', async () => {
         const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
         log('system.notification', { kind: { type: 'shell_started', shellId: '7' } }, keyAt + 100)

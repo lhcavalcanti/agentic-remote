@@ -9753,17 +9753,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const targetKey = followReplacementsRef.current(selectedKey)
     const edit = composerEditRef.current
     composerEditRef.current = undefined
-    // #1052: emptied during a hold, the box lets go of the failure, so the
-    // next words typed are a new message, not its copy. handledFailures
-    // stays, so the copy is not put back.
-    if (!value && !composerDraftsRef.current[targetKey]?.queuedEdit) {
-      const history = composerHistoryRef.current[targetKey]
-      const held = sessionsRef.current.find((session) => sessionKey(session) === targetKey)
-      if (held && queueHold(held) && !(history && history.index < history.messages.length)) {
-        forgetRestoredDraft(targetKey)
-        restoredFailures.current.delete(targetKey)
-      }
-    }
     let cursor: number | undefined
     updateComposerDrafts([targetKey], (current) => {
       const existing = current[targetKey] || { text: '', pastes: [] }
@@ -10046,6 +10035,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       restoreFailedPromptRef.current(key, pending.content, pending.stamp)
     }
   }, [composerDrafts, dictationTarget, dictationStatus])
+
+  // #1052: during a hold, a session's own draft (the one parked behind an
+  // open history preview) that is empty, with nothing writing into it,
+  // carries no failure token, however it was emptied, so the next words are
+  // a new message, not the failure's copy. handledFailures stays, so the
+  // copy is not put back.
+  useEffect(() => {
+    for (const session of sessions) {
+      if (!queueHold(session)) continue
+      const key = sessionKey(session)
+      if (!restoredFailures.current.has(key) && !(key in restoredDraftStamps.current)) continue
+      const draft = composerDraftsRef.current[key]
+      if (draft?.queuedEdit || boxBusyWriting(key)) continue
+      const history = composerHistoryRef.current[key]
+      const text = history && history.index < history.messages.length ? history.draft : draft?.text ?? ''
+      if (text) continue
+      forgetRestoredDraft(key)
+      restoredFailures.current.delete(key)
+    }
+  }, [sessions, composerDrafts, dictationTarget, dictationStatus])
 
   function rememberRestoredDraft(key: string, stamp: string, content: string, submitted = false) {
     restoredDraftStamps.current = {
@@ -13498,11 +13507,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           // it: the words stay, and the next Send is a new message rather
           // than the same refusal again. Somebody answered that failure,
           // perhaps by sending it, so the copy says it may already have
-          // arrived. A lost answer keeps the token, and so does a send that
-          // did not carry the copy's token, such as one from a history preview.
+          // arrived. A lost answer keeps the token, and so does a 409 whose
+          // body did not confirm the refusal, or a send that did not carry
+          // the copy's token, such as one from a history preview.
           const copyToken = restoredFailures.current.get(liveKey) ?? restoredDraftStamps.current[liveKey]
           const spent = acknowledgedFailure !== undefined && acknowledgedFailure === copyToken &&
             !receipt && caught instanceof SubmissionError && caught.statusCode === 409 &&
+            caught.uncertainDelivery === false &&
             !recoveryClaimLive(liveKey) && failureStampFor(liveKey) !== acknowledgedFailure
           if (spent) {
             forgetRestoredDraft(liveKey)
@@ -17734,6 +17745,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             supportsQueuedPromptDispatch={selectedProviderCapability?.supportsQueuedPromptDispatch === true}
             providerCapability={selectedProviderCapability}
             queueActionId={queueActionId}
+            queuedDispatching={Boolean(queueActionId && selectedKey &&
+              queuedDispatchInFlight.current.get(selectedKey) === queueActionId)}
             // Holding a message for a session that is starting waits for nothing.
             sending={selected ? sending : false}
             editingQueuedPromptId={editingQueuedPromptId}

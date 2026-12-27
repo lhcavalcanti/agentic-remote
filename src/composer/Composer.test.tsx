@@ -151,11 +151,13 @@ describe('a press in the queued list', () => {
   const one = { id: 'one', content: 'Check the notes.', createdAt: '2026-11-19T12:00:00Z' }
   const two = { id: 'two', content: 'Then check the links.', createdAt: '2026-11-19T12:01:00Z' }
   const three = { id: 'three', content: 'Then write it up.', createdAt: '2026-11-19T12:02:00Z' }
+  const handlers = () => ({ onEditQueuedPrompt: vi.fn(), onRemoveQueuedPrompt: vi.fn() })
   const queue = (queuedPrompts: typeof one[], overrides: Partial<ComposerProps>) => {
     const base = props(overrides)
     return <Composer {...base} selected={{ ...base.selected, queuedCount: queuedPrompts.length, queuedPrompts }} />
   }
   const button = (name: string) => screen.getByRole('button', { name })
+  const press = (element: Element, isPrimary = true) => fireEvent.pointerDown(element, { isPrimary })
   // A pointer's click has a click count; a keyboard's or screen reader's has none.
   const tap = (element: HTMLElement) => fireEvent.click(element, { detail: 1 })
 
@@ -163,62 +165,66 @@ describe('a press in the queued list', () => {
     ['Remove', 'onRemoveQueuedPrompt'],
     ['Edit', 'onEditQueuedPrompt'],
   ] as const)('does not %s the message that moved under the finger', (control, callback) => {
-    const handlers = { onEditQueuedPrompt: vi.fn(), onRemoveQueuedPrompt: vi.fn() }
-    const { rerender } = render(queue([one, two, three], handlers))
-    fireEvent.pointerDown(button(`${control} queued prompt 2`), { pointerId: 1 })
-    rerender(queue([two, three], handlers))
+    const on = handlers()
+    const { rerender } = render(queue([one, two, three], on))
+    press(button(`${control} queued prompt 2`))
+    rerender(queue([two, three], on))
     tap(button(`${control} queued prompt 2`))
-    expect(handlers[callback]).not.toHaveBeenCalled()
-    // The press is over: the next tap acts.
-    fireEvent.pointerDown(button(`${control} queued prompt 1`), { pointerId: 2 })
+    expect(on[callback]).not.toHaveBeenCalled()
+    // The next press is a new one.
+    press(button(`${control} queued prompt 1`))
     tap(button(`${control} queued prompt 1`))
-    expect(handlers[callback]).toHaveBeenCalledTimes(1)
+    expect(on[callback]).toHaveBeenCalledTimes(1)
   })
 
   it('acts on the message a normal tap pressed', () => {
-    const handlers = { onEditQueuedPrompt: vi.fn(), onRemoveQueuedPrompt: vi.fn() }
-    render(queue([one, two, three], handlers))
-    fireEvent.pointerDown(button('Remove queued prompt 2'), { pointerId: 1 })
-    fireEvent.pointerUp(button('Remove queued prompt 2'), { pointerId: 1 })
+    const on = handlers()
+    render(queue([one, two, three], on))
+    press(button('Remove queued prompt 2'))
     tap(button('Remove queued prompt 2'))
-    expect(handlers.onRemoveQueuedPrompt).toHaveBeenCalledWith('two')
-    fireEvent.pointerDown(button('Edit queued prompt 3'), { pointerId: 2 })
+    expect(on.onRemoveQueuedPrompt).toHaveBeenCalledWith('two')
+    press(button('Edit queued prompt 3'))
     tap(button('Edit queued prompt 3'))
-    expect(handlers.onEditQueuedPrompt).toHaveBeenCalledWith(three)
+    expect(on.onEditQueuedPrompt).toHaveBeenCalledWith(three)
   })
 
-  it('keeps a keyboard or screen-reader click working, even after a press that never clicked', () => {
-    const handlers = { onEditQueuedPrompt: vi.fn(), onRemoveQueuedPrompt: vi.fn() }
-    render(queue([one, two, three], handlers))
+  it('keeps a keyboard or screen-reader click working after a press that never clicked', () => {
+    const on = handlers()
+    render(queue([one, two, three], on))
     fireEvent.click(button('Remove queued prompt 3'))
-    expect(handlers.onRemoveQueuedPrompt).toHaveBeenCalledWith('three')
+    expect(on.onRemoveQueuedPrompt).toHaveBeenCalledWith('three')
     // A long press lifts without a click.
-    fireEvent.pointerDown(button('Remove queued prompt 1'), { pointerId: 1 })
-    fireEvent.pointerUp(button('Remove queued prompt 1'), { pointerId: 1 })
+    press(button('Remove queued prompt 1'))
     fireEvent.click(button('Edit queued prompt 2'))
-    expect(handlers.onEditQueuedPrompt).toHaveBeenCalledWith(two)
+    expect(on.onEditQueuedPrompt).toHaveBeenCalledWith(two)
   })
 
-  it('forgets a press the browser cancelled or that began outside the list', () => {
-    const handlers = { onEditQueuedPrompt: vi.fn(), onRemoveQueuedPrompt: vi.fn() }
-    render(queue([one, two, three], handlers))
-    fireEvent.pointerDown(button('Remove queued prompt 1'), { pointerId: 1 })
-    fireEvent.pointerCancel(button('Remove queued prompt 1'), { pointerId: 1 })
+  it('does nothing when a touch that began outside the list lifts on Remove', () => {
+    const on = handlers()
+    render(queue([one, two, three], on))
+    press(document.body)
     tap(button('Remove queued prompt 2'))
-    expect(handlers.onRemoveQueuedPrompt).toHaveBeenLastCalledWith('two')
-    fireEvent.pointerDown(button('Remove queued prompt 1'), { pointerId: 2 })
-    fireEvent.pointerUp(button('Remove queued prompt 1'), { pointerId: 2 })
-    fireEvent.pointerDown(document.body, { pointerId: 3 })
-    tap(button('Remove queued prompt 3'))
-    expect(handlers.onRemoveQueuedPrompt).toHaveBeenLastCalledWith('three')
+    expect(on.onRemoveQueuedPrompt).not.toHaveBeenCalled()
   })
 
-  it('does nothing when a second finger lands while the first is down', () => {
-    const handlers = { onEditQueuedPrompt: vi.fn(), onRemoveQueuedPrompt: vi.fn() }
-    render(queue([one, two, three], handlers))
-    fireEvent.pointerDown(button('Remove queued prompt 2'), { pointerId: 1 })
-    fireEvent.pointerDown(button('Remove queued prompt 3'), { pointerId: 2 })
+  it("keeps a held touch's press through a keyboard click", () => {
+    const on = handlers()
+    const { rerender } = render(queue([one, two, three], on))
+    press(button('Remove queued prompt 2'))
+    fireEvent.click(button('Edit queued prompt 1'))
+    expect(on.onEditQueuedPrompt).toHaveBeenCalledWith(one)
+    rerender(queue([two, three], on))
+    tap(button('Remove queued prompt 2'))
+    expect(on.onRemoveQueuedPrompt).not.toHaveBeenCalled()
+  })
+
+  it('does nothing when a second finger lands', () => {
+    const on = handlers()
+    render(queue([one, two, three], on))
+    press(button('Remove queued prompt 2'))
+    press(button('Remove queued prompt 3'), false)
     tap(button('Remove queued prompt 3'))
-    expect(handlers.onRemoveQueuedPrompt).not.toHaveBeenCalled()
+    tap(button('Remove queued prompt 2'))
+    expect(on.onRemoveQueuedPrompt).not.toHaveBeenCalled()
   })
 })

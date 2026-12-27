@@ -2291,6 +2291,11 @@ export async function setupWorkspaceFixture(
           await reject(route, 'Unexpected fixture queue removal')
           return
         }
+        const receipt = session.promptReceipts?.find((entry) => entry.promptId === prompt.id)
+        if (receipt) {
+          receipt.state = 'rejected'
+          receipt.outcome = 'stopped'
+        }
         session.queuedPrompts = session.queuedPrompts!.filter((entry) => entry !== prompt)
         session.queuedCount = session.queuedPrompts.length
         commitSession()

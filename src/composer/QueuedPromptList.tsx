@@ -2,9 +2,12 @@ import { closestCenter, DndContext } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, Pencil, X } from 'lucide-react'
-import { useEffect, useRef, type SyntheticEvent } from 'react'
+import { useEffect, useRef } from 'react'
 import type { QueuedPrompt } from '../../shared/contracts'
 import type { ComposerProps } from './types'
+
+const pressed = (target: EventTarget | null) =>
+  (target as Element | null)?.closest?.('[data-press]')?.getAttribute('data-press') ?? undefined
 
 /** One waiting message, draggable so the queue can be put in order. */
 function SortableQueuedPrompt({
@@ -106,23 +109,16 @@ export function QueuedPromptList({
   'onEditQueuedPrompt' | 'onRemoveQueuedPrompt'
 >) {
   // On touch the click goes to whatever is under the finger when it lifts, and
-  // the list can move meanwhile (#1081). A click acts only on the message and
-  // control its press went down on; a click no pointer started still acts.
-  const section = useRef<HTMLElement>(null)
-  const press = useRef<{ pointerId: number, control?: string, down: boolean } | null>(null)
+  // the list can move meanwhile (#1081). A pointer's click acts only on the
+  // control its press began on; a second finger makes the press ambiguous.
+  const press = useRef('')
   useEffect(() => {
-    const elsewhere = (event: globalThis.PointerEvent) => {
-      if (!section.current?.contains(event.target as Node)) press.current = null
+    const down = (event: globalThis.PointerEvent) => {
+      press.current = event.isPrimary ? pressed(event.target) ?? '' : ''
     }
-    window.addEventListener('pointerdown', elsewhere, true)
-    window.addEventListener('pointerup', elsewhere, true)
-    return () => {
-      window.removeEventListener('pointerdown', elsewhere, true)
-      window.removeEventListener('pointerup', elsewhere, true)
-    }
+    window.addEventListener('pointerdown', down, true)
+    return () => window.removeEventListener('pointerdown', down, true)
   }, [])
-  const pressed = (event: SyntheticEvent) =>
-    (event.target as Element).closest?.('[data-press]')?.getAttribute('data-press') ?? undefined
   return (
     <section
       aria-description={
@@ -139,23 +135,13 @@ export function QueuedPromptList({
       }
       className="queued-prompts"
       onClickCapture={(event) => {
-        const start = press.current
-        press.current = null
-        if (start && event.detail !== 0 && start.control !== pressed(event)) {
+        // A keyboard's or screen reader's click has no click count.
+        const control = pressed(event.target)
+        if (control !== undefined && event.detail !== 0 && press.current !== control) {
           event.preventDefault()
           event.stopPropagation()
         }
       }}
-      onPointerCancelCapture={() => { press.current = null }}
-      onPointerDownCapture={(event) => {
-        // A second finger makes the press ambiguous, so its click does nothing.
-        const second = press.current?.down && press.current.pointerId !== event.pointerId
-        press.current = { pointerId: event.pointerId, control: second ? '' : pressed(event), down: true }
-      }}
-      onPointerUpCapture={(event) => {
-        if (press.current?.pointerId === event.pointerId) press.current.down = false
-      }}
-      ref={section}
     >
       <header>
         <strong>

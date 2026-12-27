@@ -1753,9 +1753,11 @@ describe('App', () => {
       fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
       fireEvent.click(screen.getByRole('button', { name: /^Interface/ }))
       fireEvent.click(await screen.findByRole('radio', { name: 'Teal accent' }))
-      expect(await screen.findByText(
+      // The dialog reports it itself; the app's notice waits, out of reach, behind it.
+      expect(await within(screen.getByRole('dialog', { name: 'App settings' })).findByText(
         'Accent was changed on another device first, so this device now uses that choice.',
       )).toBeVisible()
+      expect(document.querySelector('.bottom-notices')).toHaveAttribute('inert')
       expect(appShell()).toHaveAttribute('data-accent-theme', 'violet')
       expect(hubSettings.values.accent).toBe('violet')
     })
@@ -28249,6 +28251,23 @@ describe('App', () => {
     expect(hubSettings.values.sessionSort).toBeUndefined()
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss settings notice' }))
     expect(screen.queryByText(/wasn’t saved/)).toBeNull()
+  })
+
+  it('reports a refused status line choice inside the Status line dialog, which the notices wait behind', async () => {
+    render(<App />)
+    const textarea = await screen.findByLabelText('Message')
+    await waitFor(() => expect(fetchSettingsProfile).toHaveBeenCalled())
+    fireEvent.change(textarea, { target: { value: '/statusline' } })
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    const dialog = await screen.findByRole('dialog', { name: 'Status line' })
+    vi.mocked(saveSettingsChanges).mockRejectedValueOnce(
+      Object.assign(new Error('The hub refused it'), { statusCode: 400 }),
+    )
+    fireEvent.click(within(dialog).getByLabelText('Working directory'))
+    expect(await within(dialog).findByText('Status line wasn’t saved: The hub refused it')).toBeVisible()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Dismiss settings notice' }))
+    expect(screen.queryByText(/wasn’t saved/)).toBeNull()
+    expect(dialog).toContainElement(document.activeElement as HTMLElement)
   })
 
   it('does not report automatic order reconciliation as a failed user reorder', async () => {

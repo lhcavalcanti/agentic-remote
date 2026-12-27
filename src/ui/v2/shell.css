@@ -278,6 +278,26 @@
   }
 }
 
+/* The bar's reserve at every width (index.css has the rule using it). */
+:root[data-ui="v2"] .app-shell--bottom-notices {
+  /* Phone header 77 + message box 131 + 4 slack; desktop needs 73 + 109. */
+  --bottom-notices-reserve: 212px;
+}
+
+@media (min-height: 421px) {
+  :root[data-ui="v2"] .app-shell--bottom-notices {
+    /* Phone header 77 + status row 52 + message box 131 + 4 slack (desktop
+       73 + 68 + 109); a shorter window gives the status row to the bar. */
+    --bottom-notices-reserve: 264px;
+  }
+}
+
+@media (max-height: 480px) {
+  :root[data-ui="v2"] .app-shell--bottom-notices:not(.app-shell--keyboard-open) .timeline {
+    padding-block: 0;
+  }
+}
+
 @media (max-width: 960px) {
   /* Let React hand off focus before the phone rules hide the desktop
      divider or the chat beside Oracle. */
@@ -292,11 +312,27 @@
   :root[data-ui="v2"] .app-shell {
     --v2-phone-nav-height: 62px;
     --v2-phone-nav-bottom: calc(var(--app-safe-area-bottom) + var(--space-3));
-    --v2-phone-nav-inset: calc(96px + var(--app-safe-area-bottom));
+    --v2-phone-nav-space: calc(96px + var(--app-safe-area-bottom));
+    --v2-phone-nav-inset: var(--v2-phone-nav-space);
   }
 
   :root[data-ui="v2"] .app-shell--keyboard-open {
+    --v2-phone-nav-space: 0px;
+  }
+
+  /* The bar sits between the layers and the navigation, which keeps its own
+     row below it; the layers end above the bar instead. */
+  :root[data-ui="v2"] .app-shell--bottom-notices {
     --v2-phone-nav-inset: 0px;
+    /* The navigation's own row takes the safe area under it. */
+    --bottom-notices-safe-area: 0px;
+  }
+
+  /* Settings hides the navigation until it can leave the page, so the bar
+     takes the safe area. */
+  :root[data-ui="v2"] .app-shell--bottom-notices[data-settings-page]:not(:has(> .v2-phone-nav[data-settings-active])) {
+    --v2-phone-nav-space: 0px;
+    --bottom-notices-safe-area: var(--app-safe-area-bottom);
   }
 
   :root[data-ui="v2"] .app-shell[data-sidebar-view="sessions"] > .sidebar {
@@ -322,10 +358,6 @@
   :root[data-ui="v2"] .sidebar-settings > .shell-rail--inline .shell-rail__entry {
     min-width: var(--target-min);
     min-height: var(--target-min);
-  }
-
-  :root[data-ui="v2"] .app-shell .update-toast {
-    bottom: max(var(--v2-phone-nav-inset), var(--app-safe-area-bottom), var(--space-2));
   }
 
   :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .mobile-menu,

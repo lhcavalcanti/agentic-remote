@@ -35,6 +35,7 @@ import {
 } from './runtime-defaults'
 import { navigableSettingsSections, schedulerSettingsSection, skillsSettingsSection } from './sections'
 import { SettingsNavigation } from './SettingsNavigation'
+import { SettingsNotice } from './SettingsNotice'
 import { usePreviewFeature } from '../preview-features'
 import type { SettingsSectionProps } from './sections'
 import type { AppSettingsDialogProps } from './types'
@@ -551,6 +552,10 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
       page={uiV2}
       title="App settings"
     >
+      {props.settingsNotice && props.onDismissSettingsNotice ? (
+        <SettingsNotice className="app-settings-dialog__notice" message={props.settingsNotice}
+          onDismiss={props.onDismissSettingsNotice} />
+      ) : null}
       <SettingsNavigation key={initialSection ?? 'default'} initialSection={initialSection}
         pagePresentation={uiV2} sectionProps={sectionProps} sections={navigationSections} />
     </DialogFrame>

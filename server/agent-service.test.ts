@@ -12723,6 +12723,7 @@ describe('AgentService deletion', () => {
       const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
       directories.push(directory)
       const client = new FakeCopilotClient()
+      client.models = [configurableModel()]
       client.nextSessionList = Promise.resolve([{
         sessionId: client.session.sessionId, startTime: new Date(), modifiedTime: new Date(),
         summary: 'External session', isRemote: false, context: { workingDirectory: directory },
@@ -12746,16 +12747,34 @@ describe('AgentService deletion', () => {
       )
       await service.start()
       if (options.status === 'error') await service.store.updateStatus(client.session.sessionId, 'error')
-      return { service, terminal, pane, startup, sessionId: client.session.sessionId }
+      const typed = () => [...terminal.send.mock.calls, ...terminal.sendWhenIdle.mock.calls]
+        .map((call) => (call as unknown[])[1])
+      return { service, terminal, pane, startup, typed, sessionId: client.session.sessionId }
     }
 
-    it.each(['idle', 'error'] as const)('holds it in the queue while the pane works (status %s)', async (status) => {
-      const { service, terminal, sessionId } = await noLogTerminal({ pane: readyComposer('', true), status })
+    it('holds it in the queue while the pane works', async () => {
+      const { service, terminal, sessionId } = await noLogTerminal({ pane: readyComposer('', true) })
       try {
         const queued = await service.sendMessage(sessionId, 'Queued behind the turn', true)
         expect(terminal.send).not.toHaveBeenCalled()
         expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
         expect(queued.queuedPrompts).toMatchObject([{ content: 'Queued behind the turn' }])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    // The drain takes only an idle session: held in `error`, it would wait for good.
+    it.each([
+      ['a working pane', readyComposer('', true)],
+      ['a shell-wait pane', readyComposer().replace(' / commands', ' ● Waiting for background shells ctrl+c interrupt')],
+    ])('types a Queue and a Send at once in error with %s', async (_case, current) => {
+      const { service, typed, sessionId } = await noLogTerminal({ pane: current, status: 'error' })
+      try {
+        await service.sendMessage(sessionId, 'Queued after the error', true)
+        await service.sendMessage(sessionId, 'Sent after the error')
+        expect(typed()).toEqual(['Queued after the error', 'Sent after the error'])
+        expect(service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
       } finally {
         await service.stop()
       }
@@ -12788,11 +12807,22 @@ describe('AgentService deletion', () => {
         expect(service.store.get(sessionId)?.queuedPrompts).toMatchObject([{ content: 'Survives the stop' }])
         expect(terminal.send).not.toHaveBeenCalled()
         pane.current = readyComposer()
-        await service['drainTerminalQueue'](sessionId)
-        await vi.waitFor(() => expect(service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([]))
-        const typed = [...terminal.send.mock.calls, ...terminal.sendWhenIdle.mock.calls]
-          .map((call) => (call as unknown[])[1])
-        expect(typed).toEqual(['Survives the stop'])
+        // The hub's own wake sends it; nothing here asks for a drain.
+        await vi.waitFor(() => expect(service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([]), { timeout: 10_000 })
+        expect(typed()).toEqual(['Survives the stop'])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('sends a Queue that follows a startup command nothing answers', async () => {
+      const { service, startup, typed, sessionId } = await noLogTerminal({ ownsStartup: true })
+      try {
+        await service.executeCommand(sessionId, '/usage')
+        startup.owned = false
+        await service.sendMessage(sessionId, 'Queued after the command', true)
+        await vi.waitFor(() => expect(typed()).toEqual(['/usage', 'Queued after the command']), { timeout: 10_000 })
+        expect(service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
       } finally {
         await service.stop()
       }
@@ -18094,19 +18124,12 @@ describe('AgentService deletion', () => {
       ' ╰───────────────────────────────────────────────╯',
     ].join('\n')
     const gates: Array<() => void> = []
-    let activeSends = 0
-    let maximumActiveSends = 0
     const terminal = {
       has: vi.fn(async () => true),
       send: vi.fn(
         async (_sessionId: string, _content: string, _enqueue: boolean) =>
           new Promise<boolean>((resolve) => {
-            activeSends += 1
-            maximumActiveSends = Math.max(maximumActiveSends, activeSends)
-            gates.push(() => {
-              activeSends -= 1
-              resolve(true)
-            })
+            gates.push(() => resolve(true))
           }),
       ),
       cancel: vi.fn(async () => true),
@@ -18152,7 +18175,6 @@ describe('AgentService deletion', () => {
     await first
     await second
 
-    expect(maximumActiveSends).toBe(1)
     expect(terminal.send).toHaveBeenCalledExactlyOnceWith(
       client.session.sessionId,
       'First startup prompt',

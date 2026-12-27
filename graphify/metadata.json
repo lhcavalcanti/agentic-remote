@@ -1063,9 +1063,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 353,
+  "communities": 345,
   "community_algorithm": "louvain-seed-42",
-  "edges": 46611,
+  "edges": 46613,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1316,7 +1316,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "8256e7e3c32306771aef92b604c65ccacd04c8a6cc961912f005f49d329329f8",
+    "docs/app-spec.md": "06ff4dff9124c4683dee0155c5defbefd25233c1bf84ea86de943ad3b0ec9406",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1769,8 +1769,8 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "3963911633f4ed28ecacacd841f84580fc26135b256252a0ea1f089d1ff953ab",
     "server/agent-service-side-question.test.ts": "89f5c3ae391f010adcec80982de8749df2133b20243d016c8472224207ab7dec",
-    "server/agent-service.test.ts": "ad2d27b8b5d34930d9dcd518ed002ad070ba3ea91854d4fff95fcdc9ae5e9347",
-    "server/agent-service.ts": "879d1ae362a6b400345f695722dec604dd34cba6f888e68ab75667440d1c6cbb",
+    "server/agent-service.test.ts": "397c82d1b1ccb8d985a24ac7fd77069818292137309a6c853b242a0b46cabf9c",
+    "server/agent-service.ts": "aa4ac4b45350e44e039f401e33ebc879417795af73cbed5ad1bd826c33090ae2",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -2111,8 +2111,8 @@
     "server/terminal-question.test.ts": "e4bf8e38b3659a4688d772e0f83170c10c057acb9a5a5a1feb1a07a4c7ebf49a",
     "server/terminal-queue-delivery.test.ts": "135b2fad6419ae1c8399cc437d9ee304808370940840f7d351eb4ec008c2e54e",
     "server/terminal-send-uncertainty.test.ts": "d77710dc918ad312a3d507435a6c5e31bdddc2d60f405860cd261aee93719d78",
-    "server/terminal-session.test.ts": "34c034b882b587f362f08b594d49c95f69f98e1cc8811894740a54830e6d92e2",
-    "server/terminal-session.ts": "3886e2deb9b49a1be2d988babb57513fb4df2e06c5eacb5b4d78be7303508afc",
+    "server/terminal-session.test.ts": "05b12b9ee6172603fdbdcabf04a8f345d3878b94378da3ce22fa50597939a9a5",
+    "server/terminal-session.ts": "8b01598412c06cf24e1005d4a52555ece27b4a48a1c3638e476646e5ed240e96",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "b82a5329307a08ca3cdab03f6931904843bc6b42e819ea14d2b623fa3be9dd69",
     "server/terminal-test-fixtures.ts": "4cdf35b6a303104cbec608edebb9fa8fcbdc912dbb1bfb5ab1a5cd3038402576",
@@ -3017,19 +3017,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "4f5cbcf543a7ad2ee47eb013330a842f298f2928d556f3e79873d47f38ba6bcc",
-    "communities.json": "245ea4cd5bc89ef503efc6a787091ac698052bfb6bc4067bc5afe20d0cd7d6ec",
-    "graph.html": "7ed34d345c726d412fd30b9422a26cdee1bca4c40420418d541130cffacedaf7",
-    "graph.json": "ebe23c55bb1f4f30c30b646ffee9ac87b03969e34eda71b3e33c2d110ba3fbb6"
+    "GRAPH_REPORT.md": "f6936d5b120e8a45a66d3e8e5a3b1a69c0128a34f03a851770bcc1d566ac2162",
+    "communities.json": "e56ce14a44c1dec1a3b61ae8ecac3945478b4ae0e362da0056b193fa96b268e5",
+    "graph.html": "76a9713909bbcc58b4413398b95b43905a50900926dc087e39a8a3ab4ccb34df",
+    "graph.json": "b6bd17c8b7939b2acc875777bc789516e4cbe7f70be95e7702f87a5d25e4da87"
   },
   "schema_version": 1,
-  "source_commit": "76495cc963c95e6ab01a74fd23291e9ad6f4ff16",
-  "source_fingerprint": "e764dee497fea8957044be78a5feff2ea724ac84bff45715b3dbf611b35e8c4d",
+  "source_commit": "9dd3fbd9f189b2949cee86faf5c2782470c39288",
+  "source_fingerprint": "607c09424842e3599ef9cb5033411e1299b8d990d4e2b930ced4f10f9348a446",
   "working_tree_changes": [
     "docs/app-spec.md",
     "server/agent-service.test.ts",
     "server/agent-service.ts",
-    "server/session-enqueue-clear.test.ts",
     "server/terminal-session.test.ts",
     "server/terminal-session.ts"
   ]

@@ -303,13 +303,13 @@ export interface TerminalSessionController {
   ): Promise<boolean>
   has(sessionId: string): Promise<boolean>
   /**
-   * Types `content` and presses Enter. `enqueue` is ignored: a Queue waits in
-   * the hub's own queue, never in Copilot's, which Stop would empty.
+   * Types `content` and presses Enter. `enqueue` is always false: a Queue
+   * waits in the hub's own queue, never in Copilot's, which Stop would empty.
    */
   send(
     sessionId: string,
     content: string,
-    enqueue: boolean,
+    enqueue: false,
     options?: TerminalSendOptions,
   ): Promise<boolean>
   sendWhenIdle?(
@@ -2393,7 +2393,7 @@ export class TmuxTerminalSessionController
   async send(
     sessionId: string,
     content: string,
-    _enqueue: boolean,
+    _enqueue: false,
     options: TerminalSendOptions = {},
   ): Promise<boolean> {
     return this.sendInternal(sessionId, content, options.idleOnly === true, options)

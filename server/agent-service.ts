@@ -6684,7 +6684,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (
       enqueue &&
       startupLocked &&
-      this.terminalAdmissionDispatched.has(sessionId) &&
+      // Only a startup message's handoff settles or expires on its own; a
+      // command leaves none, and nothing resets `running` without a log.
+      this.store.terminalHandoff(sessionId) &&
       this.store.get(sessionId)?.status === 'idle'
     ) {
       const running = await this.store.update(sessionId, (session) => {
@@ -6700,14 +6702,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       return this.enqueueTerminalPrompt(sessionId, content, false, answers, delivery)
     }
-    // A resend of the failure the queue waits behind goes ahead of it, as
-    // before: held, it would wait on a drain that waits for it.
-    const answersFailure = answers !== undefined && current.failedPrompt?.failedAt === answers
     if (
       enqueue &&
       !startupReady &&
       terminalBacked &&
-      (await this.shouldEnqueueTerminalPrompt(sessionId, terminalWorking && !answersFailure))
+      (await this.shouldEnqueueTerminalPrompt(sessionId, terminalWorking))
     ) {
       return this.enqueueTerminalPrompt(sessionId, content, false, answers, delivery)
     }
@@ -6717,7 +6716,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (
       steer &&
       current.queuedPrompts?.length &&
-      (answers === undefined || current.failedPrompt?.failedAt !== answers)
+      (answers === undefined || current.failedPrompt?.failedAt !== answers) &&
+      (await this.shouldEnqueueTerminalPrompt(sessionId))
     ) {
       if (
         replaceTerminalDraft &&
@@ -6775,7 +6775,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         !replaceTerminalDraft &&
         !delivery?.accepted &&
         isTerminalNotReadyRefusal(error) &&
-        this.canQueueRefusedSteer(sessionId)
+        this.canQueueRefusedSteer(sessionId) &&
+        (await this.shouldEnqueueTerminalPrompt(sessionId))
       ) {
         console.warn('A steer found the terminal not ready, so it waits for the composer')
         const priorityRecovery =
@@ -7500,10 +7501,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   /**
-   * Whether a Queue joins the hub's queue rather than going out now. Anything
-   * busy holds it there, log or no log: the drain waits for a free prompt and
-   * Stop never touches it. Only an idle prompt asks the log, since a session
-   * without one is sent to directly.
+   * Whether a Queue joins the hub's queue rather than going out now. A busy
+   * session holds it there, log or no log: the drain waits for a free prompt
+   * and Stop never touches it. Any other non-idle status (`error`) sends at
+   * once, as the drain takes only an idle session. Only an idle, free prompt
+   * asks the log, since a session without one is sent to directly.
    */
   private async shouldEnqueueTerminalPrompt(
     sessionId: string,
@@ -7511,12 +7513,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<boolean> {
     const stored = this.store.get(sessionId)
     const status = stored?.status
-    // A held session is not eligible to queue; the direct path refuses it.
-    if (stored?.interruption || stored?.closedAt || stored?.archivedAt || stored?.launchStopping) {
-      return false
-    }
     if (
-      terminalWorking ||
       status === 'running' ||
       status === 'waiting' ||
       this.drainingSessions.has(sessionId) ||
@@ -7528,7 +7525,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // Anything already waiting goes first. Sending straight out past a queue
     // that a failed drain left behind would put this message in front of one
     // written before it.
-    if (stored?.queuedPrompts?.length) return true
+    if (terminalWorking || stored?.queuedPrompts?.length) return true
     return Boolean(await this.sessionEventVersion(sessionId))
   }
 
@@ -8312,8 +8309,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const ready =
       (await this.terminalController.inputReady?.(sessionId)) ??
       !isTerminalAgentWorking(currentPane)
+    // A Queue counts only a startup message's handoff, as sendMessage does:
+    // a command leaves none, and nothing resets `running` without a log.
     const working =
-      !ready || this.terminalAdmissionDispatched.has(sessionId)
+      !ready || (enqueue
+        ? Boolean(this.store.terminalHandoff(sessionId))
+        : this.terminalAdmissionDispatched.has(sessionId))
     const current = this.store.get(sessionId)
     if (working && current?.status === 'idle') {
       const running = await this.store.update(sessionId, (session) => {

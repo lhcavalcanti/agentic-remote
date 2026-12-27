@@ -647,6 +647,15 @@ button {
   overflow: visible;
 }
 
+/* A refused save makes the dialog taller; it scrolls inside the window. The
+   phone sheet has its own limit. */
+@media (min-width: 961px) {
+  .dialog.statusline-dialog {
+    max-height: calc(var(--visual-viewport-height, 100dvh) - 36px);
+    overflow-y: auto;
+  }
+}
+
 .session-root-dialog .eyebrow {
   color: var(--muted);
   font-size: 12px;

@@ -2527,6 +2527,7 @@ function StatuslineDialog({
   }
   return (
     <DialogFrame
+      className="statusline-dialog"
       eyebrow="Display"
       onClose={onClose}
       title="Status line"

@@ -1313,7 +1313,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "3e7361ddc1f308b5be6c30216127e4fbae8a21999548621c13c394da1ad0b925",
+    "docs/app-spec.md": "d44202a9f4ec427cd0d06c235ad77a9bae1d6abc9faf99517c68ea423c6f545f",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -3011,18 +3011,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c66831f7e8e52e1cafe0e6c2835b389e9c4df8e66b7a4b29a476ab70ed1d345b",
+    "GRAPH_REPORT.md": "452346eb53858633f8eedc416545db439897907f285167577f9569f1514c1cfc",
     "communities.json": "b9978811534fc05485b16aea6adb6be80df4e824878e1dc2ff1a3dc055cc85ee",
-    "graph.html": "43be53ff560c833c450db96afaeee868640a4cdb022586aeedcebdaeefee2567",
-    "graph.json": "1498011fb2cdf86e82a102761c6707f9c0283cc34e41acfc47837a77cf86b092"
+    "graph.html": "a9a67fea1dfd4670808cf3caf8a2893c73b0ef8842fb3c378e088924f828a362",
+    "graph.json": "39246254c6da74796db3535223c399346773e117d30850744464ea0e9080c143"
   },
   "schema_version": 1,
-  "source_commit": "d57adcb7c808f067c6e4b4550c5bbec0f1d64aa6",
-  "source_fingerprint": "00462541b5a990ac71295b7eaa4d08f3fe25b0cd92e5321657fef4a3ff505201",
+  "source_commit": "e0e6ab24a2b69ca5c58e4b82ee7a7e5f25c1679d",
+  "source_fingerprint": "e851297883e0ae9ca8b1739ee23dd8b0145d6b0c9edfc8f4dca0b38566ec378b",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "e2e/bottom-notices.pw.ts",
-    "src/App.tsx",
-    "src/index.css"
+    "docs/app-spec.md"
   ]
 }

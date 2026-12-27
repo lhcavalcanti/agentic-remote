@@ -2359,13 +2359,14 @@ carries the timer. Where Enter sends, the Send and Queue tooltips name their
 shortcuts instead.
 
 The Queue button MUST add to Agentic Remote's editable FIFO. Queued prompts MUST
-support edit and remove operations. A queued message MUST NOT be typed
-directly into Copilot's own queue, which Stop empties (the FIFO's own delivery
+support edit and remove operations. A queued message or command MUST NOT be
+typed directly into Copilot's own queue, which Stop empties (the FIFO's own delivery
 uses Ctrl+Q as described above): while a turn or startup send is open, or the
 session is idle and its pane works or the FIFO is not empty, it joins the FIFO
-even before the session's event log exists. A session in `error` is not
-drained, so a Queue there goes out at once, as does one at an idle, free
-prompt of a session without a log.
+even before the session's event log exists. Behind a startup request already
+typed it waits until the session has been idle and at rest. A session in
+`error` is not drained, so a Queue there goes out at once, as does one at an
+idle, free prompt of a session without a log.
 
 The queue region MUST say **Steering when ready** only while a tmux session is
 running and its runnable head is a non-command steer. A head held behind

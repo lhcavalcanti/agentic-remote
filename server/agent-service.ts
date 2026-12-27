@@ -6528,12 +6528,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // recoverable in a way that silently losing it is not.
       const pane = await this.terminalController.capture?.(sessionId)
       terminalPane = pane
-      terminalWorking = Boolean(
-        pane &&
-          (isTerminalAgentWorking(pane) ||
-            (!isTerminalVisiblyIdle(pane) &&
-              (await this.terminalTurnOpen(sessionId)))),
-      )
+      terminalWorking = await this.terminalPaneWorking(sessionId, pane)
       // An answer is never steered into work that started after its stale
       // card was inspected; the terminal rechecks idleness under its lock.
       if (
@@ -7471,7 +7466,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw error
     }
     if (this.store.isManagedOpen(sessionId)) this.liveTerminalAdmissions.delete(sessionId)
-    if (!wasIdle || folderTrust) {
+    // A startup request already typed may have started a turn that neither
+    // the pane nor a log shows yet. Nothing marks it `running`, which only
+    // a log could reset; the at-rest check sends this entry once the session
+    // has been idle 1.5 s with its log unchanged, and the drain's pane check
+    // then sees any turn the request started.
+    if (!wasIdle || folderTrust || this.terminalAdmissionDispatched.has(sessionId)) {
       // Nothing else drains mid-turn, so the queue is polled for the composer.
       if (steer) this.retryTerminalQueueClaim(sessionId)
       return queued
@@ -7509,7 +7509,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    */
   private async shouldEnqueueTerminalPrompt(
     sessionId: string,
-    terminalWorking = false,
+    terminalWorking: boolean | (() => Promise<boolean>) = false,
   ): Promise<boolean> {
     const stored = this.store.get(sessionId)
     const status = stored?.status
@@ -7525,8 +7525,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // Anything already waiting goes first. Sending straight out past a queue
     // that a failed drain left behind would put this message in front of one
     // written before it.
-    if (terminalWorking || stored?.queuedPrompts?.length) return true
+    if (stored?.queuedPrompts?.length) return true
+    if (typeof terminalWorking === 'function' ? await terminalWorking() : terminalWorking) return true
     return Boolean(await this.sessionEventVersion(sessionId))
+  }
+
+  /** Whether the pane shows the agent at work, or the log has a turn open behind a frame it can't read. */
+  private async terminalPaneWorking(sessionId: string, pane: string | undefined): Promise<boolean> {
+    return Boolean(
+      pane &&
+        (isTerminalAgentWorking(pane) ||
+          (!isTerminalVisiblyIdle(pane) &&
+            (await this.terminalTurnOpen(sessionId)))),
+    )
   }
 
   private async waitForTerminalEventLog(sessionId: string): Promise<boolean> {
@@ -8399,7 +8410,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // A model switch always waits its turn in the hub's queue, whatever
       // the session's status: it never passes a message queued before it.
       (isModelSwitchCommand(canonicalCommand) ||
-        (await this.shouldEnqueueTerminalPrompt(sessionId)))
+        (await this.shouldEnqueueTerminalPrompt(sessionId, async () =>
+          this.terminalPaneWorking(sessionId, await this.terminalController.capture?.(sessionId)))))
     ) {
       return this.enqueueTerminalPrompt(
         sessionId,

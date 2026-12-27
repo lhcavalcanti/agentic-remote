@@ -135,9 +135,10 @@ export function QueuedPromptList({
       }
       className="queued-prompts"
       onClickCapture={(event) => {
-        // A keyboard's or screen reader's click has no click count.
+        // A keyboard's or screen reader's click: Firefox gives the latter detail 1 but source 0.
+        const virtual = event.detail === 0 || (event.nativeEvent as { mozInputSource?: number }).mozInputSource === 0
         const control = pressed(event.target)
-        if (control !== undefined && event.detail !== 0 && press.current !== control) {
+        if (control !== undefined && !virtual && press.current !== control) {
           event.preventDefault()
           event.stopPropagation()
         }

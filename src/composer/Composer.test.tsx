@@ -199,6 +199,18 @@ describe('a press in the queued list', () => {
     expect(on.onEditQueuedPrompt).toHaveBeenCalledWith(two)
   })
 
+  it("acts on Firefox's screen-reader click, which has a click count but no pointer", () => {
+    const on = handlers()
+    render(queue([one, two, three], on))
+    const remove = button('Remove queued prompt 2')
+    tap(remove)
+    expect(on.onRemoveQueuedPrompt).not.toHaveBeenCalled()
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })
+    Object.defineProperty(click, 'mozInputSource', { value: 0 })
+    fireEvent(remove, click)
+    expect(on.onRemoveQueuedPrompt).toHaveBeenCalledWith('two')
+  })
+
   it('does nothing when a touch that began outside the list lifts on Remove', () => {
     const on = handlers()
     render(queue([one, two, three], on))

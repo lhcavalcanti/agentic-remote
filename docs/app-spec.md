@@ -2363,8 +2363,8 @@ support edit and remove operations. A pointer click on a queued prompt's Edit or
 Remove MUST act only when its press began on that same prompt's same control; a
 press that began anywhere else changes nothing, so a list that moves under a
 finger removes nothing (#1081). A keyboard's or screen reader's click still
-acts. Direct CLI-native queue entries are not required to be individually
-editable.
+acts; a mouse and a finger used at the same moment aren't told apart. Direct
+CLI-native queue entries are not required to be individually editable.
 
 The queue region MUST say **Steering when ready** only while a tmux session is
 running and its runnable head is a non-command steer. A head held behind

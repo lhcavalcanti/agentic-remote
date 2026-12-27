@@ -302,14 +302,10 @@ export interface TerminalSessionController {
     options?: TerminalFormReplyOptions,
   ): Promise<boolean>
   has(sessionId: string): Promise<boolean>
-  /**
-   * Types `content` and presses Enter. `enqueue` is always false: a Queue
-   * waits in the hub's own queue, never in Copilot's, which Stop would empty.
-   */
   send(
     sessionId: string,
     content: string,
-    enqueue: false,
+    enqueue: boolean,
     options?: TerminalSendOptions,
   ): Promise<boolean>
   sendWhenIdle?(
@@ -2393,10 +2389,10 @@ export class TmuxTerminalSessionController
   async send(
     sessionId: string,
     content: string,
-    _enqueue: false,
+    enqueue: boolean,
     options: TerminalSendOptions = {},
   ): Promise<boolean> {
-    return this.sendInternal(sessionId, content, options.idleOnly === true, options)
+    return this.sendInternal(sessionId, content, enqueue, options.idleOnly === true, options)
   }
 
   async sendWhenIdle(
@@ -2404,7 +2400,7 @@ export class TmuxTerminalSessionController
     content: string,
     options: Pick<TerminalSendOptions, 'queueDelivery' | 'onSubmitted'> = {},
   ): Promise<boolean> {
-    return this.sendInternal(sessionId, content, true, options)
+    return this.sendInternal(sessionId, content, false, true, options)
   }
 
   /** Whether the session's terminal is still owned as `owner` records. */
@@ -2520,6 +2516,7 @@ export class TmuxTerminalSessionController
   private async sendInternal(
     sessionId: string,
     content: string,
+    enqueue: boolean,
     idleOnly: boolean,
     options: TerminalSendOptions = {},
   ): Promise<boolean> {
@@ -2583,9 +2580,11 @@ export class TmuxTerminalSessionController
         // that has been running a while has nothing left to open over its
         // prompt, so it is not held to the settling a fresh one needs.
         const settled = await this.ownerSettled(owner.pid)
+        // Native-queued commands keep the full wait: Copilot queues them itself.
         const boundedSteer =
           settled &&
           !idleOnly &&
+          !enqueue &&
           options.allowDuringAgentExecution === true
         let startup: Awaited<ReturnType<typeof waitForTerminalStartup>>
         try {
@@ -2792,7 +2791,8 @@ export class TmuxTerminalSessionController
         )
       }
       const allowWorking =
-        !idleOnly && options.allowDuringAgentExecution === true
+        !idleOnly &&
+        (enqueue || options.allowDuringAgentExecution === true)
       if (!terminalInputReady(paneBeforePaste, allowWorking)) {
         throw Object.assign(
           new Error(
@@ -2803,7 +2803,7 @@ export class TmuxTerminalSessionController
             uncertainDelivery: false,
             ...(idleOnly || besideShells
               ? { reasonCode: 'terminal-not-ready.queue' }
-              : allowWorking && !options.replaceExistingInput
+              : allowWorking && !enqueue && !options.replaceExistingInput
                 ? { reasonCode: 'terminal-not-ready.steer' }
                 : {}),
           },
@@ -2909,6 +2909,7 @@ export class TmuxTerminalSessionController
             content,
             confirmation,
             paneBeforePaste,
+            enqueue,
             idleOnly,
             options.backgroundShellsOnly,
             options.queueDelivery,
@@ -2944,6 +2945,7 @@ export class TmuxTerminalSessionController
     content: string,
     confirmation: string,
     paneBeforePaste: string,
+    enqueue: boolean,
     idleOnly: boolean,
     backgroundShellsOnly: TerminalSendOptions['backgroundShellsOnly'],
     queueDelivery: TerminalSendOptions['queueDelivery'],
@@ -3046,8 +3048,9 @@ export class TmuxTerminalSessionController
           throw new Error('The terminal changed before queued submission')
         }
       }
-      await pressSubmitKey(target, 'Enter', sameOwner)
-      onSubmitted?.(paste.working, 'Enter')
+      if (enqueue) await withoutFlowControl(target, () => pressSubmitKey(target, 'queue', sameOwner))
+      else await pressSubmitKey(target, 'Enter', sameOwner)
+      onSubmitted?.(paste.working, enqueue ? 'queue' : 'Enter')
       return true
   }
 

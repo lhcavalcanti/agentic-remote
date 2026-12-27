@@ -12757,15 +12757,11 @@ describe('AgentService deletion', () => {
       return { service, terminal, pane, startup, sendGate, typed, sessionId: client.session.sessionId }
     }
 
-    it.each([
-      ['a message', 'Queued behind the turn'],
-      ['a command', '/usage'],
-    ])('holds %s in the queue while the pane works', async (_case, content) => {
+    it('holds a message in the queue while the pane works', async () => {
+      const content = 'Queued behind the turn'
       const { service, terminal, sessionId } = await noLogTerminal({ pane: readyComposer('', true) })
       try {
-        await (content.startsWith('/')
-          ? service.executeCommand(sessionId, content, true)
-          : service.sendMessage(sessionId, content, true))
+        await service.sendMessage(sessionId, content, true)
         expect(terminal.send).not.toHaveBeenCalled()
         expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
         expect(service.store.get(sessionId)?.queuedPrompts).toMatchObject([{ content }])
@@ -12839,42 +12835,14 @@ describe('AgentService deletion', () => {
         release(readyComposer())
         await command
         await queued
-        // Neither the Queue's own drain nor the wake at the end of the command's admission sends it.
-        for (let round = 0; round < 5; round += 1) await Promise.all([...service['terminalQueueWakeups'].values()])
-        expect(typed()).toEqual(['/usage'])
-        expect(service.store.get(sessionId)?.queuedPrompts).toMatchObject([{ content: 'Queued after the command' }])
-        // The at-rest check lets it go.
-        await vi.waitFor(() => expect(typed()).toEqual(['/usage', 'Queued after the command']), { timeout: 15_000 })
+        // The drain goes by the pane: it is sent once, never lost.
+        await vi.waitFor(() => expect(typed()).toEqual(['/usage', 'Queued after the command']), { timeout: 10_000 })
         expect(service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
       } finally {
         await service.stop()
       }
-    }, 25_000)
+    })
 
-    it('runs a queued command after the turn a startup command started behind an idle frame', async () => {
-      const { service, startup, sendGate, pane, typed, sessionId } = await noLogTerminal({ ownsStartup: true })
-      try {
-        let release!: (paneAfter: string) => void
-        sendGate.current = new Promise((resolve) => { release = resolve })
-        const command = service.executeCommand(sessionId, '/plan Start a synthetic turn')
-        await vi.waitFor(() => expect(typed()).toHaveLength(1))
-        startup.owned = false
-        const queued = service.executeCommand(sessionId, '/usage', true)
-        sendGate.current = undefined
-        // One idle frame after the key, before the turn shows.
-        release(readyComposer())
-        await command
-        await queued
-        pane.current = readyComposer('', true)
-        await new Promise((resolve) => setTimeout(resolve, 3_000))
-        expect(typed()).toHaveLength(1)
-        pane.current = readyComposer()
-        await vi.waitFor(() => expect(typed()).toHaveLength(2), { timeout: 15_000 })
-        expect(typed()[1]).toBe('/usage')
-      } finally {
-        await service.stop()
-      }
-    }, 30_000)
   })
 
   it('holds terminal queues in the app and sends the next prompt when idle', async () => {

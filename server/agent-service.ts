@@ -2875,13 +2875,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   /** Queue heads seen at rest, and since when (monotonic). */
   private readonly queuesAtRest = new Map<string, { promptId: string; since: number }>()
   /**
-   * A startup command typed with no log event after it yet, by the log
-   * version from before its key: it may have started a turn neither the pane
-   * nor a log shows, and it leaves no handoff. Only the at-rest check, or the
-   * log pass taking in a later version, lets the queue go.
-   */
-  private readonly startupCommandsUnlogged = new Map<string, { versionBefore: string | undefined }>()
-  /**
    * The head each terminal queue is known to be waiting with, whether or not
    * the reader is told: a wait for Copilot's prompt usually ends by itself.
    */
@@ -3982,7 +3975,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (await this.sessionEventVersion(sessionId) !== this.eventLogVersions.get(sessionId)) return
       // The awaits above can change anything, so the head must still be at rest.
       this.queuesAtRest.delete(sessionId)
-      if (!shutDown && this.queueAtRest(sessionId) === promptId) await this.drainTerminalQueue(sessionId, false, true)
+      if (!shutDown && this.queueAtRest(sessionId) === promptId) await this.drainTerminalQueue(sessionId)
     }
   }
 
@@ -6535,7 +6528,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // recoverable in a way that silently losing it is not.
       const pane = await this.terminalController.capture?.(sessionId)
       terminalPane = pane
-      terminalWorking = await this.terminalPaneWorking(sessionId, pane)
+      terminalWorking = Boolean(
+        pane &&
+          (isTerminalAgentWorking(pane) ||
+            (!isTerminalVisiblyIdle(pane) &&
+              (await this.terminalTurnOpen(sessionId)))),
+      )
       // An answer is never steered into work that started after its stale
       // card was inspected; the terminal rechecks idleness under its lock.
       if (
@@ -6708,7 +6706,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       enqueue &&
       !startupReady &&
       terminalBacked &&
-      (await this.shouldEnqueueTerminalPrompt(sessionId, terminalWorking))
+      (await this.shouldEnqueueTerminalMessage(sessionId, terminalWorking))
     ) {
       return this.enqueueTerminalPrompt(sessionId, content, false, answers, delivery)
     }
@@ -6719,7 +6717,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       steer &&
       current.queuedPrompts?.length &&
       (answers === undefined || current.failedPrompt?.failedAt !== answers) &&
-      (await this.shouldEnqueueTerminalPrompt(sessionId))
+      (await this.shouldEnqueueTerminalMessage(sessionId))
     ) {
       if (
         replaceTerminalDraft &&
@@ -6766,6 +6764,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       terminalSent = await this.sendTerminalInput(
         sessionId,
         content,
+        false,
         confirm ? { ...sendOptions, confirm } : sendOptions,
       )
     } catch (error) {
@@ -6778,7 +6777,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         !delivery?.accepted &&
         isTerminalNotReadyRefusal(error) &&
         this.canQueueRefusedSteer(sessionId) &&
-        (await this.shouldEnqueueTerminalPrompt(sessionId))
+        (await this.shouldEnqueueTerminalMessage(sessionId))
       ) {
         console.warn('A steer found the terminal not ready, so it waits for the composer')
         const priorityRecovery =
@@ -7211,14 +7210,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async sendTerminalInput(
     sessionId: string,
     content: string,
+    // Copilot's own queue (Ctrl+Q), for queued slash commands only; a message never goes there.
+    enqueue: boolean,
     options?: TerminalSendOptions,
   ): Promise<boolean> {
     const handedAt = Date.now()
     try {
-      const sent = await this.terminalController.send(sessionId, content, false, ...(options ? [options] : []))
+      const sent = await this.terminalController.send(sessionId, content, enqueue, ...(options ? [options] : []))
       if (sent) {
         this.admissions.markCommitted(sessionId)
-        this.awaitTranscriptEcho(sessionId, handedAt)
+        // A message Copilot queues itself is only logged when its turn comes.
+        if (!enqueue) this.awaitTranscriptEcho(sessionId, handedAt)
       }
       return sent
     } catch (error) {
@@ -7502,6 +7504,28 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     )
   }
 
+  private async shouldEnqueueTerminalPrompt(
+    sessionId: string,
+  ): Promise<boolean> {
+    const stored = this.store.get(sessionId)
+    const status = stored?.status
+    const eligible =
+      status === 'idle' ||
+      status === 'running' ||
+      status === 'waiting' ||
+      this.drainingSessions.has(sessionId)
+    if (!eligible) {
+      return false
+    }
+    // Anything already waiting goes first. Sending straight out past a queue
+    // that a failed drain left behind would put this message in front of one
+    // written before it.
+    if (stored?.queuedPrompts?.length) {
+      return true
+    }
+    return Boolean(await this.sessionEventVersion(sessionId))
+  }
+
   /**
    * Whether a Queue joins the hub's queue rather than going out now. A busy
    * session holds it there, log or no log: the drain waits for a free prompt
@@ -7509,9 +7533,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * once, as the drain takes only an idle session. Only an idle, free prompt
    * asks the log, since a session without one is sent to directly.
    */
-  private async shouldEnqueueTerminalPrompt(
+  private async shouldEnqueueTerminalMessage(
     sessionId: string,
-    terminalWorking: boolean | (() => Promise<boolean>) = false,
+    terminalWorking = false,
   ): Promise<boolean> {
     const stored = this.store.get(sessionId)
     const status = stored?.status
@@ -7527,18 +7551,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // Anything already waiting goes first. Sending straight out past a queue
     // that a failed drain left behind would put this message in front of one
     // written before it.
-    if (stored?.queuedPrompts?.length) return true
-    if (typeof terminalWorking === 'function' ? await terminalWorking() : terminalWorking) return true
+    if (terminalWorking || stored?.queuedPrompts?.length) return true
     return Boolean(await this.sessionEventVersion(sessionId))
   }
 
-  /** Whether the pane shows the agent at work, or the log has a turn open behind a frame it can't read. */
-  private async terminalPaneWorking(sessionId: string, pane: string | undefined): Promise<boolean> {
-    return Boolean(
-      pane &&
-        (isTerminalAgentWorking(pane) ||
-          (!isTerminalVisiblyIdle(pane) &&
-            (await this.terminalTurnOpen(sessionId)))),
+  private shouldUseNativeTerminalQueue(
+    sessionId: string,
+    enqueue: boolean,
+  ): boolean {
+    const status = this.store.get(sessionId)?.status
+    return (
+      enqueue &&
+      (status === 'running' ||
+        status === 'waiting' ||
+        this.terminalAdmissionDispatched.has(sessionId) ||
+        this.drainingSessions.has(sessionId))
     )
   }
 
@@ -8322,11 +8349,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const ready =
       (await this.terminalController.inputReady?.(sessionId)) ??
       !isTerminalAgentWorking(currentPane)
-    // Only a startup message's handoff counts for a Queue: setting `running` without a log would hold the queue forever.
     const working =
-      !ready || (enqueue
-        ? Boolean(this.store.terminalHandoff(sessionId))
-        : this.terminalAdmissionDispatched.has(sessionId))
+      !ready || this.terminalAdmissionDispatched.has(sessionId)
     const current = this.store.get(sessionId)
     if (working && current?.status === 'idle') {
       const running = await this.store.update(sessionId, (session) => {
@@ -8411,8 +8435,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // A model switch always waits its turn in the hub's queue, whatever
       // the session's status: it never passes a message queued before it.
       (isModelSwitchCommand(canonicalCommand) ||
-        (await this.shouldEnqueueTerminalPrompt(sessionId, async () =>
-          this.terminalPaneWorking(sessionId, await this.terminalController.capture?.(sessionId)))))
+        (await this.shouldEnqueueTerminalPrompt(sessionId)))
     ) {
       return this.enqueueTerminalPrompt(
         sessionId,
@@ -8422,12 +8445,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         delivery,
       )
     }
+    const nativeEnqueue =
+      !catalog.session &&
+      this.shouldUseNativeTerminalQueue(sessionId, enqueue)
     // Taken before the command is sent so the response can be told apart from
     // content the pane was already showing. While the agent is working its own
     // streaming output arrives in the same pane and cannot be told apart from
     // the command's response, so no attempt is made to report one.
     const before =
-      busy || this.store.get(sessionId)?.status === 'running'
+      nativeEnqueue || busy || this.store.get(sessionId)?.status === 'running'
         ? undefined
         : await this.terminalController.capture?.(sessionId)
     // Capturing the pane is awaited, and another reader's prompt can start a
@@ -8448,7 +8474,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       : undefined
     confirmNotHeld?.()
     if (!catalog.session) this.assertStartupDispatchSettled(sessionId, enqueue)
-    if (!enqueue && !commandInfo?.allowDuringAgentExecution) {
+    if (!nativeEnqueue && !enqueue && !commandInfo?.allowDuringAgentExecution) {
       if (
         this.activePrompts.has(sessionId) ||
         // As above: the queue's own command is the work this marker stands
@@ -8498,16 +8524,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       : replaceTerminalDraft
         ? { replaceExistingInput: true }
         : undefined
-    const versionBefore = this.terminalAdmissionOperations.has(sessionId) &&
-      !this.terminalAdmissionDispatched.has(sessionId)
-      ? { versionBefore: await this.sessionEventVersion(sessionId) }
-      : undefined
     let terminalSent: boolean
     try {
       queuedDelivery?.submit()
       terminalSent = await this.sendTerminalInput(
         sessionId,
         canonicalCommand,
+        nativeEnqueue,
         confirmNotHeld ? { ...sendOptions, confirm: confirmNotHeld } : sendOptions,
       )
       if (!terminalSent && !catalog.session) queuedDelivery?.refuse()
@@ -8517,11 +8540,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     if (terminalSent) {
       queuedDelivery?.accept()
-      const ownsStartupDispatch =
+      const ownsStartupDispatch = !nativeEnqueue &&
         this.terminalAdmissionOperations.has(sessionId) &&
         !this.terminalAdmissionDispatched.has(sessionId)
       if (ownsStartupDispatch) this.terminalAdmissionDispatched.add(sessionId)
-      if (ownsStartupDispatch && versionBefore) this.startupCommandsUnlogged.set(sessionId, versionBefore)
       if (!queuedDelivery) await this.recordDelivery(sessionId, answers, delivery)
       // Before reading the feedback, which can fail after the command went in.
       await this.store.claimTerminalRecovery(sessionId)
@@ -9229,7 +9251,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.forgetTerminalQueueWait(sessionId)
     this.startupTerminalQueues.delete(sessionId)
     this.queuesAtRest.delete(sessionId)
-    this.startupCommandsUnlogged.delete(sessionId)
     this.workspaceVersions.delete(sessionId)
     this.transcriptTakeInCosts.delete(sessionId)
     this.terminalHandoffRechecks.delete(sessionId)
@@ -13781,14 +13802,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
-  private async drainTerminalQueue(sessionId: string, withinAdmission = false, atRest = false): Promise<void> {
+  private async drainTerminalQueue(sessionId: string, withinAdmission = false): Promise<void> {
     // Released by withTerminalQueueHeld, which wakes the queue then.
     if (this.stopped || this.deletingSessions.has(sessionId) || this.heldTerminalQueues.has(sessionId)) return
-    const unlogged = this.startupCommandsUnlogged.get(sessionId)
-    if (unlogged) {
-      if (!atRest && this.eventLogVersions.get(sessionId) === unlogged.versionBefore) return
-      this.startupCommandsUnlogged.delete(sessionId)
-    }
     if (this.isTerminalRecoveryPending(sessionId)) {
       this.retryTerminalQueueClaim(sessionId, true)
       return

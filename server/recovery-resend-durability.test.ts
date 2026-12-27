@@ -798,9 +798,13 @@ describe('Durable recovery resend ownership', () => {
       expect(context.pastes).toEqual([])
       held.release()
       await Promise.all([first, second])
-      // Behind the resent message's turn it waits in the hub's queue, never Copilot's.
-      expect(context.pastes).toEqual([context.submitted])
-      expect(context.service.store.get(sessionId)?.queuedPrompts).toMatchObject([{ content: queued }])
+      if (kind === 'message') {
+        // Behind the resent message's turn it waits in the hub's queue, never Copilot's.
+        expect(context.pastes).toEqual([context.submitted])
+        expect(context.service.store.get(sessionId)?.queuedPrompts).toMatchObject([{ content: queued }])
+      } else {
+        expect(context.pastes).toEqual([context.submitted, queued])
+      }
     },
   )
 
@@ -1259,17 +1263,23 @@ describe('Recovery and admission integration', () => {
       held.release()
       const [initial, follower] = await results
       expect(initial.status).toBe('fulfilled')
-      if (enqueue) {
-        // A Queue behind a startup send waits in the hub's queue, never Copilot's.
+      if (enqueue && nextKind === 'message') {
+        // A queued message behind a startup send waits in the hub's queue, never Copilot's.
         expect(follower.status).toBe('fulfilled')
         expect(context.pastes).toEqual([firstContent])
         expect(context.service.store.get(sessionId)?.queuedPrompts).toMatchObject([{ content: nextContent }])
-      } else if (firstKind !== 'command-text') {
+      } else if (!enqueue && firstKind !== 'command-text') {
         expect.soft(follower).toMatchObject({ status: 'rejected', reason: { statusCode: 409 } })
         expect(context.pastes).toEqual([firstContent])
       } else {
         expect(follower.status).toBe('fulfilled')
         expect(context.pastes).toEqual([firstContent, nextContent])
+        if (enqueue) {
+          expect(context.terminal.send).toHaveBeenNthCalledWith(
+            2, sessionId, nextContent, true,
+            { ...(nextKind === 'command' ? { allowDuringAgentExecution: true } : {}), confirm: expect.any(Function) },
+          )
+        }
       }
     },
   )

@@ -119,7 +119,7 @@ describe('Native send effect classification', () => {
       }
       throw new Error(`Unexpected native operation: ${file} ${args.join(' ')}`)
     }))
-    const result = await controller.send('owned', text, false)
+    const result = await controller.send('owned', text, failureAt === 'terminal settings restoration')
       .then((value) => ({ value }), (error: unknown) => ({ error }))
     expect(loaded).toBe(failureAt === 'preflight capture' ? '' : text)
     const sentAnyway = failureAt === 'terminal settings restoration'

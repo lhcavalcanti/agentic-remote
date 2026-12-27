@@ -1263,13 +1263,7 @@ describe('Recovery and admission integration', () => {
       held.release()
       const [initial, follower] = await results
       expect(initial.status).toBe('fulfilled')
-      if (enqueue && nextKind === 'message' && firstKind === 'command-turn') {
-        // Without a log nothing would end the command's `running`: the hub's
-        // queue goes by the pane and sends it once.
-        expect(follower.status).toBe('fulfilled')
-        await vi.waitFor(() => expect(context.pastes).toEqual([firstContent, nextContent]))
-        expect(context.service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
-      } else if (!enqueue && firstKind !== 'command-text') {
+      if (!enqueue && firstKind !== 'command-text') {
         expect.soft(follower).toMatchObject({ status: 'rejected', reason: { statusCode: 409 } })
         expect(context.pastes).toEqual([firstContent])
       } else {

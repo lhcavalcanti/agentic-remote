@@ -12843,8 +12843,8 @@ describe('AgentService deletion', () => {
       }
     })
 
-    it('sends a Queue once behind a command that showed a busy row, with no log', async () => {
-      const { service, startup, sendGate, pane, typed, sessionId } = await noLogTerminal({ ownsStartup: true })
+    it('hands a Queue behind an unlogged command to Copilot\'s own queue, as on main', async () => {
+      const { service, terminal, startup, sendGate, pane, typed, sessionId } = await noLogTerminal({ ownsStartup: true })
       try {
         let release!: (paneAfter: string) => void
         sendGate.current = new Promise((resolve) => { release = resolve })
@@ -12856,15 +12856,16 @@ describe('AgentService deletion', () => {
         await command
         expect(service.store.get(sessionId)?.status).toBe('running')
         pane.current = readyComposer()
-        await service.sendMessage(sessionId, 'Queued after the busy row', true)
-        await vi.waitFor(() => expect(typed()).toEqual(['/plan Start a synthetic turn', 'Queued after the busy row']), { timeout: 10_000 })
-        await new Promise((resolve) => setTimeout(resolve, 2_000))
+        // A Stop meanwhile still finds the command's turn running.
+        const queued = await service.sendMessage(sessionId, 'Queued after the busy row', true)
         expect(typed()).toEqual(['/plan Start a synthetic turn', 'Queued after the busy row'])
+        expect(terminal.send).toHaveBeenLastCalledWith(sessionId, 'Queued after the busy row', true, expect.anything())
+        expect(queued).toMatchObject({ status: 'running', activity: 'Queued in terminal' })
         expect(service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
       } finally {
         await service.stop()
       }
-    }, 20_000)
+    })
 
   })
 

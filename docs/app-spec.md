@@ -2365,13 +2365,10 @@ uses Ctrl+Q as described above): while a turn or startup send is open, or the
 session is idle and its pane works or the FIFO is not empty, it joins the FIFO
 even before the session's event log exists. A session in `error` is not
 drained, so a Queue there goes out at once, as does one at an idle, free
-prompt of a session without a log. The FIFO's drain goes by the pane, so a
-message queued right behind a startup slash command in a session without a log
-can be handed to Copilot's own queue behind that command's turn, as any FIFO
-delivery, if the pane shows a free prompt for an instant; it is still sent
-once. A command's turn in a session with no handoff and no log is not kept
-`running` for a Queue, since nothing would reset it. A queued slash command in a session without a log still
-goes into Copilot's own queue while a turn runs. Direct CLI-native queue
+prompt of a session without a log. A message queued behind a slash command in
+a session that has no event log yet goes into Copilot's own queue
+(#1169). A queued slash command in a session without a log still goes into
+Copilot's own queue while a turn runs. Direct CLI-native queue
 entries are not required to be individually editable.
 
 The queue region MUST say **Steering when ready** only while a tmux session is

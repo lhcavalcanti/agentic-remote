@@ -6703,31 +6703,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       return this.enqueueTerminalPrompt(sessionId, content, false, answers, delivery)
     }
+    // Behind a slash command's turn with no log yet, a Queue goes to Copilot's
+    // own queue as on main (#1169): nothing would reset that `running` for the hub's.
+    const nativeEnqueue = enqueue && !startupReady && terminalBacked &&
+      (await this.behindUnloggedCommand(sessionId))
     if (
       enqueue &&
       !startupReady &&
       terminalBacked &&
-      this.store.get(sessionId)?.status === 'running' &&
-      this.store.queueDispatchAt(sessionId) &&
-      !this.store.terminalHandoff(sessionId) &&
-      !(await this.sessionEventVersion(sessionId))
-    ) {
-      // A command's turn with no handoff and no log: nothing would ever reset
-      // `running`, so the drain goes by the pane instead.
-      await this.store.clearQueueDispatch(sessionId, this.store.queueDispatchAt(sessionId)!)
-      this.publish(await this.store.updateStatus(sessionId, 'idle'))
-    }
-    if (
-      enqueue &&
-      !startupReady &&
-      terminalBacked &&
+      !nativeEnqueue &&
       (await this.shouldEnqueueTerminalMessage(sessionId, terminalWorking))
     ) {
       return this.enqueueTerminalPrompt(sessionId, content, false, answers, delivery)
     }
     const dispatchedAt = new Date().toISOString()
     const steer =
-      terminalBacked && !answerDelivery && terminalWorking
+      terminalBacked && !answerDelivery && !nativeEnqueue && terminalWorking
     if (
       steer &&
       current.queuedPrompts?.length &&
@@ -6779,7 +6770,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       terminalSent = await this.sendTerminalInput(
         sessionId,
         content,
-        false,
+        nativeEnqueue,
         confirm ? { ...sendOptions, confirm } : sendOptions,
       )
     } catch (error) {
@@ -6812,8 +6803,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (terminalSent) {
       // The terminal has it. Anything that fails from here leaves a send that
       // went out, however ordinary the failure.
-      if (startupLocked) {
+      if (startupLocked && !nativeEnqueue) {
         this.terminalAdmissionDispatched.add(sessionId)
+      }
+      if (nativeEnqueue) {
+        await this.recordDelivery(sessionId, answers, delivery)
+        await this.store.claimTerminalRecovery(sessionId)
+        const queued = await this.store.update(sessionId, (session) => {
+          session.activity = 'Queued in terminal'
+        })
+        this.publish(queued)
+        return queued
       }
       if (delivery) delivery.accepted = true
       answerDelivery?.onAccepted()
@@ -7224,7 +7224,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async sendTerminalInput(
     sessionId: string,
     content: string,
-    // Copilot's own queue (Ctrl+Q), for queued slash commands only; a message never goes there.
+    // Copilot's own queue (Ctrl+Q): queued slash commands, and a message only behind an unlogged command (#1169).
     enqueue: boolean,
     options?: TerminalSendOptions,
   ): Promise<boolean> {
@@ -7567,6 +7567,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // written before it.
     if (terminalWorking || this.terminalAdmissionDispatched.has(sessionId) || stored?.queuedPrompts?.length) return true
     return Boolean(await this.sessionEventVersion(sessionId))
+  }
+
+  /**
+   * Running only for a slash command: a dispatch with no handoff, no log and
+   * nothing queued. A message queued here takes main's path, Copilot's own queue.
+   */
+  private async behindUnloggedCommand(sessionId: string): Promise<boolean> {
+    const stored = this.store.get(sessionId)
+    return stored?.status === 'running' &&
+      Boolean(this.store.queueDispatchAt(sessionId)) &&
+      !this.store.terminalHandoff(sessionId) &&
+      !stored.queuedPrompts?.length &&
+      !(await this.sessionEventVersion(sessionId))
   }
 
   private shouldUseNativeTerminalQueue(

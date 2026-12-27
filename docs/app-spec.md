@@ -3794,7 +3794,8 @@ Priority order:
   all of it (a v2 phone on its side at 300 px has 204 px above the navigation,
   and the header and message box alone need 208), one notice row stays: hiding
   it would lose the notice. Send is then mostly out of sight until the notice
-  is dismissed; with a keyboard and mouse, Enter still sends. A longer draft can still push Send under the bar,
+  is dismissed; Ctrl+Enter or Cmd+Enter still sends (plain Enter adds a line
+  there, as in any window 960 px wide or narrower). A longer draft can still push Send under the bar,
   where a notice covered it before; dismissing the notice brings it back. In a
   short v2 window, the bar
   takes the session status row's room while it shows, as a held queue's line

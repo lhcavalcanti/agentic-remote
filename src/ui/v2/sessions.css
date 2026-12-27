@@ -618,15 +618,24 @@
     row-gap: var(--space-2);
   }
 
-  :root[data-ui="v2"] .session-item:is(:hover, :focus-within)
-    .session-item__body:not(:has(> .session-origin-run-link)) .session-item__time {
-    min-inline-size: calc(3 * var(--target-min));
+  /* Four 24px targets take the width three 32px ones took, so Fork joins the
+     overlay without covering more of the row (WCAG 2.5.8's minimum). */
+  :root[data-ui="v2"] .session-list .session-item {
+    --v2-row-action: 24px;
   }
 
-  /* The overlay holds three targets beside the labels at the default 300px
-     sidebar; a fourth would cover the folder and the row's centre. Fork stays
-     in the header's Session actions here and in the row's disclosure on touch. */
-  :root[data-ui="v2"] :is(.session-item__fork, .session-item__fork-reason) {
+  :root[data-ui="v2"] .session-item > .session-item__controls > button {
+    width: var(--v2-row-action);
+    height: var(--v2-row-action);
+  }
+
+  :root[data-ui="v2"] .session-item:is(:hover, :focus-within)
+    .session-item__body:not(:has(> .session-origin-run-link)) .session-item__time {
+    min-inline-size: calc(4 * var(--v2-row-action));
+  }
+
+  /* A pointer shows a held Fork's reason as its tooltip. */
+  :root[data-ui="v2"] .session-item__fork-reason {
     display: none;
   }
 
@@ -678,7 +687,7 @@
     :root[data-ui="v2"] .session-item:is(:hover, :focus-within)
       .session-item__body:not(:has(> .session-origin-run-link)) .session-item__time {
       display: grid;
-      min-block-size: var(--target-min);
+      min-block-size: var(--v2-row-action);
       align-items: center;
     }
 
@@ -915,11 +924,11 @@
   :root[data-ui="v2"] .session-item__controls > button:not(:disabled) {
     opacity: 1;
   }
+}
 
-  /* Only the icon dims, so a held Fork's focus ring keeps its contrast. */
-  :root[data-ui="v2"] .session-item__controls > [aria-disabled="true"] svg {
-    opacity: 0.35;
-  }
+/* Only the icon dims, so a held Fork's focus ring keeps its contrast. */
+:root[data-ui="v2"] .session-item__controls > [aria-disabled="true"] svg {
+  opacity: 0.35;
 }
 
 @container conversation (max-width: 440px) {

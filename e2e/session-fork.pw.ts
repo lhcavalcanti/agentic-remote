@@ -297,17 +297,49 @@ for (const viewport of [
         })
       }
     } else {
-      test('keeps Fork out of the row actions a mouse reaches, beside the labels', async ({ page, baseURL }) => {
+      test('offers Fork with the row actions a mouse reaches, its tooltip saying why it is held', async ({ page, baseURL }) => {
         const { fixture, row, fork } = await openRow(page, baseURL)
+        let release = () => {}
+        const held = new Promise<void>((resolve) => { release = resolve })
+        await page.route((url) => url.pathname.endsWith('/fork'), async (route) => {
+          await held
+          await route.fallback()
+        })
         try {
-          await row.hover()
-          await expect(row.getByRole('button', { name: `Close ${rowTitle}`, exact: true })).toBeVisible()
-          await expect(row.locator('.session-item__controls').getByRole('button')).toHaveCount(3)
-          await expect(fork).toHaveCount(0)
+          await row.locator('.session-state').hover()
+          await expect(fork).toBeVisible()
+          await expect(fork).toHaveAttribute('title', 'Fork into a new session')
           if (process.env.FORK_SCREENSHOT) {
             await page.screenshot({ animations: 'disabled', path: `${process.env.FORK_SCREENSHOT}-${viewport.name}-row.png` })
           }
-        } finally { fixture.assertHealthy() }
+          await fork.click()
+          const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
+          await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
+          await expect(dialog).toBeHidden()
+          await expect(fork).toBeFocused()
+          // A pointer shows the reason as the tooltip; the overlay has no line for it.
+          const reason = 'A fork of this session is still starting.'
+          await expect(fork).toHaveAttribute('title', reason)
+          await expect(fork).toHaveAccessibleDescription(reason)
+          await expect(row.getByText(reason, { exact: true })).toBeHidden()
+          await expect(fork.locator('svg')).toHaveCSS('opacity', '0.35')
+          await page.mouse.move(0, 0)
+          await page.keyboard.press('Shift+Tab')
+          await page.keyboard.press('Tab')
+          await expect(fork).toBeFocused()
+          await expect(fork).toHaveCSS('opacity', '1')
+          await expect(fork).toHaveCSS('outline-style', 'solid')
+          // Drawn inside the 24px target, so the overlay's edge doesn't clip it.
+          await expect(fork).toHaveCSS('outline-offset', '-2px')
+          if (process.env.FORK_SCREENSHOT) {
+            await page.screenshot({ animations: 'disabled', path: `${process.env.FORK_SCREENSHOT}-${viewport.name}-held.png` })
+          }
+          release()
+          await expect(fork).toBeEnabled()
+        } finally {
+          release()
+          fixture.assertHealthy()
+        }
       })
     }
 

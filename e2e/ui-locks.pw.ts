@@ -5073,7 +5073,7 @@ for (const viewport of [uiViewports[0], phone]) {
           expect(rowActions.x).toBeGreaterThanOrEqual(bounds.x)
           expect(rowActions.x + rowActions.width).toBeLessThanOrEqual(bounds.x + bounds.width)
           expect(rowActions.y).toBeGreaterThan(center.y)
-          await expectTouchTargets([close], { width: 32, height: 32 })
+          await expectTouchTargets([close], { width: 24, height: 24 })
           await page.mouse.click(center.x, center.y)
           await expect(open).toHaveAttribute('aria-current', 'page')
           // Simulate a classic scrollbar without the page's reduced-motion rule
@@ -5136,7 +5136,8 @@ for (const viewport of [uiViewports[0], phone]) {
           expect(controls.y).toBeGreaterThanOrEqual(timeBox.y + timeBox.height)
           await expectRowActionPlacement(row)
           await expectCenteredSessionText(row, 'scheduled row on hover')
-          await expectTouchTargets([close], { width: minimum, height: minimum })
+          // A mouse gets the overlay's 24px actions beside the 32px run link.
+          await expectTouchTargets([close], { width: 24, height: 24 })
           expect((await close.boundingBox())!.y).toBeGreaterThanOrEqual(title.y + title.height)
           await expect(row).toHaveScreenshot('desktop-v2-sessions-scheduled-row-actions.png', lockedScreenshot)
           await page.mouse.move(0, 0)
@@ -5235,9 +5236,9 @@ test.describe('v2-sessions narrow desktop', () => {
               await expect(row.locator('.session-state')).toHaveText(failed ? 'Recovery failed' : 'Idle')
               await expect(row.locator('time')).toHaveText('11:58 AM')
               await expect(run).toHaveCount(scheduled ? 1 : 0)
-              // A mouse keeps three targets beside the labels: Fork stays in the header.
-              await expect(actions.locator('.session-item__fork')).toHaveCount(1)
-              await expect(actions.locator('.session-item__fork')).toBeHidden()
+              // A mouse reaches all four actions in the overlay that held three.
+              await expect(actions.getByRole('button')).toHaveCount(4)
+              await expect(actions.getByRole('button').last()).toHaveAccessibleName(`Fork ${session.title}`)
               for (const interaction of ['rest', 'hover', 'focus'] as const) {
                 const scene = `${sidebarWidth}px ${direction}, level ${level}, ${interaction}`
                 await page.mouse.move(0, 0)
@@ -5312,6 +5313,19 @@ test.describe('v2-sessions narrow desktop', () => {
                   expect.soft(geometry.covered, `${scene}: covered labels`).toBe(false)
                   expect.soft(geometry.overlapsTime, `${scene}: time placement`).toBe(!scheduled)
                   expect.soft(geometry.controlsInside, `${scene}: actions inside the row`).toBe(true)
+                  // WCAG 2.5.8: 24px targets side by side, each taking the pointer across the
+                  // 24px circle centred on it (rounded corners lie outside). Probes stay 1px off
+                  // a shared edge, where Chromium may round a point onto the neighbour.
+                  const targets = await actions.getByRole('button').evaluateAll((elements) => elements.map((element) => {
+                    const box = element.getBoundingClientRect()
+                    const misses = Array.from({ length: 8 }, (_, step) => step * Math.PI / 4).filter((angle) => !element.contains(
+                      document.elementFromPoint(box.x + 12 + 11 * Math.cos(angle), box.y + 12 + 11 * Math.sin(angle))))
+                    return { left: box.left, right: box.right, size: `${box.width}x${box.height}`, misses: misses.length }
+                  }).sort((first, second) => first.left - second.left))
+                  expect.soft(targets.map(({ size }) => size), `${scene}: target sizes`).toEqual(Array(4).fill('24x24'))
+                  expect.soft(targets.map(({ misses }) => misses), `${scene}: points missing each target`).toEqual([0, 0, 0, 0])
+                  expect.soft(targets.slice(1).map(({ left }, index) => Math.abs(left - targets[index]!.right)),
+                    `${scene}: adjacent targets`).toEqual([0, 0, 0])
                 }
                 if (scheduled) expect.soft(geometry.runClear, `${scene}: separate Run band`).toBe(true)
                 await expectCenteredSessionText(row, scene)
@@ -5545,7 +5559,7 @@ test.describe('v2-sessions narrow desktop', () => {
       const box = (await row.boundingBox())!
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
       await expectRowActionPlacement(row)
-      await expectTouchTargets([close, hide, unread], { width: 32, height: 32 })
+      await expectTouchTargets([close, hide, unread], { width: 24, height: 24 })
       await expect(row).toHaveScreenshot('desktop-v2-sessions-row-actions.png', lockedScreenshot)
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
       await expect(page.locator('.conversation-header')).toContainText('Review session recovery')

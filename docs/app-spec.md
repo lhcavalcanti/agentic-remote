@@ -2359,8 +2359,11 @@ carries the timer. Where Enter sends, the Send and Queue tooltips name their
 shortcuts instead.
 
 The Queue button MUST add to Agentic Remote's editable FIFO. Queued prompts MUST
-support edit and remove operations. Direct CLI-native queue entries are not
-required to be individually editable.
+support edit and remove operations. A pointer click on a queued prompt's Edit or
+Remove MUST act only when it ends on the same prompt's same control its press
+began on, so a list that moves under a finger changes nothing (#1081); a click
+no pointer started, such as a keyboard's, still acts. Direct CLI-native queue
+entries are not required to be individually editable.
 
 The queue region MUST say **Steering when ready** only while a tmux session is
 running and its runnable head is a non-command steer. A head held behind

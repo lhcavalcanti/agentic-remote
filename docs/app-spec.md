@@ -2057,8 +2057,8 @@ Questions and permissions are the highest-priority UI state.
   stays at the head without a new error; an uncertain one is never retyped.
   Steers that would replace a terminal draft, and refusals for any other
   reason, still return a 409.
-- A working terminal composer MUST accept native queued messages and slash
-  commands whose catalog explicitly allows execution during a turn. Other
+- A working terminal composer MUST accept slash commands whose catalog
+  explicitly allows execution during a turn. Other
   immediate messages MUST wait. These delivery modes MUST still reject
   startup screens, dialogs, non-composer frames, and existing drafts.
 - Startup ownership MUST follow the same tmux pane and root process when the
@@ -2359,8 +2359,11 @@ carries the timer. Where Enter sends, the Send and Queue tooltips name their
 shortcuts instead.
 
 The Queue button MUST add to Agentic Remote's editable FIFO. Queued prompts MUST
-support edit and remove operations. Direct CLI-native queue entries are not
-required to be individually editable.
+support edit and remove operations. A Queue MUST NOT be typed into Copilot's
+own queue, which Stop empties: whenever the pane works, a turn or startup send
+is open, or the FIFO is not empty, it joins the FIFO even before the session's
+event log exists. Only at an idle prompt of a session without a log does it go
+out directly.
 
 The queue region MUST say **Steering when ready** only while a tmux session is
 running and its runnable head is a non-command steer. A head held behind

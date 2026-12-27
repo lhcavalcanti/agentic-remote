@@ -6684,7 +6684,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (
       enqueue &&
       startupLocked &&
-      (terminalWorking || this.terminalAdmissionDispatched.has(sessionId)) &&
+      this.terminalAdmissionDispatched.has(sessionId) &&
       this.store.get(sessionId)?.status === 'idle'
     ) {
       const running = await this.store.update(sessionId, (session) => {
@@ -6700,26 +6700,24 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       return this.enqueueTerminalPrompt(sessionId, content, false, answers, delivery)
     }
+    // A resend of the failure the queue waits behind goes ahead of it, as
+    // before: held, it would wait on a drain that waits for it.
+    const answersFailure = answers !== undefined && current.failedPrompt?.failedAt === answers
     if (
       enqueue &&
       !startupReady &&
       terminalBacked &&
-      (await this.shouldEnqueueTerminalPrompt(sessionId))
+      (await this.shouldEnqueueTerminalPrompt(sessionId, terminalWorking && !answersFailure))
     ) {
       return this.enqueueTerminalPrompt(sessionId, content, false, answers, delivery)
     }
-    const nativeEnqueue = this.shouldUseNativeTerminalQueue(
-      sessionId,
-      enqueue && !startupReady,
-    )
     const dispatchedAt = new Date().toISOString()
     const steer =
-      terminalBacked && !answerDelivery && !nativeEnqueue && terminalWorking
+      terminalBacked && !answerDelivery && terminalWorking
     if (
       steer &&
       current.queuedPrompts?.length &&
-      (answers === undefined || current.failedPrompt?.failedAt !== answers) &&
-      (await this.shouldEnqueueTerminalPrompt(sessionId))
+      (answers === undefined || current.failedPrompt?.failedAt !== answers)
     ) {
       if (
         replaceTerminalDraft &&
@@ -6766,7 +6764,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       terminalSent = await this.sendTerminalInput(
         sessionId,
         content,
-        nativeEnqueue,
         confirm ? { ...sendOptions, confirm } : sendOptions,
       )
     } catch (error) {
@@ -6778,8 +6775,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         !replaceTerminalDraft &&
         !delivery?.accepted &&
         isTerminalNotReadyRefusal(error) &&
-        this.canQueueRefusedSteer(sessionId) &&
-        (await this.shouldEnqueueTerminalPrompt(sessionId))
+        this.canQueueRefusedSteer(sessionId)
       ) {
         console.warn('A steer found the terminal not ready, so it waits for the composer')
         const priorityRecovery =
@@ -6800,17 +6796,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (terminalSent) {
       // The terminal has it. Anything that fails from here leaves a send that
       // went out, however ordinary the failure.
-      if (startupLocked && !nativeEnqueue) {
+      if (startupLocked) {
         this.terminalAdmissionDispatched.add(sessionId)
-      }
-      if (nativeEnqueue) {
-        await this.recordDelivery(sessionId, answers, delivery)
-        await this.store.claimTerminalRecovery(sessionId)
-        const queued = await this.store.update(sessionId, (session) => {
-          session.activity = 'Queued in terminal'
-        })
-        this.publish(queued)
-        return queued
       }
       if (delivery) delivery.accepted = true
       answerDelivery?.onAccepted()
@@ -7221,16 +7208,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async sendTerminalInput(
     sessionId: string,
     content: string,
-    enqueue: boolean,
     options?: TerminalSendOptions,
   ): Promise<boolean> {
     const handedAt = Date.now()
     try {
-      const sent = await this.terminalController.send(sessionId, content, enqueue, ...(options ? [options] : []))
+      const sent = await this.terminalController.send(sessionId, content, false, ...(options ? [options] : []))
       if (sent) {
         this.admissions.markCommitted(sessionId)
-        // A message Copilot queues itself is only logged when its turn comes.
-        if (!enqueue) this.awaitTranscriptEcho(sessionId, handedAt)
+        this.awaitTranscriptEcho(sessionId, handedAt)
       }
       return sent
     } catch (error) {
@@ -7514,40 +7499,37 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     )
   }
 
+  /**
+   * Whether a Queue joins the hub's queue rather than going out now. Anything
+   * busy holds it there, log or no log: the drain waits for a free prompt and
+   * Stop never touches it. Only an idle prompt asks the log, since a session
+   * without one is sent to directly.
+   */
   private async shouldEnqueueTerminalPrompt(
     sessionId: string,
+    terminalWorking = false,
   ): Promise<boolean> {
     const stored = this.store.get(sessionId)
     const status = stored?.status
-    const eligible =
-      status === 'idle' ||
-      status === 'running' ||
-      status === 'waiting' ||
-      this.drainingSessions.has(sessionId)
-    if (!eligible) {
+    // A held session is not eligible to queue; the direct path refuses it.
+    if (stored?.interruption || stored?.closedAt || stored?.archivedAt || stored?.launchStopping) {
       return false
     }
+    if (
+      terminalWorking ||
+      status === 'running' ||
+      status === 'waiting' ||
+      this.drainingSessions.has(sessionId) ||
+      this.terminalAdmissionDispatched.has(sessionId)
+    ) {
+      return true
+    }
+    if (status !== 'idle') return false
     // Anything already waiting goes first. Sending straight out past a queue
     // that a failed drain left behind would put this message in front of one
     // written before it.
-    if (stored?.queuedPrompts?.length) {
-      return true
-    }
+    if (stored?.queuedPrompts?.length) return true
     return Boolean(await this.sessionEventVersion(sessionId))
-  }
-
-  private shouldUseNativeTerminalQueue(
-    sessionId: string,
-    enqueue: boolean,
-  ): boolean {
-    const status = this.store.get(sessionId)?.status
-    return (
-      enqueue &&
-      (status === 'running' ||
-        status === 'waiting' ||
-        this.terminalAdmissionDispatched.has(sessionId) ||
-        this.drainingSessions.has(sessionId))
-    )
   }
 
   private async waitForTerminalEventLog(sessionId: string): Promise<boolean> {
@@ -8426,15 +8408,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         delivery,
       )
     }
-    const nativeEnqueue =
-      !catalog.session &&
-      this.shouldUseNativeTerminalQueue(sessionId, enqueue)
     // Taken before the command is sent so the response can be told apart from
     // content the pane was already showing. While the agent is working its own
     // streaming output arrives in the same pane and cannot be told apart from
     // the command's response, so no attempt is made to report one.
     const before =
-      nativeEnqueue || busy || this.store.get(sessionId)?.status === 'running'
+      busy || this.store.get(sessionId)?.status === 'running'
         ? undefined
         : await this.terminalController.capture?.(sessionId)
     // Capturing the pane is awaited, and another reader's prompt can start a
@@ -8455,7 +8434,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       : undefined
     confirmNotHeld?.()
     if (!catalog.session) this.assertStartupDispatchSettled(sessionId, enqueue)
-    if (!nativeEnqueue && !enqueue && !commandInfo?.allowDuringAgentExecution) {
+    if (!enqueue && !commandInfo?.allowDuringAgentExecution) {
       if (
         this.activePrompts.has(sessionId) ||
         // As above: the queue's own command is the work this marker stands
@@ -8511,7 +8490,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       terminalSent = await this.sendTerminalInput(
         sessionId,
         canonicalCommand,
-        nativeEnqueue,
         confirmNotHeld ? { ...sendOptions, confirm: confirmNotHeld } : sendOptions,
       )
       if (!terminalSent && !catalog.session) queuedDelivery?.refuse()
@@ -8521,7 +8499,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     if (terminalSent) {
       queuedDelivery?.accept()
-      const ownsStartupDispatch = !nativeEnqueue &&
+      const ownsStartupDispatch =
         this.terminalAdmissionOperations.has(sessionId) &&
         !this.terminalAdmissionDispatched.has(sessionId)
       if (ownsStartupDispatch) this.terminalAdmissionDispatched.add(sessionId)

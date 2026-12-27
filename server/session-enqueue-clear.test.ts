@@ -547,55 +547,19 @@ describe('Clear joins committed enqueue admissions', () => {
     expect((await runtime.persisted()).queuedPrompts).toEqual([])
   })
 
-  it.each([false, true])('preserves CLI-native acceptance even if its activity write fails (refused: %s)', async (refused) => {
+  it('holds a Queue in the hub queue, not Copilot\'s, while a turn runs without an event log', async () => {
     const runtime = await fixture('native')
     runtime.nativeHistory(false)
     await runtime.startWarmup()
-    const writing = gate()
-    const releaseWrite = gate()
-    const settled = gate()
-    const releaseResult = gate()
-    let held = false
-    vi.mocked(writeFile).mockImplementation(async (...args) => {
-      if (!held && String(args[0]) === path.join(runtime.directory, 'state.json.tmp') &&
-          JSON.parse(String(args[1])).sessions[id]?.activity === 'Queued in terminal') {
-        held = true
-        writing.finish()
-        await releaseWrite.promise
-      }
-      return disk.writeFile(...args)
-    })
-    const update = runtime.store.update.bind(runtime.store)
-    vi.spyOn(runtime.store, 'update').mockImplementationOnce(async (...args) => {
-      try {
-        const result = await update(...args)
-        settled.finish()
-        await releaseResult.promise
-        return result
-      } catch (error) {
-        settled.finish()
-        await releaseResult.promise
-        throw error
-      }
-    })
-    const sending = runtime.service.sendMessage(id, 'CLI-native queued A', true)
-      .then((value) => ({ value }), (error: unknown) => ({ error }))
-    await writing.promise
-    expect(runtime.terminal.send).toHaveBeenCalledExactlyOnceWith(id, 'CLI-native queued A', true, { confirm: expect.any(Function) })
-    const clearing = runtime.service.clearConversation(id).then((value) => ({ value }), (error: unknown) => ({ error }))
-    if (refused) await mkdir(path.join(runtime.directory, 'state.json.tmp'))
-    releaseWrite.finish()
-    await settled.promise
-    if (refused) await rm(path.join(runtime.directory, 'state.json.tmp'), { recursive: true })
-    await runtime.endWarmup()
-    releaseResult.finish()
-    const [result, clear] = await Promise.all([sending, clearing])
-    if (refused) expect(result).toMatchObject({ error: {
-      statusCode: 409, cause: { code: 'EISDIR' }, submission: { sessionId: id, accepted: true },
-    } })
-    else expect(result).toMatchObject({ value: { id } })
+    await expect(runtime.service.sendMessage(id, 'Held without a log', true)).resolves.toMatchObject({ id })
+    expect(runtime.terminal.send).not.toHaveBeenCalled()
+    expect((await runtime.persisted()).queuedPrompts).toEqual([
+      expect.objectContaining({ content: 'Held without a log' }),
+    ])
+    const clear = await runtime.service.clearConversation(id).then((value) => ({ value }), (error: unknown) => ({ error }))
     expect(clear).toMatchObject({ error: { statusCode: 409 } })
-    expect(runtime.calls).toEqual(['CLI-native queued A'])
+    await runtime.endWarmup()
+    await vi.waitFor(() => expect(runtime.calls).toEqual(['Held without a log']))
     expect(runtime.terminal.reset).not.toHaveBeenCalled()
     expect(runtime.client.deleteSession).not.toHaveBeenCalled()
     expect(runtime.store.isRetiredSession(id)).toBe(false)

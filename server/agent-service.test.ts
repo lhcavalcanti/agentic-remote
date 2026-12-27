@@ -12718,76 +12718,85 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  it('uses the terminal queue when an untracked dispatch is still resolving', async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
-    directories.push(directory)
-    const client = new FakeCopilotClient()
-    client.nextSessionList = Promise.resolve([
-      {
-        sessionId: client.session.sessionId,
-        startTime: new Date(),
-        modifiedTime: new Date(),
-        summary: 'External session',
-        isRemote: false,
-        context: { workingDirectory: directory },
-      },
-    ])
-    const terminal = {
-      has: vi.fn(async () => true),
-      send: vi.fn(async () => true),
-      cancel: vi.fn(async () => true),
+  describe('a Queue before the event log exists', () => {
+    async function noLogTerminal(options: { pane?: string; status?: 'idle' | 'error'; ownsStartup?: boolean } = {}) {
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      client.nextSessionList = Promise.resolve([{
+        sessionId: client.session.sessionId, startTime: new Date(), modifiedTime: new Date(),
+        summary: 'External session', isRemote: false, context: { workingDirectory: directory },
+      }])
+      const pane = { current: options.pane ?? readyComposer() }
+      const startup = { owned: options.ownsStartup ?? false }
+      const terminal = {
+        has: vi.fn(async () => true),
+        send: vi.fn(async () => true),
+        sendWhenIdle: vi.fn(async () => true),
+        capture: vi.fn(async () => pane.current),
+        cancel: vi.fn(async () => true),
+        ownsStartupPrompt: vi.fn(() => startup.owned),
+        resolveStartupPrompt: vi.fn(async () => true),
+        inputReady: vi.fn(async () => !pane.current.includes('Working')),
+      }
+      const service = new AgentService(
+        new SessionStore(path.join(directory, 'state')), client,
+        async () => [{ id: client.session.sessionId, cwd: directory, title: 'External session', updatedAt: new Date().toISOString() }],
+        async () => undefined, async () => [], async () => undefined, terminal,
+      )
+      await service.start()
+      if (options.status === 'error') await service.store.updateStatus(client.session.sessionId, 'error')
+      return { service, terminal, pane, startup, sessionId: client.session.sessionId }
     }
-    const service = new AgentService(
-      new SessionStore(path.join(directory, 'state')),
-      client,
-      async () => [
-        {
-          id: client.session.sessionId,
-          cwd: directory,
-          title: 'External session',
-          updatedAt: new Date().toISOString(),
-        },
-      ],
-      async () => undefined,
-      async () => [],
-      async () => undefined,
-      terminal,
-    )
-    await service.start()
 
-    const first = service.sendMessage(
-      client.session.sessionId,
-      'first direct prompt',
-    )
-    await vi.waitFor(() =>
-      expect(service.store.get(client.session.sessionId)?.status).toBe(
-        'running',
-      ),
-    )
-    const queued = await service.sendMessage(
-      client.session.sessionId,
-      'native queued prompt',
-      true,
-    )
+    it.each(['idle', 'error'] as const)('holds it in the queue while the pane works (status %s)', async (status) => {
+      const { service, terminal, sessionId } = await noLogTerminal({ pane: readyComposer('', true), status })
+      try {
+        const queued = await service.sendMessage(sessionId, 'Queued behind the turn', true)
+        expect(terminal.send).not.toHaveBeenCalled()
+        expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
+        expect(queued.queuedPrompts).toMatchObject([{ content: 'Queued behind the turn' }])
+      } finally {
+        await service.stop()
+      }
+    })
 
-    expect(terminal.send).toHaveBeenNthCalledWith(
-      1,
-      client.session.sessionId,
-      'first direct prompt',
-      false,
-      { confirm: expect.any(Function) },
-    )
-    expect(terminal.send).toHaveBeenNthCalledWith(
-      2,
-      client.session.sessionId,
-      'native queued prompt',
-      true,
-      { confirm: expect.any(Function) },
-    )
-    expect(queued.queuedCount ?? 0).toBe(0)
-    expect(queued.activity).toBe('Queued in terminal')
-    expect((await first).status).toBe('idle')
-    await service.stop()
+    it('holds a second Queue in a startup chain and leaves the session running', async () => {
+      const { service, terminal, startup, sessionId } = await noLogTerminal({ ownsStartup: true })
+      try {
+        const first = service.sendMessage(sessionId, 'First startup prompt')
+        await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledOnce())
+        startup.owned = false
+        const queued = await service.sendMessage(sessionId, 'Queued during startup', true)
+        await first
+        expect(terminal.send).toHaveBeenCalledOnce()
+        expect(terminal.send).toHaveBeenCalledWith(sessionId, 'First startup prompt', false, { confirm: expect.any(Function) })
+        expect(queued.queuedPrompts).toMatchObject([{ content: 'Queued during startup' }])
+        expect(service.store.get(sessionId)?.queuedPrompts).toMatchObject([{ content: 'Queued during startup' }])
+        expect(service.store.get(sessionId)?.status).toBe('running')
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('keeps the entry through Stop and sends it once the prompt is free', async () => {
+      const { service, terminal, pane, sessionId } = await noLogTerminal({ pane: readyComposer('', true) })
+      try {
+        await service.sendMessage(sessionId, 'Survives the stop', true)
+        await service.cancel(sessionId)
+        expect(terminal.cancel).toHaveBeenCalledOnce()
+        expect(service.store.get(sessionId)?.queuedPrompts).toMatchObject([{ content: 'Survives the stop' }])
+        expect(terminal.send).not.toHaveBeenCalled()
+        pane.current = readyComposer()
+        await service['drainTerminalQueue'](sessionId)
+        await vi.waitFor(() => expect(service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([]))
+        const typed = [...terminal.send.mock.calls, ...terminal.sendWhenIdle.mock.calls]
+          .map((call) => (call as unknown[])[1])
+        expect(typed).toEqual(['Survives the stop'])
+      } finally {
+        await service.stop()
+      }
+    })
   })
 
   it('holds terminal queues in the app and sends the next prompt when idle', async () => {
@@ -18068,7 +18077,7 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  it('serializes sends that overlap startup resolution', async () => {
+  it('holds a Queue that overlaps startup resolution in the hub queue', async () => {
     const directory = await mkdtemp(
       path.join(tmpdir(), 'agent-service-startup-overlap-'),
     )
@@ -18141,25 +18150,17 @@ describe('AgentService deletion', () => {
     expect(gates).toHaveLength(1)
     gates[0]()
     await first
-    await vi.waitFor(() => expect(gates).toHaveLength(2))
-    gates[1]()
     await second
 
     expect(maximumActiveSends).toBe(1)
-    expect(terminal.send).toHaveBeenNthCalledWith(
-      1,
+    expect(terminal.send).toHaveBeenCalledExactlyOnceWith(
       client.session.sessionId,
       'First startup prompt',
       false,
       { confirm: expect.any(Function) },
     )
-    expect(terminal.send).toHaveBeenNthCalledWith(
-      2,
-      client.session.sessionId,
-      'Second startup prompt',
-      true,
-      { confirm: expect.any(Function) },
-    )
+    expect(service.getSession(client.session.sessionId)?.queuedPrompts?.map((queued) => queued.content))
+      .toEqual(['Second startup prompt'])
     await service.stop()
   })
   it.each(['transcript', 'composer'])(

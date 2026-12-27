@@ -1077,7 +1077,6 @@ process.stdin.on('data', () => undefined)
 
   it.each([
     ['a plain send', 'Sent once the prompt is back', false, undefined, 'enter'],
-    ['a natively queued command', '/compact', true, { allowDuringAgentExecution: true }, 'queue'],
   ] as const)('still waits for a late composer for %s', async (_case, text, enqueue, options, submit) => {
     const { controller, sessionId, output, panePid } = await deliveryFixture(
       false, undefined, undefined, '', '', 'boxed',
@@ -1114,14 +1113,16 @@ process.stdin.on('data', () => undefined)
     ['Fixture Model · High · 1.1M context (7.5%)', true, true],
     ['ctrl+t show reasoning · GPT-5.6 Sol Fast (Internal only) · 1.1M context', false, false],
     ['GPT-5.6 Sol Fast (Internal only)', false, false],
-  ] as const)('admits a complete model/context footer: %s (working=%s, queue=%s)', async (footer, working, enqueue) => {
+  ] as const)('admits a complete model/context footer: %s (working=%s, steer=%s)', async (footer, working, steer) => {
     const { controller, sessionId, output } = await deliveryFixture(working, undefined, undefined, footer)
     expect(await controller.capture(sessionId)).toContain(footer)
     expect(await controller.inputReady(sessionId)).toBe(!working)
-    await expect(controller.send(sessionId, 'One footer-aware message', enqueue)).resolves.toBe(true)
+    await expect(controller.send(sessionId, 'One footer-aware message', false, {
+      allowDuringAgentExecution: steer,
+    })).resolves.toBe(true)
     const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
-      pastes: ['One footer-aware message'], submits: [enqueue ? 'queue' : 'enter'],
+      pastes: ['One footer-aware message'], submits: ['enter'],
     })
   }, 15_000)
 
@@ -1805,16 +1806,16 @@ process.stdin.on('data', () => undefined)
     ' ● Working · 47.6 KiB esc interrupt      ctrl+t show reasoning · GPT-6 Sol · 87',
     ' ◉ Working - autopilot · 3 esc interrupt ctrl+t show reasoning · GPT-6.1 Sol ·',
     ' ◉ Working · esc interrupt',
-  ])('queues beneath the one-row working footer of Copilot 1.0.96: %s', async (footer) => {
+  ])('steers beneath the one-row working footer of Copilot 1.0.96: %s', async (footer) => {
     const { controller, sessionId, output } = await deliveryFixture(
       false, undefined, undefined, footer, '', 'flat',
       undefined, undefined, undefined, undefined, 'bare',
     )
     Reflect.set(controller, 'startupTimeoutMs', workingFooterStartupTimeoutMs)
     expect(await controller.inputReady(sessionId)).toBe(false)
-    expect(await controller.send(sessionId, 'Queued mid-turn', true)).toBe(true)
+    expect(await controller.send(sessionId, 'Steered mid-turn', false, { allowDuringAgentExecution: true })).toBe(true)
     const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
-    expect(JSON.parse(received)).toEqual({ pastes: ['Queued mid-turn'], submits: ['queue'] })
+    expect(JSON.parse(received)).toEqual({ pastes: ['Steered mid-turn'], submits: ['enter'] })
   }, 20_000)
 
   it.each([
@@ -1827,7 +1828,7 @@ process.stdin.on('data', () => undefined)
       undefined, undefined, undefined, undefined, 'bare',
     )
     Reflect.set(controller, 'startupTimeoutMs', workingFooterStartupTimeoutMs)
-    await expect(controller.send(sessionId, 'Not queued', true))
+    await expect(controller.send(sessionId, 'Not steered', false, { allowDuringAgentExecution: true }))
       .rejects.toThrow('Copilot did not become ready for terminal input')
     expect(await readFile(output, 'utf8')).toBe('')
   })
@@ -1859,16 +1860,16 @@ process.stdin.on('data', () => undefined)
     }
   }, 20_000)
 
-  it('queues under an unrecognised footer while the agent works', async () => {
+  it('steers under an unrecognised footer while the agent works', async () => {
     const { controller, sessionId, output } = await deliveryFixture(
       true, undefined, undefined, ' ⏵ autopilot on · ctrl+r reasoning · Claude Opus 6', '', 'flat',
       undefined, undefined, undefined, undefined, 'bare', 'prompt',
     )
     expect(await controller.inputReady(sessionId)).toBe(false)
-    expect(await controller.send(sessionId, 'Queued under a new footer', true)).toBe(true)
+    expect(await controller.send(sessionId, 'Steered under a new footer', false, { allowDuringAgentExecution: true })).toBe(true)
     const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
-      pastes: ['Queued under a new footer'], submits: ['queue'],
+      pastes: ['Steered under a new footer'], submits: ['enter'],
     })
   }, 20_000)
 
@@ -1896,16 +1897,16 @@ process.stdin.on('data', () => undefined)
     }
   }, 20_000)
 
-  it('queues beneath a prompt drawn with unfamiliar glyphs while the agent works', async () => {
+  it('steers beneath a prompt drawn with unfamiliar glyphs while the agent works', async () => {
     const { controller, sessionId, output } = await deliveryFixture(
       true, undefined, undefined, '', '', 'flat',
       undefined, undefined, undefined, undefined, 'unfamiliar', 'prompt',
     )
     expect(await controller.inputReady(sessionId)).toBe(false)
-    expect(await controller.send(sessionId, 'Queued under a new prompt', true)).toBe(true)
+    expect(await controller.send(sessionId, 'Steered under a new prompt', false, { allowDuringAgentExecution: true })).toBe(true)
     const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
-      pastes: ['Queued under a new prompt'], submits: ['queue'],
+      pastes: ['Steered under a new prompt'], submits: ['enter'],
     })
   }, 20_000)
 
@@ -2533,14 +2534,16 @@ process.stdin.on('data', () => undefined)
     ['Changes +12 -3', false, false],
     [' Changes    +0 -3\n Fixture Model · High · 1.1M context (7%)', false, false],
     [' Changes    +12 -0\n Fixture Model · High · 1.1M context (0%)\n 0.0.999 available · /update', true, true],
-  ] as const)('admits an exact change-summary footer: %s (working=%s, queue=%s)', async (footer, working, enqueue) => {
+  ] as const)('admits an exact change-summary footer: %s (working=%s, steer=%s)', async (footer, working, steer) => {
     const { controller, sessionId, output } = await deliveryFixture(working, undefined, undefined, footer)
     expect(await controller.capture(sessionId)).toContain(footer)
     expect(await controller.inputReady(sessionId)).toBe(!working)
-    await expect(controller.send(sessionId, 'One change-summary message', enqueue)).resolves.toBe(true)
+    await expect(controller.send(sessionId, 'One change-summary message', false, {
+      allowDuringAgentExecution: steer,
+    })).resolves.toBe(true)
     const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
-      pastes: ['One change-summary message'], submits: [enqueue ? 'queue' : 'enter'],
+      pastes: ['One change-summary message'], submits: ['enter'],
     })
   }, 15_000)
 
@@ -2576,10 +2579,10 @@ process.stdin.on('data', () => undefined)
     'Changes +1e3 -2',
   ])('rejects a change-summary near-match footer: %s', async (footer) => {
     const { controller, sessionId, output } = await deliveryFixture(false, `${readyComposer()}\n${footer}`)
-    await controller.send(sessionId, 'Warmup', true)
+    await controller.send(sessionId, 'Warmup', false)
     const before = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(await controller.inputReady(sessionId)).toBe(false)
-    await expect(controller.send(sessionId, 'Do not paste this', true))
+    await expect(controller.send(sessionId, 'Do not paste this', false))
       .rejects.toMatchObject({ statusCode: 409 })
     expect(await readFile(output, 'utf8')).toBe(before)
   }, 15_000)
@@ -2610,7 +2613,7 @@ process.stdin.on('data', () => undefined)
   it('classifies a passive session-use warning during startup wait', async () => {
     const { controller, sessionId, output } =
       await deliveryFixture(false, passiveSessionInUsePane)
-    await controller.send(sessionId, 'Warmup', true)
+    await controller.send(sessionId, 'Warmup', false)
     const pane = await eventually(
       () => controller.capture(sessionId),
       (pane) => Boolean(pane?.includes('IDE auto-connect skipped')),
@@ -2636,14 +2639,14 @@ process.stdin.on('data', () => undefined)
     )).resolves.toBe('action-required')
     expect(JSON.parse(await receiptWithSubmits(() => readFile(output, 'utf8'), 1))).toEqual({
       pastes: ['Warmup'],
-      submits: ['queue'],
+      submits: ['enter'],
     })
   }, 15_000)
 
   it('refuses a passive session-use conflict without typing', async () => {
     const { controller, sessionId, output } =
       await deliveryFixture(false, passiveSessionInUsePane)
-    await controller.send(sessionId, 'Warmup', true)
+    await controller.send(sessionId, 'Warmup', false)
     await eventually(
       () => controller.capture(sessionId),
       (pane) => Boolean(pane?.includes('IDE auto-connect skipped')),
@@ -2734,7 +2737,6 @@ process.stdin.on('data', () => undefined)
   it.each([
     ['current', 0, false],
     ['current', 2400, false],
-    ['current', 0, true],
     ['legacy', 0, false],
     ['clipped', 0, false],
     ['previous-send-clearing', 0, false],
@@ -2816,12 +2818,11 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
       if (format === 'large') expect(Buffer.byteLength(content)).toBe(20_480)
       expect(await controller.send(sessionId, content, enqueue)).toBe(true)
       const received = await eventually(() => readFile(output, 'utf8'), (text) => text.length > 0)
-      expect(JSON.parse(received)).toEqual({ content, enters: 1, queued: enqueue })
+      expect(JSON.parse(received)).toEqual({ content, enters: 1, queued: false })
     }
   }, 15_000)
 
   it.each([
-    ['queued prompt', 'Continue after this turn', true, undefined, 'queue'],
     ['steering prompt', 'Refine the current turn', false, { allowDuringAgentExecution: true }, 'enter'],
     ['permitted slash command', '/usage', false, { allowDuringAgentExecution: true }, 'enter'],
   ] as const)('delivers a %s to a working composer exactly once', async (_name, content, enqueue, options, key) => {
@@ -2835,27 +2836,27 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
   it.each([
     ['ordinary message while working', readyComposer('', true), 'Do not interrupt', false, undefined],
     ['unapproved slash command while working', readyComposer('', true), '/model', false, undefined],
-    ['an existing draft', readyComposer('unfinished draft', true), 'Queue this', true, undefined],
+    ['an existing draft', readyComposer('unfinished draft', true), 'Queue this', false, { allowDuringAgentExecution: true }],
     ['an uncertain paste', readyComposer('[Paste #1 - 32 lines]', true), '/usage', false, { allowDuringAgentExecution: true }],
-    ['a settings overlay', 'Settings\n↑/↓ navigate · enter edit · esc close', 'Queue this', true, undefined],
+    ['a settings overlay', 'Settings\n↑/↓ navigate · enter edit · esc close', 'Queue this', false, { allowDuringAgentExecution: true }],
     ['a session-use confirmation', sessionInUsePane, '/usage', false, { allowDuringAgentExecution: true }],
-    ['a folder-trust confirmation', folderTrustPane, 'Queue this', true, undefined],
+    ['a folder-trust confirmation', folderTrustPane, 'Queue this', false, { allowDuringAgentExecution: true }],
     ['a structured form', 'Copilot needs information.\nWhich target?\nTarget:\n╭────────╮\n│        │\n╰────────╯\nenter accept · esc cancel', '/usage', false, { allowDuringAgentExecution: true }],
-    ['a startup screen without a composer', 'Starting Copilot…', 'Queue this', true, undefined],
-    ['a non-composer frame', '╭────────╮\n│        │\n╰────────╯', 'Queue this', true, undefined],
-    ['an incomplete composer frame', '╻▄▄▄▄\n┃', 'Queue this', true, undefined],
+    ['a startup screen without a composer', 'Starting Copilot…', 'Queue this', false, { allowDuringAgentExecution: true }],
+    ['a non-composer frame', '╭────────╮\n│        │\n╰────────╯', 'Queue this', false, { allowDuringAgentExecution: true }],
+    ['an incomplete composer frame', '╻▄▄▄▄\n┃', 'Queue this', false, { allowDuringAgentExecution: true }],
     ['a replaced composer', `${readyComposer()}\nLoading a new view…`, '/usage', false, { allowDuringAgentExecution: true }],
     ['a footer with unrelated output', `${readyComposer()}\nFixture Model · High · 1.1M context (0%)\nLoading a different view...`, 'Must not be pasted', false, undefined],
     ['a change-summary footer over a working composer', `${readyComposer('', true)}\nChanges +12 -3`, 'Do not interrupt', false, undefined],
-    ['a change-summary footer over an existing draft', `${readyComposer('unfinished draft')}\nChanges +12 -3`, 'Queue this', true, undefined],
-    ['a change-summary footer over a settings overlay', `${readyComposer()}\nSettings\n↑/↓ navigate · enter edit · esc close\nChanges +12 -3`, 'Queue this', true, undefined],
+    ['a change-summary footer over an existing draft', `${readyComposer('unfinished draft')}\nChanges +12 -3`, 'Queue this', false, { allowDuringAgentExecution: true }],
+    ['a change-summary footer over a settings overlay', `${readyComposer()}\nSettings\n↑/↓ navigate · enter edit · esc close\nChanges +12 -3`, 'Queue this', false, { allowDuringAgentExecution: true }],
     ['a change-summary footer over a session-use confirmation', `${sessionInUsePane}\nChanges +12 -3`, 'Do not consent', false, undefined],
     ['a change-summary footer over a folder-trust confirmation', `${folderTrustPane}\nChanges +12 -3`, 'Do not consent', false, undefined],
-    ['a change-summary footer over a non-composer frame', '╭────────╮\n│        │\n╰────────╯\nChanges +12 -3', 'Queue this', true, undefined],
-    ['working hints without a composer', 'Working\nesc interrupt', 'Queue this', true, undefined],
+    ['a change-summary footer over a non-composer frame', '╭────────╮\n│        │\n╰────────╯\nChanges +12 -3', 'Queue this', false, { allowDuringAgentExecution: true }],
+    ['working hints without a composer', 'Working\nesc interrupt', 'Queue this', false, { allowDuringAgentExecution: true }],
   ] as const)('does not paste into %s after a previously ready send', async (_name, pane, content, enqueue, options) => {
     const { controller, sessionId, output } = await deliveryFixture(false, pane)
-    await expect(controller.send(sessionId, 'Warmup', true)).resolves.toBe(true)
+    await expect(controller.send(sessionId, 'Warmup', false)).resolves.toBe(true)
     await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     const before = await readFile(output, 'utf8')
     const captured = await controller.capture(sessionId)
@@ -2868,7 +2869,7 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
   it('rechecks the composer after awaited owner validation', async () => {
     const overlay = 'Settings\n↑/↓ navigate · enter edit · esc close'
     const { controller, sessionId, output, tmuxSession } = await deliveryFixture(false, undefined, overlay)
-    await controller.send(sessionId, 'Warmup', true)
+    await controller.send(sessionId, 'Warmup', false)
     await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     const before = await readFile(output, 'utf8')
     const internals = controller as unknown as {
@@ -2901,7 +2902,7 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
   it('classifies a cached-owner overlay as retryable for idle-only delivery', async () => {
     const overlay = 'Settings\n↑/↓ navigate · enter edit · esc close'
     const { controller, sessionId, output } = await deliveryFixture(false, overlay)
-    await controller.send(sessionId, 'Warmup', true)
+    await controller.send(sessionId, 'Warmup', false)
     await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     const before = await readFile(output, 'utf8')
 
@@ -2931,7 +2932,7 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
 
   it('classifies work starting after readiness but before idle-only paste as retryable', async () => {
     const { controller, sessionId, output, panePid } = await deliveryFixture(false)
-    await controller.send(sessionId, 'Warmup', true)
+    await controller.send(sessionId, 'Warmup', false)
     await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     const before = await readFile(output, 'utf8')
     const owner = controller['owner'].bind(controller)
@@ -4935,7 +4936,9 @@ Permission request (1 remaining)
     expect(delivered).toBe(true)
     expect(await readFile(output, 'utf8')).toBe('terminal delivery works')
 
-    await controller.send(sessionId, 'queued text', true)
+    await controller.send(sessionId, 'queued text', false, {
+      queueDelivery: { shellEvidence: async () => ({ turnOver: true, shellsRunning: false }) },
+    })
     const paneTty = (
       await execFileAsync('tmux', [
         'display-message',

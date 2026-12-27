@@ -12809,7 +12809,7 @@ describe('AgentService deletion', () => {
     })
 
     it('keeps the entry through Stop and sends it once the prompt is free', async () => {
-      const { service, terminal, pane, sessionId } = await noLogTerminal({ pane: readyComposer('', true) })
+      const { service, terminal, pane, typed, sessionId } = await noLogTerminal({ pane: readyComposer('', true) })
       try {
         await service.sendMessage(sessionId, 'Survives the stop', true)
         await service.cancel(sessionId)

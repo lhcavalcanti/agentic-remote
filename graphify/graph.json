@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "0aebce770dfac9b7f8a5b0101cab93b51cd20133",
+  "built_at_commit": "26d342ed58a41fa3dc74792d23b735379006e286",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -155869,7 +155869,7 @@
       "relation": "contains",
       "source": "e2e_workspace_fixtures_setupworkspacefixture",
       "source_file": "e2e/workspace-fixtures.ts",
-      "source_location": "L2481",
+      "source_location": "L2482",
       "target": "e2e_workspace_fixtures_setupworkspacefixture_emit",
       "weight": 1.0
     },
@@ -156013,7 +156013,7 @@
       "relation": "calls",
       "source": "e2e_workspace_fixtures_setupworkspacefixture",
       "source_file": "e2e/workspace-fixtures.ts",
-      "source_location": "L2400",
+      "source_location": "L2401",
       "target": "shared_transcript_window_pagewholesession",
       "weight": 1.0
     },
@@ -607606,7 +607606,7 @@
       "label": "emit()",
       "norm_label": "emit()",
       "source_file": "e2e/workspace-fixtures.ts",
-      "source_location": "L2481"
+      "source_location": "L2482"
     },
     {
       "_callable": true,

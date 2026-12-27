@@ -1316,7 +1316,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "a5f6593e260a6f8aa7b1980451c24110c3ea4bf17979f25b274f85215ddfc120",
+    "docs/app-spec.md": "be4b209f4c5874f2b13eb479021deb2d110dc92575e0dd4ec0efe90b794dd241",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1716,7 +1716,7 @@
     "e2e/ui-locks.pw.ts-snapshots/wide-v2-conversation-density-chromium-linux.png": "4561d5887a52e0af4c89da8684254d62eb451279c4b112ce6f96814b6c26514e",
     "e2e/ui-scenes.ts": "bac36975b05c1aaf6c3dcb787ec976cacc58e7e9aabf8cea858c381ca7ddf2ea",
     "e2e/workspace-fixtures.test.ts": "4d8cd0a70b97e61846d048d1cb355d855212e1f98a4b6ac310aab860e0607eb9",
-    "e2e/workspace-fixtures.ts": "042fdf82281c45cfed22bbf978cb3da45810da1d2631ba11b50b916c83efb3dd",
+    "e2e/workspace-fixtures.ts": "bea57a209c02da39a6bb524c792b4fed362592e473fe5ae74504b5bdfdf79fde",
     "fixtures/voice/README.md": "44cea5f9fa55172d5e1e325d2a661f71b2c26df9ab0c74ea1f2752de81d9339e",
     "fixtures/voice/en-false-start.wav": "2272d8ae82743ae34ebf2018db4c294d89b1a9d0e0dcbda7dfff580ca8771355",
     "fixtures/voice/en-long-male-clean.wav": "08a5352989b38877f086d3022161e8606bcb90e6febef223f9593994c9c9d2d7",
@@ -3017,13 +3017,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "930a346b305dc8cf0e1954c52b391ad864b559e2a7765bc8838813e0de25bccc",
+    "GRAPH_REPORT.md": "28dc829b95a15cd24b04ae3f6305cd46d322621aa9fb65b2eebcdf1d0acbb462",
     "communities.json": "4d0eddfaebd0d5864ba23e2e0412803ad159776623676bb879233d6cae5fe0ee",
-    "graph.html": "06d4f543a01c2f124f822234e84d6e1b9158ffe77d8d8464e39195d9d8b7f6b7",
-    "graph.json": "e46b10c4e3c25934f16e5951061416e9b20b7541caeffc25e4ce263213b3e7c5"
+    "graph.html": "25046fba3759ca2f562d2521ebb3a6d6e6ec52ae73a84435955aa363f2b8368b",
+    "graph.json": "5e3744eeeca430bcd231e4d358dd81f693bfdd02f0f9b2f7913387d31ee57ea7"
   },
   "schema_version": 1,
-  "source_commit": "0aebce770dfac9b7f8a5b0101cab93b51cd20133",
-  "source_fingerprint": "5192c8d2d99bda9cef7d717395ccee72f00780c39b846b1bdee8bddb72c8e531",
-  "working_tree_changes": []
+  "source_commit": "26d342ed58a41fa3dc74792d23b735379006e286",
+  "source_fingerprint": "fe4ba48aff450277930c3d1c915c398586df0239c057346bdf7a85856030b146",
+  "working_tree_changes": [
+    "docs/app-spec.md",
+    "e2e/workspace-fixtures.ts"
+  ]
 }

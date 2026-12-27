@@ -2298,6 +2298,7 @@ export async function setupWorkspaceFixture(
         }
         session.queuedPrompts = session.queuedPrompts!.filter((entry) => entry !== prompt)
         session.queuedCount = session.queuedPrompts.length
+        if (session.queueState?.promptId === prompt.id) session.queueState = undefined
         commitSession()
         await respond({ session, prompt })
         return

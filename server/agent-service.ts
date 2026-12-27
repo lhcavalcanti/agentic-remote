@@ -6686,6 +6686,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       startupLocked &&
       // Only a startup message's handoff settles or expires on its own; a
       // command leaves none, and nothing resets `running` without a log.
+      this.terminalAdmissionDispatched.has(sessionId) &&
       this.store.terminalHandoff(sessionId) &&
       this.store.get(sessionId)?.status === 'idle'
     ) {
@@ -6701,6 +6702,20 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.store.get(sessionId)?.queuedPrompts?.length
     ) {
       return this.enqueueTerminalPrompt(sessionId, content, false, answers, delivery)
+    }
+    if (
+      enqueue &&
+      !startupReady &&
+      terminalBacked &&
+      this.store.get(sessionId)?.status === 'running' &&
+      this.store.queueDispatchAt(sessionId) &&
+      !this.store.terminalHandoff(sessionId) &&
+      !(await this.sessionEventVersion(sessionId))
+    ) {
+      // A command's turn with no handoff and no log: nothing would ever reset
+      // `running`, so the drain goes by the pane instead.
+      await this.store.clearQueueDispatch(sessionId, this.store.queueDispatchAt(sessionId)!)
+      this.publish(await this.store.updateStatus(sessionId, 'idle'))
     }
     if (
       enqueue &&
@@ -6776,8 +6791,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         !replaceTerminalDraft &&
         !delivery?.accepted &&
         isTerminalNotReadyRefusal(error) &&
-        this.canQueueRefusedSteer(sessionId) &&
-        (await this.shouldEnqueueTerminalMessage(sessionId))
+        this.canQueueRefusedSteer(sessionId)
       ) {
         console.warn('A steer found the terminal not ready, so it waits for the composer')
         const priorityRecovery =
@@ -7219,7 +7233,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const sent = await this.terminalController.send(sessionId, content, enqueue, ...(options ? [options] : []))
       if (sent) {
         this.admissions.markCommitted(sessionId)
-        // A message Copilot queues itself is only logged when its turn comes.
+        // A command Copilot queues itself is only logged when its turn comes.
         if (!enqueue) this.awaitTranscriptEcho(sessionId, handedAt)
       }
       return sent
@@ -7504,6 +7518,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     )
   }
 
+  /** Queued slash commands only, as on main; messages use shouldEnqueueTerminalMessage. */
   private async shouldEnqueueTerminalPrompt(
     sessionId: string,
   ): Promise<boolean> {
@@ -7542,8 +7557,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (
       status === 'running' ||
       status === 'waiting' ||
-      this.drainingSessions.has(sessionId) ||
-      this.terminalAdmissionDispatched.has(sessionId)
+      this.drainingSessions.has(sessionId)
     ) {
       return true
     }
@@ -7551,7 +7565,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // Anything already waiting goes first. Sending straight out past a queue
     // that a failed drain left behind would put this message in front of one
     // written before it.
-    if (terminalWorking || stored?.queuedPrompts?.length) return true
+    if (terminalWorking || this.terminalAdmissionDispatched.has(sessionId) || stored?.queuedPrompts?.length) return true
     return Boolean(await this.sessionEventVersion(sessionId))
   }
 

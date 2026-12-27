@@ -12843,6 +12843,29 @@ describe('AgentService deletion', () => {
       }
     })
 
+    it('sends a Queue once behind a command that showed a busy row, with no log', async () => {
+      const { service, startup, sendGate, pane, typed, sessionId } = await noLogTerminal({ ownsStartup: true })
+      try {
+        let release!: (paneAfter: string) => void
+        sendGate.current = new Promise((resolve) => { release = resolve })
+        const command = service.executeCommand(sessionId, '/plan Start a synthetic turn')
+        await vi.waitFor(() => expect(typed()).toHaveLength(1))
+        startup.owned = false
+        sendGate.current = undefined
+        release(readyComposer('', true))
+        await command
+        expect(service.store.get(sessionId)?.status).toBe('running')
+        pane.current = readyComposer()
+        await service.sendMessage(sessionId, 'Queued after the busy row', true)
+        await vi.waitFor(() => expect(typed()).toEqual(['/plan Start a synthetic turn', 'Queued after the busy row']), { timeout: 10_000 })
+        await new Promise((resolve) => setTimeout(resolve, 2_000))
+        expect(typed()).toEqual(['/plan Start a synthetic turn', 'Queued after the busy row'])
+        expect(service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
+      } finally {
+        await service.stop()
+      }
+    }, 20_000)
+
   })
 
   it('holds terminal queues in the app and sends the next prompt when idle', async () => {

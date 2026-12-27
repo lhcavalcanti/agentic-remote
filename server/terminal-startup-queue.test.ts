@@ -861,11 +861,11 @@ describe('Persisted native queue startup', () => {
     // The send decides to queue; discovery then records the owner and holds
     // its queue behind Reopen before the send's admission and write land.
     const service = runtime.service as unknown as {
-      shouldEnqueueTerminalPrompt(id: string): Promise<boolean>
+      shouldEnqueueTerminalMessage(id: string, working?: boolean): Promise<boolean>
     }
-    const shouldEnqueue = service.shouldEnqueueTerminalPrompt.bind(runtime.service)
-    vi.spyOn(service, 'shouldEnqueueTerminalPrompt').mockImplementationOnce(async (id) => {
-      const decided = await shouldEnqueue(id)
+    const shouldEnqueue = service.shouldEnqueueTerminalMessage.bind(runtime.service)
+    vi.spyOn(service, 'shouldEnqueueTerminalMessage').mockImplementationOnce(async (id, working) => {
+      const decided = await shouldEnqueue(id, working)
       await runtime.service.refreshDiscovery()
       expect(runtime.service.getSession(native.id)?.interruption).toBeDefined()
       return decided
@@ -1085,11 +1085,11 @@ describe('Persisted native queue startup', () => {
     const listed = gate()
     let refreshing: Promise<void> | undefined
     const service = runtime.service as unknown as {
-      shouldEnqueueTerminalPrompt(id: string): Promise<boolean>
+      shouldEnqueueTerminalMessage(id: string, working?: boolean): Promise<boolean>
     }
-    const shouldEnqueue = service.shouldEnqueueTerminalPrompt.bind(runtime.service)
-    vi.spyOn(service, 'shouldEnqueueTerminalPrompt').mockImplementationOnce(async (id) => {
-      const decided = await shouldEnqueue(id)
+    const shouldEnqueue = service.shouldEnqueueTerminalMessage.bind(runtime.service)
+    vi.spyOn(service, 'shouldEnqueueTerminalMessage').mockImplementationOnce(async (id, working) => {
+      const decided = await shouldEnqueue(id, working)
       await runtime.service.refreshDiscovery()
       expect(runtime.service.getSession(native.id)?.interruption).toBeDefined()
       runtime.finder.mockImplementationOnce(async () => {

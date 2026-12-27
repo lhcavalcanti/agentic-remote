@@ -2363,8 +2363,9 @@ support edit and remove operations. A queued message or command MUST NOT be
 typed directly into Copilot's own queue, which Stop empties (the FIFO's own delivery
 uses Ctrl+Q as described above): while a turn or startup send is open, or the
 session is idle and its pane works or the FIFO is not empty, it joins the FIFO
-even before the session's event log exists. Behind a startup request already
-typed it waits until the session has been idle and at rest. A session in
+even before the session's event log exists. While a startup command
+is typed with no log event after it yet, the queue waits until the session
+has been idle and at rest for 1.5 s. A session in
 `error` is not drained, so a Queue there goes out at once, as does one at an
 idle, free prompt of a session without a log.
 

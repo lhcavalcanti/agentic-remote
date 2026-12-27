@@ -12839,9 +12839,13 @@ describe('AgentService deletion', () => {
         release(readyComposer())
         await command
         await queued
+        // Neither the Queue's own drain nor the wake at the end of the command's admission sends it.
+        for (let round = 0; round < 5; round += 1) await Promise.all([...service['terminalQueueWakeups'].values()])
+        expect(typed()).toEqual(['/usage'])
+        expect(service.store.get(sessionId)?.queuedPrompts).toMatchObject([{ content: 'Queued after the command' }])
+        // The at-rest check lets it go.
         await vi.waitFor(() => expect(typed()).toEqual(['/usage', 'Queued after the command']), { timeout: 15_000 })
         expect(service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
-        expect(service.store.get(sessionId)?.status).not.toBe('running')
       } finally {
         await service.stop()
       }

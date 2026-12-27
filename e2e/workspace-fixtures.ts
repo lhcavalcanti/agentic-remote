@@ -2285,6 +2285,23 @@ export async function setupWorkspaceFixture(
         await respond({ session, prompt })
         return
       }
+      if (method === 'DELETE' && queued) {
+        const prompt = session.queuedPrompts?.find((prompt) => prompt.id === queued[1])
+        if (!prompt) {
+          await reject(route, 'Unexpected fixture queue removal')
+          return
+        }
+        const receipt = session.promptReceipts?.find((entry) => entry.promptId === prompt.id)
+        if (receipt) {
+          receipt.state = 'rejected'
+          receipt.outcome = 'stopped'
+        }
+        session.queuedPrompts = session.queuedPrompts!.filter((entry) => entry !== prompt)
+        session.queuedCount = session.queuedPrompts.length
+        commitSession()
+        await respond({ session, prompt })
+        return
+      }
       if (method === 'POST' && action === '/cancel') {
         session.status = 'idle'
         session.activity = undefined

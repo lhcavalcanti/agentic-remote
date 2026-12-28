@@ -123,6 +123,17 @@ func transcriptSelectionChecks() throws {
               "a same-value revision keeps a collapsed fold selected")
     try check(!folded.survive(try live([reads[0], turn("tool:c", "activity", "Read · C", ["activityKind": "tool"])])),
               "replacing a collapsed fold's calls under the same label clears the selection")
+    let pair = { (a: String, b: String) in
+        [turn("tool:a", "activity", "Read · X", ["activityKind": "tool", "activityStatus": a]),
+         turn("tool:b", "activity", "Read · X", ["activityKind": "tool", "activityStatus": b])]
+    }
+    let runningLine = key("tool:a", 0, [1], call: .summary)
+    var moving = try select(try live(pair("completed", "running")), (runningLine, 0, "Read · X"), (runningLine, 4, "Read · X"))
+    try check(moving.survive(try live(pair("running", "completed"))),
+              "the running mark moving between calls with the same label keeps the selection")
+    let crlf = try live([turn("crlf", "user", String(repeating: "line\r\n", count: 40))])
+    try check(TranscriptExcerpt(at: key("crlf"), offset: 0, text: String(repeating: "line\r\n", count: 11) + "line", in: crlf) != nil,
+              "a collapsed CRLF prompt freezes 12 lines")
 
     let fold = try live([turn("tool:a", "activity", "Read · A", ["activityKind": "tool"]),
                          turn("tool:b", "activity", "Read · B", ["activityKind": "tool", "activityStatus": "running"])],

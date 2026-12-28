@@ -94,12 +94,17 @@ package struct TranscriptRowSource: Hashable, Sendable {
     }
 
     /// Which messages the row shows, in order. Rule 2 treats a regrouped row as changed.
-    var grouping: [String?] { [message?.id, parent?.id, running?.id] + calls.map(\.id) }
+    var grouping: [String?] { [message?.id, parent?.id] + calls.map(\.id) }
 
     /// A collapsed prompt shows exactly this, whatever the width: its first 12 lines, at most 1,200 characters.
     package static func preview(_ text: String) -> String {
-        String(text.split(separator: "\n", maxSplits: 12, omittingEmptySubsequences: false).prefix(12)
-            .joined(separator: "\n").prefix(1_200))
+        var end = text.endIndex
+        var breaks = 0
+        for index in text.indices where text[index].isNewline {
+            breaks += 1
+            if breaks == 12 { end = index; break }
+        }
+        return String(text[..<end].prefix(1_200))
     }
 
     func fields(_ parse: (String) -> ReadingDocument) -> [TranscriptField] {

@@ -2947,8 +2947,9 @@ button {
   }
 
   /* A phone on its side: a stopped session's retained queue waits for Reopen
-     (its buttons do too), so the line and Reopen keep the context's room. */
-  .composer-context:has(> .session-line--stopped) > .queued-prompts:not(.held-messages) {
+     (its buttons do too), so the line and Reopen keep the context's room.
+     It outranks v2's phone rule that shows the list (ui/v2/composer.css). */
+  :root .composer-area .composer-context:has(> .session-line--stopped) > .queued-prompts:not(.held-messages) {
     display: none;
   }
 
@@ -2978,8 +2979,8 @@ button {
 
 @media (pointer: coarse) {
   .session-line__actions button {
-    min-block-size: 40px;
-    min-inline-size: 40px;
+    min-block-size: 44px;
+    min-inline-size: 44px;
   }
 
   .session-line__actions .error-banner__retry {

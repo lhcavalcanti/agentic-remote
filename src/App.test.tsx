@@ -37360,7 +37360,8 @@ describe('App', () => {
       await waitFor(() => expect(forkStatus()).toHaveTextContent('Session interrupted: its terminal had stopped.'))
       expect(document.querySelectorAll('.session-line')).toHaveLength(1)
       expect(within(forkStatus()!).getByRole('button', { name: 'Reopen session' })).toBeInTheDocument()
-      expect(screen.queryByText(/The parent folder is busy/)).toBeNull()
+      // The one line on screen; the fork's hidden announcement keeps what it last said.
+      expect(forkStatus()).not.toHaveTextContent(/The parent folder is busy/)
 
       emit({ type: 'session.upserted', session: { ...session, updatedAt: '2026-10-19T07:00:00Z' } })
       await waitFor(() => expect(forkStatus()).toHaveTextContent('The parent folder is busy.'))

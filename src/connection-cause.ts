@@ -87,7 +87,7 @@ export interface ConnectionMessage {
   detail?: string
 }
 
-export function connectionMessage(cause: ConnectionCause, hostname = window.location.hostname): ConnectionMessage {
+export function connectionMessage(cause: ConnectionCause, hostname?: string): ConnectionMessage {
   switch (cause.kind) {
     case 'offline':
       return { title: "You're offline.", detail: 'Reconnecting when your network returns.' }
@@ -102,7 +102,7 @@ export function connectionMessage(cause: ConnectionCause, hostname = window.loca
     case 'cloudflare':
       return { title: "Cloudflare can't reach the hub.", detail: "Check that the hub's computer is on." }
     case 'unreachable':
-      return { title: `Can't reach ${hostname}.` }
+      return { title: `Can't reach ${hostname ?? window.location.hostname}.` }
     case 'live-updates':
       return { title: "Live updates can't connect." }
     case 'failed':

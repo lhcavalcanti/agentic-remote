@@ -49,8 +49,9 @@ describe('connection notices', () => {
     watch.lost('socket', { kind: 'cloudflare' })
     expect(shown).toEqual({ kind: 'cloudflare' })
 
+    // With the socket back, the reads' own cause speaks.
     watch.found('socket')
-    expect(shown).toEqual({ kind: 'cloudflare' })
+    expect(shown).toEqual({ kind: 'hub-not-answering' })
     watch.found('reads')
     expect(shown).toBeUndefined()
   })

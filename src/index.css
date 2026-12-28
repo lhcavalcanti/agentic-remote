@@ -1622,86 +1622,6 @@ button {
   font-weight: 700;
 }
 
-.error-banner a.error-banner__retry {
-  flex: 0 0 auto;
-  color: inherit;
-  text-decoration: none;
-}
-
-/* Above the panes, Oracle, and toasts: every one of them would only repeat
-   the failure this notice explains. Placed in the shell, which follows the
-   visual viewport on a phone. */
-.error-banner.sign-in-notice--floating {
-  position: absolute;
-  z-index: 45;
-  /* Not the conversation's banner row: the desktop shell is a grid too. */
-  grid-area: auto;
-  top: calc(var(--app-safe-area-top, 0px) + 10px);
-  left: 50%;
-  width: max-content;
-  max-width: calc(100% - 24px);
-  margin: 0;
-  transform: translateX(-50%);
-  background:
-    linear-gradient(rgba(239, 129, 111, 0.08), rgba(239, 129, 111, 0.08)),
-    var(--panel);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
-}
-
-.error-banner.sign-in-notice--inline {
-  margin: 0 0 16px;
-}
-
-/* Whatever is anchored to the top of the window starts below the notice, so
-   it covers none of their controls. */
-.app-shell.app-shell--signed-out {
-  --sign-in-band: 66px;
-}
-
-@media (min-width: 961px) {
-  .app-shell.app-shell--signed-out {
-    padding-top: var(--sign-in-band);
-  }
-
-  .app-shell--signed-out .manager-panel:not(.manager-panel--docked) {
-    top: var(--sign-in-band);
-  }
-}
-
-@media (max-width: 960px) {
-  /* A phone shows one full-screen layer at a time, and each one's top bar
-     clears the notice the way it clears the notch. The notice keeps to two
-     lines to fit that band. */
-  .app-shell.app-shell--signed-out {
-    --app-content-safe-area-top: calc(var(--app-safe-area-top) + var(--sign-in-band));
-  }
-
-  /* With the keyboard up, the shell already starts below the notch. */
-  .app-shell.app-shell--signed-out.app-shell--keyboard-open {
-    --app-content-safe-area-top: var(--sign-in-band);
-  }
-
-  .app-shell--keyboard-open .error-banner.sign-in-notice--floating {
-    top: 10px;
-  }
-
-  /* Oracle fills the screen and pads its own header past the notch. */
-  .app-shell--signed-out .manager-panel__header {
-    padding-top: calc(var(--app-safe-area-top) + var(--sign-in-band));
-  }
-
-  .error-banner.sign-in-notice--floating {
-    height: 52px;
-  }
-
-  .error-banner.sign-in-notice--floating span {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
-}
-
 .sidebar__body {
   display: flex;
   min-width: 0;
@@ -6556,7 +6476,6 @@ button {
   /* Floating Oracle covers the workspace above the bar. */
   .app-shell--bottom-notices > .manager-panel:not(.manager-panel--docked) {
     position: absolute;
-    /* Its row already starts under a sign-in band's padding. */
     top: 0;
     grid-row: 1 / 2;
     grid-column: 2 / -1;
@@ -6605,6 +6524,10 @@ button {
   cursor: pointer;
 }
 
+.update-toast a.primary-button {
+  text-decoration: none;
+}
+
 .update-toast__dismiss:hover {
   color: var(--text);
   background: var(--panel-soft);
@@ -6620,9 +6543,10 @@ button {
   color: rgb(239 129 111);
 }
 
-/* Classic App settings is a dialog the notices wait behind, so it reports
-   a refused or conflicting setting above its categories. */
-.app-settings-dialog__notice {
+/* A dialog the notices wait behind reports in their look: classic App
+   settings a refused or conflicting setting, any dialog an expired sign-in. */
+.app-settings-dialog__notice,
+.dialog > .sign-in-notice {
   min-height: 0;
   margin: 0 0 16px;
   padding: 12px;
@@ -10434,7 +10358,7 @@ button {
   border: 0;
 }
 
-.app-shell--keyboard-open > .bottom-notices button {
+.app-shell--keyboard-open > .bottom-notices :is(button, a) {
   visibility: hidden;
 }
 

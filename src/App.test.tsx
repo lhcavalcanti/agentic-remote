@@ -4909,6 +4909,46 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: 'Dismiss error' })).not.toBeInTheDocument()
   })
 
+  it('puts the sign-in notice first in the bottom row, and an open dialog carries its own', async () => {
+    render(<App />)
+    await screen.findAllByText('Project chat')
+    act(() => {
+      window.dispatchEvent(new CustomEvent(PWA_UPDATE_EVENT, { detail: { waiting: { postMessage: vi.fn() } } }))
+    })
+    act(() => setHubSignInExpired(true))
+
+    const row = document.querySelector<HTMLElement>('.bottom-notices')!
+    const signIn = within(row).getByRole('link', { name: 'Sign in' })
+    const notice = signIn.closest<HTMLElement>('[role="alert"]')!
+    expect(row.firstElementChild).toBe(notice)
+    expect(notice).toHaveClass('update-toast')
+    expect(within(notice).getByText('Your sign-in expired.').tagName).toBe('STRONG')
+    expect(notice).toHaveTextContent('Your sign-in expired. Drafts stay on this device.')
+    expect(signIn).toHaveClass('primary-button')
+    expect(within(row).getByText('An Agentic Remote update is ready.')).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: 'Sign in' })).toEqual([signIn])
+    expect(document.querySelector('.app-shell--signed-out')).toBeNull()
+
+    // The row waits, out of reach, behind a dialog.
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    const dialog = screen.getByRole('dialog', { name: 'App settings' })
+    expect(within(dialog).getByRole('link', { name: 'Sign in' }).closest('.update-toast')).not.toBeNull()
+    expect(row).toHaveAttribute('inert')
+  })
+
+  it('shows the sign-in notice in the bottom row over the UI v2 settings page', async () => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    render(<App />)
+    await screen.findAllByText('Project chat')
+    fireEvent.click(screen.getAllByRole('button', { name: 'App settings' })[0])
+    const page = await screen.findByRole('main', { name: /settings/i })
+    act(() => setHubSignInExpired(true))
+
+    const signIn = screen.getByRole('link', { name: 'Sign in' })
+    expect(page).not.toContainElement(signIn)
+    expect(signIn.closest('.bottom-notices')).not.toBeNull()
+  })
+
   it('stops reconnecting while the sign-in has expired and reconnects once it is back', async () => {
     render(<App />)
     await screen.findAllByText('Project chat')
@@ -12281,7 +12321,9 @@ describe('App', () => {
     const dialog = await screen.findByRole('dialog', { name: 'App settings' })
     act(() => setHubSignInExpired(true))
 
-    expect(screen.getAllByRole('link', { name: 'Sign in' }))
+    // The bottom row's own waits behind the dialog, out of reach.
+    expect(document.querySelector('.bottom-notices')).toHaveAttribute('inert')
+    expect(screen.getAllByRole('link', { name: 'Sign in' }).filter((link) => !link.closest('[inert]')))
       .toEqual([within(dialog).getByRole('link', { name: 'Sign in' })])
     // Renewed elsewhere while its link has focus: focus stays in the dialog.
     within(dialog).getByRole('link', { name: 'Sign in' }).focus()

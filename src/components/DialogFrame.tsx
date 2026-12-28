@@ -237,7 +237,8 @@ export function DialogFrame({
             {close}
           </div>
         )}
-        {signedOut && (page ? !topFrame : innermost) ? <SignInExpiredNotice placement="inline" /> : null}
+        {/* The bottom notices row carries it beside the settings page. */}
+        {signedOut && !page && innermost ? <SignInExpiredNotice /> : null}
         {children}
       </section>
     </div>

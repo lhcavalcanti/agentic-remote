@@ -45,6 +45,8 @@ type Layout = {
   height: number
   knowledge: 'hidden' | 'docked' | 'expanded'
   open?: (page: Page) => Promise<void>
+  // The notices row waits while the keyboard is open, and returns when it closes.
+  typing?: boolean
   // What else must hold once signed out.
   check?: (page: Page) => Promise<void>
 }
@@ -57,9 +59,11 @@ const layouts: Layout[] = [
     await expect(page.getByRole('navigation', { name: 'Sessions' })).toBeInViewport()
   } },
   { name: 'over a phone conversation', ...phone, knowledge: 'hidden' },
-  { name: 'over a phone conversation while typing', ...phone, knowledge: 'hidden', open: async (page) => {
-    await page.getByLabel('Message', { exact: true }).focus()
+  { name: 'over a phone conversation once the keyboard closes', ...phone, knowledge: 'hidden', typing: true, open: async (page) => {
+    await page.getByLabel('Message', { exact: true }).fill('A synthetic draft.')
     await openKeyboard(page)
+  }, check: async (page) => {
+    await expect(page.getByLabel('Message', { exact: true })).toHaveValue('A synthetic draft.')
   } },
   { name: 'over docked Knowledge on a phone', ...phone, knowledge: 'docked' },
   { name: 'over Oracle on a phone', ...phone, knowledge: 'hidden', open: openOracle, check: oracleInsideWindow },
@@ -71,22 +75,15 @@ const layouts: Layout[] = [
     await expect(page.locator('#oracle-panel').getByRole('button', { name: 'Send message', exact: true }))
       .toBeInViewport({ ratio: 1 })
   } },
-  { name: 'over Oracle with attachments while typing on a phone', ...phone, knowledge: 'hidden', open: async (page) => {
+  { name: 'over Oracle with attachments on a phone once the keyboard closes', ...phone, knowledge: 'hidden', typing: true, open: async (page) => {
     await openOracle(page)
     await attachThreeFiles(page)
     await page.locator('#oracle-panel').getByRole('textbox', { name: 'Message Oracle', exact: true }).focus()
     await openKeyboard(page)
   }, check: async (page) => {
-    // Playwright's viewport is the layout one; the keyboard leaves only the visual one.
-    const visible = await page.evaluate(() => window.visualViewport!.height)
-    for (const control of [
-      page.locator('#oracle-panel').getByRole('textbox', { name: 'Message Oracle', exact: true }),
-      page.locator('#oracle-panel').getByRole('button', { name: 'Send message', exact: true }),
-    ]) {
-      const box = await control.boundingBox()
-      expect(box).not.toBeNull()
-      expect(box!.y + box!.height).toBeLessThanOrEqual(visible)
-    }
+    await oracleInsideWindow(page)
+    await expect(page.locator('#oracle-panel').getByRole('button', { name: 'Send message', exact: true }))
+      .toBeInViewport({ ratio: 1 })
   } },
   { name: 'over a desktop conversation', ...desktop, knowledge: 'hidden' },
   { name: 'over expanded Knowledge', width: 1280, height: 800, knowledge: 'expanded' },
@@ -100,7 +97,7 @@ const layouts: Layout[] = [
   } },
 ]
 
-// Starting below the notice must not push Oracle's composer out of the window.
+// The notices row must not push Oracle's composer out of the window.
 async function oracleInsideWindow(page: Page) {
   const panel = await page.locator('#oracle-panel').boundingBox()
   expect(panel).not.toBeNull()
@@ -118,7 +115,15 @@ async function openKeyboard(page: Page) {
   await expect(page.locator('.app-shell')).toHaveClass(/app-shell--keyboard-open/)
 }
 
-// Three chips make the composer tall enough that the band must come out of
+async function closeKeyboard(page: Page) {
+  await page.evaluate(() => {
+    delete (window.visualViewport as { height?: number }).height
+    window.visualViewport!.dispatchEvent(new Event('resize'))
+  })
+  await expect(page.locator('.app-shell')).not.toHaveClass(/app-shell--keyboard-open/)
+}
+
+// Three chips make the composer tall enough that the row must come out of
 // what scrolls, not out of the composer.
 async function attachThreeFiles(page: Page) {
   let next = 0
@@ -152,6 +157,12 @@ for (const layout of layouts) {
       await page.goto('/')
       await layout.open?.(page)
       await expireSignIn(page)
+      if (layout.typing) {
+        // Said at once, while its row waits for the keyboard.
+        await expect(page.getByRole('alert').filter({ hasText: 'Your sign-in expired.' })).toHaveCount(1)
+        await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toHaveCount(0)
+        await closeKeyboard(page)
+      }
 
       const signIn = page.getByRole('link', { name: 'Sign in', exact: true })
       await expect(signIn).toHaveCount(1)

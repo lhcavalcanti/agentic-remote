@@ -566,7 +566,7 @@ for (const ui of ['classic', 'v2'] as const) {
       }
     })
 
-    if (ui === 'classic') test('starts floating Oracle under the sign-in notice, not lower, beside the bar, in classic', async ({ page }, testInfo) => {
+    if (ui === 'classic') test('puts the sign-in notice first in the bar, with floating Oracle at the top above it, in classic', async ({ page }, testInfo) => {
       const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: true })
       try {
         await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()
@@ -579,10 +579,9 @@ for (const ui of ['classic', 'v2'] as const) {
           headers: { 'www-authenticate': 'Cloudflare-Access resource_metadata="https://hub.example/.well-known/cloudflare-access-protected-resource/api"' },
         }))
         await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--signed-out/)
-        const band = await page.locator('.app-shell').evaluate((shell) => parseFloat(getComputedStyle(shell).paddingTop))
-        expect(band).toBeGreaterThan(0)
-        await expect.poll(async () => Math.round((await bounds(oracle)).y), 'Oracle starts right under the band').toBe(Math.round(band))
+        await expect(page.locator('.bottom-notices > .sign-in-notice:first-child')).toBeVisible()
+        await expect(page.locator('.bottom-notices').getByText('An Agentic Remote update is ready.')).toBeVisible()
+        expect((await bounds(oracle)).y, 'Oracle still starts at the top').toBeCloseTo(0, 0)
         expectAbove(await bounds(oracle), await barBounds(page), 'floating Oracle')
       } finally {
         fixture.assertHealthy()

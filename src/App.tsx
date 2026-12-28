@@ -5389,7 +5389,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // A notice or the load banner already names the cause; a failed read then says only what failed.
   const connectionCauseShown = Boolean(signInExpired || shownConnectionNotice || loadNoAnswer)
   const errorShown = error && !signInExpired && !(connectionCauseShown && isNoAnswerText(error)) ? error : undefined
-  const bottomNotices = Boolean(noticeToast || (refusedCategoryMove && !signInExpired) || shownConnectionNotice)
+  const bottomNotices = Boolean(signInExpired || noticeToast || refusedCategoryMove || shownConnectionNotice)
   const [bottomNoticeHeight, setBottomNoticeHeight] = useState(0)
   useLayoutEffect(() => {
     const bar = bottomNotices ? bottomNoticesRef.current : null
@@ -17205,8 +17205,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       } ${viewportFillsWindow ? 'app-shell--fills-window' : ''} ${
         viewportFillsScreen ? 'app-shell--fills-screen' : ''
       } ${
-        signInExpired ? 'app-shell--signed-out' : ''
-      } ${
         bottomNotices ? 'app-shell--bottom-notices' : ''
       } ${
         !v2Desktop &&
@@ -18583,14 +18581,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         session={selected}
         modelSwitch={switchesModelInPlace(selected, selectedProviderCapability)}
       />
-      {signInExpired && !modalOpen && !(uiV2 && settingsOpen) ? (
-        // Everything else would fail the same way, so this stands alone.
-        <SignInExpiredNotice placement="floating" onFocusLost={refocusLostQueueHold} />
-      ) : null}
       {bottomNotices ? (
         // A row of the shell's layout, not a layer over it. A dialog covers the
         // app; the notices wait behind it, keeping their place.
         <div className="bottom-notices" inert={modalOpen} ref={bottomNoticesRef}>
+          {/* Everything else would fail the same way, so it hides what would repeat it. */}
+          {signInExpired ? <SignInExpiredNotice onFocusLost={refocusLostQueueHold} /> : null}
           {shownConnectionNotice ? (
             <ConnectionNotice
               cause={shownConnectionNotice}

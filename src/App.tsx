@@ -4160,9 +4160,10 @@ const HUB_UNREACHABLE_GRACE_MS = 30_000
 const HUB_UNREACHABLE_MESSAGE = "Can't reach the hub. Retrying automatically…"
 const HUB_RESTARTING_MESSAGE = "Can't reach the hub. It may be restarting. Retrying automatically…"
 const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
-// The visible height that, with the phone keyboard open, still fits the header
-// (122), a one-line message box (131) and a notice row (59), with slack.
-const KEYBOARD_ERROR_MIN_HEIGHT = 360
+// The visible height that, with the phone keyboard open, still fits v2's header
+// (122), its status line (52), a one-line message box (131) and a bar holding
+// an update and an error (96), with slack.
+const KEYBOARD_ERROR_MIN_HEIGHT = 420
 // The resume loop's own words are said only for reads the hub never answered.
 const isNoAnswerText = (text: string) =>
   text === HUB_UNREACHABLE_MESSAGE || text === HUB_RESTARTING_MESSAGE || isNoAnswerMessage(text)
@@ -5404,9 +5405,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     ? sessionLoadError : undefined
   // A notice or the load banner already names the cause; a failed read then says only what failed.
   const connectionCauseShown = Boolean(signInExpired || shownConnectionNotice || loadNoAnswer)
-  // A text is hidden only when it repeats the row: an expired sign-in, or a read
-  // the hub never answered while the row names why. Any other refusal says why.
+  // A text is hidden only when it repeats the row: an expired sign-in, the load
+  // banner's own words, or a read the hub never answered while the row names
+  // why. Any other refusal says why.
   const repeatsNotice = (text: string) => (signInExpired && text === HUB_SIGN_IN_EXPIRED_MESSAGE)
+    || (Boolean(loadErrorShown) && text === loadErrorShown)
     || (connectionCauseShown && (isNoAnswerText(text) || text === HUB_RECONNECTING_MESSAGE))
   const errorShown = error && !repeatsNotice(error) ? error : undefined
   // A read's own reason comes first; a lost socket's "reconnecting" fills in only without one.

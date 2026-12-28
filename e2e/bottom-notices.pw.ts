@@ -1084,12 +1084,13 @@ test.describe('on a v2 desktop with an error', () => {
 
 // With the keyboard open the bar waits, except for an error while the window
 // above the keyboard has room for the header, a one-line message box and a
-// notice (360 px): then the whole bar shows, so a failed Send says why at once.
+// notice (420 px): then the whole bar shows, so a failed Send says why at once.
+// Below that the error waits; a phone on its side waits the same way.
 test.describe('with the on-screen keyboard open and an error', () => {
   for (const { width, height, visible, shows } of [
     { width: 402, height: 874, visible: 494, shows: true },
-    { width: 402, height: 874, visible: 360, shows: true },
-    { width: 874, height: 402, visible: 220, shows: false },
+    { width: 402, height: 874, visible: 420, shows: true },
+    { width: 402, height: 874, visible: 360, shows: false },
   ] as const) test.describe(`${width}x${height}, ${visible} px above the keyboard`, () => {
     test.use({ hasTouch: true, viewport: { width, height } })
 
@@ -1106,7 +1107,11 @@ test.describe('with the on-screen keyboard open and an error', () => {
         const bar = page.locator('.bottom-notices')
         await expect.poll(() => bar.evaluate((element) => element.getBoundingClientRect().height), 'the update waits').toBe(0)
         const reason = await refuseNextSend(page)
-        await send.click()
+        // An iPhone's tap on a button leaves the focus, and so the keyboard,
+        // in the message box. Chromium's click or tap would focus Send, and the
+        // app (main too) then takes the keyboard as closed between mousedown and
+        // mouseup: the layout moves under the press and no click lands (#1200).
+        await send.dispatchEvent('click')
         const error = page.getByRole('alert').filter({ hasText: reason })
         await expect(error, 'the error is in the tree').toHaveCount(1)
         await expect(message).toHaveValue('A synthetic message the hub refuses.')

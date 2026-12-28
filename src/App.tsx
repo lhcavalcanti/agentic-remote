@@ -9199,13 +9199,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       setConnectionNotice(remaining <= 0 && lostAt !== undefined ? lostCause : undefined)
       if (remaining > 0) noticeTimer = window.setTimeout(showNotice, remaining)
     }
+    // A hidden error that only said the hub wasn't answering would show again
+    // once nothing names the cause, and is stale by then.
+    const dropNoAnswerError = () =>
+      setError((current) => current !== undefined && isNoAnswerText(current) ? undefined : current)
     const socketFound = () => {
       if (lostAt === undefined) return
       lostAt = lostCause = undefined
       answeringProbes = 0
       setHubSocketLost(false)
-      // The hub is back: a hidden error that only said it wasn't answering would show again.
-      setError((current) => current !== undefined && isNoAnswerText(current) ? undefined : current)
+      dropNoAnswerError()
       showNotice()
     }
     // A WebSocket that fails never says why; an HTTP request to the hub does.
@@ -9594,6 +9597,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (resumeRetry === undefined) {
         // A list that failed while offline is retried now, as its Retry would.
         if (!sessionLoadFailedRef.current) return
+        dropNoAnswerError()
         setLoading(true)
         setSessionLoadError(undefined)
         setSessionLoadAttempt((current) => current + 1)

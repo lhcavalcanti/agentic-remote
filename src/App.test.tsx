@@ -23453,8 +23453,10 @@ describe('App', () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     vi.mocked(listSessionListing).mockRejectedValueOnce(unanswered(new TypeError('Failed to fetch')))
+    vi.mocked(getPushSettings).mockRejectedValueOnce(unanswered(new TypeError('Push settings got no answer')))
     const { unmount } = render(<App />)
     try {
+      await waitFor(() => expect(getPushSettings).toHaveBeenCalled())
       const retryLoad = await screen.findByRole('button', { name: 'Retry loading sessions' })
       expect(retryLoad.closest('[role="alert"]')).toHaveTextContent("You're offline.")
       onLine.mockReturnValue(true)
@@ -23462,6 +23464,8 @@ describe('App', () => {
       expect(await screen.findByLabelText('Message')).toBeInTheDocument()
       expect(screen.queryByText("You're offline.")).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).not.toBeInTheDocument()
+      // Another read's hidden no-answer error doesn't take the load banner's place.
+      expect(screen.queryByText('Push settings got no answer')).not.toBeInTheDocument()
     } finally {
       unmount()
     }

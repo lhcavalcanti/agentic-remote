@@ -9632,7 +9632,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         connect()
       } else {
         // Renewed while the socket stayed open: the loss ends here, not with the next outage.
-        if (socket && openings > 0 && lostAt === undefined) sendConnectionDrop()
+        if (socket?.readyState === WebSocket.OPEN) sendConnectionDrop()
         void refreshAllAuthoritativeState(setSessionLoadError).catch(() => undefined)
       }
     }

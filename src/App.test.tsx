@@ -424,6 +424,10 @@ vi.mock('./api', async (importOriginal) => ({
 }))
 
 class MockWebSocket {
+  static readonly CONNECTING = 0
+  static readonly OPEN = 1
+  static readonly CLOSING = 2
+  static readonly CLOSED = 3
   static instances: MockWebSocket[] = []
   readyState = 1
   send = vi.fn()
@@ -23632,7 +23636,7 @@ describe('App', () => {
     }
   })
 
-  it('sends an expired sign-in renewed while the socket stayed open, so the next outage starts afresh', async () => {
+  it('sends an expired sign-in renewed while the socket stayed open, so the next outage starts afresh, and waits for a connecting one', async () => {
     localStorage.removeItem(CONNECTION_DROP_KEY)
     vi.mocked(postConnectionDrop).mockClear()
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
@@ -23646,6 +23650,22 @@ describe('App', () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
       act(() => setHubSignInExpired(false))
       expect(postConnectionDrop).toHaveBeenCalledExactlyOnceWith({ cause: 'sign-in', seconds: 3, samePage: true })
+      expect(localStorage.getItem(CONNECTION_DROP_KEY)).toBeNull()
+
+      // Renewed while a replacement socket is still connecting: the record waits for its opening.
+      vi.mocked(postConnectionDrop).mockClear()
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+      const connecting = MockWebSocket.instances.at(-1)!
+      connecting.readyState = MockWebSocket.CONNECTING
+      act(() => setHubSignInExpired(true))
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      act(() => setHubSignInExpired(false))
+      expect(postConnectionDrop).not.toHaveBeenCalled()
+      expect(JSON.parse(localStorage.getItem(CONNECTION_DROP_KEY)!)).toMatchObject({ cause: 'sign-in' })
+      connecting.readyState = MockWebSocket.OPEN
+      act(() => connecting.onopen?.())
+      expect(postConnectionDrop).toHaveBeenCalledExactlyOnceWith({ cause: 'sign-in', seconds: 2, samePage: true })
       expect(localStorage.getItem(CONNECTION_DROP_KEY)).toBeNull()
     } finally {
       unmount()

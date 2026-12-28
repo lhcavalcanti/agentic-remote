@@ -11056,7 +11056,7 @@ describe('AgentService deletion', () => {
     }
 
     const steerSend = (sessionId: string, content: string) =>
-      [sessionId, content, false, { allowDuringAgentExecution: true }]
+      [sessionId, content, false, { allowDuringAgentExecution: true, onSubmitted: expect.any(Function) }]
 
     // A runnable steer re-arms its look in 250 ms; anything else waits 750 ms
     // or for the watcher. Tests read the delay of the retry timer the service
@@ -11450,7 +11450,7 @@ describe('AgentService deletion', () => {
             sessionId,
             action === 'edit' ? 'Edited steer' : 'Retained steer',
             false,
-            { allowDuringAgentExecution: true },
+            { allowDuringAgentExecution: true, onSubmitted: expect.any(Function) },
           ), delivered)
         } finally {
           await service.stop()
@@ -11682,7 +11682,7 @@ describe('AgentService deletion', () => {
             sessionId,
             'Retained across restart',
             false,
-            { allowDuringAgentExecution: true },
+            { allowDuringAgentExecution: true, onSubmitted: expect.any(Function) },
           ),
           delivered,
         )

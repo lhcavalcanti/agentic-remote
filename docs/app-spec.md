@@ -4001,7 +4001,7 @@ Priority order:
   docked side panel) alone: the rail and session list keep their full height,
   and floating Oracle ends above it. The bar is at most 40% of the window's
   height and scrolls its notices beyond that; when a notice arrives the bar
-  goes back to its top (an error replaced by another, even by its own first line, arrives too), so a bar scrolled down shows the first one, unless the
+  goes back to its top (an error replaced by another, even by its own first line, a failed start or a refused move replaced by another in the same words, and a connection notice whose cause changes, arrives too), so a bar scrolled down shows the first one, unless the
   focus is in the bar: then that stays in sight.
 - While the on-screen keyboard is open the bar waits at no height, as main's
   notices were behind it, at every size and in both UIs: a notice's text stays

@@ -17494,6 +17494,45 @@ describe('App', () => {
     await waitFor(() => expect(inRow()).toBe(true))
   })
 
+  it('takes the bottom row to its top when another start fails in the same words', async () => {
+    backScrollTop()
+    let failFirst!: (error: Error) => void
+    let failSecond!: (error: Error) => void
+    vi.mocked(createSession)
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { failFirst = reject }))
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { failSecond = reject }))
+    render(<App />)
+    await screen.findAllByText('Project chat')
+    for (const [provider, label] of [
+      ['copilot', 'Creating GitHub Copilot session on development in ~'],
+      ['claude', 'Creating Claude Agent session on development in ~'],
+    ]) {
+      fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0])
+      fireEvent.change(screen.getByLabelText('Agent provider'), { target: { value: provider } })
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Create session' })).toBeEnabled())
+      fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
+      await screen.findByRole('status', { name: label })
+    }
+    await waitFor(() => expect(createSession).toHaveBeenCalledTimes(2))
+    // Neither start's view is on screen, so the row says each failure.
+    fireEvent.click(screen.getByRole('button', { name: /^Project chat,/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page'))
+    await act(async () => {
+      failFirst(new Error('Folder is not available'))
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(document.querySelector('.bottom-notices')).toHaveTextContent('Folder is not available'))
+    const bar = document.querySelector<HTMLElement>('.bottom-notices')!
+    bar.scrollTop = 40
+
+    await act(async () => {
+      failSecond(new Error('Folder is not available'))
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(bar.scrollTop).toBe(0))
+    expect(bar).toHaveTextContent('Folder is not available')
+  })
+
   it('does not say again a failed start already read in its own view', async () => {
     vi.mocked(createSession).mockRejectedValueOnce(new Error('Folder is not available'))
     render(<App />)

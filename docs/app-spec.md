@@ -3961,10 +3961,12 @@ Priority order:
   warnings just above it, stay where they are. A dialog that covers the bar
   says its own action's failure itself, as the Background tasks dialog does
   for a failed Refresh or Stop (a failure that arrives once it is closed goes
-  to the bar). A failed start is known by its session: the bar says it
+  to the bar; a read it didn't ask for, such as one on returning to the page,
+  leaves its last failure standing). A failed start is known by its session: the bar says it
   except while the new-session dialog is open or that start's own view is on
-  screen (not covered by expanded Knowledge, the v2 Settings page, Oracle on
-  a phone or a phone's drawer). Once that view has said it, it
+  screen (no dialog or v2 Settings page over it, Knowledge not expanded, and
+  on a phone neither the Sessions drawer, Oracle nor Knowledge open, each of
+  which takes the whole screen there). Once that view has said it, it
   has been read and is cleared; retrying or discarding a start also clears
   only its own. On a phone (960 px and
   narrower) the bar takes the screen's width at the bottom, above the v2 phone

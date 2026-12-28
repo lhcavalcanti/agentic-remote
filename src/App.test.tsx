@@ -17448,8 +17448,17 @@ describe('App', () => {
     expect(document.querySelector('.bottom-notices')?.textContent ?? '').not.toContain('Folder is not available')
   })
 
-  it('says a failed start behind the UI v2 Settings page, and lets it go once its view has said it', async () => {
+  it.each([
+    ['desktop', 1024, 768], ['phone', 402, 874],
+  ])('says a failed start behind the UI v2 Settings page, and lets it go once its view has said it (%s)', async (_device, width, height) => {
     seedHubSettings({ previewFeatures: { uiV2: true } })
+    const original = { width: window.innerWidth, height: window.innerHeight }
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: height })
+    onTestFinished(() => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: original.width })
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: original.height })
+    })
     let failCreation: ((error: Error) => void) | undefined
     vi.mocked(createSession).mockReturnValueOnce(new Promise((_resolve, reject) => { failCreation = reject }))
     render(<App />)
@@ -19014,6 +19023,27 @@ describe('App', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Background tasks · Project chat' })).toBeNull())
     expect(screen.queryByText('The tasks could not be read.')).toBeNull()
+  })
+
+  it('keeps a failed refresh in the Background tasks dialog through a silent read on returning to the page', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled())
+    fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
+    vi.mocked(listBackgroundTasks).mockRejectedValueOnce(new Error('The tasks could not be read.'))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Refresh background tasks' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The tasks could not be read.')
+    const reads = vi.mocked(listBackgroundTasks).mock.calls.length
+
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    await waitFor(() => expect(vi.mocked(listBackgroundTasks).mock.calls.length).toBeGreaterThan(reads))
+    await act(async () => undefined)
+    // The dialog didn't ask for that read, so its failure still stands.
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('The tasks could not be read.')
   })
 
   it('still runs the dialog load queued behind a background read that fails', async () => {

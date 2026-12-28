@@ -2906,11 +2906,11 @@ button {
 }
 
 /* In the composer's stack, above the message box: the area gives the sides. */
-.composer-context > .fork-status {
+.composer-context > .session-line {
   margin: 0 0 8px;
 }
 
-.fork-status__actions {
+.session-line__actions {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -2921,32 +2921,38 @@ button {
    long reason has the full width. In a short viewport the text keeps one line
    beside the actions (screen readers still get all of it), so the strip stays
    one row and its actions stay in view. */
-.fork-status__text {
+.session-line__text {
   flex: 1 1 auto;
   min-width: 0;
 }
 
 @container composer (max-width: 480px) {
-  .fork-status {
+  .session-line {
     flex-wrap: wrap;
     row-gap: 8px;
   }
 
-  .fork-status__text {
+  .session-line__text {
     flex-basis: 100%;
   }
 
-  .fork-status__actions {
+  .session-line__actions {
     margin-inline-start: auto;
   }
 }
 
 @media (max-height: 420px) {
-  .fork-status {
+  .session-line {
     flex-wrap: nowrap;
   }
 
-  .fork-status__text {
+  /* A phone on its side: a stopped session's retained queue waits for Reopen
+     (its buttons do too), so the line and Reopen keep the context's room. */
+  .composer-context:has(> .session-line--stopped) > .queued-prompts:not(.held-messages) {
+    display: none;
+  }
+
+  .session-line__text {
     display: -webkit-box;
     flex-basis: auto;
     overflow: hidden;
@@ -2958,7 +2964,7 @@ button {
 /* While the on-screen keyboard is open the strip waits, and comes back as it
    was once the keyboard closes; focus is in a text field meanwhile, so never
    in the strip. Its announcement doesn't wait. */
-.app-shell--keyboard-open .fork-status {
+.app-shell--keyboard-open .session-line {
   display: none;
 }
 
@@ -2971,12 +2977,12 @@ button {
 }
 
 @media (pointer: coarse) {
-  .fork-status__actions button {
+  .session-line__actions button {
     min-block-size: 40px;
     min-inline-size: 40px;
   }
 
-  .fork-status__actions .error-banner__retry {
+  .session-line__actions .error-banner__retry {
     display: grid;
     place-items: center;
   }
@@ -2984,12 +2990,11 @@ button {
 
 /* The accent's text colour reads 4.3:1 on its own tint in Light; a step
    towards the ink makes it 4.5:1 or more. */
-.app-shell[data-appearance='light'] .fork-status.error-banner--recovery {
+.app-shell[data-appearance='light'] .session-line.error-banner--recovery {
   color: color-mix(in srgb, var(--accent-foreground) 65%, var(--text));
 }
 
 .error-banner {
-  grid-area: banner;
   display: flex;
   align-items: center;
   justify-content: space-between;

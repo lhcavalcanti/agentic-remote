@@ -6979,6 +6979,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     : sessionLine === 'recovering'
       ? selected.restartRecovery?.message || 'Recovering the SDK session. Queued work will wait until recovery finishes.'
       : sessionLine === 'stopped' ? selected.restartRecovery?.message || retainedSessionNotice(selected) : undefined
+  // What the recovering, stopped or expired line says, drawn by the line and
+  // said by one always-mounted region, so the two can't differ.
+  const sessionLineSentence = sessionLine === 'recovering' ? sessionLineText
+    : sessionLine === 'stopped' ? `${sessionLineText}${expiredRequestSentence ? ` ${expiredRequestSentence}` : ''}`
+      : sessionLine === 'expired' ? `${expiredRequestSentence} Send a new prompt to continue.` : ''
   const selectedCanRecover =
     selectedShowsRecovery &&
     selectedComputerOnline &&
@@ -17433,6 +17438,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       <div aria-live="polite" className="visually-hidden fork-announcement" role="status">
         {forkAnnouncement}
       </div>
+      {/* Mounted before the open session's line comes, and outside the strip
+          the keyboard hides, so a new line is said at once. */}
+      <div aria-live="polite" className="visually-hidden session-line-announcement" role="status">
+        {sessionLineSentence}
+      </div>
 
       {sidebarOpen ? (
         <button
@@ -17956,17 +17966,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             // The open session's line sits just above the message box, so the
             // transcript gives up its bottom edge and nothing being read moves.
             notice={!selected ? null : sessionLine === 'recovering' ? (
-              <div className="error-banner error-banner--recovery session-line" key={sessionLine} ref={fillStatusRow} role="status">
-                <span className="session-line__text">
-                  {sessionLineText}
-                </span>
+              <div className="error-banner error-banner--recovery session-line" key={sessionLine} ref={fillStatusRow}>
+                <span className="session-line__text">{sessionLineSentence}</span>
               </div>
             ) : sessionLine === 'stopped' ? (
-              <div className="error-banner session-line session-line--stopped" key={sessionLine} ref={fillStatusRow} role="status">
-                <span className="session-line__text">
-                  {sessionLineText}
-                  {expiredRequestSentence ? ` ${expiredRequestSentence}` : null}
-                </span>
+              <div className="error-banner session-line session-line--stopped" key={sessionLine} ref={fillStatusRow}>
+                <span className="session-line__text">{sessionLineSentence}</span>
                 <span className="session-line__actions">
                   <button className="error-banner__retry" disabled={!selectedComputerOnline || reopening}
                     onClick={() => void reopenInterruptedSession()} type="button">
@@ -17975,10 +17980,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 </span>
               </div>
             ) : sessionLine === 'expired' ? (
-              <div className="error-banner session-line" key={sessionLine} ref={fillStatusRow} role="status">
-                <span className="session-line__text">
-                  {expiredRequestSentence} Send a new prompt to continue.
-                </span>
+              <div className="error-banner session-line" key={sessionLine} ref={fillStatusRow}>
+                <span className="session-line__text">{sessionLineSentence}</span>
               </div>
             ) : sessionLine === 'forking' ? (
               <div className="error-banner error-banner--recovery session-line" key={sessionLine} ref={fillStatusRow}>

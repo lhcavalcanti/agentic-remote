@@ -876,9 +876,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   way to the session's own state and comes back unchanged when that ends.
   They follow the strip's rules above for the on-screen keyboard, short
   windows, the status row, Session actions and the reader's scroll position.
-  With the keyboard open a line waits at no height, as the notices' bar does:
-  its text stays in the accessibility tree, so its status is said at once, and
-  its buttons wait out of the tab order. A stopped session's line names its
+  With the keyboard open the line waits; a region outside it says it at once.
+  That region is a polite status region mounted before any line comes, and it
+  holds the line's own sentence while a recovering, stopped or expired line
+  shows, so the visible line has no role of its own and nothing is said twice.
+  A stopped session's line names its
   expired request alone; the recovery card comes back with Reopen, when its
   button works. In a window 420 px high or
   less, the retained queue's list waits while a stopped session's line shows,

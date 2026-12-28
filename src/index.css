@@ -2961,20 +2961,11 @@ button {
   }
 }
 
-/* While the on-screen keyboard is open the strip waits at no height, as the
-   notices' bar does, and comes back as it was once the keyboard closes; its
-   text stays in the accessibility tree, so a line's status is said at once,
-   and its buttons wait out of the tab order. */
+/* While the on-screen keyboard is open the strip waits, and comes back as it
+   was once the keyboard closes; focus is in a text field meanwhile, so never
+   in the strip. Its announcement doesn't wait. */
 .app-shell--keyboard-open .session-line {
-  max-height: 0;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-}
-
-.app-shell--keyboard-open .session-line :is(button, a) {
-  visibility: hidden;
+  display: none;
 }
 
 /* A held queue's line (#1052) waits for the keyboard the same way; its

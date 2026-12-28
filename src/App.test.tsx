@@ -623,6 +623,16 @@ function knowledgeListings(
 let restoreScrollTop: (() => void) | undefined
 
 /** jsdom performs no layout, so scrollTop is inert; back it with a store the test can read. */
+// The open session's line above the message box; its words are also in the
+// always-mounted announcement region, so a text query would find both.
+function findSessionLine() {
+  return waitFor(() => {
+    const line = document.querySelector<HTMLElement>('.session-line')
+    expect(line).not.toBeNull()
+    return line!
+  })
+}
+
 function backScrollTop() {
   const offsets = new WeakMap<HTMLElement, number>()
   const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTop')
@@ -16851,9 +16861,10 @@ describe('App', () => {
     vi.mocked(activateSession).mockResolvedValue(session)
     render(<App />)
     expect(await screen.findByText('Hello agent')).toBeInTheDocument()
-    const line = screen.getByText(
+    const line = await findSessionLine()
+    expect(line).toHaveTextContent(
       'Session interrupted: its terminal had stopped. History, folder, and queued work are retained.',
-    ).closest<HTMLElement>('.session-line')!
+    )
     // The session's own line, just above the message box, with its action.
     expect(line.closest('.composer-context')).not.toBeNull()
     expect(within(line).getByRole('button', { name: 'Reopen session' })).toBeEnabled()
@@ -16884,9 +16895,9 @@ describe('App', () => {
 
     render(<App />)
 
-    expect((await screen.findByText(
-      'Restoring provider history before queued work can continue.',
-    )).closest('.composer-context .session-line')).not.toBeNull()
+    const line = await findSessionLine()
+    expect(line).toHaveTextContent(/^Restoring provider history before queued work can continue\.$/)
+    expect(line.closest('.composer-context')).not.toBeNull()
     expect(screen.getByLabelText('Message')).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Reopen session' })).toBeNull()
     expect(screen.getByText('Recovering')).toBeInTheDocument()
@@ -22512,7 +22523,7 @@ describe('App', () => {
     })
 
     // The title ends its own sentence, so no full stop follows it.
-    expect(await screen.findByText(/^Previous request expired: Run the deployment command\?/))
+    expect(await findSessionLine())
       .toHaveTextContent(/^Previous request expired: Run the deployment command\? Send a new prompt to continue\.$/)
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
     expect(scrollIntoView).not.toHaveBeenCalledWith({ block: 'end' })
@@ -23920,14 +23931,56 @@ describe('App', () => {
     vi.mocked(getSession).mockResolvedValue(stale)
     render(<App />)
 
-    const line = (await screen.findByText(/^Previous request expired: Allow the expired tool request\./))
-      .closest<HTMLElement>('.session-line')!
+    const line = await findSessionLine()
     expect(line.closest('.composer-context')).not.toBeNull()
     expect(document.querySelectorAll('.session-line')).toHaveLength(1)
     expect(line.closest('.timeline')).toBeNull()
     expect(line).toHaveTextContent(
       /^Previous request expired: Allow the expired tool request\. Send a new prompt to continue\.$/,
     )
+  })
+
+  it('says the session line’s sentence in one region mounted before the line comes', async () => {
+    const quiet: ManagedSession = { ...session, provider: 'claude' }
+    vi.mocked(listSessions).mockResolvedValue([quiet])
+    vi.mocked(getSession).mockResolvedValue(quiet)
+    render(<App />)
+    await screen.findByText('Hello agent')
+
+    const region = document.querySelector<HTMLElement>('.session-line-announcement')!
+    expect(region).toHaveAttribute('role', 'status')
+    expect(region).toHaveAttribute('aria-live', 'polite')
+    expect(region).toBeEmptyDOMElement()
+    expect(document.querySelector('.session-line')).toBeNull()
+
+    const upsert = (next: ManagedSession) => act(() => {
+      MockWebSocket.instances[0]?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: next }),
+      } as MessageEvent)
+    })
+    upsert({
+      ...quiet,
+      pendingPermission: {
+        requestId: 'stale-permission',
+        title: 'Allow the expired tool request',
+        stale: true,
+        options: [{ optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' }],
+      },
+    })
+
+    const line = await findSessionLine()
+    // The same node, filled, and the visible line says the same words without a role of its own.
+    expect(document.querySelector('.session-line-announcement')).toBe(region)
+    expect(region).toHaveTextContent(
+      /^Previous request expired: Allow the expired tool request\. Send a new prompt to continue\.$/,
+    )
+    expect(line.querySelector('.session-line__text')!.textContent).toBe(region.textContent)
+    expect(line).not.toHaveAttribute('role')
+
+    upsert(quiet)
+    await waitFor(() => expect(document.querySelector('.session-line')).toBeNull())
+    expect(document.querySelector('.session-line-announcement')).toBe(region)
+    expect(region).toBeEmptyDOMElement()
   })
 
   it('names the expired request in a stopped session\'s line, beside Reopen session', async () => {

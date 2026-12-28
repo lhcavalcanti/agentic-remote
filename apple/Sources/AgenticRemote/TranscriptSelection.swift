@@ -568,7 +568,7 @@ final class TranscriptTextView: NSTextView {
         return layoutManager.characterIndexForGlyph(at: glyph)
     }
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard let selection, selectable else { return nil }
+        guard let selection, participates else { return nil }
         let index = character(at: event.locationInWindow) ?? offset(event.locationInWindow)
         if highlightRange.map({ NSLocationInRange(index, $0) }) != true {
             selection.begin(self, offset: index, clicks: 2, extending: false)

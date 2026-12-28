@@ -110,7 +110,7 @@ extension ConnectedSweep {
         require(responder.tryToPerform(#selector(NSText.copy(_:)), with: nil), "missing Copy")
         // Clicking the composer clears the selection; the requested copy still finishes.
         responder.clear()
-        await responder.finishCopy()
+        await TranscriptClipboard.finishCopy()
         let selected = board.string(forType: .string) ?? ""
         require(selected.contains("Check the Cedar Loop") && selected.contains("Watch for ice.") &&
                 !selected.contains("Draft stays here."), "Select All not scoped to loaded turns")
@@ -160,7 +160,7 @@ extension ConnectedSweep {
         require(board.string(forType: .string) == desk.space.detail?.messages[1].content, "Markdown source changed")
         require(linkMenu?.item(withTitle: "Copy conversation") == nil, "offered complete copy with missing history")
         choose("Copy loaded messages", linkMenu)
-        await responder.finishCopy()
+        await TranscriptClipboard.finishCopy()
         require(board.string(forType: .string)?.contains("Check the Cedar Loop") == true, "loaded messages unavailable")
         // Rule 2: a refresh that leaves the selected rows' shown text alone
         // keeps the selection. A change inside it clears the selection.
@@ -185,7 +185,7 @@ extension ConnectedSweep {
                 "changed text kept a highlight")
         let cleared = board.changeCount
         responder.copy(nil)
-        await responder.finishCopy()
+        await TranscriptClipboard.finishCopy()
         require(board.changeCount == cleared, "copied a selection whose text changed")
         drag(locate("Bring", 2), locate("Keep the", 8))
         require(copy("reselected") == "ing juice and a map.\n\nKeep the", "could not reselect the changed reply")
@@ -253,7 +253,7 @@ extension ConnectedSweep {
         window.setContentSize(.init(width: 1440, height: 450))
         await settle()
         choose("Copy conversation", prompt)
-        await responder.finishCopy()
+        await TranscriptClipboard.finishCopy()
         let whole = board.string(forType: .string) ?? ""
         require(whole.contains(earlier) && whole.components(separatedBy: "Check the Cedar Loop").count == 2 &&
                 whole.hasSuffix("Watch for ice.") && whole.contains("Read · Route notes") &&

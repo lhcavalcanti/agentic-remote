@@ -137,8 +137,9 @@ A selection is a snapshot of the rows between its two ends:
    keeps it. Rows outside the selection never affect it.
 3. Copy copies the snapshot, even when its rows have scrolled away. A copy
    still being prepared finishes whatever happens to the selection, also
-   when Sent history replaces the transcript; only another copy or leaving
-   the session ends it.
+   when Sent history replaces the transcript. The app prepares one copy at a
+   time: only another copy (from any transcript, or anything else written to
+   the clipboard) or leaving the session, even to reopen it, ends it.
 4. A row highlights only while its text matches the snapshot.
 5. A reply's preview isn't selectable while its Markdown loads, and a
    selection across that reply skips it, in Copy too (Select All leaves it

@@ -174,6 +174,18 @@ func transcriptSelectionChecks() throws {
         let after = try live(base(["m1": ["content": content]]), parsing ? parsingSlot : [:])
         try check(!across.survive(after), "\(label) inside the snapshot clears the selection")
     }
+    let edited = try live(base(["m1": ["content": "---"]]), parsingSlot)
+    var byline = try select(previewing, (key("m1", 0, [-2]), 0, "Copilot"), (key("m1", 0, [-1]), 4, "4:20 PM"))
+    var previewAll = try TranscriptExcerpt.all(in: previewing).unwrap()
+    try check(!byline.survive(edited) && !previewAll.survive(edited),
+              "an edit to a parsing reply clears a selection of its byline and Select All")
+    // A long collapsed HTML prompt shows its text preview, not a card: a hidden line isn't shown.
+    let page = { (hidden: String) in "<html>\n" + (1...40).map { $0 == 30 ? hidden : "<p>line \($0)</p>" }.joined(separator: "\n") + "\n</html>" }
+    let htmlRows = try live([turn("page", "user", page("<p>line 30</p>"))])
+    let htmlPreview = TranscriptRowSource.prompt(page("<p>line 30</p>"))
+    var html = try select(htmlRows, (key("page"), 0, htmlPreview), (key("page"), 6, htmlPreview))
+    try check(html.survive(try live([turn("page", "user", page("<p>edited</p>"))])),
+              "editing a hidden line of a collapsed HTML prompt keeps the selection")
 
     // Canonically equal text with other code units has other offsets: it isn't the frozen text.
     let composed = try live([turn("cafe", "user", "Caf\u{E9} open")])

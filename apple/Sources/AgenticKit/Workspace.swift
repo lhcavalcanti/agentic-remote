@@ -36,7 +36,11 @@ package final class Workspace {
     package internal(set) var data = Snapshot()
     package private(set) var isSample = false
     private(set) var phoneSample = false
-    package private(set) var selection: Target?
+    package private(set) var selection: Target? {
+        didSet { if selection != oldValue { visits &+= 1 } }
+    }
+    /// Counts selection changes, so work started in one visit can tell a later visit of the same session apart.
+    package private(set) var visits = 0
     package internal(set) var detail: Session?
     package private(set) var oracle: Oracle?
     package internal(set) var oracleFiles = [OracleFile]()

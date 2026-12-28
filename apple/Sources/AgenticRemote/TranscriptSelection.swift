@@ -56,6 +56,7 @@ extension EnvironmentValues {
         let ticket: ProfileSession.Ticket
         let space: Workspace
         let owner: Target
+        let visit: Int
 
         init?(_ desk: Desk) {
             guard let owner = desk.space.selection else { return nil }
@@ -63,11 +64,13 @@ extension EnvironmentValues {
             ticket = profiles.ticket
             space = profiles.space
             self.owner = owner
+            visit = space.visits
         }
 
+        // Leaving and reopening the same session is a later visit.
         var current: Bool {
             profiles.ticket == ticket && profiles.space === space && !space.chatCovered &&
-                space.selection == owner && space.stillPresent(owner)
+                space.selection == owner && space.visits == visit && space.stillPresent(owner)
         }
 
         var session: Session? {
@@ -116,8 +119,34 @@ extension EnvironmentValues {
     }
 
     static func copy(_ text: String) {
+        export?.cancel()
         if !write(text) { NSSound.beep() }
     }
+
+    // One pending copy for the app. A requested copy owns its snapshot: whatever happens to the
+    // selection or the responder that asked (Sent history replaces the transcript), it finishes
+    // unless another copy replaces it (here or on the board) or its visit ends.
+    private static var export: Task<Void, Never>?
+
+    static func publish(_ visit: Visit, _ prepare: @escaping @MainActor () async -> String?) {
+        guard visit.current else { return }
+        export?.cancel()
+        let revision = board.changeCount
+        export = Task {
+            guard let text = await prepare(), !Task.isCancelled, visit.session != nil, board.changeCount == revision,
+                  !write(text) else { return }
+            NSSound.beep()
+        }
+    }
+
+    #if DEBUG
+    static func finishCopy() async {
+        while let task = export {
+            await task.value
+            if export == task { return }
+        }
+    }
+    #endif
 
     // A transcript export is a projection of the session snapshot only, never
     // the workspace, activity detail endpoint, prompt queue or composer.
@@ -181,7 +210,6 @@ final class TranscriptSelection: NSView {
     private var presentation = [TranscriptSlot: TranscriptPresentation]()
     private var current: TranscriptLive?
     private var documents = [ExactText: ReadingDocument]()
-    private var export: Task<Void, Never>?
     private var scrolling: Task<Void, Never>?
     private weak var viewport: NSScrollView?
     private weak var startingScroll: NSScrollView?
@@ -382,7 +410,6 @@ final class TranscriptSelection: NSView {
         if let visit = (sender as? NSMenuItem)?.representedObject as? TranscriptClipboard.Visit, !visit.current { return }
         if let all = selectedAll { copySource(all); return }
         guard let excerpt, !excerpt.isEmpty else { return }
-        export?.cancel()
         TranscriptClipboard.copy(excerpt.text)
     }
 
@@ -393,7 +420,8 @@ final class TranscriptSelection: NSView {
         // A snapshot like any other (rules 1-4); Copy still exports the frozen messages' Markdown,
         // without the replies it skipped while they parsed (rule 5).
         excerpt = TranscriptExcerpt.all(in: live)
-        selectedAll = excerpt.map { all in messages.filter { !all.parsing.contains($0.id) } }
+        let skipped = excerpt?.parsing ?? []
+        selectedAll = excerpt == nil ? nil : messages.filter { !skipped.contains($0.id) }
         for view in views.allObjects { restore(view) }
     }
 
@@ -401,28 +429,10 @@ final class TranscriptSelection: NSView {
         publish { await TranscriptClipboard.source(rows) }
     }
 
-    // A requested copy owns its snapshot: whatever happens to the selection or this responder (Sent
-    // history replaces the transcript), it finishes unless another copy replaces it (here or on the
-    // board) or its session is left.
     private func publish(_ prepare: @escaping @MainActor () async -> String?) {
-        guard let visit, visit.current else { return }
-        export?.cancel()
-        let revision = TranscriptClipboard.board.changeCount
-        export = Task {
-            guard let text = await prepare(), !Task.isCancelled, visit.session != nil,
-                  TranscriptClipboard.board.changeCount == revision else { return }
-            TranscriptClipboard.copy(text)
-        }
+        guard let visit else { return }
+        TranscriptClipboard.publish(visit, prepare)
     }
-
-    #if DEBUG
-    func finishCopy() async {
-        while let task = export {
-            await task.value
-            if export == task { return }
-        }
-    }
-    #endif
 
     func contextMenu(for id: String) -> NSMenu? {
         guard let session, let visit else { return nil }

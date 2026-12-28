@@ -146,7 +146,17 @@ package struct TranscriptRowSource: Hashable, Sendable {
     /// their fields, so rule 2 compares them by the message itself.
     var styled: Call? {
         guard let message, !["activity", "notice"].contains(message.role) else { return nil }
-        return message.role != "user" || LocalDocument.wholeMessage(message.content) != nil ? message : nil
+        return message.role != "user" || card ? message : nil
+    }
+    /// A prompt longer than its collapsed preview.
+    static func long(_ text: String) -> Bool {
+        text.prefix(2_001).count > 2_000 || text.prefix(2_000).count(where: \.isNewline) >= 30
+    }
+    /// Whether a prompt shows its document card rather than its text (a collapsed long one shows its preview).
+    var card: Bool {
+        guard let message, message.role == "user" else { return false }
+        return (!Self.long(message.content) || presentation[.primary]?.expanded == true) &&
+            LocalDocument.wholeMessage(message.content) != nil
     }
     /// What its expanded parts show beyond their fields (a disclosure, a details heading, a truncation
     /// note). A collapsed part shows none of it.
@@ -225,11 +235,9 @@ package struct TranscriptRowSource: Hashable, Sendable {
             activity(message, .primary)
         case "user":
             byline("You")
+            guard !card else { break }
             let text = message.content
-            let long = text.prefix(2_001).count > 2_000 || text.prefix(2_000).count(where: \.isNewline) >= 30
-            let expanded = presentation[.primary]?.expanded == true
-            if (!long || expanded) && LocalDocument.wholeMessage(text) != nil { break }
-            add(first, .primary, [0], long && !expanded ? Self.prompt(text) : text, "\n")
+            add(first, .primary, [0], Self.long(text) && presentation[.primary]?.expanded != true ? Self.prompt(text) : text, "\n")
         default:
             byline(name)
             // Rule 5: the preview shown while a reply parses isn't selectable, and Copy skips it too.

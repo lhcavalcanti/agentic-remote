@@ -1309,7 +1309,8 @@ export function SessionNavigation({
             </button>
           </div>
         ) : null}
-        {onRefresh && refreshState !== 'fresh' && !signInExpired ? (
+        {/* Signed out, a read's own reason still says why; App leaves out one that repeats the notice. */}
+        {onRefresh && refreshState !== 'fresh' && (!signInExpired || refreshMessage) ? (
           <p
             aria-label="Session data freshness"
             className={`session-list__freshness session-list__freshness--${refreshState}`}

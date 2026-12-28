@@ -552,11 +552,13 @@ export class ProviderSessionService
     sessionId: string,
     requestId: string,
     optionId: string,
+    options?: CancelOptions,
   ): Promise<SessionDetail> {
     return this.serviceFor(sessionId).replyPermission(
       sessionId,
       requestId,
       optionId,
+      ...(options ? [options] : []),
     )
   }
 

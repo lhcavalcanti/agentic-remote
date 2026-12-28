@@ -77,13 +77,16 @@ it('routes guarded steering through the paired owner only, without downgrading t
   }
 })
 
-// A card's Stop names its card through the paired node (#1170); an older node ignores it.
-it('passes a Stop\'s hold and card through the paired node', async () => {
+// A Stop's hold reaches the paired node, from the composer and from a card's reply (#1170).
+it('passes a Stop\'s hold through the paired node', async () => {
   const hub = Fastify()
   const node = Fastify()
   const legacy = Object.assign(new EventEmitter(), { providers: () => [], hasSession: () => false })
   const cancel = vi.fn(async () => undefined)
-  const owner = Object.assign(new EventEmitter(), { providers: () => [], hasSession: (id: string) => id === 'chat', cancel })
+  const replyPermission = vi.fn(async (sessionId: string) => ({ id: sessionId }))
+  const owner = Object.assign(new EventEmitter(), {
+    providers: () => [], hasSession: (id: string) => id === 'chat', cancel, replyPermission,
+  })
   const service = new ProviderSessionService(owner as unknown as SessionService, legacy as unknown as SessionService)
   const worker = { id: 'worker', name: 'Worker', baseUrl: 'http://worker.test', token: 'test', lifecycleGeneration: 'paired' }
   const manager = new ComputerManager(legacy as unknown as SessionService,
@@ -105,11 +108,16 @@ it('passes a Stop\'s hold and card through the paired node', async () => {
     const stop = (payload: object) => hub.inject({
       method: 'POST', url: '/api/computers/worker/sessions/chat/cancel', payload, headers: { host: 'localhost' },
     })
-    expect((await stop({ hold: true, card: 'terminal-permission:fixture' })).statusCode).toBe(202)
     expect((await stop({ hold: true })).statusCode).toBe(202)
-    expect(cancel.mock.calls).toEqual([
-      ['chat', { hold: true, card: 'terminal-permission:fixture' }],
-      ['chat', { hold: true }],
+    expect(cancel.mock.calls).toEqual([['chat', { hold: true }]])
+    const reply = (payload: object) => hub.inject({
+      method: 'POST', url: '/api/computers/worker/sessions/chat/permissions/fixture-card', payload, headers: { host: 'localhost' },
+    })
+    expect((await reply({ optionId: 'terminal:stop', hold: true })).statusCode).toBe(200)
+    expect((await reply({ optionId: 'terminal:allow' })).statusCode).toBe(200)
+    expect(replyPermission.mock.calls).toEqual([
+      ['chat', 'fixture-card', 'terminal:stop', { hold: true }],
+      ['chat', 'fixture-card', 'terminal:allow'],
     ])
   } finally {
     fetch.mockRestore()

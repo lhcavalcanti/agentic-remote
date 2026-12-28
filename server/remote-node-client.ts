@@ -956,7 +956,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       `/node-api/sessions/${encodeURIComponent(sessionId)}/cancel`,
       {
         method: 'POST',
-        body: JSON.stringify({ hold: options?.hold, card: options?.card }),
+        body: JSON.stringify({ hold: options?.hold }),
       },
     )
   }

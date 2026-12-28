@@ -161,6 +161,7 @@ const sendMessageSchema = z.object({
 
 const permissionReplySchema = z.object({
   optionId: z.string().trim().min(1).max(500),
+  hold: z.boolean().optional(),
 })
 
 const discardQueuedDispatchSchema = z.object({
@@ -172,8 +173,7 @@ const reorderQueueSchema = z.object({
   release: z.string().min(1).max(64).optional(),
 })
 
-// A card's request ID arrives in a URL elsewhere, bounded by Fastify's 100-character parameters.
-const cancelSessionSchema = z.object({ hold: z.boolean().optional(), card: z.string().min(1).max(100).optional() })
+const cancelSessionSchema = z.object({ hold: z.boolean().optional() })
 
 const executeCommandSchema = z.object({
   acknowledgesFailure: z.string().max(64).optional(),
@@ -1398,9 +1398,8 @@ export async function registerHubRoutes(
   app.post<{ Params: SessionParams }>(
     '/api/computers/:computerId/sessions/:sessionId/cancel',
     async (request, reply) => {
-      const { hold, card } = cancelSessionSchema.parse(request.body ?? {})
-      await manager.cancel(pairedComputer(request), request.params.sessionId,
-        ...(hold || card ? [{ ...(hold ? { hold } : {}), ...(card ? { card } : {}) }] : []))
+      const { hold } = cancelSessionSchema.parse(request.body ?? {})
+      await manager.cancel(pairedComputer(request), request.params.sessionId, ...(hold ? [{ hold }] : []))
       return reply.code(202).send({ ok: true })
     },
   )

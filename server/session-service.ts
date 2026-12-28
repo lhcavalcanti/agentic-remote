@@ -216,6 +216,7 @@ export interface SessionService {
     sessionId: string,
     requestId: string,
     optionId: string,
+    options?: CancelOptions,
   ): Promise<SessionDetail>
   on(event: 'event', listener: (event: ServerEvent) => void): unknown
   off(event: 'event', listener: (event: ServerEvent) => void): unknown
@@ -261,10 +262,9 @@ import type { ForkSessionInput } from '../shared/session-fork.js'
 
 /**
  * A Stop's options (#1170): `hold` keeps what is waiting until the reader
- * lets it go; `card` names the permission card whose Stop it is, refused
- * once that card is gone. An older node ignores both.
+ * lets it go, for the composer's Stop and a permission card's. An older node
+ * ignores it.
  */
 export interface CancelOptions {
   hold?: boolean
-  card?: string
 }

@@ -1675,6 +1675,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
             sessionId,
             requestId,
             input.optionId,
+            ...(input.hold ? [{ hold: true }] : []),
           )
         : await this.requireClient(computerId).replyPermission(
             sessionId,

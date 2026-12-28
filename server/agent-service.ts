@@ -7543,6 +7543,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       status === 'running' ||
       status === 'waiting' ||
       this.drainingSessions.has(sessionId)
+    // A Stop holds the queue: a queued command joins it, in an errored session too.
+    if (stored && queueStoppedAt(stored)) return true
     if (!eligible) {
       return false
     }
@@ -8820,24 +8822,24 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return permission && isEventBackedTerminalPermission(permission) ? permission : undefined
   }
 
+  /** Stops the turn; asked to hold, a terminal's Stop holds the queue (#1170). */
+  async cancel(sessionId: string, { hold = false }: CancelOptions = {}): Promise<void> {
+    await this.runStop(sessionId, hold, async () => (await this.stopTurn(sessionId)) === true)
+  }
+
   /**
-   * Stops the turn. Asked to hold, a terminal's Stop marks the queue once it
-   * went through, and the drain types nothing while it is being decided;
-   * failing to hold, it still stops (#1170). A card's Stop names its card and
-   * is refused, before anything is typed, once another card or none is shown.
+   * Runs a Stop. Asked to hold, a Stop that went through marks the queue, and
+   * the drain types nothing while it is being decided; failing to hold, it
+   * still stops (#1170).
    */
-  async cancel(sessionId: string, { hold = false, card }: CancelOptions = {}): Promise<void> {
-    if (card !== undefined &&
-        this.store.inspect(sessionId, ({ pendingPermission }) => pendingPermission?.requestId) !== card) {
-      throw queueConflict('Permission request is no longer pending')
-    }
+  private async runStop(sessionId: string, hold: boolean, stop: () => Promise<boolean>): Promise<void> {
     const shown = this.terminalEventCard(sessionId)?.requestId
     // Only an answer this Stop registered counts as its own.
     const earlier = this.answeredTerminalPermissions.get(sessionId)
     let through = false
     if (hold) this.stopping.set(sessionId, (this.stopping.get(sessionId) ?? 0) + 1)
     try {
-      through = (await this.stopTurn(sessionId)) === true
+      through = await stop()
     } catch (error) {
       // The card's key went out; only its confirmation is missing.
       const reply = this.answeredTerminalPermissions.get(sessionId)
@@ -9708,12 +9710,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return completion
   }
 
+  /** A card's Stop asked to hold is a Stop that holds the queue; any other card keeps main's reply (#1170). */
   async replyPermission(
     sessionId: string,
     requestId: string,
     optionId: string,
+    { hold = false }: CancelOptions = {},
   ): Promise<SessionDetail> {
     const reply = () => this.replyPermissionInternal(sessionId, requestId, optionId)
+    if (hold && optionId === 'terminal:stop' && this.terminalEventCard(sessionId)?.requestId === requestId) {
+      let updated!: SessionDetail
+      await this.runStop(sessionId, true, async () => { updated = await reply(); return true })
+      return this.publicSession(this.store.get(sessionId) ?? updated)
+    }
     const folderTrust = this.store.inspect(sessionId, ({ pendingPermission }) =>
       pendingPermission?.requestId === requestId && isTerminalFolderTrustPermission(pendingPermission),
     )

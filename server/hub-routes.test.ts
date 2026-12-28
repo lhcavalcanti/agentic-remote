@@ -561,8 +561,9 @@ describe('hub routes', () => {
   })
 
   // Stop holds the queue until the reader lets it go (#1170).
-  it('passes a Stop\'s hold and card on, and a release with the queue\'s order', async () => {
+  it('passes a Stop\'s hold on, from the composer and from a card, and a release with the queue\'s order', async () => {
     const cancel = vi.fn(async () => undefined)
+    const replyPermission = vi.fn(async (_computerId: string, sessionId: string) => ({ id: sessionId, computerId: 'computer-1' }))
     const reorderQueuedPrompts = vi.fn(async (_computerId: string, sessionId: string) => (
       { id: sessionId, computerId: 'computer-1', queuedPrompts: [] }
     ))
@@ -570,7 +571,7 @@ describe('hub routes', () => {
     // As the app's own handler does, before the routes capture it.
     app.setErrorHandler((error, _request, reply) => reply.code(error instanceof z.ZodError ? 400 : 500).send())
     await registerHubRoutes(app, {
-      cancel, reorderQueuedPrompts,
+      cancel, reorderQueuedPrompts, replyPermission,
       captureComputerRegistration: () => () => true,
       on: () => undefined, off: () => undefined,
     } as unknown as ComputerManager, {} as KnowledgeStore)
@@ -580,15 +581,19 @@ describe('hub routes', () => {
       expect((await app.inject({ method: 'POST', url: `${path}/cancel`, headers, payload: { hold: true } })).statusCode)
         .toBe(202)
       expect((await app.inject({ method: 'POST', url: `${path}/cancel`, headers })).statusCode).toBe(202)
-      const card = 'terminal-permission:fixture'
-      expect((await app.inject({ method: 'POST', url: `${path}/cancel`, headers, payload: { hold: true, card } })).statusCode)
-        .toBe(202)
-      expect((await app.inject({ method: 'POST', url: `${path}/cancel`, headers, payload: { hold: true, card: 'x'.repeat(101) } })).statusCode)
+      expect((await app.inject({ method: 'POST', url: `${path}/cancel`, headers, payload: { hold: 'yes' } })).statusCode)
         .toBe(400)
       expect(cancel.mock.calls).toEqual([
         ['computer-1', 'session-1', { hold: true }],
         ['computer-1', 'session-1'],
-        ['computer-1', 'session-1', { hold: true, card }],
+      ])
+      const card = `${path}/permissions/terminal-permission%3Afixture`
+      expect((await app.inject({ method: 'POST', url: card, headers, payload: { optionId: 'terminal:stop', hold: true } })).statusCode)
+        .toBe(200)
+      expect((await app.inject({ method: 'POST', url: card, headers, payload: { optionId: 'terminal:stop', hold: 'yes' } })).statusCode)
+        .toBe(400)
+      expect(replyPermission.mock.calls).toEqual([
+        ['computer-1', 'session-1', 'terminal-permission:fixture', { optionId: 'terminal:stop', hold: true }],
       ])
 
       const stoppedAt = '2026-09-03T00:00:00.000Z'

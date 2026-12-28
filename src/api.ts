@@ -1359,11 +1359,11 @@ export async function executeCommand(
 export async function cancelSession(
   computerId: string,
   sessionId: string,
-  options?: { hold?: boolean, card?: string },
+  options?: { hold?: boolean },
 ): Promise<void> {
   await request<{ ok: true }>(`${sessionPath(computerId, sessionId)}/cancel`, {
     method: 'POST',
-    body: JSON.stringify({ hold: options?.hold, card: options?.card }),
+    body: JSON.stringify({ hold: options?.hold }),
   })
 }
 

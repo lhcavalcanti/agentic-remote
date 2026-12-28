@@ -6969,6 +6969,38 @@ describe('App', () => {
     expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
   })
 
+  // The card's Stop is that card's reply, asking the hub to hold the queue (#1170).
+  it('sends a permission card\'s Stop as its reply, asking to hold the queue', async () => {
+    const waiting: ManagedSession = {
+      ...session,
+      revision: 1,
+      status: 'waiting',
+      pendingPermission: {
+        requestId: 'fixture-read', title: 'Allow the document validation command?', kind: 'shell',
+        options: [
+          { optionId: 'terminal:allow', name: 'Allow once', kind: 'allow_once' },
+          { optionId: 'terminal:stop', name: 'Stop', kind: 'reject_once' },
+        ],
+      },
+    }
+    vi.mocked(listSessions).mockResolvedValue([waiting])
+    vi.mocked(getSession).mockResolvedValue(waiting)
+    vi.mocked(replyPermission).mockResolvedValueOnce({ ...waiting, revision: 2, pendingPermission: undefined, status: 'idle' })
+    render(<App />)
+
+    const card = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('.permission-card')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    fireEvent.click(within(card).getByRole('button', { name: 'Stop' }))
+
+    await waitFor(() => expect(replyPermission).toHaveBeenCalledExactlyOnceWith(
+      computer.id, session.id, 'fixture-read', { optionId: 'terminal:stop', hold: true },
+    ))
+    expect(cancelSession).not.toHaveBeenCalled()
+  })
+
   it.each([true, false])('keeps the late v2 permission receipt at the reader’s position (following: %s)', async (following) => {
     seedHubSettings({ previewFeatures: { uiV2: true } })
     const waiting: ManagedSession = {

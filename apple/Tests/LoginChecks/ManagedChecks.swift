@@ -1030,6 +1030,9 @@ private struct CheckFailure: Error, CustomStringConvertible {
             precondition(denied == 1 + expected)
             AccessFixture.run.withLock { precondition($0.registrations == 1 && $0.refreshes == expected) }
             if scenario == "socket-only" {
+                // Only a bearer the roster accepted renews on its challenge (rule 4); then renewal
+                // must use the token the event renewal rotated.
+                await space.refresh()
                 AccessFixture.run.withLock { $0.scenario = "restore-events" }
                 await space.refresh(automatic: true)
                 let restored = try await space.eventRequest()

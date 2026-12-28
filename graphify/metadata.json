@@ -1287,7 +1287,7 @@
     "apple/Tests/Checks/WorkspaceLayout.swift": "74e4cb0216af3f314834437da13f1b37d7c9dca05f0e11296b9a9916e6c243ee",
     "apple/Tests/LoginChecks/BrowserChecks.swift": "0c3c03790f4395e99cb9a1369b7552c92e2533cebe32b9ea0249070acf972308",
     "apple/Tests/LoginChecks/LoginChecks.swift": "fca2a4d86223c844c3ffb76e1e0848d10c948315550ce5ef3481477f295a4c28",
-    "apple/Tests/LoginChecks/ManagedChecks.swift": "80e908fe29ba577338188d8d8705c6026ca1a61c018e0b2a53d8567733a31c5e",
+    "apple/Tests/LoginChecks/ManagedChecks.swift": "09986625b9678eb77835f451d646cf1e79d2e81115770c5452389cbb1b94db74",
     "apple/Tests/LoginChecks/SavedLoginChecks.swift": "fb3fc771358719544a17f1f08b52766cfac10c45e3ed36e317e1fd48838b08f3",
     "apple/Tests/PhoneChecks/FilePreviewChecks.swift": "4ef03345f2115c05062bd80b21fae674f9c3339d7ff059eef15b7e8338e75fc1",
     "apple/Tests/PhoneChecks/PairedLogin.swift": "cb6e9004b1d7b35b5cbe23b9ea2834113b7e8f464215400635fc4e016c8945bb",
@@ -3047,16 +3047,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "50cc08bf5b822998ae1c87cf17c3cb725f9db50fb3c1daa98f334ae2917dd17a",
+    "GRAPH_REPORT.md": "2131f118be778c422f94f8f0f56e4e5b8ed0ce58f23d5873c30730846e680af0",
     "communities.json": "8bb881eca889f3dfa1b6c4df79d266e7b31faeaf5bf1f3ebb33c02ceacf91502",
-    "graph.html": "4b7e831e206ec281c493d74d9ae164ade8100cc752ca66b7ff8956e88a54d75d",
-    "graph.json": "480df627bc28f418ec0b32bb7efee3277d5e126572b3700260b06101ff54886f"
+    "graph.html": "657124a1024f635a1823c9e7c5c086adc9a1e84422c5342d69aaa68b77a9161c",
+    "graph.json": "2d5cdeeeb5c843f4d2a693553e3bca514bfe90052312ea96aa73acf17ea7f9e8"
   },
   "schema_version": 1,
-  "source_commit": "d284ada7e3d1dfc0e99ef2a96f4517c27b3dc53e",
-  "source_fingerprint": "01301534373fbb8a927c646ba152cb699f6493bc76a8d105ffd3fb32da193d1d",
+  "source_commit": "96e5c6fdfa471a0cd8165319ac3a66bcd1b5a02d",
+  "source_fingerprint": "adfb068a78a358997ea789736e620493e2f7c2573ef3680764aa3b9e799f3f0c",
   "working_tree_changes": [
-    "apple/Tests/LoginChecks/LoginChecks.swift",
     "apple/Tests/LoginChecks/ManagedChecks.swift"
   ]
 }

@@ -563,6 +563,33 @@ describe('session navigation', () => {
     expect(actions.onOpenSessionTasks).toHaveBeenCalledWith(worker)
   })
 
+  it('shows a session whose only running task is a detached shell as Idle (#1192)', () => {
+    const snapshots: Record<string, BackgroundTaskSnapshot> = {
+      'worker:build': {
+        tasks: [{
+          id: 'server', type: 'shell', description: 'Serve the lab', status: 'running',
+          startedAt: '2026-09-01T00:00:00Z', executionMode: 'background', attachmentMode: 'detached', canCancel: false,
+        }],
+        runningCount: 1,
+        supported: true,
+      },
+    }
+    const rendered = render(<NavigationHarness snapshots={snapshots} />)
+    const open = screen.getByRole('button', { name: /^Build docs,/ })
+    expect(within(open).getByText('Idle')).toBeVisible()
+    expect(open.closest('.session-item')).not.toHaveClass('session-item--background-running')
+    // The Tasks button still lists the server.
+    expect(screen.getByRole('button', { name: 'View background tasks for Build docs' })).toHaveTextContent('Tasks')
+    fireEvent.click(screen.getByRole('button', { name: 'Working' }))
+    expect(screen.queryByRole('button', { name: /^Build docs,/ })).toBeNull()
+    rendered.unmount()
+
+    render(<UiV2><NavigationHarness snapshots={snapshots} /></UiV2>)
+    const row = screen.getByRole('button', { name: /^Build docs,/ })
+    expect(within(row).getByText('Idle')).toBeVisible()
+    expect(within(row).queryByText('Working')).toBeNull()
+  })
+
   it('hides a session from the list without a filter, and shows it again on request', () => {
     render(navigation())
     // Nothing to show until something is hidden.

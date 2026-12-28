@@ -1392,7 +1392,7 @@
     "e2e/capture-workspace.ts": "59638d48326a02f253aa6b8c754ab04826ecea516b6ec2b0bcc2df05658dd5ea",
     "e2e/check-workspace-review-regressions.ts": "984ac6eea437021174d1ab37b6b7b29630b57882711b8cb16060f286efe70a81",
     "e2e/document-render.pw.ts": "62e4d4999fc4a085fecf74db5c272bfe33dda9c4aa900a1262a984fd646f0e71",
-    "e2e/event-reconnect.pw.ts": "3e71eff7ae70ff9bb5d1f72be46426085501af104f0ed8747f6a51e8b81d2535",
+    "e2e/event-reconnect.pw.ts": "1ebd47c47d69bd4c57bfaa1a94fc2a179bd14dd06b3ad8859ef97ea6849d86ca",
     "e2e/fixture-frontend.ts": "95d760b8451bef9d346935ddbf4aa8180874cba92527f08f83ffac47223e6080",
     "e2e/fixtures/fake-dictation.ts": "abee35359afdf2f5e38a46ca3c5d33fe80cd931d7679ab39a7b5eb48b68a8aa7",
     "e2e/fixtures/fake-vad.ts": "af55cfc7a2df0f8f7a819b82f000ae06c60b6916bbd23c775481ffa1c7d0e8e6",
@@ -3017,13 +3017,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "d61faa3977dd4b53bca4a7cfd85be0cea7f46b27b8ff0d23d38a166212b6a0b3",
+    "GRAPH_REPORT.md": "580a6ab636b04069263a307f1ab89fe41aa6cbb3092fa1a1888aea4006ad352c",
     "communities.json": "e6bfd63f97aa82039581339254f10c06541f3a63dcf1cb819f5492f2838c397f",
-    "graph.html": "c52e649b9dd337ed1cbbc457171047d85d597b636f83c8e5e3f99733d7120652",
-    "graph.json": "b8f41b50f367c8f93e2ad0cecb44015508e47509d2339862a91330368a8b6c33"
+    "graph.html": "1e8b6f560fb2350fbe914ab3931192fd637d2e0d5ed6539fe192891d96925e6a",
+    "graph.json": "771883b74c16224051148d5a1f32a0cf17801098224936a2ac5864a986174422"
   },
   "schema_version": 1,
-  "source_commit": "8a4b77cb2e7e1692e582f51954ea183e4b6b6aed",
-  "source_fingerprint": "6a228d2686d746c764cd979acbcc1a99825097d7e9a9cb16b0058bbf56f5d1c1",
+  "source_commit": "9258e829604d783388e2902414263dcf0186dfbb",
+  "source_fingerprint": "ea96a5beb4e96cf748c1d8d92adb9ce7df5d26391de3d8fad06499071dc5c586",
   "working_tree_changes": []
 }

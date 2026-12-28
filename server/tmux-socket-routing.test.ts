@@ -1263,8 +1263,8 @@ it.each([
   'confirmed reply store failure', 'poll raced with a reply', 'fenced Stop ended the turn',
   'tmux timed out after Escape', 'successor ended during cleanup', 'fenced Stop joins an awaiting Escape',
   'continuation read sees newer successor', 'background agent outlives the foreground turn',
-  'reply arrives during poll persistence', 'held Stop without acknowledgment', 'held Stop after an unconfirmed Allow',
-  'second held Stop while the first is refused',
+  'reply arrives during poll persistence', 'held card Stop', 'card Stop without hold', 'held Stop without acknowledgment',
+  'held Stop after an unconfirmed Allow', 'second held Stop while the first is refused',
 ] as const)('handles MCP event and card lifecycle (%s)', async (scenario) => {
   const { controller, keys, setPane } = await fakePermission(readyComposer())
   const root = roots.at(-1)!
@@ -1435,6 +1435,32 @@ it.each([
       }
       return
     }
+    // The card's Stop is its reply; asked to hold, it holds the queue once its key went out (#1170).
+    // An older node drops `hold`: that card is stopped and nothing is held, as on main.
+    if (scenario === 'held card Stop' || scenario === 'card Stop without hold') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      await service.store.update(sessionId, (session) => {
+        session.queuedPrompts = [{ id: 'waiting', content: 'Synthetic waiting message', createdAt: new Date().toISOString() }]
+      })
+      const hold = scenario === 'held card Stop'
+      const reply = hold
+        ? service.replyPermission(sessionId, requestId, 'terminal:stop', { hold: true })
+        : service.replyPermission(sessionId, requestId, 'terminal:stop')
+      await vi.waitFor(async () => expect(await keys()).toEqual([['Escape']]))
+      events.push({
+        type: 'permission.completed', id: 'acked', parentId: 'opened', timestamp: new Date().toISOString(),
+        data: { requestId: native.requestId, result: { kind: 'cancelled' } },
+      })
+      await setPane(readyComposer())
+      await service.refreshTranscripts()
+      await reply
+      expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([hold
+        ? expect.objectContaining({ id: 'waiting', stoppedAt: expect.any(String) })
+        : expect.not.objectContaining({ stoppedAt: expect.anything() })])
+      expect(await keys()).toEqual([['Escape']])
+      return
+    }
     // The card's Stop holds the queue once its key went out, confirmed or not (#1170).
     if (scenario === 'held Stop without acknowledgment' || scenario === 'held Stop after an unconfirmed Allow') {
       const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
@@ -1445,7 +1471,7 @@ it.each([
       if (allowFirst) {
         await expect(service.replyPermission(sessionId, requestId, 'terminal:allow')).rejects.toThrow(/has not confirmed/u)
       }
-      await expect(service.cancel(sessionId, { hold: true }))
+      await expect(service.replyPermission(sessionId, requestId, 'terminal:stop', { hold: true }))
         .rejects.toThrow(allowFirst ? /already awaiting/u : /has not confirmed/u)
       expect(service.getSession(sessionId)?.queuedPrompts).toEqual([allowFirst
         ? expect.not.objectContaining({ stoppedAt: expect.anything() })
@@ -1465,9 +1491,9 @@ it.each([
         await refused
         throw new Error('Synthetic key failure')
       })
-      const first = service.cancel(sessionId, { hold: true, card: requestId }).catch((error: unknown) => error)
+      const first = service.replyPermission(sessionId, requestId, 'terminal:stop', { hold: true }).catch((error: unknown) => error)
       await vi.waitFor(() => expect(service['answeredTerminalPermissions'].get(sessionId)?.requestId).toBe(requestId))
-      await expect(service.cancel(sessionId, { hold: true, card: requestId })).rejects.toThrow(/already awaiting/u)
+      await expect(service.replyPermission(sessionId, requestId, 'terminal:stop', { hold: true })).rejects.toThrow(/already awaiting/u)
       refuse()
       expect(await first).toMatchObject({ message: 'Synthetic key failure' })
       expect(service.getSession(sessionId)?.queuedPrompts).toEqual([

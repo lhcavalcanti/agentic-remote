@@ -16544,7 +16544,7 @@ describe('AgentService deletion', () => {
         expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
       })
 
-      // A card's Stop names its card, so a stale one cannot stop a newer turn or card.
+      // A card's Stop is that card's reply, so a stale one cannot stop a newer turn or card.
       it.each([['another card', 'newer-permission'], ['no card', undefined]] as const)(
         'refuses a stale card\'s Stop with %s shown: nothing typed, nothing held',
         async (_shown, current) => {
@@ -16556,11 +16556,12 @@ describe('AgentService deletion', () => {
           })
           const reply = vi.spyOn(service as never as { replyPermissionInternal: () => Promise<void> }, 'replyPermissionInternal')
 
-          await expect(service.cancel(sessionId, { hold: true, card: 'stale-permission' }))
-            .rejects.toMatchObject({ statusCode: 409, message: 'Permission request is no longer pending' })
+          await expect(service.replyPermission(sessionId, 'stale-permission', 'terminal:stop', { hold: true }))
+            .rejects.toThrow('Permission request is no longer pending')
 
           expect(terminal.cancel).not.toHaveBeenCalled()
-          expect(reply).not.toHaveBeenCalled()
+          expect(reply).toHaveBeenCalledOnce()
+          expect(service['stopping'].has(sessionId)).toBe(false)
           expect(service.getSession(sessionId)?.queuedPrompts).toEqual([
             expect.not.objectContaining({ stoppedAt: expect.anything() }),
           ])
@@ -16650,6 +16651,18 @@ describe('AgentService deletion', () => {
         expect(service.getSession(sessionId)?.status).toBe('error')
         expect(service.getSession(sessionId)?.queuedPrompts?.map(({ content, stoppedAt }) => [content, stoppedAt]))
           .toEqual([[prompt, expect.any(String)], ['Queued in error', expect.any(String)]])
+      })
+
+      it('lets a queued slash command in an errored session join the held messages, and types nothing', async () => {
+        const { service, terminal, sessionId, wait } = await heldInError()
+
+        await service.executeCommand(sessionId, '/usage', true)
+        await wait(3_200)
+
+        expect(terminal.send).not.toHaveBeenCalled()
+        expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
+        expect(service.getSession(sessionId)?.queuedPrompts?.map(({ content, stoppedAt }) => [content, stoppedAt]))
+          .toEqual([[prompt, expect.any(String)], ['Queued in error', expect.any(String)], ['/usage', expect.any(String)]])
       })
 
       it('sends what it holds in an errored session, in order, once the reader lets it go', async () => {

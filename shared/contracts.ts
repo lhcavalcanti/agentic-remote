@@ -950,6 +950,8 @@ export interface RemovedQueuedPrompt {
 
 export interface PermissionReplyInput {
   optionId: string
+  /** A card's Stop asks to hold the queue (#1170); an older hub or node drops it. */
+  hold?: boolean
 }
 
 export interface UserInputReplyInput {

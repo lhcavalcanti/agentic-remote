@@ -2405,9 +2405,10 @@ required to be individually editable.
 
 A Stop holds a tmux-backed Copilot session's FIFO until the reader lets it go
 (#1170). This applies only there, and only to a Stop that asks for it (`hold`),
-which this page's Stop does, and so does the Stop on a permission card the hub
-reads from the event log; a card read only from the pane ("Don't trust", "Go
-back") replies as before. SDK and Claude sessions ignore the request and
+which this page's Stop does. A permission card's Stop is that card's reply
+asking for it, so it can only stop that card; the hub holds for a card it
+reads from the event log, while a card read only from the pane ("Don't trust",
+"Go back") and folder trust reply as before and hold nothing. SDK and Claude sessions ignore the request and
 show no line; Oracle's Stop, an older page's Stop, a Stop the terminal refuses,
 and a Stop with nothing waiting or being delivered behave as before, and write
 nothing. While such a Stop is being decided the drain MUST NOT type anything
@@ -2420,9 +2421,8 @@ went out counts as gone through even when Copilot does not confirm it in time:
 the error is shown and the queue is held. A Stop on a card whose Allow is
 still awaiting confirmation holds nothing, and neither does a second Stop on
 a card whose first Stop is still awaiting confirmation: only the answer that
-Stop sent counts. A card's Stop names its card, and when another card or none
-is shown by then, it is refused before anything is typed and holds nothing,
-so a stale card cannot stop a newer turn. A message whose text is already in
+Stop sent counts. A stale card's Stop is refused as any stale reply, before
+anything is typed, and holds nothing. A message whose text is already in
 Copilot's box when Stop is pressed is in delivery, not waiting: it goes out,
 and that Stop waits up to 1.5 s for its turn to show and stops it. Any Stop
 within 2 s of a submit (a direct Send's too) waits like this.
@@ -2431,7 +2431,7 @@ nothing. A Stop pressed just as the
 turn ended still holds, so the next message does not start by itself. The
 drain MUST NOT deliver a held head, nor poll it. A Send
 meanwhile goes out at once and the held messages stay; a Queue joins the held
-FIFO, in an errored session too; what must still be queued, a steer or a Send that waits for the turn or
+FIFO, in an errored session too, and so does a queued slash command; what must still be queued, a steer or a Send that waits for the turn or
 for unheld work ahead of it, or a model switch, goes in before the held
 messages, not held, so the held messages run on the new model too. A held
 message's own Send now sends only that message. The composer MUST say
@@ -2441,13 +2441,15 @@ pressed Stop.", counting the messages that Stop holds, with **Send it** or
 queue's reorder with `release` naming that Stop; the hub then ignores the
 order, lets go of that Stop's marks, and clears a refusal of the head, so the
 FIFO drains and tries it again; a `release` naming an older Stop is refused.
-Sending them works in an errored session too. A
+Sending them works in an errored session too; an error logged after **Send
+them** leaves the queue as main leaves one in `error` (#1188). A
 held failure's line is shown instead while there is one. A held steer at the
 head does not make the queue read **Steering when ready**. As on main, a touch
 composer offers no Queue at idle. Best effort: a hub restart while the Stop is
 decided, or a failed write of the marks, leaves the queue going on as before; a
 stop typed in the terminal holds nothing; a message queued later, Oracle's
-or a scheduled one too, joins the held queue; a message already in Copilot's
+or a scheduled one too, joins the held queue; an older hub or node ignores
+`hold`, so its Stops, the card's too, hold nothing; a message already in Copilot's
 own queue (behind background commands, or a slash command) is dropped by Stop
 as before, not held; a second Stop within 5 seconds sends no key, as before,
 but still holds; two card Stops at the same instant whose first key fails

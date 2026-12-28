@@ -2315,8 +2315,21 @@ export async function setupWorkspaceFixture(
         await respond({ session, prompt })
         return
       }
+      // As the hub does (#1170): a Stop that asks marks what is waiting.
+      const holdQueue = () => {
+        if (!session.queuedPrompts?.length) return
+        const stoppedAt = options.realClock ? new Date().toISOString() : FIXTURE_NOW
+        session.queuedPrompts = session.queuedPrompts.map((prompt) => ({ ...prompt, stoppedAt }))
+      }
       const permission = action.match(/^\/permissions\/([^/]+)$/)
       if (method === 'POST' && permission && session.pendingPermission?.requestId === decodeURIComponent(permission[1]!)) {
+        const input = (request.postDataJSON() ?? {}) as { optionId?: unknown; hold?: unknown }
+        // A card read only from the pane keeps main's reply and holds nothing.
+        if (input.optionId === 'terminal:stop' && input.hold === true && session.pendingPermission.kind !== 'terminal') {
+          holdQueue()
+          session.status = 'idle'
+          session.activity = undefined
+        }
         session.pendingPermission = undefined
         commitSession()
         await respond({ session })
@@ -2324,13 +2337,7 @@ export async function setupWorkspaceFixture(
       }
       if (method === 'POST' && action === '/cancel') {
         const input = (request.postDataJSON() ?? {}) as { hold?: unknown }
-        // As the hub does (#1170): a Stop that asks marks what is waiting.
-        if (input.hold === true && session.queuedPrompts?.length) {
-          const stoppedAt = options.realClock ? new Date().toISOString() : FIXTURE_NOW
-          session.queuedPrompts = session.queuedPrompts.map((prompt) => ({ ...prompt, stoppedAt }))
-        }
-        // The hub's Stop answers a permission card it reads from the event log.
-        if (input.hold === true && session.pendingPermission?.kind !== 'terminal') session.pendingPermission = undefined
+        if (input.hold === true) holdQueue()
         session.status = 'idle'
         session.activity = undefined
         commitSession()

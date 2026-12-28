@@ -1265,6 +1265,7 @@ it.each([
   'continuation read sees newer successor', 'background agent outlives the foreground turn',
   'reply arrives during poll persistence', 'held card Stop', 'card Stop without hold', 'held Stop without acknowledgment',
   'held Stop after an unconfirmed Allow', 'second held Stop while the first is refused',
+  'held card Stop ended the turn',
 ] as const)('handles MCP event and card lifecycle (%s)', async (scenario) => {
   const { controller, keys, setPane } = await fakePermission(readyComposer())
   const root = roots.at(-1)!
@@ -1477,6 +1478,27 @@ it.each([
         ? expect.not.objectContaining({ stoppedAt: expect.anything() })
         : expect.objectContaining({ id: 'waiting', stoppedAt: expect.any(String) })])
       expect(await keys()).toEqual([[allowFirst ? 'Enter' : 'Escape']])
+      return
+    }
+    // The turn ends without Copilot confirming the card's Stop: main's error, and the key went out, so it holds.
+    if (scenario === 'held card Stop ended the turn') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      await service.store.update(sessionId, (session) => {
+        session.queuedPrompts = [{ id: 'waiting', content: 'Synthetic waiting message', createdAt: new Date().toISOString() }]
+      })
+      const reply = service.replyPermission(sessionId, requestId, 'terminal:stop', { hold: true })
+        .catch((error: unknown) => error)
+      await vi.waitFor(async () => expect(await keys()).toEqual([['Escape']]), { timeout: 10_000 })
+      await setPane(readyComposer())
+      events.push({
+        type: 'assistant.turn_end', id: 'stopped', parentId: events.at(-1)!.id, timestamp: new Date().toISOString(),
+        data: { turnId: 'fixture-turn' },
+      })
+      expect(await reply).toMatchObject({ message: 'Copilot ended the turn without confirming the permission response.' })
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([
+        expect.objectContaining({ id: 'waiting', stoppedAt: expect.any(String) }),
+      ])
+      expect(await keys()).toEqual([['Escape']])
       return
     }
     // A second Stop on the same card does not count the first one's answer as its own.

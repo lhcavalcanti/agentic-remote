@@ -560,7 +560,7 @@ describe('hub routes', () => {
   })
 
   // Stop holds the queue until the reader lets it go (#1170).
-  it('passes a Stop\'s hold on, and a release with the queue\'s order', async () => {
+  it('passes a Stop\'s hold and card on, and a release with the queue\'s order', async () => {
     const cancel = vi.fn(async () => undefined)
     const reorderQueuedPrompts = vi.fn(async (_computerId: string, sessionId: string) => (
       { id: sessionId, computerId: 'computer-1', queuedPrompts: [] }
@@ -577,9 +577,15 @@ describe('hub routes', () => {
       expect((await app.inject({ method: 'POST', url: `${path}/cancel`, headers, payload: { hold: true } })).statusCode)
         .toBe(202)
       expect((await app.inject({ method: 'POST', url: `${path}/cancel`, headers })).statusCode).toBe(202)
+      const card = 'terminal-permission:fixture'
+      expect((await app.inject({ method: 'POST', url: `${path}/cancel`, headers, payload: { hold: true, card } })).statusCode)
+        .toBe(202)
+      expect((await app.inject({ method: 'POST', url: `${path}/cancel`, headers, payload: { hold: true, card: 'x'.repeat(101) } })).statusCode)
+        .toBe(400)
       expect(cancel.mock.calls).toEqual([
         ['computer-1', 'session-1', { hold: true }],
         ['computer-1', 'session-1'],
+        ['computer-1', 'session-1', { hold: true, card }],
       ])
 
       const stoppedAt = '2026-09-03T00:00:00.000Z'

@@ -46,14 +46,18 @@ for (const [kind, name, holds] of [['shell', 'Stop', true], ['terminal', 'Go bac
       baseUrl: baseURL!, state, knowledgeMode: 'hidden', selectedSessionId: session.id,
     })
     await page.goto(fixture.url)
+    const path = `/api/computers/${session.computerId}/sessions/${session.id}`
+    const cancelled = page.waitForRequest((request) => request.url().endsWith(`${path}/cancel`), { timeout: 5_000 })
+      .catch(() => undefined)
 
     await page.locator('.permission-card').getByRole('button', { name, exact: true }).click()
     await expect(page.locator('.permission-card')).toHaveCount(0)
 
-    const path = `/api/computers/${session.computerId}/sessions/${session.id}`
     const sent = fixture.requests.map((request) => `${request.method} ${request.path}`)
     if (holds) {
       expect(sent).toContain(`POST ${path}/cancel`)
+      // It names its card, so a stale card cannot stop a newer turn.
+      expect((await cancelled)?.postDataJSON()).toEqual({ hold: true, card: 'synthetic-permission' })
       expect(sent).not.toContain(`POST ${path}/permissions/synthetic-permission`)
       await expect(page.getByRole('group', { name: 'Queue held since Stop' }))
         .toContainText('1 message waiting since you pressed Stop.')

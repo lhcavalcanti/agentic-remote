@@ -52,6 +52,7 @@ import type {
 import { TRANSCRIPTION_MODEL_ACTIONS, type SpeechModelId, type TranscriptionModelAction } from '../shared/transcription-models.js'
 import type { DictationCapabilities } from '../shared/dictation.js'
 import type { RegisteredComputer } from './computer-registry.js'
+import type { CancelOptions } from './session-service.js'
 import {
   RemoteVoiceClient,
   type RemoteVoiceClientOptions,
@@ -950,12 +951,12 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     return response.session
   }
 
-  async cancel(sessionId: string, options?: { hold?: boolean }): Promise<void> {
+  async cancel(sessionId: string, options?: CancelOptions): Promise<void> {
     await this.request(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/cancel`,
       {
         method: 'POST',
-        body: JSON.stringify({ hold: options?.hold }),
+        body: JSON.stringify({ hold: options?.hold, card: options?.card }),
       },
     )
   }

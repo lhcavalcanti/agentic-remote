@@ -30,7 +30,7 @@ import type {
   SideQuestionAnswer,
   SideQuestionExchange,
 } from '../shared/contracts.js'
-import { dispatchConfirmedQueuedPromptOnOwner, skipFailedPromptOnOwner, type SessionService } from './session-service.js'
+import { dispatchConfirmedQueuedPromptOnOwner, skipFailedPromptOnOwner, type CancelOptions, type SessionService } from './session-service.js'
 import { steerOnOwner } from './steering.js'
 import { readBackgroundTaskFrom } from './background-task-tracker.js'
 import type { SessionKnowledgeBaseLocation } from './session-directory.js'
@@ -464,7 +464,7 @@ export class ProviderSessionService
     )
   }
 
-  cancel(sessionId: string, options?: { hold?: boolean }): Promise<void> {
+  cancel(sessionId: string, options?: CancelOptions): Promise<void> {
     return this.serviceFor(sessionId).cancel(sessionId, ...(options ? [options] : []))
   }
 

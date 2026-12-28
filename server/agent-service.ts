@@ -35,6 +35,7 @@ import {
   readCopilotSdkRuntimeDiagnostic,
   type CopilotSdkMissingSessionRetirement,
 } from './copilot-sdk-client.js'
+import type { CancelOptions } from './session-service.js'
 import type {
   AgentProvider,
   AgentProviderCapability,
@@ -2860,8 +2861,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private readonly retiredSdkPromptRuns = new Set<string>()
   private readonly sdkFollowUpTrackers = new Map<string, SdkFollowUpTracker>()
   private readonly drainingSessions = new Set<string>()
-  // Sessions whose Stop, asked to hold the queue, is being decided (#1170).
-  private readonly stopping = new Set<string>()
+  /** Stops asked to hold, being decided, per session: the drain types nothing while any is (#1170). */
+  private readonly stopping = new Map<string, number>()
   /** Old and replacement recovery tokens held by an in-flight dispatch. */
   private readonly claimedFailures = new Set<string>()
   private readonly recoveryClaims = new Map<string, RecoveryResendClaim>()
@@ -8818,18 +8819,26 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   /**
    * Stops the turn. Asked to hold, a terminal's Stop marks the queue once it
    * went through, and the drain types nothing while it is being decided;
-   * failing to hold, it still stops (#1170).
+   * failing to hold, it still stops (#1170). A card's Stop names its card and
+   * is refused, before anything is typed, once another card or none is shown.
    */
-  async cancel(sessionId: string, { hold = false }: { hold?: boolean } = {}): Promise<void> {
-    const card = this.terminalEventCard(sessionId)?.requestId
+  async cancel(sessionId: string, { hold = false, card }: CancelOptions = {}): Promise<void> {
+    if (card !== undefined &&
+        this.store.inspect(sessionId, ({ pendingPermission }) => pendingPermission?.requestId) !== card) {
+      throw queueConflict('Permission request is no longer pending')
+    }
+    const shown = this.terminalEventCard(sessionId)?.requestId
+    // Only an answer this Stop registered counts as its own.
+    const earlier = this.answeredTerminalPermissions.get(sessionId)
     let through = false
-    if (hold) this.stopping.add(sessionId)
+    if (hold) this.stopping.set(sessionId, (this.stopping.get(sessionId) ?? 0) + 1)
     try {
       through = (await this.stopTurn(sessionId)) === true
     } catch (error) {
       // The card's key went out; only its confirmation is missing.
       const reply = this.answeredTerminalPermissions.get(sessionId)
-      through = card !== undefined && reply?.requestId === card && reply.eventBackedStop === true
+      through = shown !== undefined && reply !== undefined && reply !== earlier &&
+        reply.requestId === shown && reply.eventBackedStop === true
       throw error
     } finally {
       if (through) {
@@ -8840,7 +8849,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             .catch((error: unknown) => console.warn('Stop could not hold the queue:', error))
         }
       }
-      if (hold) this.stopping.delete(sessionId)
+      if (hold) {
+        const left = (this.stopping.get(sessionId) ?? 1) - 1
+        if (left > 0) this.stopping.set(sessionId, left)
+        else this.stopping.delete(sessionId)
+      }
     }
   }
 

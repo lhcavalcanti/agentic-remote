@@ -15571,7 +15571,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // The card's Stop is the app's Stop, so it holds the queue too (#1170).
       // A card read only from the pane keeps its own reply.
       const updated = optionId === 'terminal:stop' && permission.kind !== 'terminal'
-        ? await cancelSession(selected.computerId, selected.id, { hold: true })
+        ? await cancelSession(selected.computerId, selected.id, { hold: true, card: permission.requestId })
           .then(() => getSession(selected.computerId, selected.id))
         : await replyPermission(
           selected.computerId,

@@ -181,7 +181,7 @@ export interface SessionService {
     replaceTerminalDraft?: boolean,
   ): Promise<SessionDetail>
   /** `hold` keeps what is waiting until the reader lets it go (#1170). */
-  cancel(sessionId: string, options?: { hold?: boolean }): Promise<void>
+  cancel(sessionId: string, options?: CancelOptions): Promise<void>
   /** Durable authority, including deleted sessions and pruned receipt details. */
   deliveryIdentity?(deliveryId: string): { sessionId?: string; historyComplete: boolean }
   reconcileLaunch?(launchId: string): Promise<LaunchReconciliation | undefined>
@@ -258,3 +258,13 @@ export interface SessionService {
   ): Promise<WorkspaceSearchResponse>
 }
 import type { ForkSessionInput } from '../shared/session-fork.js'
+
+/**
+ * A Stop's options (#1170): `hold` keeps what is waiting until the reader
+ * lets it go; `card` names the permission card whose Stop it is, refused
+ * once that card is gone. An older node ignores both.
+ */
+export interface CancelOptions {
+  hold?: boolean
+  card?: string
+}

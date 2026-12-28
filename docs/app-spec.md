@@ -2415,7 +2415,13 @@ claimed for delivery, with that Stop's time; a claimed message whose delivery
 is then refused comes back to the head still held. A card's Stop whose key
 went out counts as gone through even when Copilot does not confirm it in time:
 the error is shown and the queue is held. A Stop on a card whose Allow is
-still awaiting confirmation holds nothing. A Stop pressed just as the
+still awaiting confirmation holds nothing, and neither does a second Stop on
+a card whose first Stop is still awaiting confirmation: only the answer that
+Stop sent counts. A card's Stop names its card, and when another card or none
+is shown by then, it is refused with 409 "Permission request is no longer
+pending" before anything is typed, so a stale card cannot stop a newer turn.
+While any of several overlapping Stops is still being decided, the drain types
+nothing. A Stop pressed just as the
 turn ended still holds, so the next message does not start by itself. The
 drain MUST NOT deliver a held head, nor poll it. A Send
 meanwhile goes out at once and the held messages stay; a Queue joins the held

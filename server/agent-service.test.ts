@@ -16544,6 +16544,52 @@ describe('AgentService deletion', () => {
         expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
       })
 
+      // A card's Stop names its card, so a stale one cannot stop a newer turn or card.
+      it.each([['another card', 'newer-permission'], ['no card', undefined]] as const)(
+        'refuses a stale card\'s Stop with %s shown: nothing typed, nothing held',
+        async (_shown, current) => {
+          const { service, terminal, sessionId } = await queuedForPrompt(ready)
+          await service.store.update(sessionId, (session) => {
+            session.pendingPermission = current
+              ? { requestId: current, title: 'Synthetic permission', kind: 'shell', options: [] }
+              : undefined
+          })
+          const reply = vi.spyOn(service as never as { replyPermissionInternal: () => Promise<void> }, 'replyPermissionInternal')
+
+          await expect(service.cancel(sessionId, { hold: true, card: 'stale-permission' }))
+            .rejects.toMatchObject({ statusCode: 409, message: 'Permission request is no longer pending' })
+
+          expect(terminal.cancel).not.toHaveBeenCalled()
+          expect(reply).not.toHaveBeenCalled()
+          expect(service.getSession(sessionId)?.queuedPrompts).toEqual([
+            expect.not.objectContaining({ stoppedAt: expect.anything() }),
+          ])
+        },
+      )
+
+      it('types nothing while either of two overlapping Stops is decided', async () => {
+        const { service, terminal, sessionId, endTurn, wait } = await queuedForPrompt(ready, false)
+        await service.store.update(sessionId, (session) => {
+          session.queuedPrompts = [{ id: 'claimed', content: prompt, createdAt: new Date().toISOString() }]
+        })
+        const { stopped, typed } = slowStop(terminal)
+        terminal.cancel.mockRejectedValueOnce(Object.assign(new Error('Synthetic refusal.'), { statusCode: 409 }))
+
+        const first = service.cancel(sessionId, { hold: true })
+        await expect(service.cancel(sessionId, { hold: true })).rejects.toMatchObject({ statusCode: 409 })
+        await endTurn()
+        await wait(800)
+        expect(typed).toEqual([])
+        stopped()
+        await first
+        await wait(3_200)
+
+        expect(typed).toEqual([])
+        expect(service.getSession(sessionId)?.queuedPrompts).toEqual([
+          expect.objectContaining({ id: 'claimed', stoppedAt: expect.any(String) }),
+        ])
+      })
+
       // The release wakes the drain, whose writes are real I/O the faked clock does not wait for.
       const drained = async (service: AgentService, terminal: { sendWhenIdle: { mock: { calls: unknown[] } } }, wait: (ms: number) => Promise<void>) => {
         for (let rounds = 0; rounds < 40 && !terminal.sendWhenIdle.mock.calls.length; rounds += 1) {

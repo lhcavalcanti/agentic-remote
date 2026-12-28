@@ -62,7 +62,7 @@ import { updateComputerForLaunchIdentity, withSessionCreateBoundary } from './la
 import { activityDetailsUnavailable, updateComputerForActivityDetails } from './activity-details.js'
 import { updateComputerForScheduleWorktrees, type ScheduleWorktreeInput } from '../shared/schedule-worktrees.js'
 import type { ScheduleWorktreeService } from './schedule-worktrees.js'
-import { deleteRetainedSession, type SessionService } from './session-service.js'
+import { deleteRetainedSession, type CancelOptions, type SessionService } from './session-service.js'
 import { steerOnOwner } from './steering.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { listedBackgroundTask, readBackgroundTaskFrom } from './background-task-tracker.js'
@@ -1432,7 +1432,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     return managedSession(session, computer)
   }
 
-  async cancel(computerId: string, sessionId: string, options?: { hold?: boolean }): Promise<void> {
+  async cancel(computerId: string, sessionId: string, options?: CancelOptions): Promise<void> {
     if (computerId === this.identity.info.id) {
       await this.localService.cancel(sessionId, ...(options ? [options] : []))
       return

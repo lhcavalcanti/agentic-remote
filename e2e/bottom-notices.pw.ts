@@ -1034,13 +1034,13 @@ test.describe('with the on-screen keyboard open', () => {
   })
 })
 
-/** Refuses the next Send with the hub's own words, which the bar then shows. */
+/** Refuses the next Send definitely, as the hub does when nothing was handed over, in words the bar then shows. */
 async function refuseNextSend(page: Page) {
   const reason = 'The hub could not hand the message to the session.'
   await page.route((url) => url.pathname.endsWith('/messages'), async (route) => {
     if (route.request().method() !== 'POST') return route.fallback()
     await page.unroute((url) => url.pathname.endsWith('/messages'))
-    await route.fulfill({ status: 500, json: { error: reason } })
+    await route.fulfill({ status: 500, json: { error: reason, uncertainDelivery: false } })
   })
   return reason
 }
@@ -1118,6 +1118,11 @@ test.describe('with the on-screen keyboard open and an error', () => {
           await screenshot(page, `${width}x${height}-${visible}-keyboard-error`)
           await expectInSight(send, 'Send above the bar')
           await expectInSight(message, 'the message box above the bar')
+          const barTop = await bar.evaluate((element) => element.getBoundingClientRect().top)
+          for (const [control, name] of [[send, 'Send'], [message, 'the message box']] as const) {
+            const bottom = await control.evaluate((element) => element.getBoundingClientRect().bottom)
+            expect(bottom, `${name} ends above the bar`).toBeLessThanOrEqual(barTop + 0.5)
+          }
         } else {
           await expect(bar).not.toHaveClass(/bottom-notices--above-keyboard/)
           await expect.poll(() => bar.evaluate((element) => element.getBoundingClientRect().height), 'the error waits').toBe(0)

@@ -1114,7 +1114,7 @@ describe('ManagerAssistant', () => {
     // A failed load is no answer about Oracle, so a retry may still find it.
     expect(onIndicatorChange.mock.lastCall![0]).not.toHaveProperty('confirmedUnavailable')
     // A failure of Oracle's own says why even while a notice names another cause.
-    view.rerender(<ManagerAssistant {...props} causeShown />)
+    view.rerender(<ManagerAssistant {...props} repeatsNotice={(text) => text === 'Failed to fetch'} />)
     expect(onIndicatorChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ available: false, unavailableReason: 'Oracle could not be reached: offline' }),
     )
@@ -1157,7 +1157,7 @@ describe('ManagerAssistant', () => {
     await openPanel()
     vi.mocked(getManager).mockRejectedValueOnce(new TypeError('Failed to fetch'))
 
-    view.rerender(<Harness {...view.props} causeShown connectionEpoch={2} />)
+    view.rerender(<Harness {...view.props} connectionEpoch={2} repeatsNotice={(text) => text === 'Failed to fetch'} />)
 
     expect(await screen.findByRole('alert', { name: 'Oracle freshness' }))
       .toHaveTextContent("Couldn't refresh Oracle. Showing the last loaded state.")

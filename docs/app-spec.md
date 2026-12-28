@@ -376,18 +376,17 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   since other reads may still get no answer. The
   client records the words of every read (GET) the hub never answered, in the
   one place every request fails; sends are never recorded. While the notice,
-  the sign-in notice or the first load's banner names the cause, an error
-  with such words, or with the same words from another action, is hidden, so
-  one error shows at a time; one that says something of its own, such as
-  an unconfirmed send, stays. A failed first load names the same cause in its
-  own banner; once the notice shows, it names the cause and a load banner that
-  got no answer (also one from a list that failed on resume) waits.
-  While a notice or that banner names the cause, a Knowledge folder that fails
-  to load says only "Couldn't load this folder." with **Retry**; a session
-  root or Oracle that the hub never answered, or that failed on an expired
-  sign-in, says only what failed: the root its heading, Oracle "Couldn't
-  refresh Oracle." (or "Couldn't reach Oracle." before its first load). Their
-  own refusals, such as a 403, still say why. The session list's heading
+  the sign-in notice or the first load's banner names the cause, a text is
+  hidden only when it repeats the row: the expired sign-in's own words, or
+  such no-answer words; any other refusal, such as a 403 or the hub's own
+  500, says why everywhere. The app's error, a failed start, the session
+  list's freshness line, a Knowledge folder ("Couldn't load this folder."
+  with **Retry**), the session root (its heading) and Oracle ("Couldn't
+  refresh Oracle.", or "Couldn't reach Oracle." before its first load) all
+  ask this one question of their own text. A failed first load names the
+  same cause in its own banner; once the notice shows, it names the cause and
+  a load banner that got no answer (also one from a list that failed on
+  resume) waits. The session list's heading
   says "Not connected" only for an expired sign-in or a first load that
   failed. Focus on a
   notice's button when it goes moves where the held queue's line sends it, or
@@ -3961,13 +3960,17 @@ Priority order:
   (#1059); errors inside dialogs and forms, and the message box's own delivery
   warnings just above it, stay where they are. A dialog that covers the bar
   says its own action's failure itself, as the Background tasks dialog does
-  for a failed Refresh or Stop. On a phone (960 px and
+  for a failed Refresh or Stop (a failure that arrives once it is closed goes
+  to the bar). A failed start is known by its session: the bar says it
+  except while the new-session dialog is open or that start's own view is on
+  screen (not covered by expanded Knowledge); selecting, retrying or
+  discarding a start clears only its own. On a phone (960 px and
   narrower) the bar takes the screen's width at the bottom, above the v2 phone
   navigation, and the app lays out in the height above it. On a desktop it lies under the workspace (the conversation and any
   docked side panel) alone: the rail and session list keep their full height,
   and floating Oracle ends above it. The bar is at most 40% of the window's
   height and scrolls its notices beyond that; when a notice arrives the bar
-  goes back to its top, so a bar scrolled down shows the first one, unless the
+  goes back to its top (an error replaced by another arrives too), so a bar scrolled down shows the first one, unless the
   focus is in the bar: then that stays in sight.
 - While the on-screen keyboard is open the bar waits at no height, as main's
   notices were behind it, at every size and in both UIs: a notice's text stays

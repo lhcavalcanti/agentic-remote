@@ -1290,7 +1290,7 @@ describe('Hub sign-in', () => {
       status: 403, headers: { 'x-agentic-remote-hub-error': 'host-not-allowed' },
     })
     vi.stubGlobal('fetch', vi.fn(async () => hubRefusal))
-    await expect(probeHubConnection()).resolves.toEqual({ kind: 'response', status: 403, hubRefusal: 'host-not-allowed' })
+    await expect(probeHubConnection()).resolves.toEqual({ kind: 'response', status: 403, hubRefusal: 'host-not-allowed', fromHub: true })
     expect(hubAccessRefusal()).toBe('address')
 
     vi.stubGlobal('fetch', vi.fn(async () => new Response('Forbidden', { status: 403 })))
@@ -1299,7 +1299,7 @@ describe('Hub sign-in', () => {
 
     // A hub failure is not a refusal of this browser, but it doesn't end one either.
     vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 530 })))
-    await expect(probeHubConnection()).resolves.toEqual({ kind: 'response', status: 530, hubRefusal: undefined })
+    await expect(probeHubConnection()).resolves.toEqual({ kind: 'response', status: 530, hubRefusal: undefined, fromHub: false })
     expect(hubAccessRefusal()).toBe('account')
 
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ version: '1.0.0' })))

@@ -1,6 +1,5 @@
-import { Check, CircleAlert, WifiOff } from 'lucide-react'
+import { CircleAlert, WifiOff } from 'lucide-react'
 import { type ConnectionCause, connectionMessage } from './connection-cause'
-import type { ConnectionNoticeView } from './connection-notices'
 import type { HubAccessRefusal } from './hub-sign-in'
 
 const refusalCauses: Record<HubAccessRefusal, ConnectionCause> = {
@@ -29,27 +28,21 @@ export function HubAccessNotice({ placement, refusal }: {
   )
 }
 
-/** Why the page is waiting for the hub, in the bottom notices row; it says "Reconnected." once after. */
-export function ConnectionWaitNotice({ notice, onRetry }: {
-  notice: ConnectionNoticeView
+/**
+ * Why the page is waiting for the hub, in the bottom notices row. It goes away
+ * when the hub is back, and leaves focus alone as the other notices do.
+ */
+export function ConnectionWaitNotice({ cause, onRetry }: {
+  cause: ConnectionCause
   onRetry: () => void
 }) {
-  if (notice.kind === 'reconnected') {
-    return (
-      <div className="update-toast connection-notice" role="status">
-        <Check aria-hidden="true" className="update-toast__icon" size={16} />
-        <span>Reconnected.</span>
-      </div>
-    )
-  }
-  const { cause } = notice
   const { title, detail } = connectionMessage(cause)
   const Icon = cause.kind === 'offline' ? WifiOff : CircleAlert
   return (
-    <div className="update-toast connection-notice" role="status">
+    <div className="update-toast" role="status">
       <Icon aria-hidden="true" className="update-toast__icon" size={16} />
       <span><strong>{title}</strong>{detail ? ` ${detail}` : null}</span>
-      {cause.kind === 'failed' ? (
+      {cause.kind === 'failed' || cause.kind === 'live-updates' ? (
         <button className="primary-button" onClick={onRetry} type="button">Try again</button>
       ) : null}
     </div>

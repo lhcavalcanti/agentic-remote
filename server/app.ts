@@ -53,7 +53,6 @@ import { registerNotificationRoutes } from './notification-routes.js'
 import { ProviderSessionService } from './provider-session-service.js'
 import { registerPushRoutes } from './push-routes.js'
 import {
-  notedRefusalReason,
   noteRefusalReason,
   RefusalCounter,
   refusalReasonFromError,
@@ -257,10 +256,7 @@ export async function buildApp(
   const app = Fastify({ logger: options.logger ?? true })
   if (role === 'hub') {
     app.addHook('onSend', async (request, reply, payload) => {
-      const refusal = reply.statusCode >= 400 ? notedRefusalReason(request) : undefined
-      if (refusal) {
-        reply.header(HUB_ERROR_RESPONSE_HEADER, refusal)
-      } else if (request.method === 'GET' && request.routeOptions.url?.startsWith('/api/') &&
+      if (request.method === 'GET' && request.routeOptions.url?.startsWith('/api/') &&
         isTransientHubReadStatus(reply.statusCode)) {
         reply.header(HUB_ERROR_RESPONSE_HEADER, '1')
       }

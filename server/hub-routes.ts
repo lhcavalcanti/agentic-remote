@@ -56,6 +56,7 @@ import { isSessionResourceRoute, resourceRequestHandler } from './session-resour
 import { type PatchSocket, SessionPublications } from './session-patches.js'
 import { keepEventSocketAlive } from './event-socket-heartbeat.js'
 import { HUB_EVENT_KEEPALIVE } from '../shared/event-socket.js'
+import { HUB_ERROR_RESPONSE_HEADER } from '../shared/hub-read-failure.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { sessionReadOptions, transcriptPageQuerySchema, transcriptWindowParam } from './transcript-window-query.js'
 import { windowSession } from '../shared/transcript-window.js'
@@ -546,11 +547,11 @@ export async function registerHubRoutes(
     if (!isApiRoute) return
     if (!hostAllowed(request.headers.host, policy)) {
       noteRefusalReason(request, 'host-not-allowed')
-      return reply.code(403).send({ error: 'Origin is not allowed' })
+      return reply.code(403).header(HUB_ERROR_RESPONSE_HEADER, 'host-not-allowed').send({ error: 'Origin is not allowed' })
     }
     if (origin && !originAllowed(origin, request.headers.host, policy)) {
       noteRefusalReason(request, 'origin-not-allowed')
-      return reply.code(403).send({ error: 'Origin is not allowed' })
+      return reply.code(403).header(HUB_ERROR_RESPONSE_HEADER, 'origin-not-allowed').send({ error: 'Origin is not allowed' })
     }
   })
   if (oracleVoice) await registerOracleVoiceRoutes(app, oracleVoice)

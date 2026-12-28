@@ -1,6 +1,6 @@
 /**
- * Set on the hub's own failures and refusals, so the browser can tell them from
- * its gateway's: `1` on a transient read failure, or the refusal's reason.
+ * Set on the hub's own replies so the browser can tell them from its gateway's:
+ * `1` on a transient read failure, or the reason it refused the page's address.
  */
 export const HUB_ERROR_RESPONSE_HEADER = 'x-agentic-remote-hub-error'
 

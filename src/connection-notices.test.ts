@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createConnectionNotices, type ConnectionNoticeView, RECONNECTED_NOTICE_MS } from './connection-notices'
+import type { ConnectionCause } from './connection-cause'
+import { createConnectionNotices } from './connection-notices'
 
 describe('connection notices', () => {
-  let shown: ConnectionNoticeView | undefined
+  let shown: ConnectionCause | undefined
   let socketLost = false
   let published = 0
-  const notices = () => createConnectionNotices((lost, notice) => {
+  const notices = () => createConnectionNotices((lost, cause) => {
     socketLost = lost
-    shown = notice
+    shown = cause
     published += 1
   })
 
@@ -32,13 +33,13 @@ describe('connection notices', () => {
     expect(socketLost).toBe(false)
   })
 
-  it('names the cause 30 s after the first loss, announces each cause once, and says Reconnected once', () => {
+  it('names the cause 30 s after the first loss, announces each cause once, and goes away when the hub is back', () => {
     const watch = notices()
     watch.lost('socket', { kind: 'hub-not-answering' })
     vi.advanceTimersByTime(29_999)
     expect(shown).toBeUndefined()
     vi.advanceTimersByTime(1)
-    expect(shown).toEqual({ kind: 'cause', cause: { kind: 'hub-not-answering' } })
+    expect(shown).toEqual({ kind: 'hub-not-answering' })
     const before = published
     // Each retry reports the same cause again.
     watch.lost('socket', { kind: 'hub-not-answering' })
@@ -46,14 +47,40 @@ describe('connection notices', () => {
     expect(published).toBe(before)
     // Once a notice shows, a new cause replaces it at once.
     watch.lost('socket', { kind: 'cloudflare' })
-    expect(shown).toEqual({ kind: 'cause', cause: { kind: 'cloudflare' } })
+    expect(shown).toEqual({ kind: 'cloudflare' })
 
     watch.found('socket')
-    expect(shown).toEqual({ kind: 'cause', cause: { kind: 'cloudflare' } })
+    expect(shown).toEqual({ kind: 'cloudflare' })
     watch.found('reads')
-    expect(shown).toEqual({ kind: 'reconnected' })
-    vi.advanceTimersByTime(RECONNECTED_NOTICE_MS)
     expect(shown).toBeUndefined()
+  })
+
+  it('lets the socket name the cause while it is lost, so the text stays put when the reads disagree', () => {
+    const watch = notices()
+    watch.lost('socket', { kind: 'hub-not-answering' })
+    vi.advanceTimersByTime(30_000)
+    expect(shown).toEqual({ kind: 'hub-not-answering' })
+    const before = published
+    watch.lost('reads', { kind: 'unreachable' })
+    // A retry that has no answer yet keeps the cause it had.
+    watch.lost('socket')
+    watch.lost('reads', { kind: 'failed', code: '525' })
+    expect(shown).toEqual({ kind: 'hub-not-answering' })
+    expect(published).toBe(before)
+    // With the socket back, the reads speak for themselves.
+    watch.found('socket')
+    expect(shown).toEqual({ kind: 'failed', code: '525' })
+  })
+
+  it('takes "offline" away as soon as the network is back', () => {
+    const watch = notices()
+    watch.lost('socket', { kind: 'offline' })
+    watch.lost('reads', { kind: 'offline' })
+    vi.advanceTimersByTime(10_000)
+    expect(shown).toEqual({ kind: 'offline' })
+    watch.online()
+    expect(shown).toBeUndefined()
+    expect(socketLost).toBe(true)
   })
 
   it('says offline after 10 s, and leaves a refusal to its own notice', () => {
@@ -62,7 +89,7 @@ describe('connection notices', () => {
     vi.advanceTimersByTime(9_999)
     expect(shown).toBeUndefined()
     vi.advanceTimersByTime(1)
-    expect(shown).toEqual({ kind: 'cause', cause: { kind: 'offline' } })
+    expect(shown).toEqual({ kind: 'offline' })
     watch.lost('socket', { kind: 'sign-in' })
     expect(shown).toBeUndefined()
   })
@@ -75,7 +102,7 @@ describe('connection notices', () => {
     vi.advanceTimersByTime(9_999)
     expect(shown).toBeUndefined()
     vi.advanceTimersByTime(1)
-    expect(shown).toEqual({ kind: 'cause', cause: { kind: 'unreachable' } })
+    expect(shown).toEqual({ kind: 'unreachable' })
   })
 
   it('shows nothing while hidden and starts the grace afresh when shown again', () => {
@@ -92,6 +119,6 @@ describe('connection notices', () => {
     vi.advanceTimersByTime(29_999)
     expect(shown).toBeUndefined()
     vi.advanceTimersByTime(1)
-    expect(shown).toEqual({ kind: 'cause', cause: { kind: 'hub-not-answering' } })
+    expect(shown).toEqual({ kind: 'hub-not-answering' })
   })
 })

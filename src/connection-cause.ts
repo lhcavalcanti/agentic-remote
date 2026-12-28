@@ -11,13 +11,16 @@ export type ConnectionCause =
   | { kind: 'hub-not-answering' }
   | { kind: 'cloudflare' }
   | { kind: 'unreachable' }
+  // The hub answers requests, but the event socket still cannot open.
+  | { kind: 'live-updates' }
   | { kind: 'failed'; code: string }
 
 /** What one request to the hub came back with. */
 export type HubAnswer =
   | { kind: 'sign-in' }
-  // `hubRefusal` is the hub's own error header: present only when the hub answered.
-  | { kind: 'response'; status: number; hubRefusal?: string }
+  // `hubRefusal` is the hub's error header; `fromHub` is set when the reply is
+  // the hub's own (that header, or its JSON `error` body), whose sentence stands.
+  | { kind: 'response'; status: number; hubRefusal?: string; fromHub?: boolean }
   | { kind: 'no-answer'; timedOut: boolean }
 
 // What a gateway answers when the hub behind it does not: 502-504 as the app
@@ -34,10 +37,11 @@ export function causeFromAnswer(answer: HubAnswer, online: boolean): ConnectionC
     return { kind: answer.timedOut ? 'hub-not-answering' : 'unreachable' }
   }
   const { status, hubRefusal } = answer
-  if (hubRefusal !== undefined) {
-    if (status === 403 && HUB_ADDRESS_REFUSAL_REASONS.has(hubRefusal)) return { kind: 'address-refused' }
-    return status >= 500 ? { kind: 'failed', code: String(status) } : undefined
+  if (status === 403 && hubRefusal !== undefined && HUB_ADDRESS_REFUSAL_REASONS.has(hubRefusal)) {
+    return { kind: 'address-refused' }
   }
+  // The hub answered: a paired computer offline, its own 500, an older hub's error.
+  if (hubRefusal !== undefined || answer.fromHub) return undefined
   if (status === 403) return { kind: 'account-refused' }
   if (NOT_ANSWERING.has(status)) return { kind: 'hub-not-answering' }
   if (status === CLOUDFLARE_NO_TUNNEL) return { kind: 'cloudflare' }
@@ -73,7 +77,6 @@ export function isRefusalCause(cause: ConnectionCause): boolean {
 
 /** How long a page waits before saying so: a hub restart takes 10 to 17 s. */
 export function connectionNoticeDelay(cause: ConnectionCause): number {
-  if (isRefusalCause(cause)) return 0
   // Radios can take several seconds to come back after sleep.
   if (cause.kind === 'offline') return 10_000
   return 30_000
@@ -100,6 +103,8 @@ export function connectionMessage(cause: ConnectionCause, hostname = window.loca
       return { title: "Cloudflare can't reach the hub.", detail: "Check that the hub's computer is on." }
     case 'unreachable':
       return { title: `Can't reach ${hostname}.` }
+    case 'live-updates':
+      return { title: "Live updates can't connect." }
     case 'failed':
       return { title: `Something between you and the hub failed (${cause.code}).` }
   }

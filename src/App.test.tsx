@@ -34,6 +34,7 @@ import App from './App'
 import { defaultHubFeatureFlags } from '../shared/feature-flags'
 import { scheduleProposalSchema } from '../shared/schedule-proposals'
 import { scheduleSchema } from '../shared/schedules'
+import { HUB_EVENT_KEEPALIVE } from '../shared/event-socket'
 import { SubmissionError } from '../shared/submission-error'
 import {
   applySessionCategoryChange,
@@ -135,7 +136,8 @@ import {
   manageTranscriptionModel,
 } from './api'
 import { speechModelFacts, type TranscriptionModels } from '../shared/transcription-models'
-import { HubSignInExpiredError, setHubSignInExpired } from './hub-sign-in'
+import { HubSignInExpiredError, setHubAccessRefused, setHubSignInExpired } from './hub-sign-in'
+import { withHubAnswer } from './connection-cause'
 import { activityPresentation } from './activity-presentation'
 import { composerMaximumHeight } from './composer-sizing'
 import { DreamerApiError, getDreamer } from './dreamer-api'
@@ -2786,6 +2788,7 @@ describe('App', () => {
   afterEach(() => {
     cleanup()
     setHubSignInExpired(false)
+    setHubAccessRefused(undefined)
   })
 
   function resourceSession(overrides: Partial<ManagedSession> = {}) {
@@ -4892,6 +4895,45 @@ describe('App', () => {
       act(() => setHubSignInExpired(false))
       expect(MockWebSocket.instances).toHaveLength(sockets + 1)
     } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says a refusal on first load once, in the access notice', async () => {
+    vi.mocked(listSessionListing).mockRejectedValueOnce(
+      withHubAnswer(new SubmissionError('Forbidden', 403), { kind: 'response', status: 403, fromHub: false }),
+    )
+    vi.mocked(probeHubConnection).mockImplementationOnce(async () => {
+      setHubAccessRefused('account')
+      return { kind: 'response', status: 403, fromHub: false }
+    })
+    render(<App />)
+    await screen.findByText("This account can't open the hub.")
+    expect(screen.getAllByText(/This account can't open the hub/)).toHaveLength(1)
+    expect(screen.getByText('No access')).toBeInTheDocument()
+    expect(screen.queryAllByText('Forbidden')).toHaveLength(0)
+  })
+
+  it('stops saying offline once the socket still receives, without an online event', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const { unmount } = render(<App />)
+    await screen.findAllByText('Project chat')
+    act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      onLine.mockReturnValue(false)
+      act(() => window.dispatchEvent(new Event('offline')))
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+      expect(screen.getByText("You're offline.")).toBeInTheDocument()
+      // The flag stays wrong, but the retried socket opens and receives.
+      const socket = MockWebSocket.instances.at(-1)!
+      act(() => socket.onopen?.())
+      act(() => socket.onmessage?.({ data: HUB_EVENT_KEEPALIVE } as MessageEvent))
+      expect(screen.queryByText("You're offline.")).not.toBeInTheDocument()
+    } finally {
+      unmount()
       vi.useRealTimers()
     }
   })
@@ -23340,7 +23382,7 @@ describe('App', () => {
     }
   })
 
-  it('names why the event socket is lost only after a restart would have finished, then says Reconnected once', async () => {
+  it('names why the event socket is lost only after a restart would have finished, and drops it when the socket is back', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
     const { unmount } = render(<App />)
@@ -23363,10 +23405,7 @@ describe('App', () => {
       expect(screen.queryAllByRole('alert')).toHaveLength(0)
 
       act(() => MockWebSocket.instances.at(-1)!.onopen?.())
-      expect(screen.getByText('Reconnected.')).toBeInTheDocument()
       expect(screen.queryByText("The hub isn't answering.")).not.toBeInTheDocument()
-      await act(async () => { await vi.advanceTimersByTimeAsync(4_000) })
-      expect(screen.queryByText('Reconnected.')).not.toBeInTheDocument()
       expect(composer).toHaveValue('Draft across the drop')
       expect(sendMessage).not.toHaveBeenCalled()
     } finally {

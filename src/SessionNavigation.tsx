@@ -64,6 +64,13 @@ import { usePreviewFeature } from './preview-features'
 import { sessionOriginDescription } from './session-origin'
 import { dragsRow, splitRowListeners } from './session-list-sensors'
 import type { ScheduleLink } from './notifications/schedule-link'
+import type { HubAccessRefusal } from './hub-sign-in'
+
+const hubAccessLabels: Record<HubAccessRefusal, string> = {
+  'sign-in': 'Sign-in expired',
+  address: 'Address not allowed',
+  account: 'No access',
+}
 
 export type PendingSessionCreation = Pick<
   ManagedSession,
@@ -1051,7 +1058,7 @@ export function SessionNavigation({
   onRefresh,
   refreshState = 'fresh',
   refreshMessage,
-  signInExpired,
+  hubAccess,
   recentlyClosedCount,
   onOpenRecentlyClosed,
   compactHeading,
@@ -1084,7 +1091,8 @@ export function SessionNavigation({
    * Set while the sign-in gateway refuses requests, which every connection and
    * refresh failure would then only repeat.
    */
-  signInExpired?: boolean
+  /** Why the hub turns this page away, if it does; its own notice says the rest. */
+  hubAccess?: HubAccessRefusal
   /** How many closed sessions can still be reopened, once known. */
   recentlyClosedCount?: number
   onOpenRecentlyClosed?: () => void
@@ -1179,8 +1187,8 @@ export function SessionNavigation({
           <div className="session-list__title">
             <h2 tabIndex={compactHeading ? -1 : undefined}>Sessions <span>{counts.all}</span></h2>
             <small>
-            {signInExpired
-              ? 'Sign-in expired'
+            {hubAccess
+              ? hubAccessLabels[hubAccess]
               : loading
               ? 'Connecting...'
               : loadingError
@@ -1310,7 +1318,7 @@ export function SessionNavigation({
             </button>
           </div>
         ) : null}
-        {onRefresh && refreshState !== 'fresh' && !signInExpired ? (
+        {onRefresh && refreshState !== 'fresh' && !hubAccess ? (
           <p
             aria-label="Session data freshness"
             className={`session-list__freshness session-list__freshness--${refreshState}`}

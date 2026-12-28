@@ -6,6 +6,7 @@ import {
   connectionMessage,
   connectionMessageText,
   type HubAnswer,
+  hubReadErrorMessage,
   withHubAnswer,
 } from './connection-cause'
 import { hubReadUnavailable, hubUnreachable } from './hub-reachability'
@@ -53,8 +54,21 @@ describe('connection causes', () => {
     expect(causeFromAnswer({ kind: 'response', status: 200 }, true)).toBeUndefined()
     // A 403 the hub sends for another reason is about that request, not this browser.
     expect(causeFromAnswer({ kind: 'response', status: 403, hubRefusal: 'workspace.path-escapes-root' }, true)).toBeUndefined()
-    // Marked transient reads come from the hub, which is answering.
-    expect(causeFromAnswer({ kind: 'response', status: 503, hubRefusal: '1' }, true)).toEqual({ kind: 'failed', code: '503' })
+    // A paired computer offline, the hub's own 500, an older hub's error: the hub answered.
+    expect(causeFromAnswer({ kind: 'response', status: 503, hubRefusal: '1', fromHub: true }, true)).toBeUndefined()
+    expect(causeFromAnswer({ kind: 'response', status: 500, fromHub: true }, true)).toBeUndefined()
+    expect(causeFromAnswer({ kind: 'response', status: 502, fromHub: true }, true)).toBeUndefined()
+    expect(causeFromAnswer({ kind: 'response', status: 403, fromHub: true }, true)).toBeUndefined()
+    const offlineComputer = hubReadUnavailable(withHubAnswer(
+      new Error('Computer "Laptop" is offline'),
+      { kind: 'response', status: 503, hubRefusal: '1', fromHub: true },
+    ))
+    expect(causeFromError(offlineComputer, true)).toBeUndefined()
+    expect(hubReadErrorMessage(offlineComputer)).toBe('Computer "Laptop" is offline')
+  })
+
+  it('says live updates cannot connect when the hub answers but its socket does not', () => {
+    expect(connectionMessage({ kind: 'live-updates' }).title).toBe("Live updates can't connect.")
   })
 
   it('tells offline, unreachable and a silent hub apart when nothing answers', () => {

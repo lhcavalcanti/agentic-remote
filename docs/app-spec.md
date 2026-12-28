@@ -349,22 +349,31 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   the same place: one the hub marks as its address check says **The hub
   doesn't allow this address.** Open it at its usual address.; any other says
   **This account can't open the hub.** Sign in with an account that has
-  access. The hub MUST mark every refusal it sends itself with
-  `x-agentic-remote-hub-error` set to the refusal's reason.
+  access. The hub MUST mark its own Host and Origin refusals with
+  `x-agentic-remote-hub-error` set to `host-not-allowed` or
+  `origin-not-allowed`. The load banner, the error banners, and the session
+  list's status yield to that notice; the list says only "Sign-in expired",
+  "Address not allowed", or "No access".
 - When the event socket or a refresh loses the hub, the browser MUST name the
   most likely cause, from the answer to a request for `/api/version`, in one
   `role="status"` notice in the bottom notices row: **You're offline.**
-  Reconnecting when your network returns. (after 10 seconds); **The hub isn't
-  answering.** It may be restarting. (unmarked 502-504 or 520-524, or no answer
-  in 15 seconds); **Cloudflare can't reach the hub.** Check that the hub's
-  computer is on. (530); **Can't reach** the page's host name (no answer
-  while online); or **Something between you and the hub failed (code).** with
-  **Try again**. These wait 30 seconds from the first loss, so a hub restart
-  shows only the session list's "reconnecting to the hub", which follows the
-  socket. A page shown again starts that wait afresh. A cause is announced once
-  when it changes, never per retry; recovery after a shown cause says
-  **Reconnected.** once. A failed first load names the same cause. Nothing is
-  resent, no draft is touched, and the page never reloads itself.
+  Reconnecting when your network returns. (after 10 seconds, gone at once
+  when the browser reports its network back or the socket still receives);
+  **The hub isn't answering.** It may be restarting. (502-504 or 520-524 not
+  sent by the hub, or no answer in 15 seconds); **Cloudflare can't reach the
+  hub.** Check that the hub's computer is on. (530); **Can't reach** the page's
+  host name (no answer while online); **Live updates can't connect.** with
+  **Try again** (the hub answered twice in a row while the socket failed); or
+  **Something between you and the hub failed (code).** with **Try again**. A
+  reply the hub sent itself, such as a paired computer being offline, keeps
+  the hub's own sentence. While the socket is lost, only one check at a time
+  runs and it alone names the cause, so the text does not alternate. These
+  wait 30 seconds from the first loss, so a hub restart shows only the session
+  list's "reconnecting to the hub", which follows the socket. A page shown
+  again starts that wait afresh. A cause is announced once when it changes,
+  never per retry, and the notice goes away when the hub is back. A failed
+  first load names the same cause. Nothing is resent, no draft is touched, and
+  the page never reloads itself.
 - Clearing a session replaces its identity, and the replacement MUST take the
   predecessor's exact position in the custom order and stay hidden if it was.
   Closing or deleting a session MUST remove it, and removing a computer MUST

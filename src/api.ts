@@ -146,6 +146,17 @@ import {
  */
 const TRANSCRIPT_WINDOW_HEADER = 'x-transcript-window'
 
+function hubAnswer(response: Response, payload: { error?: unknown } | null): HubAnswer {
+  const hubRefusal = response.headers.get(HUB_ERROR_RESPONSE_HEADER) ?? undefined
+  return {
+    kind: 'response',
+    status: response.status,
+    hubRefusal,
+    // Gateways answer in HTML; the hub, and every older hub, with a JSON `error`.
+    fromHub: hubRefusal !== undefined || typeof payload?.error === 'string',
+  }
+}
+
 async function responseError(
   response: Response,
   definiteStatuses?: ReadonlySet<number>,
@@ -199,11 +210,7 @@ async function responseError(
     response.status,
     submission,
     options,
-  ), {
-    kind: 'response',
-    status: response.status,
-    hubRefusal: response.headers.get(HUB_ERROR_RESPONSE_HEADER) ?? undefined,
-  })
+  ), hubAnswer(response, payload))
   return gatewayRead ? hubReadUnavailable(error) : error
 }
 
@@ -617,12 +624,11 @@ export async function saveCollapsedCategoryShows(
 export async function probeHubConnection(): Promise<HubAnswer> {
   let answer: HubAnswer
   try {
-    const response = await withinHubSnapshotTimeout((signal) => hubFetch('/api/version', { cache: 'no-store', signal }))
-    answer = {
-      kind: 'response',
-      status: response.status,
-      hubRefusal: response.headers.get(HUB_ERROR_RESPONSE_HEADER) ?? undefined,
-    }
+    answer = await withinHubSnapshotTimeout(async (signal) => {
+      const response = await hubFetch('/api/version', { cache: 'no-store', signal })
+      const payload = response.ok ? null : await response.json().catch(() => null) as { error?: unknown } | null
+      return hubAnswer(response, payload)
+    })
   } catch (caught) {
     if (caught instanceof HubSignInExpiredError) return { kind: 'sign-in' }
     return { kind: 'no-answer', timedOut: isHubReadTimeout(caught) }

@@ -17912,7 +17912,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             notice={!selected ? null : sessionLine === 'recovering' ? (
               <div className="error-banner error-banner--recovery session-line" ref={fillStatusRow} role="status">
                 <span className="session-line__text">
-                  {selected.restartRecovery.message || 'Recovering the SDK session. Queued work will wait until recovery finishes.'}
+                  {selected.restartRecovery?.message || 'Recovering the SDK session. Queued work will wait until recovery finishes.'}
                 </span>
               </div>
             ) : sessionLine === 'stopped' ? (

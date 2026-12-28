@@ -1,25 +1,20 @@
 import { CircleAlert, WifiOff } from 'lucide-react'
-import { type RefObject, useEffect, useRef } from 'react'
+import { type RefObject, useLayoutEffect, useRef } from 'react'
 import { type ConnectionCause, connectionMessage } from './connection-cause'
 
 /**
- * When a notice goes away with focus on its button, focus goes to the dialog it
- * sat in, otherwise to `refocus` (the place the queue's hold line sends it).
+ * When a notice goes away with focus inside it, focus goes to the dialog it sat
+ * in, otherwise to `refocus` (the place the queue's hold line sends it).
  */
 export function useRefocusWhenGone(ref: RefObject<HTMLElement | null>, refocus?: () => void) {
   const refocusRef = useRef(refocus)
   refocusRef.current = refocus
-  useEffect(() => {
+  useLayoutEffect(() => {
     const notice = ref.current
-    const dialog = notice?.closest<HTMLElement>('[role="dialog"], [role="main"]')
-    let focused = false
-    const track = () => { focused = Boolean(notice?.contains(document.activeElement)) }
-    notice?.addEventListener('focusin', track)
     return () => {
-      notice?.removeEventListener('focusin', track)
-      // Focus the user moved elsewhere stays there.
-      if (!focused || (document.activeElement && document.activeElement !== document.body)) return
-      if (dialog?.isConnected) dialog.focus({ preventScroll: true })
+      if (!notice?.contains(document.activeElement)) return
+      const dialog = notice.closest<HTMLElement>('[role="dialog"]')
+      if (dialog) dialog.focus({ preventScroll: true })
       else refocusRef.current?.()
     }
   }, [ref])

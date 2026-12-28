@@ -35,7 +35,7 @@ describe('connection causes', () => {
     // A paired computer's marked 503 and the hub's own 500 are the hub's own sentence.
     expect(firstLoadErrorMessage(new SubmissionError('Computer "Laptop" is offline', 503))).toBe('Computer "Laptop" is offline')
     expect(causeFromError(new SubmissionError('Internal error', 500))).toBeUndefined()
-    expect(firstLoadErrorMessage(new TypeError('Failed to fetch'))).toBe("Can't reach the hub. Check that the hub's computer is on.")
+    expect(firstLoadErrorMessage(new TypeError('Failed to fetch'))).toBe("Can't reach the hub. Check your network, and that the hub's computer is on.")
     expect(isNoAnswer(new TypeError('Failed to fetch'))).toBe(true)
     vi.stubGlobal('navigator', { onLine: false })
     expect(firstLoadErrorMessage(new TypeError('Failed to fetch'))).toBe("You're offline. Reconnecting when your network returns.")

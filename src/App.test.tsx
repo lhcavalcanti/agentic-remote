@@ -23435,20 +23435,32 @@ describe('App', () => {
       const notice = liveUpdates()!.closest('[role="status"]') as HTMLElement
       const tryAgain = within(notice).getByRole('button', { name: 'Try again' })
 
-      // Focus on Try again goes to the message box when the notice goes.
+      // Focus that left Try again for the page stays there when the notice goes.
       tryAgain.focus()
+      tryAgain.blur()
       await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
       act(() => MockWebSocket.instances.at(-1)!.onopen?.())
       expect(liveUpdates()).not.toBeInTheDocument()
       await act(async () => { await vi.advanceTimersByTimeAsync(100) })
-      expect(composer).toHaveFocus()
+      expect(document.body).toHaveFocus()
 
       // An opening starts the count again.
       await close()
       await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
       expect(liveUpdates()).not.toBeInTheDocument()
+
+      // Try again going while a notice stays sends its focus to the message box.
+      await close()
+      within(liveUpdates()!.closest('[role="status"]') as HTMLElement).getByRole('button', { name: 'Try again' }).focus()
+      vi.mocked(probeHubConnection).mockResolvedValue({ kind: 'hub-not-answering' })
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+      await close()
+      expect(screen.getByText("The hub isn't answering.")).toBeInTheDocument()
+      await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+      expect(composer).toHaveFocus()
     } finally {
       unmount()
+      vi.mocked(probeHubConnection).mockResolvedValue('answered')
       vi.useRealTimers()
     }
   })

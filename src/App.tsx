@@ -18535,6 +18535,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           {shownConnectionNotice ? (
             <ConnectionNotice
               cause={shownConnectionNotice}
+              key={shownConnectionNotice.kind}
               onFocusLost={refocusLostQueueHold}
               onRetry={() => reconnectHubRef.current()}
             />

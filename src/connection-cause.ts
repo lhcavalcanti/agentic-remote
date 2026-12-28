@@ -14,8 +14,9 @@ export function causeFromGatewayStatus(status: number): ConnectionCause | undefi
 }
 
 /**
- * A request with no answer: offline; after 15 s a hub that may be restarting; or a
- * connection refused, as on the LAN or over Dev Tunnels when no gateway answers.
+ * A request with no answer: offline; after 15 s a hub that may be restarting; or
+ * none at all, usually this device's own network (behind Cloudflare the gateway
+ * answers even when the hub is off), or on the LAN a hub's computer that is off.
  */
 export function causeFromNoAnswer(timedOut: boolean): ConnectionCause {
   if (!navigator.onLine) return { kind: 'offline' }
@@ -29,7 +30,7 @@ export function connectionNoticeDelay(cause: ConnectionCause): number {
 
 const MESSAGES: Record<ConnectionCause['kind'], { title: string; detail?: string }> = {
   offline: { title: "You're offline.", detail: 'Reconnecting when your network returns.' },
-  unreachable: { title: "Can't reach the hub.", detail: "Check that the hub's computer is on." },
+  unreachable: { title: "Can't reach the hub.", detail: "Check your network, and that the hub's computer is on." },
   'hub-not-answering': { title: "The hub isn't answering.", detail: 'It may be restarting.' },
   cloudflare: { title: "Cloudflare can't reach the hub.", detail: "Check that the hub's computer is on." },
   'live-updates': { title: "Live updates can't connect." },
@@ -49,7 +50,7 @@ export function causeFromError(error: unknown): ConnectionCause | undefined {
 
 /** A request the hub itself never answered: a notice says why, its own banner adds nothing. */
 export function isNoAnswer(error: unknown): boolean {
-  return error instanceof TypeError || causeFromError(error) !== undefined
+  return causeFromError(error) !== undefined
 }
 
 /** A failed first load names the cause as the notice would; any other error says itself, as before. */

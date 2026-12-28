@@ -605,7 +605,6 @@ export async function saveCollapsedCategoryShows(
   return response.sessionCategories
 }
 
-/** Asks the hub something cheap only to learn whether the gateway still lets requests through. */
 /**
  * Why a WebSocket failed, which it never says itself: `answered` when the hub
  * itself replied, `undefined` when nothing is known (an expired sign-in goes

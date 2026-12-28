@@ -7070,9 +7070,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           failure = caught
           // While the page recovers from a return, unreachability is retried, not shown.
           if (request.reportFailure && !(resumeRecoveringRef.current && isHubUnreachable(caught))) {
-            // Into the dialog while it is open, and to the app once it is closed.
+            // Into the dialog while it is open for this session, otherwise to the app.
             const message = caught instanceof Error ? caught.message : String(caught)
-            if (backgroundTasksOpenRef.current) setBackgroundTasksError(message)
+            if (backgroundTasksOpenRef.current && selectedKeyStateRef.current === key) setBackgroundTasksError(message)
             else setError(message)
           }
         } finally {
@@ -12827,10 +12827,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     refreshBackgroundTasks(selected)
   }
 
-  // A failure goes into the dialog while it is open, and to the app once it is closed.
-  function backgroundTasksFailed(caught: unknown) {
+  // A failure goes into the dialog while it is open for that session, otherwise to the app.
+  function backgroundTasksFailed(caught: unknown, ownerKey: string) {
     const message = caught instanceof Error ? caught.message : String(caught)
-    if (backgroundTasksOpenRef.current) setBackgroundTasksError(message)
+    if (backgroundTasksOpenRef.current && selectedKeyStateRef.current === ownerKey) setBackgroundTasksError(message)
     else setError(message)
   }
 
@@ -12895,7 +12895,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         applyBackgroundTaskSnapshot(target, snapshot, startedAtSequence)
       }
     } catch (caught) {
-      backgroundTasksFailed(caught)
+      backgroundTasksFailed(caught, ownerKey)
     } finally {
       setCancellingBackgroundTask((current) =>
         current?.ownerKey === ownerKey && current.taskId === taskId

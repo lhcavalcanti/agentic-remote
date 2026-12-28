@@ -7059,6 +7059,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           backgroundTasksOpenRef.current &&
           selectedKeyStateRef.current === key
         ) {
+          // A new read for the open dialog replaces its last failure.
+          setBackgroundTasksError(undefined)
           setLoadingBackgroundTasks(true)
         }
         try {

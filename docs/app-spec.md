@@ -2425,8 +2425,7 @@ is shown by then, it is refused before anything is typed and holds nothing,
 so a stale card cannot stop a newer turn. A message whose text is already in
 Copilot's box when Stop is pressed is in delivery, not waiting: it goes out,
 and that Stop waits up to 1.5 s for its turn to show and stops it. Any Stop
-within 2 s of a submit (a direct Send's too) waits like this, but only while
-the prompt still looks idle.
+within 2 s of a submit (a direct Send's too) waits like this.
 While any of several overlapping Stops is still being decided, the drain types
 nothing. A Stop pressed just as the
 turn ended still holds, so the next message does not start by itself. The

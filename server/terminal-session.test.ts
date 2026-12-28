@@ -806,6 +806,23 @@ describe('TmuxTerminalSessionController', () => {
     expect(JSON.parse(await readFile(output, 'utf8')).keys).toBe('\u0003')
   }, 15_000)
 
+  // Right after Enter the pane can be mid-redraw: neither idle nor working.
+  it('interrupts a just-submitted turn shown after a pane mid-redraw', async () => {
+    const { controller, sessionId, output, replacementPath, show } = await justSubmitted()
+    const started = performance.now()
+    await showPane(controller, sessionId, replacementPath, [
+      ' /work/project                                      Session: 0 AIC used',
+      '────────────────────────────────────────────────────────────',
+    ].join('\n'))
+    expect(performance.now() - started).toBeLessThan(1_000)
+    const working = new Promise((resolve) => setTimeout(resolve, 300)).then(() => show(interruptOffered))
+
+    await expect(controller.cancel(sessionId)).resolves.toBe(true)
+    await working
+
+    expect(JSON.parse(await readFile(output, 'utf8')).keys).toBe('\u0003')
+  }, 15_000)
+
   it('presses nothing when a just-submitted turn does not show within 1.5 s', async () => {
     const { controller, sessionId, output, show } = await justSubmitted()
     await show(readyComposer())
@@ -826,7 +843,7 @@ describe('TmuxTerminalSessionController', () => {
 
     await expect(controller.cancel(sessionId)).resolves.toBe(true)
 
-    expect(performance.now() - started).toBeLessThan(1_000)
+    expect(performance.now() - started).toBeLessThan(1_500)
     expect(JSON.parse(await readFile(output, 'utf8')).keys).toBe('')
   }, 15_000)
 

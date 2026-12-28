@@ -2334,7 +2334,7 @@ export class TmuxTerminalSessionController
       const waitUntil = submitted !== undefined && performance.now() - submitted < SUBMITTED_RECENTLY_MS
         ? performance.now() + SUBMITTED_TURN_WAIT_MS
         : undefined
-      for (let first = true; ; first = false) {
+      for (;;) {
         const pane = await capturePane(target)
         if (readTerminalPlanFrame(pane)) {
           throw Object.assign(new Error('Review this plan in the Copilot terminal.'), { statusCode: 409 })
@@ -2366,7 +2366,7 @@ export class TmuxTerminalSessionController
           this.interruptedAt.set(sessionId, Date.now())
         } else if (
           waitUntil !== undefined && performance.now() < waitUntil &&
-          !this.interruptedRecently(sessionId) && (!first || isTerminalVisiblyIdle(pane))
+          !this.interruptedRecently(sessionId)
         ) {
           // A message just submitted: its turn may not show yet.
           await new Promise((resolve) => setTimeout(resolve, SUBMITTED_TURN_POLL_MS))

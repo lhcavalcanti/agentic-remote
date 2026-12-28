@@ -1352,7 +1352,7 @@
     "docs/design/session-provenance.md": "6cca362faa1a4b27688ea9257e365999359494f8bdee28222c1ab4b06f66b866",
     "docs/design/settings-profile.md": "622115894fc0765e0b80831050130add9c6e99bca2683e4cdced2d15949bf379",
     "docs/design/speech-to-text-models.md": "f293f5f7756dda49af84810304c5d19c713f82348ca3754c34739e6b26d0a970",
-    "docs/design/stable-connections.md": "590f5b9b245c7d36aa532ff07a067639a9277748afdc6e83d1a480e02077c7a1",
+    "docs/design/stable-connections.md": "036977be5a0135c77acceb280719cb369ae3a3f69971ff8a7bfaf0e70c3048c7",
     "docs/design/ui-v2.md": "a32565bc18b605b820bbe2f35a930aa0b1e3c6cffc4274727c60e81c4a970098",
     "docs/development.md": "e6c3e04e2613a878cad335a8972d62830ce6b60437ee6148931b2c45923c9434",
     "docs/images/desktop-composer-busy-queue-light.png": "09242d00ec3237c832c1dbdc02be5ccede923fede7d4088dccf2b88bf0310337",
@@ -3037,14 +3037,14 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "51456ebd5653ff9cd54f07b5d6cc6e8a54ab15edce2b69ae0ab04098fc77dee5",
+    "GRAPH_REPORT.md": "431310aaceb223d1d17c296f8bd519d109a61813d3c610f8330acede7bc43f45",
     "communities.json": "4277d2482c7e1539cbe829664feec9d5ce2254c1e2e63ac9eb7e2c076bb140c4",
-    "graph.html": "852b54b2362c5937608616e29cd66abab6e062c9de32ad3764dbedffddae6f5c",
-    "graph.json": "7d555d2818b4d90998192ab7956db6d71245018b76ecad43179a857769942241"
+    "graph.html": "eb2a307bcdc85a5ef6be35b8507089cb8a8fa085f2e4832c344d5b23662c6e35",
+    "graph.json": "2a485fafcd798b70101f8cdc1a025f3390f2cafdce22e844102203f40cd30ef7"
   },
   "schema_version": 1,
-  "source_commit": "51b6eb767f0b1ab1593fa1621c7d50fe9739a000",
-  "source_fingerprint": "6643ed4bac1a24d09a234f932bc0534f9bfa52d865f5d3023218fd0eb7b47ae4",
+  "source_commit": "aaf1a30a18eeb7be73f6b2d0424eb45fd35f4ee4",
+  "source_fingerprint": "1d2a6181708a89593a7d1faa931f75d1a6897084aa5ccc43f158193d23d2659c",
   "working_tree_changes": [
     "docs/design/stable-connections.md"
   ]

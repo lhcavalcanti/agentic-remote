@@ -2,8 +2,8 @@
 
 **Status:** slice 1 is built on the web; slices 2 to 7 are proposed and on hold.
 Tracks #1042. On Dec 27, 2026 the owner chose slice 1 only. The record
-it keeps shows why connections drop, and decides whether a backup address is
-worth building. Where this text and [the app spec](../app-spec.md) differ, the
+it keeps samples why connections drop, and helps decide whether a backup address
+is worth building. Where this text and [the app spec](../app-spec.md) differ, the
 spec says what the app does.
 
 This is step 1 of three. Step 2 (the hub knows who is connecting) and step 3
@@ -33,12 +33,12 @@ Done means:
 
 | Part of slice 1 | Built | Different from the design below |
 |---|---|---|
-| Noticing a silent connection | After 35 s without a sign of life (section 4) | — |
-| Coming back | Retries at most 10 s apart | — |
-| Causes and messages | On the web, in the bottom row: offline, can't reach the hub, the hub isn't answering, Cloudflare can't reach the hub | They follow the live connection only. The wait before one shows is 10 s when offline and 30 s otherwise. A 403 and failed reads say what they said before. A fifth message, "Live updates can't connect.", covers a hub that answers while its socket doesn't. No **Copy details** |
-| Record of drops | One `connection.drop` line per outage in the hub's log, sent by the page once it's back, with the cause and the seconds | No numbered attempts, no lines for each socket, and no `connections` command: a one-line `journalctl` report in [operations](../operations.md) does it. A fresh start behind Cloudflare isn't counted |
-| Mac and iPhone | Not built | — |
-| Measuring each provider's answers | Not done for Dev Tunnels | The Cloudflare codes come from its documentation |
+| Noticing a silent connection | While the page is visible: after 35 s it closes a connection attempt that never opened, or an open connection that went silent after the hub had confirmed its signs of life | It closes the connection itself. It doesn't ask the hub a question at 30 s as section 4 describes |
+| Coming back | The pause between attempts grows to 10 s at most, instead of 30 s | An attempt can itself take 35 s before it counts as failed, and an expired sign-in pauses the attempts |
+| Causes and messages | On the web. A lost live connection names its cause in the bottom row, 10 s after the loss when offline and 30 s after it otherwise. A failed first load names the same causes at once. While a cause shows, other banners that would only repeat it stay hidden | "The hub isn't answering" also covers the gateway codes 520 to 524 and no answer within 15 s. Any 530 counts as "Cloudflare can't reach the hub", without looking for error 1033. A 403 says what it said before. One more message, "Live updates can't connect.", covers a hub that answers while the connection fails. No **Copy details** |
+| Record of drops | A page that lost its connection sends the cause and the seconds once it's back, and the hub logs a `connection.drop` line. [Operations](../operations.md) has a one-line report | A best-effort sample, not a count: two tabs can log one outage twice, and short outages, pages hidden throughout, failed reports and fresh starts behind Cloudflare are missing. No numbered attempts, no lines from the hub's side, no `connections` command |
+| Mac and iPhone | Not built | |
+| Measuring each provider's answers | Not done. The Cloudflare codes come from its documentation; Dev Tunnels' answers are still unknown | |
 
 ## What existed before
 
@@ -216,8 +216,9 @@ Web and native use the same rules, in this order:
   plus loading when the connection closed, and 35 s plus the same when it went
   silent.
 - The exact answers need measuring. We found no documentation of what Dev
-  Tunnels returns when its host is down, so slice 1 records what each provider
-  really sends and corrects this table.
+  Tunnels returns when its host is down. Slice 1 was meant to record what each
+  provider really sends and correct this table; that part isn't done, and comes
+  before slice 3.
 
 ### 5. Mac and iPhone: switching
 
@@ -309,7 +310,9 @@ Each slice is one PR that is useful alone.
 | 7 | Turn it on for production | 6, and the owner's separate approval | On hold |
 
 Slice 1 came first because we didn't know *why* connections drop. Read its
-report after a few weeks of use. If most drops are hub restarts or expired
+report after a few weeks of use, as a sample. "The hub isn't answering" mixes
+hub restarts with gateway errors and slow answers, so compare those times with
+the starts in the service log first. If most drops are hub restarts or expired
 sign-ins, those get fixed instead of building slices 3 to 5, since a backup
 address would not help with either.
 
@@ -370,7 +373,8 @@ if the backup is built.
    needs an access check for Tailscale.
 3. **How long should a Cloudflare sign-in last?** It lapses after about 24 hours
    today (#562). A longer session means fewer interruptions, but a lost device
-   stays signed in for longer. *Proposed: one week.*
+   stays signed in for longer. *Decided: one week.* The setting in Cloudflare
+   still has to be changed; until then the old length applies.
 
 ## Not in this step
 

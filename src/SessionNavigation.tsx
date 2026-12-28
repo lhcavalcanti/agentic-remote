@@ -1317,8 +1317,6 @@ export function SessionNavigation({
           </p>
         ) : null}
       </div>
-        </div>
-      ) : null}
       <div
         className="session-list__scroll"
         onScroll={(event) => {

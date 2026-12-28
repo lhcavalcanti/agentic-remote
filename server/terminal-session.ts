@@ -311,7 +311,7 @@ export interface TerminalSessionController {
   sendWhenIdle?(
     sessionId: string,
     content: string,
-    options?: Pick<TerminalSendOptions, 'queueDelivery' | 'onSubmitted'>,
+    options?: Pick<TerminalSendOptions, 'queueDelivery' | 'onSubmitted' | 'confirm'>,
   ): Promise<boolean>
   cancel(sessionId: string, options?: TerminalCancelOptions): Promise<boolean>
   capture?(sessionId: string): Promise<string | undefined>
@@ -2398,7 +2398,7 @@ export class TmuxTerminalSessionController
   async sendWhenIdle(
     sessionId: string,
     content: string,
-    options: Pick<TerminalSendOptions, 'queueDelivery' | 'onSubmitted'> = {},
+    options: Pick<TerminalSendOptions, 'queueDelivery' | 'onSubmitted' | 'confirm'> = {},
   ): Promise<boolean> {
     return this.sendInternal(sessionId, content, false, true, options)
   }

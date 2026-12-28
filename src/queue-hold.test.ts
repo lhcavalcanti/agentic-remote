@@ -128,10 +128,10 @@ describe('a queue a Stop holds (#1170)', () => {
 
   it('counts the messages that Stop holds, and says so', () => {
     expect(stoppedQueue(stopped([at, at]))).toEqual({
-      stoppedAt: at, message: '2 messages are waiting since you pressed Stop.', action: 'Send them',
+      stoppedAt: at, message: '2 messages waiting since you pressed Stop.', action: 'Send them',
     })
     expect(stoppedQueue(stopped([at, undefined]))).toEqual({
-      stoppedAt: at, message: '1 message is waiting since you pressed Stop.', action: 'Send it',
+      stoppedAt: at, message: '1 message waiting since you pressed Stop.', action: 'Send it',
     })
   })
 
@@ -145,7 +145,7 @@ describe('a queue a Stop holds (#1170)', () => {
 
   it('counts only the held messages behind what goes first, and is not shown with none held', () => {
     expect(stoppedQueue(stopped([undefined, at]))).toEqual({
-      stoppedAt: at, message: '1 message is waiting since you pressed Stop.', action: 'Send it',
+      stoppedAt: at, message: '1 message waiting since you pressed Stop.', action: 'Send it',
     })
     expect(stoppedQueue(stopped([undefined, undefined]))).toBeUndefined()
     expect(stoppedQueue({})).toBeUndefined()

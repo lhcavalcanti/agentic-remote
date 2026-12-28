@@ -3165,8 +3165,9 @@ export class SessionStore {
    * waiting, and every prompt waiting has to be named. Anything else is an
    * order built from a list the caller has since stopped agreeing with -- a
    * prompt sent or removed while they were dragging -- and applying it would
-   * drop work or resurrect it. `release` lets go of the queue the Stop at
-   * that time holds; a newer Stop's is refused (#1170).
+   * drop work or resurrect it. With `release`, the order is not applied: it
+   * only lets go of the queue the Stop at that time holds, and clears a
+   * refusal so the head is tried again; a newer Stop's is refused (#1170).
    */
   async reorderQueuedPrompts(
     sessionId: string,
@@ -3175,8 +3176,15 @@ export class SessionStore {
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (stored) => {
       assertSessionNotRetained(stored, 'changing its queue')
-      if (release !== undefined && queueStoppedAt(stored) !== release) {
-        throw Object.assign(new Error('The queue changed since that Stop. Refresh and try again.'), { statusCode: 409 })
+      if (release !== undefined) {
+        if (queueStoppedAt(stored) !== release) {
+          throw Object.assign(new Error('The queue changed since that Stop. Refresh and try again.'), { statusCode: 409 })
+        }
+        for (const prompt of [...stored.queuedPrompts ?? [], stored.terminalQueueDispatch?.prompt]) {
+          delete prompt?.stoppedAt
+        }
+        stored.queueState = undefined
+        return
       }
       const queue = stored.queuedPrompts || []
       if (order.length !== queue.length) {
@@ -3203,11 +3211,6 @@ export class SessionStore {
         }
         byId.delete(id)
         next.push(prompt)
-      }
-      if (release !== undefined) {
-        for (const prompt of [...next, stored.terminalQueueDispatch?.prompt]) {
-          delete prompt?.stoppedAt
-        }
       }
       stored.queuedPrompts = next
       if (stored.queueState &&

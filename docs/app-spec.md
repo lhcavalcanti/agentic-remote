@@ -2379,24 +2379,36 @@ required to be individually editable.
 
 A Stop holds a tmux-backed Copilot session's FIFO until the reader lets it go
 (#1170). This applies only there, and only to a Stop that asks for it (`hold`),
-which this page's Stop does. SDK and Claude sessions ignore the request and
+which this page's Stop does, and so does the Stop on a permission card the hub
+reads from the event log; a card read only from the pane ("Don't trust", "Go
+back") replies as before. SDK and Claude sessions ignore the request and
 show no line; Oracle's Stop, an older page's Stop, a Stop the terminal refuses,
 and a Stop with nothing waiting or being delivered behave as before, and write
-nothing. After the terminal has taken the interrupt, such a Stop MUST mark
-every waiting message, and one already claimed for delivery, with that Stop's
-time; a claimed message whose delivery is then refused comes back to the head
-still held. The drain MUST NOT deliver a held head, nor poll it. A Send
+nothing. While such a Stop is being decided the drain MUST NOT type anything
+from the queue: a message it claimed meanwhile goes back to the head. Only
+after the terminal has taken the interrupt, or the plan or permission card its
+Stop answer, such a Stop MUST mark every waiting message, and one already
+claimed for delivery, with that Stop's time; a claimed message whose delivery
+is then refused comes back to the head still held. A Stop pressed just as the
+turn ended still holds, so the next message does not start by itself. The
+drain MUST NOT deliver a held head, nor poll it. A Send
 meanwhile goes out at once and the held messages stay; a Queue joins the held
 FIFO; what must still be queued, a steer or a Send that waits for the turn or
 for unheld work ahead of it, or a model switch, goes in before the held
 messages, not held, so the held messages run on the new model too. A held
 message's own Send now sends only that message. The composer MUST say
-"1 message is waiting since you pressed Stop." or "N messages are waiting since
-you pressed Stop.", counting the messages that Stop holds, with **Send it** or
-**Send them**. That button sends the queue's reorder with its current order
-and `release` naming that Stop, which lets go of that Stop's marks so the FIFO
-drains again; a `release` naming an older Stop is refused. A held failure's
-line is shown instead while there is one. Edit, remove, reorder, Close,
+"1 message waiting since you pressed Stop." or "N messages waiting since you
+pressed Stop.", counting the messages that Stop holds, with **Send it** or
+**Send them**, also while background commands run. That button sends the
+queue's reorder with `release` naming that Stop; the hub then ignores the
+order, lets go of that Stop's marks, and clears a refusal of the head, so the
+FIFO drains and tries it again; a `release` naming an older Stop is refused. A
+held failure's line is shown instead while there is one. A held steer at the
+head does not make the queue read **Steering when ready**. As on main, a touch
+composer offers no Queue at idle. Best effort: a hub restart while the Stop is
+decided, or a failed write of the marks, leaves the queue going on as before; a
+stop typed in the terminal holds nothing; a message queued later, Oracle's
+too, joins the held queue. Edit, remove, reorder, Close,
 Delete, and Clear treat a held message as any other.
 
 The queue region MUST say **Steering when ready** only while a tmux session is

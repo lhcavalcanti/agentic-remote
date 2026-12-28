@@ -124,7 +124,7 @@ export function Composer(props: ComposerProps) {
           quote={queueHoldQuote(selected)}
           skipAvailable={Boolean(queueHoldSkip)}
         />
-      ) : wait ? <DeliveryWaitLine hidden={holdLineHidden} key={sessionKey(selected)} reason={wait} /> : stopped ? (
+      ) : stopped ? (
         <DeliveryWaitLine
           action={{
             text: stopped.action,
@@ -137,7 +137,7 @@ export function Composer(props: ComposerProps) {
           label="Queue held since Stop"
           reason={stopped.message}
         />
-      ) : null}
+      ) : wait ? <DeliveryWaitLine hidden={holdLineHidden} key={sessionKey(selected)} reason={wait} /> : null}
       <div className="composer-context">
         {notice}
         {selected.queuedDispatch || queuedEditUnconfirmed ? (

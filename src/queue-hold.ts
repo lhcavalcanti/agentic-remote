@@ -69,8 +69,8 @@ export function stoppedQueue(session: HeldSession) {
       queueHold(session)) return undefined
   const count = session.queuedPrompts!.filter((prompt) => prompt.stoppedAt === stoppedAt).length
   return count === 1
-    ? { stoppedAt, message: '1 message is waiting since you pressed Stop.', action: 'Send it' }
-    : { stoppedAt, message: `${count} messages are waiting since you pressed Stop.`, action: 'Send them' }
+    ? { stoppedAt, message: '1 message waiting since you pressed Stop.', action: 'Send it' }
+    : { stoppedAt, message: `${count} messages waiting since you pressed Stop.`, action: 'Send them' }
 }
 
 const quoteLength = 30

@@ -6806,7 +6806,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     selected.recoverySeedState !== 'pending' &&
     selected.recoverySeedState !== 'dispatching' &&
     selected.queuedPrompts?.[0]?.steer === true &&
-    !selected.queuedPrompts[0].command,
+    !selected.queuedPrompts[0].command &&
+    !selected.queuedPrompts[0].stoppedAt,
   )
   const selectedLifecycleBlocked = !selectedComputerOnline ||
     selectedRetained ||
@@ -15567,12 +15568,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setPermissionBusy(true)
     setError(undefined)
     try {
-      const updated = await replyPermission(
-        selected.computerId,
-        selected.id,
-        permission.requestId,
-        { optionId },
-      )
+      // The card's Stop is the app's Stop, so it holds the queue too (#1170).
+      // A card read only from the pane keeps its own reply.
+      const updated = optionId === 'terminal:stop' && permission.kind !== 'terminal'
+        ? await cancelSession(selected.computerId, selected.id, { hold: true })
+          .then(() => getSession(selected.computerId, selected.id))
+        : await replyPermission(
+          selected.computerId,
+          selected.id,
+          permission.requestId,
+          { optionId },
+        )
       setSessions((current) => upsertSession(current, updated))
       return updated.pendingPermission?.requestId !== permission.requestId
     } catch (caught) {

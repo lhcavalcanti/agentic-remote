@@ -364,7 +364,8 @@ export class QueuedDispatches {
             command: prompt.command,
             startedAt: new Date().toISOString(),
             state: 'dispatching',
-            original,
+            // The stored entry, with a Stop's mark if it has one (#1170).
+            original: session.queuedPrompts[originalIndex]!,
             originalIndex,
             recoveryFailedAt,
           }

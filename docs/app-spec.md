@@ -2057,8 +2057,8 @@ Questions and permissions are the highest-priority UI state.
   stays at the head without a new error; an uncertain one is never retyped.
   Steers that would replace a terminal draft, and refusals for any other
   reason, still return a 409.
-- A working terminal composer MUST accept native queued messages and slash
-  commands whose catalog explicitly allows execution during a turn. Other
+- A working terminal composer MUST accept natively queued slash commands and
+  slash commands whose catalog explicitly allows execution during a turn. Other
   immediate messages MUST wait. These delivery modes MUST still reject
   startup screens, dialogs, non-composer frames, and existing drafts.
 - Startup ownership MUST follow the same tmux pane and root process when the
@@ -2365,8 +2365,17 @@ press that began anywhere else changes nothing, so a list that moves under a
 finger removes nothing (#1081). A keyboard's or screen reader's click still
 acts. Two inputs at the same moment aren't told apart: with a screen reader and
 a finger the tap may do nothing, and with a mouse and a finger it may do nothing
-or act on the control the mouse pressed. Direct CLI-native queue entries are
-not required to be individually editable.
+or act on the control the mouse pressed. A queued message MUST NOT be typed
+directly into Copilot's own queue, which Stop empties (the FIFO's own delivery
+uses Ctrl+Q as described above): while a turn or startup send is open, or the
+session is idle and its pane works or the FIFO is not empty, it joins the FIFO
+even before the session's event log exists. A session in `error` is not
+drained, so a Queue there goes out at once, as does one at an idle, free
+prompt of a session without a log. In a session with no event log and nothing
+waiting in the hub's queue that reads as running for anything but a message the
+hub sent, it goes into Copilot's own queue (#1169). A queued slash command in a session without a log still goes into
+Copilot's own queue while a turn runs. Direct CLI-native queue entries are not
+required to be individually editable.
 
 The queue region MUST say **Steering when ready** only while a tmux session is
 running and its runnable head is a non-command steer. A head held behind

@@ -403,6 +403,7 @@ import { HUB_EVENT_KEEPALIVE } from '../shared/event-socket'
 import { HUB_EVENT_MAX_RECONNECT_MS, hubEventReconnectDelay, watchHubEventSocket } from './hub-event-watchdog'
 import { SignInExpiredNotice } from './SignInExpiredNotice'
 import { ConnectionNotice } from './ConnectionNotice'
+import { noteConnectionDrop, sendConnectionDrop } from './connection-record'
 import { type ConnectionCause, connectionNoticeDelay, firstLoadErrorMessage, isNoAnswerMessage } from './connection-cause'
 import { innermostDialogFrame, subscribeDialogFrames } from './components/dialog-stack'
 import {
@@ -9220,6 +9221,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         answeringProbes = answer === 'answered' ? answeringProbes + 1 : 0
         // Once could be a restart finishing between the socket and the probe.
         lostCause = answer !== 'answered' ? answer : answeringProbes >= 2 ? { kind: 'live-updates' } : undefined
+        // An expired sign-in notes itself; a single answering probe may be a restart finishing.
+        const noted = answer === undefined ? 'other' : lostCause?.kind
+        if (noted && visible() && !hubSignInExpired()) noteConnectionDrop(noted)
         showNotice()
       })
     }
@@ -9280,6 +9284,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         if (socket !== current) return
         opened = true
         openings += 1
+        sendConnectionDrop(lostAt !== undefined)
         socketFound()
         liveness.activity()
         setEventSocketOpen(true)
@@ -9603,7 +9608,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     // Renewed, perhaps in another tab: catch up on what was refused meanwhile.
     const handleSignIn = () => {
-      if (stopped || hubSignInExpired()) return
+      if (stopped) return
+      if (hubSignInExpired()) {
+        noteConnectionDrop('sign-in')
+        return
+      }
       if (paused) {
         paused = false
         reconnectDelay = 1_000

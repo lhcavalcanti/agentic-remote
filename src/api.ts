@@ -1,5 +1,6 @@
 import { defaultHubFeatureFlags, type HubFeatureFlags } from '../shared/feature-flags'
 import { FORK_REFUSAL_STATUSES, type ForkSessionInput } from '../shared/session-fork'
+import { CONNECTION_DROP_PATH, type ConnectionDropCause } from '../shared/connection-drops'
 import { PINNED_TRANSCRIPTION_PATH, TRANSCRIPTION_OWNER_HEADER, TRANSCRIPTION_PIN_PROTOCOL_UNAVAILABLE, type AudioOwnerPin } from '../shared/audio-owners'
 import { devTunnelsUploadError } from './dev-tunnels-upload'
 import type { HubHealth } from '../shared/hub-health'
@@ -631,6 +632,11 @@ export async function probeHubConnection(): Promise<ConnectionCause | 'answered'
   } catch (caught) {
     return caught instanceof HubSignInExpiredError ? undefined : causeFromNoAnswer(isHubReadTimeout(caught))
   }
+}
+
+/** Logs in the hub why this page lost it. */
+export function postConnectionDrop(drop: { cause: ConnectionDropCause; seconds: number; samePage: boolean }): Promise<void> {
+  return requestVoid(CONNECTION_DROP_PATH, { method: 'POST', body: JSON.stringify(drop) })
 }
 
 export async function listComputers(): Promise<ComputerSummary[]> {

@@ -50,6 +50,7 @@ import {
 } from '../shared/settings-profile'
 import {
   probeHubConnection,
+  postConnectionDrop,
   fetchHubFeatureFlags,
   getActivityDetail,
   getManager,
@@ -300,6 +301,7 @@ vi.mock('./api', async (importOriginal) => ({
   SessionKnowledgeRequestError: (await importOriginal<typeof import('./api')>()).SessionKnowledgeRequestError,
   sessionReadInFlight: (await importOriginal<typeof import('./api')>()).sessionReadInFlight,
   probeHubConnection: vi.fn(async () => 'answered' as const),
+  postConnectionDrop: vi.fn(async () => undefined),
   fetchHubFeatureFlags: vi.fn(async () => defaultHubFeatureFlags),
   getActivityDetail: vi.fn(),
   getHubHealth: vi.fn(async () => ({
@@ -23494,6 +23496,83 @@ describe('App', () => {
     }
   })
 
+  it('notes why the hub was lost and sends it once when the socket is back', async () => {
+    localStorage.removeItem(CONNECTION_DROP_KEY)
+    vi.mocked(postConnectionDrop).mockClear()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const { unmount } = render(<App />)
+    await screen.findByLabelText('Message')
+    act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      vi.mocked(probeHubConnection).mockResolvedValue({ kind: 'hub-not-answering' })
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(12_000) })
+      expect(postConnectionDrop).not.toHaveBeenCalled()
+
+      act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+      expect(postConnectionDrop).toHaveBeenCalledExactlyOnceWith({ cause: 'hub-not-answering', seconds: 12, samePage: true })
+      expect(localStorage.getItem(CONNECTION_DROP_KEY)).toBeNull()
+    } finally {
+      unmount()
+      vi.mocked(probeHubConnection).mockResolvedValue('answered')
+      vi.useRealTimers()
+    }
+  })
+
+  it('notes nothing while the page is hidden or when a probe finds the hub answering', async () => {
+    localStorage.removeItem(CONNECTION_DROP_KEY)
+    vi.mocked(probeHubConnection).mockClear()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const { unmount } = render(<App />)
+    await screen.findByLabelText('Message')
+    act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+    try {
+      visibility.mockReturnValue('hidden')
+      vi.mocked(probeHubConnection).mockResolvedValue({ kind: 'hub-not-answering' })
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => undefined)
+      expect(localStorage.getItem(CONNECTION_DROP_KEY)).toBeNull()
+
+      visibility.mockReturnValue('visible')
+      vi.mocked(probeHubConnection).mockResolvedValue('answered')
+      act(() => window.dispatchEvent(new Event('online')))
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => undefined)
+      expect(probeHubConnection).toHaveBeenCalledTimes(2)
+      expect(localStorage.getItem(CONNECTION_DROP_KEY)).toBeNull()
+    } finally {
+      unmount()
+      vi.mocked(probeHubConnection).mockResolvedValue('answered')
+    }
+  })
+
+  it('notes an expired sign-in while the socket is still open, and the next page sends it', async () => {
+    localStorage.removeItem(CONNECTION_DROP_KEY)
+    vi.mocked(postConnectionDrop).mockClear()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const first = render(<App />)
+    try {
+      await screen.findByLabelText('Message')
+      act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+      act(() => setHubSignInExpired(true))
+      expect(JSON.parse(localStorage.getItem(CONNECTION_DROP_KEY)!)).toMatchObject({ cause: 'sign-in' })
+    } finally {
+      first.unmount()
+      setHubSignInExpired(false)
+    }
+    const next = render(<App />)
+    try {
+      await screen.findByLabelText('Message')
+      act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+      expect(postConnectionDrop).toHaveBeenCalledExactlyOnceWith({ cause: 'sign-in', seconds: expect.any(Number), samePage: false })
+    } finally {
+      next.unmount()
+    }
+  })
+
   it('says live updates cannot connect only after two probes in a row find the hub answering', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
@@ -36876,3 +36955,5 @@ function unanswered<E extends Error>(error: E): E {
   rememberNoAnswerRead(error)
   return error
 }
+
+const CONNECTION_DROP_KEY = 'agentic-remote:connection-drop'

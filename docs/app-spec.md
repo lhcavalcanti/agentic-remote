@@ -389,6 +389,17 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   hides other errors, and a 401 that lands after the socket reopened still
   shows the sign-in notice. Nothing is resent, no draft is touched, and the
   page never reloads itself.
+- A page MUST keep the current loss of the event socket in one local-storage
+  slot shared by all its pages: the time first noted and the latest cause its
+  probe named while the page was visible (`other` when the probe failed
+  without naming one; nothing for a probe that found the hub answering once),
+  or `sign-in` when the sign-in expired, even with the socket still open. When
+  a socket opens, the page empties the slot and posts the loss once, best
+  effort: its cause, whole seconds since it was noted (at most 30 days; only
+  an upper limit when another page noted it), and whether this page noted it.
+  The hub logs each as one `connection.drop` line with whether the page was
+  opened at an IP address or a name, and refuses anything else with a fixed
+  400 that echoes nothing; it never logs the body, the host, or a path.
 - Clearing a session replaces its identity, and the replacement MUST take the
   predecessor's exact position in the custom order and stay hidden if it was.
   Closing or deleting a session MUST remove it, and removing a computer MUST

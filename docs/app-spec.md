@@ -865,7 +865,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   finishes."); an interrupted or archived session's
   cause with **Reopen session**, followed by "Previous request expired: …."
   when the stop left a request unanswered; "Previous request expired: ….
-  Send a new prompt to continue."; then the fork's strip. A fork's strip gives
+  Send a new prompt to continue."; then the fork's strip. A request title
+  that ends in ".", "?" or "!" gets no second full stop. A fork's strip gives
   way to the session's own state and comes back unchanged when that ends.
   They follow the strip's rules above for the on-screen keyboard, short
   windows, the status row, Session actions and the reader's scroll position.

@@ -22275,7 +22275,9 @@ describe('App', () => {
       } as MessageEvent)
     })
 
-    expect(await screen.findByText(/^Previous request expired: Run the deployment command\?/)).toBeInTheDocument()
+    // The title ends its own sentence, so no full stop follows it.
+    expect(await screen.findByText(/^Previous request expired: Run the deployment command\?/))
+      .toHaveTextContent(/^Previous request expired: Run the deployment command\? Send a new prompt to continue\.$/)
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
     expect(scrollIntoView).not.toHaveBeenCalledWith({ block: 'end' })
   })

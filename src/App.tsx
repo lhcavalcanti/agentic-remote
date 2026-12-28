@@ -6959,6 +6959,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // it, since the store marks it stale in the same write that stops the session.
   const selectedExpiredRequest = selectedHasStaleInteraction
     ? selected?.pendingPermission?.title || selected?.pendingUserInput?.question : undefined
+  // A title that ends its own sentence gets no second full stop.
+  const expiredRequestSentence = selectedExpiredRequest
+    && `Previous request expired: ${selectedExpiredRequest}${/[.?!]$/.test(selectedExpiredRequest) ? '' : '.'}`
   // The recovering or stopped line's own words.
   const sessionLineText = !selected ? undefined
     : sessionLine === 'recovering'
@@ -17939,7 +17942,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <div className="error-banner session-line session-line--stopped" key={sessionLine} ref={fillStatusRow} role="status">
                 <span className="session-line__text">
                   {sessionLineText}
-                  {selectedExpiredRequest ? ` Previous request expired: ${selectedExpiredRequest}.` : null}
+                  {expiredRequestSentence ? ` ${expiredRequestSentence}` : null}
                 </span>
                 <span className="session-line__actions">
                   <button className="error-banner__retry" disabled={!selectedComputerOnline || reopening}
@@ -17951,7 +17954,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             ) : sessionLine === 'expired' ? (
               <div className="error-banner session-line" key={sessionLine} ref={fillStatusRow} role="status">
                 <span className="session-line__text">
-                  Previous request expired: {selectedExpiredRequest}. Send a new prompt to continue.
+                  {expiredRequestSentence} Send a new prompt to continue.
                 </span>
               </div>
             ) : sessionLine === 'forking' ? (

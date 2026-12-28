@@ -5407,14 +5407,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const repeatsNotice = (text: string) => (signInExpired && text === HUB_SIGN_IN_EXPIRED_MESSAGE)
     || (connectionCauseShown && (isNoAnswerText(text) || text === HUB_RECONNECTING_MESSAGE))
   const errorShown = error && !repeatsNotice(error) ? error : undefined
+  // What covers the reader's workspace (it is inert then), and whether the
+  // open conversation is really in view: nothing covers it, expanded
+  // Knowledge doesn't hide it and a phone's drawer isn't over it.
+  const workspaceCovered = phoneOracleOpen || (v2Phone && sidebarOpen) || (v2Desktop && settingsOpen)
+  const conversationOnScreen = !workspaceCovered && workspaceMode !== 'expanded'
+    && !(!desktopLayout && sidebarOpen)
   // A failed start, unless the new-session dialog or that start's own view on screen says it.
   // Once that start's own view has said it, it has been read.
+  const creationViewShown = Boolean(sessionCreationError) && !newSessionOpen
+    && selectedKey === sessionCreationError?.id && conversationOnScreen
   useEffect(() => {
-    if (sessionCreationError && !newSessionOpen && selectedKey === sessionCreationError.id
-      && workspaceMode !== 'expanded') clearSessionCreationError(sessionCreationError.id)
-  }, [newSessionOpen, selectedKey, sessionCreationError, workspaceMode])
-  const creationErrorShown = sessionCreationError && !newSessionOpen
-    && !(selectedKey === sessionCreationError.id && workspaceMode !== 'expanded')
+    if (creationViewShown && sessionCreationError) clearSessionCreationError(sessionCreationError.id)
+  }, [creationViewShown, sessionCreationError])
+  const creationErrorShown = sessionCreationError && !newSessionOpen && !creationViewShown
     && !repeatsNotice(sessionCreationError.message)
     ? sessionCreationError.message
     : undefined
@@ -7070,6 +7076,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           backgroundTasksOpenRef.current &&
           selectedKeyStateRef.current === key
         ) {
+          // A new read for the open dialog replaces its last failure.
+          setBackgroundTasksError(undefined)
           setLoadingBackgroundTasks(true)
         }
         try {
@@ -17431,7 +17439,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         />
       ) : null}
 
-      <ReaderWorkspace inert={phoneOracleOpen || (v2Phone && sidebarOpen) || (v2Desktop && settingsOpen)}
+      <ReaderWorkspace inert={workspaceCovered}
         mode={workspaceMode} sidePanel={v2Desktop}>
       <main className="conversation" hidden={workspaceMode === 'expanded'}>
         <header className="conversation-header">

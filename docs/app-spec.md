@@ -3979,7 +3979,8 @@ Priority order:
   for a failed Refresh or Stop (a failure that arrives once it is closed goes
   to the bar). A failed start is known by its session: the bar says it
   except while the new-session dialog is open or that start's own view is on
-  screen (not covered by expanded Knowledge). Once that view has said it, it
+  screen (not covered by expanded Knowledge, the v2 Settings page, Oracle on
+  a phone or a phone's drawer). Once that view has said it, it
   has been read and is cleared; retrying or discarding a start also clears
   only its own. On a phone (960 px and
   narrower) the bar takes the screen's width at the bottom, above the v2 phone

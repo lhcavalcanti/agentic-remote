@@ -17451,6 +17451,37 @@ describe('App', () => {
     expect(document.querySelector('.bottom-notices')?.textContent ?? '').not.toContain('Folder is not available')
   })
 
+  it('says a failed start behind the UI v2 Settings page, and lets it go once its view has said it', async () => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    let failCreation: ((error: Error) => void) | undefined
+    vi.mocked(createSession).mockReturnValueOnce(new Promise((_resolve, reject) => { failCreation = reject }))
+    render(<App />)
+    await screen.findAllByText('Project chat')
+    fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
+    await screen.findByRole('status', { name: 'Creating GitHub Copilot session on development in ~' })
+    const row = () => document.querySelector<HTMLElement>('.bottom-notices')?.textContent ?? ''
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'App settings' })[0])
+    const page = await screen.findByRole('main', { name: /settings/i })
+    await act(async () => {
+      failCreation?.(new Error('Folder is not available'))
+      await Promise.resolve()
+    })
+    // Its view is behind the page, so the row says it.
+    await waitFor(() => expect(row()).toContain('Folder is not available'))
+
+    fireEvent.click(within(page).getByRole('button', { name: 'Close settings' }))
+    await waitFor(() => expect(screen.queryByRole('main', { name: /settings/i })).toBeNull())
+    expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent('Folder is not available')
+    await waitFor(() => expect(row()).not.toContain('Folder is not available'))
+
+    // Read there, it doesn't come back with the page.
+    fireEvent.click(screen.getAllByRole('button', { name: 'App settings' })[0])
+    await screen.findByRole('main', { name: /settings/i })
+    expect(row()).not.toContain('Folder is not available')
+  })
+
   it('says a failed start in the row while expanded Knowledge covers its view', async () => {
     localStorage.setItem('agentic-remote:knowledge-mode', JSON.stringify('expanded'))
     vi.mocked(createSession).mockRejectedValueOnce(new Error('Folder is not available'))

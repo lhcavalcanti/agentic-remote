@@ -49,6 +49,13 @@ func transcriptSelectionChecks() throws {
     let forward = try select(rows, bring, code)
     try same(forward.text, excerpt, "cross-block copy matches web v2")
     try same(try select(rows, code, bring).text, excerpt, "reverse drag copies the same text")
+    weak var released: TranscriptLive?
+    let held = try { () throws -> TranscriptExcerpt in
+        let revision = try live(base())
+        released = revision
+        return try select(revision, bring, code)
+    }()
+    try check(released == nil && held.text == excerpt, "a frozen row lets go of its transcript once its fields are read")
 
     try check(TranscriptExcerpt(at: key("m1", 1), offset: 0, text: "Bring water", in: rows) == nil,
               "a stale or preview view cannot start a selection")

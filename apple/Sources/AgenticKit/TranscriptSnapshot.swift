@@ -234,16 +234,24 @@ package struct TranscriptExcerpt {
     private typealias Spot = (row: Int, field: Int, offset: Int)
     /// A frozen row. Its fields are a pure function of its source, so they're derived on first use
     /// from the immutable transcript it was frozen from: Select All never parses rows nobody reads.
+    /// Once read, the row lets go of that transcript.
     private final class Frozen {
         let source: TranscriptRowSource
-        private let live: TranscriptLive
+        private var live: TranscriptLive?
         private let row: Int
-        lazy var fields = live.fields(row)
+        private var derived: [TranscriptField]?
         lazy var order = Dictionary(fields.enumerated().map { ($1.key, $0) }) { first, _ in first }
         init(_ live: TranscriptLive, _ row: Int) {
             source = live.rows[row]
             self.live = live
             self.row = row
+        }
+        var fields: [TranscriptField] {
+            if let derived { return derived }
+            let fields = live?.fields(row) ?? []
+            derived = fields
+            live = nil
+            return fields
         }
     }
     private var anchor, end: Point
@@ -293,7 +301,9 @@ package struct TranscriptExcerpt {
             if source != frozen.source {
                 guard source.grouping == frozen.source.grouping, source.disclosure == frozen.source.disclosure,
                       live.fields(row) == frozen.fields else { return false }
-                rows[offset] = Frozen(live, row)
+                let kept = Frozen(live, row)
+                _ = kept.fields // already derived above; reading it lets go of this revision
+                rows[offset] = kept
             }
         }
         return true

@@ -341,11 +341,75 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   the app MUST show one sign-in-expired notice above every pane, covering none
   of their controls, or inside an open modal, which keeps focus within itself.
   It replaces the app-wide error banners and the session list's stale or failed
-  connection state that refusal causes, and MUST offer **Sign in again**, a
+  connection state that refusal causes, and MUST say **Your sign-in
+  expired.** Drafts stay on this device. with **Sign in**, a
   navigation through the gateway's login that keeps every draft. A refused
   send or queued dispatch was not delivered. Event-stream
   reconnects MUST pause until a request gets through again, which MUST resume
   them and refresh authoritative state.
+- When the event socket is lost, the browser MUST name the most likely cause
+  from one request for `/api/version` (one at a time, at most 15 seconds, even
+  when the browser says it is offline), in one notice in the bottom notices
+  row, announced once per cause through a status region that is there before
+  its text: **You're offline.** Reconnecting when your network
+  returns. (no answer while offline; after 10 seconds, gone at once when the
+  browser reports its network back); **Can't reach the hub.** Check your
+  network, and that the hub's computer is on. (no answer at all while online:
+  usually this device's network, or on the LAN a hub's computer that is off);
+  **The hub isn't answering.** It may be restarting. (502-504 or 520-524
+  without the hub's error header, even with a JSON body, or no answer in 15
+  seconds); **Cloudflare can't reach the hub.** Check that the hub's computer
+  is on. (530); or **Live updates can't connect.** with **Try again** (the hub
+  answered twice in a row while the socket failed). Any other answer names no
+  cause. The others wait 30 seconds from the loss, measured on the monotonic
+  clock so a device clock stepping back can't hold them off, so a hub restart shows only
+  the session list's "reconnecting to the hub", which follows the socket; a
+  page shown again or a network returning starts the wait afresh, and a
+  returning network retries a session list that failed at once, as its
+  **Retry** would. The notice goes when the socket opens or receives. A red
+  banner that only said the hub wasn't answering goes when the socket is back
+  after a loss, and with the first load's banner that was hiding it (a retry,
+  or a list that loads); a list that loads while no such banner is up leaves
+  it, since other reads may still get no answer. The
+  client records the words of every read (GET) the hub never answered, in the
+  one place every request fails; sends are never recorded. While the notice,
+  the sign-in notice or the first load's banner names the cause, a red banner
+  with such words, or with the same words from another action, is hidden, so
+  one red banner shows at a time; one that says something of its own, such as
+  an unconfirmed send, stays. A failed first load names the same cause in its
+  own banner; once the notice shows, it names the cause and a load banner that
+  got no answer (also one from a list that failed on resume) waits.
+  While a notice or that banner names the cause, a Knowledge folder that fails
+  to load says only "Couldn't load this folder." with **Retry**. Focus on a
+  notice's button when it goes moves where the held queue's line sends it, or
+  to the dialog or settings page it sat in; one in the bottom notices row
+  behind the desktop v2 Settings page, or behind the phone's Sessions drawer
+  covering the workspace, leaves focus where main leaves it for every bottom
+  notice. A cause that appears behind an open dialog waits there,
+  visible and unannounced, as every bottom notice does (#1160). As before this, a 403, a read that
+  fails while live updates work, and a WebSocket refused only for its Origin
+  say what they said; such a socket, or a 403 to the probe, reads as **Live
+  updates can't connect.**, which is true there. As before, an expired sign-in
+  hides other errors, and a 401 that lands after the socket reopened still
+  shows the sign-in notice. Nothing is resent, no draft is touched, and the
+  page never reloads itself.
+- A page MUST keep the current loss of the event socket in one local-storage
+  slot shared by all its pages: the time first noted and the latest cause its
+  probe named while the page was visible (`other` when the probe failed
+  without naming one; nothing for a probe that found the hub answering once),
+  or `sign-in` when the sign-in expired while the page was visible, even with
+  the socket still open. When
+  a socket opens, the page empties the slot and posts the loss once, best
+  effort: its cause, whole seconds since it was noted (at most 30 days; only
+  an upper limit when another page noted it), and whether this page noted it.
+  The hub logs each as one `connection.drop` line with whether the page was
+  opened at an IP address or a name, and refuses a body that doesn't fit with
+  a fixed 400 that echoes nothing; that line holds no host, address or URL.
+  It is a rough count: two tabs may log one outage twice, `samePage` may be
+  wrong across tabs, and seconds come from the device clock. The post takes the
+  path of every request, so the hub's request log records it like any other, a
+  malformed or oversized body gets the framework's own 400 or 413, and a
+  refused sign-in shows as it would for any request.
 - Clearing a session replaces its identity, and the replacement MUST take the
   predecessor's exact position in the custom order and stay hidden if it was.
   Closing or deleting a session MUST remove it, and removing a computer MUST

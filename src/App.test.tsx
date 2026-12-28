@@ -18989,6 +18989,24 @@ describe('App', () => {
     expect(await within(dialog).findByText('Review the implementation')).toBeInTheDocument()
   })
 
+  it("says another session's failed task read in the app's row, not in the open Background tasks dialog", async () => {
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(listSessions).mockResolvedValue([session, secondSession])
+    let failSecond!: (error: Error) => void
+    vi.mocked(listBackgroundTasks).mockImplementation((_computerId, sessionId) => sessionId === secondSession.id
+      ? new Promise((_resolve, reject) => { failSecond = reject })
+      : Promise.resolve({ tasks: [], runningCount: 0, supported: true }))
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await waitFor(() => expect(failSecond).toBeDefined())
+    fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
+    await act(async () => failSecond(new Error('Second tasks could not be read.')))
+
+    await waitFor(() => expect(document.querySelector('.bottom-notices')).toHaveTextContent('Second tasks could not be read.'))
+    expect(within(dialog).queryByText('Second tasks could not be read.')).toBeNull()
+  })
+
   it('leaves the sign-in sentence to the notice the Background tasks dialog carries', async () => {
     vi.mocked(listComputers).mockResolvedValue([taskComputer])
     vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })

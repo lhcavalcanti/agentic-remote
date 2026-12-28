@@ -1,8 +1,8 @@
 # Agentic Remote - Graphify code map
 
-Snapshot: `cf80a1dc14d9dd86013fb624ed6ab8eee3adca915ddd8d5c74fa245eee94dae2`
+Snapshot: `1d2a6181708a89593a7d1faa931f75d1a6897084aa5ccc43f158193d23d2659c`
 
-Source checkout: `1240e832944d05a4be017b8ec42648a558b9da90`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
+Source checkout: `aaf1a30a18eeb7be73f6b2d0424eb45fd35f4ee4`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
 
 Run `python3 graphify/manage.py check` before querying and `python3 graphify/manage.py update` after source changes.
 
@@ -1748,6 +1748,7 @@ _Questions this graph is uniquely positioned to answer:_
 - `docs/design/session-provenance.md`
 - `docs/design/settings-profile.md`
 - `docs/design/speech-to-text-models.md`
+- `docs/design/stable-connections.md`
 - `docs/design/ui-v2.md`
 - `docs/development.md`
 - `docs/images/desktop-composer-busy-queue-light.png`

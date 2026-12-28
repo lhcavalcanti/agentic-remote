@@ -7,9 +7,10 @@ current turn, and does not interrupt the parent.
 ## Interaction
 
 - **Fork session…** lives in the session header's actions. In UI v2, a
-  session row's disclosure (touch screens and the phone layout) also offers
-  **Fork** for that row's session; the hover overlay a mouse reaches keeps its
-  three list actions. Show both for Copilot sessions on a computer that
+  session row's actions also offer **Fork** for that row's session: in its
+  disclosure on touch screens and the phone layout, and in the hover overlay a
+  mouse reaches, whose four actions are 24 px targets in the width three 32 px
+  ones took. Show both for Copilot sessions on a computer that
   advertises fork support. An unavailable computer cannot accept a fork. The
   header, its **Try again** and the row open the one dialog for their own
   session and share the eligibility check below; the row's fork starts in the

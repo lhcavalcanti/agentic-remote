@@ -17842,7 +17842,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               />
             </PauseFollowingContext.Provider>
           )}
-          {selectedHasStaleInteraction && selectedShowsRecovery ? (
+          {/* A stopped session's line names the request; the card comes with Reopen, when its button works. */}
+          {selectedHasStaleInteraction && selectedShowsRecovery && sessionLine !== 'stopped' ? (
             <StaleInteractionRecoveryCard
               disabled={!selectedCanRecover || recovering}
               onRecover={() => void recoverSelectedConversation()}

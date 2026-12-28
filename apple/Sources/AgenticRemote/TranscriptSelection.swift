@@ -340,14 +340,14 @@ final class TranscriptSelection: NSView {
         draggingUp = point.y > pane.maxY - min(16, pane.height / 4)
         // Each viewport scrolls toward its visible edge, so a diff clipped by the chat
         // hands over to the chat once it can't move, before the pointer leaves the pane.
-        let candidates = [inner, outer].compactMap { $0 }
         scrolling = Task { [weak self] in
             defer { if !Task.isCancelled { self?.draggingUp = false } }
+            var scope = inner
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(35)) } catch { return }
                 guard let self, let window, window.firstResponder === self, session != nil else { return }
-                var moved = false
-                for scroll in candidates where scroll.window === window {
+                var moved: NSScrollView?
+                for scroll in [scope, outer].compactMap({ $0 }) where scroll.window === window {
                     let clip = scroll.contentView
                     let step = TranscriptAutoscroll.step(clip.convert(point, from: nil), in: clip.visibleRect)
                     guard step != .zero else { continue }
@@ -362,11 +362,14 @@ final class TranscriptSelection: NSView {
                         clip.scroll(to: destination)
                         scroll.reflectScrolledClipView(clip)
                     }
-                    moved = true
+                    moved = scroll
                     break
                 }
-                guard moved else { return }
-                drag(event, within: inner)
+                guard let moved else { return }
+                // Once the chat scrolls, the diff moves away from the pointer: the chat keeps
+                // the drag and hit-testing searches the whole transcript.
+                if moved === outer { scope = nil }
+                drag(event, within: scope)
             }
         }
     }

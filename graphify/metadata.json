@@ -1228,7 +1228,7 @@
     "apple/Sources/AgenticRemote/SideComposer.swift": "9f1befbc5017d658a393000fa2bbcf90f58d16bf266de2ae47923f2903fd2f20",
     "apple/Sources/AgenticRemote/Style.swift": "52d2edfba5188557edbbda921fb149660b94e7d72371bae643ef8defdf5df73f",
     "apple/Sources/AgenticRemote/TranscriptRichText.swift": "223ef2208ec4524da8166f590210a3638b0ebb8f2b1396825d786f04adf07550",
-    "apple/Sources/AgenticRemote/TranscriptSelection.swift": "0ee8e4652c7f1d0997c91c4b4c8b54f5e4afa8f73c11594c1a70bf57b778a49d",
+    "apple/Sources/AgenticRemote/TranscriptSelection.swift": "7d340ed2187f4865989f27d237a77486a42254deb1c3ae16bb338c7277fa2f24",
     "apple/Sources/AgenticRemote/TunnelSignIn.swift": "7408320a22f9e031d6974936348da99b8c0bd3ca922e19e8e87e5781479decfc",
     "apple/Sources/AgenticRemote/UnifiedSettingsControls.swift": "0da6f3eae9c902e7ec9faa18fc95bb3cd241558a37b99160184522d53b02e377",
     "apple/Sources/AgenticRemote/V2Controls.swift": "e7e57e566b77bc60dd8f80efd00264129094651b156e59c431e848bb4e9a0f5e",
@@ -3045,17 +3045,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "fc636a8254e27c1ec8a53e4a1ab567ad97a729f1d77e6570c5dc54db8dfc9612",
+    "GRAPH_REPORT.md": "2cc775953ee52aba0e35a7425ca209b41f061d9f64fe834b3a30dd7639481a5d",
     "communities.json": "414d2eaa6f45bc404f8b2e8e987b6d63e5735d59241ccdb4671f09456395cb43",
-    "graph.html": "8a2f86ff98e4ae9bac506be9db724f79e4031d40c017ca3755429fb6cb5923fc",
-    "graph.json": "ce2bc4913b7800e5a3dc43a253696743090867fa1ed4fe66d125870752f68c0c"
+    "graph.html": "57af2755d8557ab65ae223b64c7af1c5fec8b6f7c82e80c9140e06b6b7d3d35b",
+    "graph.json": "646ae64e6674074923468b3359a12278b43110f2a4eac4c437dd8b7adebd8ebe"
   },
   "schema_version": 1,
-  "source_commit": "1a120a04d5db04bfc11e054d5bfea3fea63af2ba",
-  "source_fingerprint": "4c944da843f0c083d3999e24da39577bc7678b5ec6e94ff8e33e201ba6d8672f",
+  "source_commit": "bf0edb62821f40bf2a065f0f1a82f86f731267ca",
+  "source_fingerprint": "4cabb30a3fd9665c55a0200d2c8b4b2c173df75fea9bf11fea19569c7414a1e3",
   "working_tree_changes": [
-    "apple/Sources/AgenticKit/TranscriptAutoscroll.swift",
-    "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-    "apple/Tests/Checks/TranscriptSelectionChecks.swift"
+    "apple/Sources/AgenticRemote/TranscriptSelection.swift"
   ]
 }

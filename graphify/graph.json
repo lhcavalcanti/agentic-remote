@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "1a120a04d5db04bfc11e054d5bfea3fea63af2ba",
+  "built_at_commit": "bf0edb62821f40bf2a065f0f1a82f86f731267ca",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -99084,7 +99084,7 @@
       "relation": "contains",
       "source": "apple_sources_agenticremote_transcriptselection",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L488",
+      "source_location": "L491",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "weight": 1.0
     },
@@ -100045,7 +100045,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L426",
+      "source_location": "L429",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_contextmenu",
       "weight": 1.0
     },
@@ -100056,7 +100056,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L383",
+      "source_location": "L386",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_copy",
       "weight": 1.0
     },
@@ -100067,7 +100067,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L474",
+      "source_location": "L477",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_copyconversation",
       "weight": 1.0
     },
@@ -100078,7 +100078,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L466",
+      "source_location": "L469",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_copymessage",
       "weight": 1.0
     },
@@ -100089,7 +100089,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L402",
+      "source_location": "L405",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_copysource",
       "weight": 1.0
     },
@@ -100100,7 +100100,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L461",
+      "source_location": "L464",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_copyvalue",
       "weight": 1.0
     },
@@ -100122,7 +100122,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L375",
+      "source_location": "L378",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_extend",
       "weight": 1.0
     },
@@ -100133,7 +100133,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L418",
+      "source_location": "L421",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_finishcopy",
       "weight": 1.0
     },
@@ -100166,7 +100166,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L479",
+      "source_location": "L482",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_loadearlier",
       "weight": 1.0
     },
@@ -100188,7 +100188,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L406",
+      "source_location": "L409",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_publish",
       "weight": 1.0
     },
@@ -100243,7 +100243,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L392",
+      "source_location": "L395",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_selectall",
       "weight": 1.0
     },
@@ -100444,7 +100444,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_contextmenu",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L426",
+      "source_location": "L429",
       "target": "apple_sources_agentickit_computeradminvoice_string",
       "weight": 1.0
     },
@@ -100456,7 +100456,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_contextmenu",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L436",
+      "source_location": "L439",
       "target": "apple_sources_agenticremote_profilecontrols_profilesettings_add",
       "weight": 1.0
     },
@@ -100468,7 +100468,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_contextmenu",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L428",
+      "source_location": "L431",
       "target": "apple_sources_agenticremote_transcriptselection_swift_nsmenu",
       "weight": 1.0
     },
@@ -100480,7 +100480,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_contextmenu",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L436",
+      "source_location": "L439",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_copy",
       "weight": 1.0
     },
@@ -100492,7 +100492,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_contextmenu",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L446",
+      "source_location": "L449",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_copyconversation",
       "weight": 1.0
     },
@@ -100504,7 +100504,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_contextmenu",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L441",
+      "source_location": "L444",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_copymessage",
       "weight": 1.0
     },
@@ -100516,7 +100516,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_contextmenu",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L453",
+      "source_location": "L456",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_copyvalue",
       "weight": 1.0
     },
@@ -100528,7 +100528,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_contextmenu",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L448",
+      "source_location": "L451",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_loadearlier",
       "weight": 1.0
     },
@@ -100540,7 +100540,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_contextmenu",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L437",
+      "source_location": "L440",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_selectall",
       "weight": 1.0
     },
@@ -100552,7 +100552,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_copy",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L383",
+      "source_location": "L386",
       "target": "apple_sources_agenticremote_transcriptselection_swift_any",
       "weight": 1.0
     },
@@ -100564,7 +100564,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_copy",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L386",
+      "source_location": "L389",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_copysource",
       "weight": 1.0
     },
@@ -100576,7 +100576,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_copyconversation",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L476",
+      "source_location": "L479",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_copysource",
       "weight": 1.0
     },
@@ -100588,7 +100588,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_copyconversation",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L474",
+      "source_location": "L477",
       "target": "nsmenuitem",
       "weight": 1.0
     },
@@ -100600,7 +100600,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_copymessage",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L471",
+      "source_location": "L474",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_copy",
       "weight": 1.0
     },
@@ -100612,7 +100612,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_copymessage",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L466",
+      "source_location": "L469",
       "target": "nsmenuitem",
       "weight": 1.0
     },
@@ -100624,7 +100624,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_copysource",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L402",
+      "source_location": "L405",
       "target": "apple_sources_agentickit_models_message",
       "weight": 1.0
     },
@@ -100636,7 +100636,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_copysource",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L403",
+      "source_location": "L406",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptclipboard_source",
       "weight": 1.0
     },
@@ -100648,7 +100648,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_copysource",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L403",
+      "source_location": "L406",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_publish",
       "weight": 1.0
     },
@@ -100660,7 +100660,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_copyvalue",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L463",
+      "source_location": "L466",
       "target": "apple_sources_agenticremote_transcriptselection_sessionvalue",
       "weight": 1.0
     },
@@ -100672,7 +100672,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_copyvalue",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L463",
+      "source_location": "L466",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_copy",
       "weight": 1.0
     },
@@ -100684,7 +100684,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_copyvalue",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L461",
+      "source_location": "L464",
       "target": "nsmenuitem",
       "weight": 1.0
     },
@@ -100756,7 +100756,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_extend",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L375",
+      "source_location": "L378",
       "target": "apple_sources_agenticremote_transcriptselection_swift_int",
       "weight": 1.0
     },
@@ -100768,7 +100768,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_extend",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L380",
+      "source_location": "L383",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_restore",
       "weight": 1.0
     },
@@ -100780,7 +100780,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_extend",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L375",
+      "source_location": "L378",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "weight": 1.0
     },
@@ -100840,7 +100840,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_loadearlier",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L481",
+      "source_location": "L484",
       "target": "apple_sources_agenticremote_transcriptselection_swift_task",
       "weight": 1.0
     },
@@ -100852,7 +100852,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_loadearlier",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L483",
+      "source_location": "L486",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptclipboard",
       "weight": 1.0
     },
@@ -100864,7 +100864,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_loadearlier",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L479",
+      "source_location": "L482",
       "target": "nsmenuitem",
       "weight": 1.0
     },
@@ -100924,7 +100924,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_publish",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L411",
+      "source_location": "L414",
       "target": "apple_sources_agenticremote_attachments_composertransfer_prepare",
       "weight": 1.0
     },
@@ -100936,7 +100936,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_publish",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L406",
+      "source_location": "L409",
       "target": "apple_sources_agenticremote_transcriptselection_swift_mainactor",
       "weight": 1.0
     },
@@ -100948,7 +100948,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_publish",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L410",
+      "source_location": "L413",
       "target": "apple_sources_agenticremote_transcriptselection_swift_task",
       "weight": 1.0
     },
@@ -100960,7 +100960,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_publish",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L413",
+      "source_location": "L416",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_copy",
       "weight": 1.0
     },
@@ -101074,7 +101074,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_selectall",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L392",
+      "source_location": "L395",
       "target": "apple_sources_agenticremote_transcriptselection_swift_any",
       "weight": 1.0
     },
@@ -101086,7 +101086,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_selectall",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L395",
+      "source_location": "L398",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_clear",
       "weight": 1.0
     },
@@ -101098,7 +101098,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_selectall",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L399",
+      "source_location": "L402",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_restore",
       "weight": 1.0
     },
@@ -101170,7 +101170,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcriptselection_track",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L344",
+      "source_location": "L343",
       "target": "apple_sources_agenticremote_transcriptselection_swift_task",
       "weight": 1.0
     },
@@ -101254,7 +101254,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L490",
+      "source_location": "L493",
       "target": "apple_sources_agentickit_transcriptsnapshot_transcriptkey",
       "weight": 1.0
     },
@@ -101266,7 +101266,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L498",
+      "source_location": "L501",
       "target": "apple_sources_agenticremote_transcriptselection_swift_bool",
       "weight": 1.0
     },
@@ -101278,7 +101278,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L507",
+      "source_location": "L510",
       "target": "apple_sources_agenticremote_transcriptselection_swift_int",
       "weight": 1.0
     },
@@ -101290,7 +101290,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L495",
+      "source_location": "L498",
       "target": "apple_sources_agenticremote_transcriptselection_swift_nspoint",
       "weight": 1.0
     },
@@ -101302,7 +101302,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L494",
+      "source_location": "L497",
       "target": "apple_sources_agenticremote_transcriptselection_swift_nsrange",
       "weight": 1.0
     },
@@ -101314,7 +101314,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L493",
+      "source_location": "L496",
       "target": "apple_sources_agenticremote_transcriptselection_swift_url",
       "weight": 1.0
     },
@@ -101326,7 +101326,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L493",
+      "source_location": "L496",
       "target": "apple_sources_agenticremote_transcriptselection_swift_void",
       "weight": 1.0
     },
@@ -101338,7 +101338,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L489",
+      "source_location": "L492",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection",
       "weight": 1.0
     },
@@ -101349,7 +101349,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L498",
+      "source_location": "L501",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_acceptsfirstresponder",
       "weight": 1.0
     },
@@ -101360,7 +101360,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L573",
+      "source_location": "L576",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_character",
       "weight": 1.0
     },
@@ -101371,7 +101371,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L529",
+      "source_location": "L532",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_highlight",
       "weight": 1.0
     },
@@ -101382,7 +101382,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L582",
+      "source_location": "L585",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_menu",
       "weight": 1.0
     },
@@ -101393,7 +101393,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L541",
+      "source_location": "L544",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_mousedown",
       "weight": 1.0
     },
@@ -101404,7 +101404,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L551",
+      "source_location": "L554",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_mousedragged",
       "weight": 1.0
     },
@@ -101415,7 +101415,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L561",
+      "source_location": "L564",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_mouseup",
       "weight": 1.0
     },
@@ -101426,7 +101426,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L523",
+      "source_location": "L526",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_offset",
       "weight": 1.0
     },
@@ -101437,7 +101437,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L500",
+      "source_location": "L503",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_viewdidmovetowindow",
       "weight": 1.0
     },
@@ -101448,7 +101448,7 @@
       "relation": "method",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L507",
+      "source_location": "L510",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_visiblelength",
       "weight": 1.0
     },
@@ -101459,7 +101459,7 @@
       "relation": "inherits",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L488",
+      "source_location": "L491",
       "target": "nstextview",
       "weight": 1.0
     },
@@ -101471,7 +101471,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_character",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L573",
+      "source_location": "L576",
       "target": "apple_sources_agenticremote_transcriptselection_swift_int",
       "weight": 1.0
     },
@@ -101483,7 +101483,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_character",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L573",
+      "source_location": "L576",
       "target": "apple_sources_agenticremote_transcriptselection_swift_nspoint",
       "weight": 1.0
     },
@@ -101495,7 +101495,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_character",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L578",
+      "source_location": "L581",
       "target": "apple_sources_agenticremote_transcriptselection_swift_nsrange",
       "weight": 1.0
     },
@@ -101507,7 +101507,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_highlight",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L535",
+      "source_location": "L538",
       "target": "apple_sources_agenticremote_transcriptselection_swift_nsrange",
       "weight": 1.0
     },
@@ -101519,7 +101519,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_menu",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L582",
+      "source_location": "L585",
       "target": "apple_sources_agenticremote_transcriptselection_swift_nsevent",
       "weight": 1.0
     },
@@ -101531,7 +101531,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_menu",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L582",
+      "source_location": "L585",
       "target": "apple_sources_agenticremote_transcriptselection_swift_nsmenu",
       "weight": 1.0
     },
@@ -101543,7 +101543,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_menu",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L586",
+      "source_location": "L589",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_begin",
       "weight": 1.0
     },
@@ -101555,7 +101555,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_menu",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L588",
+      "source_location": "L591",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_contextmenu",
       "weight": 1.0
     },
@@ -101567,7 +101567,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_menu",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L584",
+      "source_location": "L587",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_character",
       "weight": 1.0
     },
@@ -101579,7 +101579,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_menu",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L584",
+      "source_location": "L587",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_offset",
       "weight": 1.0
     },
@@ -101591,7 +101591,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_mousedown",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L541",
+      "source_location": "L544",
       "target": "apple_sources_agenticremote_transcriptselection_swift_nsevent",
       "weight": 1.0
     },
@@ -101603,7 +101603,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_mousedown",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L548",
+      "source_location": "L551",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_begin",
       "weight": 1.0
     },
@@ -101615,7 +101615,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_mousedown",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L542",
+      "source_location": "L545",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_stopscrolling",
       "weight": 1.0
     },
@@ -101627,7 +101627,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_mousedown",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L548",
+      "source_location": "L551",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_offset",
       "weight": 1.0
     },
@@ -101639,7 +101639,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_mousedragged",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L551",
+      "source_location": "L554",
       "target": "apple_sources_agenticremote_transcriptselection_swift_nsevent",
       "weight": 1.0
     },
@@ -101651,7 +101651,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_mousedragged",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L555",
+      "source_location": "L558",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_begin",
       "weight": 1.0
     },
@@ -101663,7 +101663,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_mousedragged",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L559",
+      "source_location": "L562",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_track",
       "weight": 1.0
     },
@@ -101675,7 +101675,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_mousedragged",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L555",
+      "source_location": "L558",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_offset",
       "weight": 1.0
     },
@@ -101687,7 +101687,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_mouseup",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L565",
+      "source_location": "L568",
       "target": "apple_sources_agentickit_localspeech_speechmicrophone_tap",
       "weight": 1.0
     },
@@ -101699,7 +101699,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_mouseup",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L561",
+      "source_location": "L564",
       "target": "apple_sources_agenticremote_transcriptselection_swift_nsevent",
       "weight": 1.0
     },
@@ -101711,7 +101711,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_mouseup",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L571",
+      "source_location": "L574",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_begin",
       "weight": 1.0
     },
@@ -101723,7 +101723,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_mouseup",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L562",
+      "source_location": "L565",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_stopscrolling",
       "weight": 1.0
     },
@@ -101735,7 +101735,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_mouseup",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L566",
+      "source_location": "L569",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_character",
       "weight": 1.0
     },
@@ -101747,7 +101747,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_mouseup",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L571",
+      "source_location": "L574",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_offset",
       "weight": 1.0
     },
@@ -101762,7 +101762,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_offset",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L523",
+      "source_location": "L526",
       "target": "apple_sources_agenticremote_transcriptselection_swift_int",
       "weight": 1.0
     },
@@ -101774,7 +101774,7 @@
       "relation": "references",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_offset",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L523",
+      "source_location": "L526",
       "target": "apple_sources_agenticremote_transcriptselection_swift_nspoint",
       "weight": 1.0
     },
@@ -101786,7 +101786,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_viewdidmovetowindow",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L504",
+      "source_location": "L507",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_restore",
       "weight": 1.0
     },
@@ -101798,7 +101798,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_visiblelength",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L516",
+      "source_location": "L519",
       "target": "apple_sources_agenticremote_transcriptselection_swift_nsrange",
       "weight": 1.0
     },
@@ -101810,7 +101810,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_transcriptselection_transcripttextview_visiblelength",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L518",
+      "source_location": "L521",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_character",
       "weight": 1.0
     },
@@ -593208,14 +593208,14 @@
           {
             "callee": "addItem",
             "lang": "swift",
-            "line": "L438",
+            "line": "L441",
             "receiver_type": "NSMenu"
           }
         ]
       },
       "norm_label": ".contextmenu()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L426"
+      "source_location": "L429"
     },
     {
       "_callable": true,
@@ -593230,14 +593230,14 @@
           {
             "callee": "cancel",
             "lang": "swift",
-            "line": "L388",
+            "line": "L391",
             "receiver_type": "Task"
           }
         ]
       },
       "norm_label": ".copy()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L383"
+      "source_location": "L386"
     },
     {
       "_callable": true,
@@ -593249,7 +593249,7 @@
       "label": ".copyConversation()",
       "norm_label": ".copyconversation()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L474"
+      "source_location": "L477"
     },
     {
       "_callable": true,
@@ -593261,7 +593261,7 @@
       "label": ".copyMessage()",
       "norm_label": ".copymessage()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L466"
+      "source_location": "L469"
     },
     {
       "_callable": true,
@@ -593273,7 +593273,7 @@
       "label": ".copySource()",
       "norm_label": ".copysource()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L402"
+      "source_location": "L405"
     },
     {
       "_callable": true,
@@ -593285,7 +593285,7 @@
       "label": ".copyValue()",
       "norm_label": ".copyvalue()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L461"
+      "source_location": "L464"
     },
     {
       "_callable": true,
@@ -593312,14 +593312,14 @@
           {
             "callee": "cancel",
             "lang": "swift",
-            "line": "L377",
+            "line": "L380",
             "receiver_type": "Task"
           }
         ]
       },
       "norm_label": ".extend()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L375"
+      "source_location": "L378"
     },
     {
       "_callable": true,
@@ -593331,7 +593331,7 @@
       "label": ".finishCopy()",
       "norm_label": ".finishcopy()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L418"
+      "source_location": "L421"
     },
     {
       "_callable": true,
@@ -593366,7 +593366,7 @@
       "label": ".loadEarlier()",
       "norm_label": ".loadearlier()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L479"
+      "source_location": "L482"
     },
     {
       "_callable": true,
@@ -593393,14 +593393,14 @@
           {
             "callee": "cancel",
             "lang": "swift",
-            "line": "L408",
+            "line": "L411",
             "receiver_type": "Task"
           }
         ]
       },
       "norm_label": ".publish()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L406"
+      "source_location": "L409"
     },
     {
       "_callable": true,
@@ -593460,7 +593460,7 @@
       "label": ".selectAll()",
       "norm_label": ".selectall()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L392"
+      "source_location": "L395"
     },
     {
       "_origin": "ast",
@@ -593582,7 +593582,7 @@
       "label": "TranscriptTextView",
       "norm_label": "transcripttextview",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L488"
+      "source_location": "L491"
     },
     {
       "_origin": "ast",
@@ -593593,7 +593593,7 @@
       "label": ".acceptsFirstResponder",
       "norm_label": ".acceptsfirstresponder",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L498"
+      "source_location": "L501"
     },
     {
       "_callable": true,
@@ -593605,7 +593605,7 @@
       "label": ".character()",
       "norm_label": ".character()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L573"
+      "source_location": "L576"
     },
     {
       "_callable": true,
@@ -593617,7 +593617,7 @@
       "label": ".highlight()",
       "norm_label": ".highlight()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L529"
+      "source_location": "L532"
     },
     {
       "_callable": true,
@@ -593629,7 +593629,7 @@
       "label": ".menu()",
       "norm_label": ".menu()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L582"
+      "source_location": "L585"
     },
     {
       "_callable": true,
@@ -593644,14 +593644,14 @@
           {
             "callee": "contains",
             "lang": "swift",
-            "line": "L544",
+            "line": "L547",
             "receiver_type": "NSEvent"
           }
         ]
       },
       "norm_label": ".mousedown()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L541"
+      "source_location": "L544"
     },
     {
       "_callable": true,
@@ -593663,7 +593663,7 @@
       "label": ".mouseDragged()",
       "norm_label": ".mousedragged()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L551"
+      "source_location": "L554"
     },
     {
       "_callable": true,
@@ -593675,7 +593675,7 @@
       "label": ".mouseUp()",
       "norm_label": ".mouseup()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L561"
+      "source_location": "L564"
     },
     {
       "_callable": true,
@@ -593687,7 +593687,7 @@
       "label": ".offset()",
       "norm_label": ".offset()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L523"
+      "source_location": "L526"
     },
     {
       "_callable": true,
@@ -593699,7 +593699,7 @@
       "label": ".viewDidMoveToWindow()",
       "norm_label": ".viewdidmovetowindow()",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L500"
+      "source_location": "L503"
     },
     {
       "_origin": "ast",
@@ -593710,7 +593710,7 @@
       "label": ".visibleLength",
       "norm_label": ".visiblelength",
       "source_file": "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-      "source_location": "L507"
+      "source_location": "L510"
     },
     {
       "_callable": true,

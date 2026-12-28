@@ -18482,7 +18482,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               ? cancellingBackgroundTask.taskId
               : undefined
           }
-          error={backgroundTasksError}
+          // The dialog carries the sign-in notice itself; anything else is said here, the bar being behind it.
+          error={backgroundTasksError && !(signInExpired && backgroundTasksError === HUB_SIGN_IN_EXPIRED_MESSAGE)
+            ? backgroundTasksError : undefined}
           loading={loadingBackgroundTasks}
           onAskToStop={askToStopBackgroundTask}
           onCancel={(taskId) => void cancelSelectedBackgroundTask(taskId)}

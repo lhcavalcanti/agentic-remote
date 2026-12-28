@@ -18961,6 +18961,22 @@ describe('App', () => {
     expect(screen.queryByText('The tasks could not be read.')).toBeNull()
   })
 
+  it('leaves the sign-in sentence to the notice the Background tasks dialog carries', async () => {
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'View background tasks for Project chat' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
+    vi.mocked(listBackgroundTasks).mockImplementationOnce(async () => {
+      setHubSignInExpired(true)
+      throw new HubSignInExpiredError()
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Refresh background tasks' }))
+    expect(await within(dialog).findByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+    await act(async () => undefined)
+    expect(within(dialog).queryByText(/sign-in has expired/)).toBeNull()
+  })
+
   it('includes native summary controls in modal Tab and Shift+Tab wrapping', async () => {
     const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100)
     try {

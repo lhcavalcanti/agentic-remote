@@ -2421,8 +2421,8 @@ the error is shown and the queue is held. A Stop on a card whose Allow is
 still awaiting confirmation holds nothing, and neither does a second Stop on
 a card whose first Stop is still awaiting confirmation: only the answer that
 Stop sent counts. A card's Stop names its card, and when another card or none
-is shown by then, it is refused with 409 "Permission request is no longer
-pending" before anything is typed, so a stale card cannot stop a newer turn.
+is shown by then, it is refused before anything is typed and holds nothing,
+so a stale card cannot stop a newer turn.
 While any of several overlapping Stops is still being decided, the drain types
 nothing. A Stop pressed just as the
 turn ended still holds, so the next message does not start by itself. The
@@ -2446,7 +2446,9 @@ stop typed in the terminal holds nothing; a message queued later, Oracle's
 or a scheduled one too, joins the held queue; a message already in Copilot's
 own queue (behind background commands, or a slash command) is dropped by Stop
 as before, not held; a second Stop within 5 seconds sends no key, as before,
-but still holds. Edit, remove, reorder, Close,
+but still holds; two card Stops at the same instant whose first key fails
+may hold the queue although nothing was stopped, since every doubt holds and
+the line offers to send it. Edit, remove, reorder, Close,
 Delete, and Clear treat a held message as any other.
 
 The queue region MUST say **Steering when ready** only while a tmux session is

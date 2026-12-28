@@ -3,19 +3,20 @@ import { createWorkspaceFixtureState, setupWorkspaceFixture } from './workspace-
 
 test('replaces a silent event socket and reconnects promptly on network return', async ({ page, baseURL }) => {
   await page.clock.install()
-  // Counts event-socket messages the page has dispatched, before the app's own handler runs.
+  const state = createWorkspaceFixtureState()
+  const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL!, knowledgeMode: 'hidden', state })
+  // Counts event-socket messages the page has dispatched. Added after the
+  // fixture's socket route, so it wraps Playwright's mock rather than being replaced by it.
   await page.addInitScript(() => {
-    const NativeWebSocket = window.WebSocket
+    const RoutedWebSocket = window.WebSocket
     const counted = Object.assign(window, { eventMessages: 0 })
-    window.WebSocket = class extends NativeWebSocket {
+    window.WebSocket = class extends RoutedWebSocket {
       constructor(...args: ConstructorParameters<typeof WebSocket>) {
         super(...args)
         this.addEventListener('message', () => { counted.eventMessages += 1 })
       }
     }
   })
-  const state = createWorkspaceFixtureState()
-  const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL!, knowledgeMode: 'hidden', state })
   await page.goto(fixture.url)
   const composer = page.getByRole('textbox', { name: 'Message' })
   await composer.fill('Draft to keep')

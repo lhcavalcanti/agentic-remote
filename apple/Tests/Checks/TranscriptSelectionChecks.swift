@@ -184,6 +184,9 @@ func transcriptSelectionChecks() throws {
                              (key("m0"), 6, "Check the Cedar Loop route before departure."), (routeLabel.0, 4, routeLabel.2))
     try check(!divider.survive(try live(base(["m1": ["content": "---"]]))),
               "a parsing reply's preview turning into its divider clears the selection")
+    // A reply that became a document card shows the card, not the preview its stale parsing flag names.
+    let card = try live(base(["m1": ["content": "<html>\n<p>Route</p>\n</html>"]]), parsingSlot)
+    try check(try TranscriptExcerpt.all(in: card).unwrap().parsing.isEmpty, "Select All keeps a reply that became a document card")
     // A long collapsed HTML prompt shows its text preview, not a card: a hidden line isn't shown.
     let page = { (hidden: String) in "<html>\n" + (1...40).map { $0 == 30 ? hidden : "<p>line \($0)</p>" }.joined(separator: "\n") + "\n</html>" }
     let htmlRows = try live([turn("page", "user", page("<p>line 30</p>"))])

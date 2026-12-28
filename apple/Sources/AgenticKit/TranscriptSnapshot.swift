@@ -148,8 +148,12 @@ package struct TranscriptRowSource: Hashable, Sendable {
         guard let message, !["activity", "notice"].contains(message.role) else { return nil }
         return message.role != "user" || card ? message : nil
     }
-    /// A reply showing its parsing preview, which isn't a field (rule 5) but is on screen.
-    var previewing: Bool { presentation[.primary]?.parsing == true }
+    /// A reply showing its parsing preview, which isn't a field (rule 5) but is on screen. A reply
+    /// that is a whole document shows its card instead, whatever flag its earlier preview left.
+    var previewing: Bool {
+        guard let message, message.role != "user" else { return false }
+        return presentation[.primary]?.parsing == true && LocalDocument.wholeMessage(message.content) == nil
+    }
     /// A prompt longer than its collapsed preview.
     static func long(_ text: String) -> Bool {
         text.prefix(2_001).count > 2_000 || text.prefix(2_000).count(where: \.isNewline) >= 30
@@ -243,7 +247,7 @@ package struct TranscriptRowSource: Hashable, Sendable {
         default:
             byline(name)
             // Rule 5: the preview shown while a reply parses isn't selectable, and Copy skips it too.
-            guard presentation[.primary]?.parsing != true, LocalDocument.wholeMessage(message.content) == nil else { break }
+            guard !previewing, LocalDocument.wholeMessage(message.content) == nil else { break }
             let document = parse(message.content)
             for block in document.blocks where !block.divider && block.preview == nil {
                 let key = TranscriptBlockID(message: id, block: block.id)

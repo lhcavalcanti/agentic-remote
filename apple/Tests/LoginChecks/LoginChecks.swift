@@ -6,6 +6,8 @@ import HubWeb
 @main
 struct LoginChecks {
     @MainActor static func main() async throws {
+        // Keep earlier results visible in CI when a later check traps.
+        setvbuf(stdout, nil, _IOLBF, 0)
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--cold" {
             try await coldLaunch(CommandLine.arguments[2])
             return

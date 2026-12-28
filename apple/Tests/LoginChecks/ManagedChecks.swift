@@ -419,6 +419,11 @@ import SwiftUI
     }
 }
 #endif
+private struct CheckFailure: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
 @MainActor private final class FixtureVault: LoginVault {
     var records = [UUID: Data]()
     var changes = [String]()
@@ -562,7 +567,7 @@ import SwiftUI
             try await Task.sleep(for: .milliseconds(5))
         }
         guard let release = AccessFixture.run.withLock({ run in defer { run.held = nil }; return run.held }) else {
-            throw HubError.stale
+            throw CheckFailure("\(policy) held outage never reached metadata")
         }
         let before = AccessFixture.run.withLock { $0.httpFirst }
         let poll = Task { try await hub.snapshot(automatic: true) }
@@ -723,7 +728,7 @@ import SwiftUI
         for (scenario, path) in cases {
             let restart = NativeLogins(defaults: defaults, vault: vault)
             guard let client = try await restart.restore(profile, policy: policy, transport: AccessFixture.self)
-            else { throw HubError.stale }
+            else { throw CheckFailure("\(policy) direct restore before \(scenario) found no login") }
             let space = Workspace(sample: false)
             space.inspector = .none
             space.beginConnection(client: client, profile: profile.id)
@@ -755,14 +760,14 @@ import SwiftUI
         }
         let restart = NativeLogins(defaults: defaults, vault: vault)
         guard let client = try await restart.restore(profile, policy: policy, transport: AccessFixture.self)
-        else { throw HubError.stale }
+        else { throw CheckFailure("\(policy) concurrent restore found no login") }
         AccessFixture.run.withLock { $0 = .init(scenario: "concurrent", redirectPath: "/api/manager") }
         let pending = Task { try await client.snapshot() }
         for _ in 0..<300 where AccessFixture.run.withLock({ $0.held == nil }) {
             try await Task.sleep(for: .milliseconds(10))
         }
         guard let release = AccessFixture.run.withLock({ run in defer { run.held = nil }; return run.held })
-        else { throw HubError.stale }
+        else { throw CheckFailure("\(policy) concurrent read was never held") }
         do { _ = try await client.oracle(); failures.append("unrelated redirect accepted") }
         catch HubError.offline {}
         release()
@@ -792,7 +797,9 @@ import SwiftUI
         seed.close()
         let restart = NativeLogins(defaults: defaults, vault: vault)
         guard let restored = try await restart.restore(profile, policy: .phone, transport: AccessFixture.self,
-                                                       pairing: { _, _ in binding }) else { throw HubError.stale }
+                                                       pairing: { _, _ in binding }) else {
+            throw CheckFailure("protected restore (tunnel \(tunnel)) found no login")
+        }
         for path in ["/api/computers", "/api/sessions"] {
             AccessFixture.run.withLock { $0.scenario = "protected-redirect"; $0.redirectPath = path }
             do { _ = try await restored.snapshot(); failures.append("protected redirect accepted") }
@@ -816,9 +823,10 @@ import SwiftUI
     let suite = "local.synthetic.transitions.\(UUID())"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
-    var failures = try await directRestoreChecks()
-    failures += try await offlineRenewalChecks()
-    failures += try await eventRecoveryChecks()
+    var failures = [String]()
+    do { failures += try await directRestoreChecks() } catch { failures.append("direct restore threw \(error)") }
+    do { failures += try await offlineRenewalChecks() } catch { failures.append("offline renewal threw \(error)") }
+    do { failures += try await eventRecoveryChecks() } catch { failures.append("event recovery threw \(error)") }
     let vault = FixtureVault()
     func launch(_ logins: NativeLogins) -> PhoneModel {
         let phone = PhoneModel(store: defaults, transport: AccessFixture.self, logins: logins)

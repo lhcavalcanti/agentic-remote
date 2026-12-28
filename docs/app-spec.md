@@ -2496,7 +2496,9 @@ a card whose first Stop is still awaiting confirmation: only the answer that
 Stop sent counts. A stale card's Stop is refused as any stale reply, before
 anything is typed, and holds nothing: a 409 "Permission request is no longer
 pending", shown with its text, or, when the terminal no longer shows that
-card, a 409 "The terminal permission request is no longer active" (#1189). A
+card, a 409 "The terminal permission request is no longer active", or, when
+it changes as the first key is sent and tmux sends nothing, a 409 "The
+terminal changed or entered copy mode before keyboard input" (#1189). A
 message whose text is already in Copilot's box when Stop is pressed is in
 delivery, not waiting: it goes out, and that Stop waits up to 1.5 s for its
 turn to show and stops it. Any Stop within 2 s of a submit (a direct Send's

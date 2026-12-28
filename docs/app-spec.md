@@ -368,11 +368,15 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   a session, the resume check) is hidden, as is one from another action with
   the same text, which names the same cause; one that says something of its
   own, such as an unconfirmed send, stays. A failed first load names the same
-  cause in its own banner, and while that banner names it the notice waits.
+  cause in its own banner; once the notice shows, it names the cause and a load
+  banner that got no answer (also one from a list that failed on resume) waits.
   While a notice or that banner names the cause, a Knowledge folder that fails
   to load says only "Couldn't load this folder." with **Retry**. Focus on a
   notice's button when it goes moves where the held queue's line sends it, or
-  to the dialog or settings page it sat in. As before this, a 403, a read that
+  to the dialog or settings page it sat in; one in the bottom notices row
+  behind the desktop v2 Settings page leaves focus where main leaves it for
+  every bottom notice. A cause that appears behind an open dialog waits there,
+  visible and unannounced, as every bottom notice does (#1160). As before this, a 403, a read that
   fails while live updates work, and a WebSocket refused only for its Origin
   say what they said; such a socket, or a 403 to the probe, reads as **Live
   updates can't connect.**, which is true there. As before, an expired sign-in

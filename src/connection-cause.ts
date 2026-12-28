@@ -42,7 +42,8 @@ export function connectionMessage(cause: ConnectionCause): { title: string; deta
 
 /** The cause a failed request names when the hub itself never answered it. */
 export function causeFromError(error: unknown): ConnectionCause | undefined {
-  if (isHubReadUnavailable(error) || isHubReadTimeout(error)) return { kind: 'hub-not-answering' }
+  if (isHubReadTimeout(error)) return causeFromNoAnswer(true)
+  if (isHubReadUnavailable(error)) return { kind: 'hub-not-answering' }
   if (error instanceof TypeError) return causeFromNoAnswer(false)
   // The hub never sends 520-524 or 530 itself; its 502-504 are read above, as before.
   return error instanceof SubmissionError && error.statusCode >= 520 ? causeFromGatewayStatus(error.statusCode) : undefined

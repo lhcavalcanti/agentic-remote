@@ -23391,21 +23391,36 @@ describe('App', () => {
     }
   })
 
-  it('leaves the cause to the first-load banner when it got no answer either', async () => {
+  it.each([
+    ['a desktop', 1440],
+    ['a phone, with the session list open', 390],
+  ])('lets the notice name a cold-load outage on %s once its grace is over, in the load banner\'s place', async (_, width) => {
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
     vi.mocked(listSessionListing).mockRejectedValue(new TypeError('Failed to fetch'))
     vi.mocked(probeHubConnection).mockResolvedValue({ kind: 'unreachable' })
     const { unmount } = render(<App />)
-    expect(await screen.findByText(/^Can't reach the hub\./)).toBeInTheDocument()
+    const retryLoad = () => screen.queryByRole('button', { name: 'Retry loading sessions' })
+    await waitFor(() => expect(retryLoad()).toBeInTheDocument())
+    expect(retryLoad()!.closest('[role="alert"]')).toHaveTextContent("Can't reach the hub.")
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
     try {
       act(() => MockWebSocket.instances.at(-1)!.onclose?.())
-      await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(29_000) })
+      expect(retryLoad()).toBeInTheDocument()
       expect(screen.queryByRole('group', { name: 'Connection' })).not.toBeInTheDocument()
-      expect(screen.getAllByText(/^Can't reach the hub\./)).toHaveLength(1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      const notice = screen.getByRole('group', { name: 'Connection' })
+      expect(notice).toHaveTextContent("Can't reach the hub. Check your network, and that the hub's computer is on.")
+      // Outside every pane, so an open session list can't cover it.
+      expect(notice.closest('main, aside, nav, [hidden]')).toBeNull()
+      expect(screen.getByRole('navigation', { name: 'Sessions' })).toBeInTheDocument()
+      expect(retryLoad()).not.toBeInTheDocument()
     } finally {
       unmount()
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
       vi.mocked(probeHubConnection).mockResolvedValue('answered')
       vi.useRealTimers()
     }

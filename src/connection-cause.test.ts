@@ -39,5 +39,6 @@ describe('connection causes', () => {
     expect(isNoAnswer(new TypeError('Failed to fetch'))).toBe(true)
     vi.stubGlobal('navigator', { onLine: false })
     expect(firstLoadErrorMessage(new TypeError('Failed to fetch'))).toBe("You're offline. Reconnecting when your network returns.")
+    expect(firstLoadErrorMessage(hubUnreachable(new Error('timed out')))).toBe("You're offline. Reconnecting when your network returns.")
   })
 })

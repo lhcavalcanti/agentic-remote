@@ -1319,7 +1319,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "11a636ce2cc9a3d8fd1eb3befd2faa8c8bd5328a9d091ca8772074b7fd8467d1",
+    "docs/app-spec.md": "f498c77ae182e7e4e7390cab19641a38999c6b4d618867d0418eb266b6fadd2d",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -2236,8 +2236,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "46286615aec6499b96b62df1e46d57bf75fa48f03d1d3c3d5050fdead09a9b64",
-    "src/App.tsx": "07eaf325deda03099ac1b865ffb9a934897835d13156b6d9962c9fd982575ffc",
+    "src/App.test.tsx": "c33bc00f0a92619538ebfcdb27ddbb86dd424969c46afccf1a3b7b29649b9665",
+    "src/App.tsx": "c4c872ac20a7f45683da803713cb30ee8b17136fc258169e52b021b1a7859083",
     "src/ConnectionNotice.tsx": "2ed86b7a0387630be45037fe5e06a646657ff73871b52fec3166f667c9d11eb0",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2333,8 +2333,8 @@
     "src/composer/use-foreground-handoff.ts": "944fa6360a152fef019b1137d592589de7516948404529b3ba8c845c726e5022",
     "src/computers/ComputersDialog.test.tsx": "34700764310b952bab7c07764d4111b634aa55d8e454755fe462a5469c55292d",
     "src/computers/ComputersDialog.tsx": "0b2b4636002c7ac370fb0d305bfcb24cf177114ee9fd3b351779ebde95e78866",
-    "src/connection-cause.test.ts": "dcb43e2a3a289d74182babb343306eec0566728ffa74f1f10d98c8c263ef2b9e",
-    "src/connection-cause.ts": "013f15186d92a8d0f9d1b89d42258428e34e74f8937d2378d35ff6cfc86aed6e",
+    "src/connection-cause.test.ts": "20f39c9bee46d577afd8a67656dfe15b77f03fcaf60bfbcb1d29a470bc1d78b5",
+    "src/connection-cause.ts": "aaf3834fe7e5900573abf661377611f0ce7b1ea7765f5094878fc3b893301439",
     "src/copy-text.ts": "aeb3ff7a7857182ed99dec81412e06907f32bc31307b9f01a1ac4391fbada21f",
     "src/dev-tunnels-upload.ts": "b60ecf8742d9d29015c2c044455e295912f53996cac201c15d58d7f021d4df8e",
     "src/dictation/DictationStatus.tsx": "898924d293f24e17a1054faf8b9cddd56693ba464f26443568991a8cffc5423d",
@@ -3023,13 +3023,19 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "e0cd6ddaba0e68e7d1da3870f1c057a08cc42901415a7be7d25115b841d6477e",
+    "GRAPH_REPORT.md": "7bc1336975f5f8c3618d9009c75608cdedd987785d5b0638f6b84a63dc509dad",
     "communities.json": "7ac9a8a2843232cccc5a6c60d45b0057a8da1d677e28b57bb9871fa0c61d9b6d",
-    "graph.html": "fe2638322d9c70dfd67988dc108f6adcc25767ecda2460a6349d72a344efa808",
-    "graph.json": "552d2a006dbec2fa95d438e47faf3586118d28025ee598d5e6ddc6e67b587e0c"
+    "graph.html": "43f0dfa6520b5504bc6a79787ef579dfebaf7bc1b3e6d09755ff69a6bb4aef5d",
+    "graph.json": "4871070242ad327e624bf30d7bf5c13d748d699efa1926fdeb39842e9cd9427a"
   },
   "schema_version": 1,
-  "source_commit": "f07b4611f3486479840d0843af168d6581ace4af",
-  "source_fingerprint": "1f68b7bd1f22eef1daa52ac17a4aaa0c21ab7954361c67462bfc9f6b546a3b49",
-  "working_tree_changes": []
+  "source_commit": "47b2e6b91d63c14e9a285f76da1654b01fa5ae75",
+  "source_fingerprint": "e169c830804e36b82dc280e05a353c3d6232ad6c81e4c337d099899e1177d73d",
+  "working_tree_changes": [
+    "docs/app-spec.md",
+    "src/App.test.tsx",
+    "src/App.tsx",
+    "src/connection-cause.test.ts",
+    "src/connection-cause.ts"
+  ]
 }

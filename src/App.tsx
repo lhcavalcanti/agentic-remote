@@ -5365,11 +5365,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const noticeToast = updateRegistration && !updateToastDismissed
     ? 'update'
     : settingsNotice(settingsProfile) ? 'settings' : undefined
-  // A first-load banner that got no answer names the cause itself, so the notice waits.
-  const loadNamesCause = sessionLoadError !== undefined && noAnswerErrors.has(sessionLoadError)
-  const shownConnectionNotice = signInExpired || loadNamesCause ? undefined : connectionNotice
-  // A notice or the first-load banner already names the cause; a failed read then says only what failed.
-  const connectionCauseShown = Boolean(signInExpired || shownConnectionNotice || loadNamesCause)
+  const shownConnectionNotice = signInExpired ? undefined : connectionNotice
+  // The notice names the cause; a load banner that got no answer then waits.
+  const loadNoAnswer = sessionLoadError !== undefined && noAnswerErrors.has(sessionLoadError)
+  const loadErrorShown = sessionLoadError && !signInExpired && !(shownConnectionNotice && loadNoAnswer)
+    ? sessionLoadError : undefined
+  // A notice or the load banner already names the cause; a failed read then says only what failed.
+  const connectionCauseShown = Boolean(signInExpired || shownConnectionNotice || loadNoAnswer)
   const errorShown = error && !signInExpired && !(connectionCauseShown && noAnswerErrors.has(error)) ? error : undefined
   const bottomNotices = Boolean(noticeToast || (refusedCategoryMove && !signInExpired) || shownConnectionNotice)
   const [bottomNoticeHeight, setBottomNoticeHeight] = useState(0)
@@ -9131,7 +9133,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           if (!isCurrent()) return
           if (failure) {
             if (retryable(failure.reason) && document.visibilityState === 'visible') return
-            onSessionListFailed?.(hubReadErrorMessage(failure.reason))
+            const message = hubReadErrorMessage(failure.reason)
+            if (isNoAnswer(failure.reason)) setNoAnswerErrors(withMessage(message))
+            onSessionListFailed?.(message)
           } else {
             setSessionLoadError(undefined)
           }
@@ -17614,9 +17618,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         </header>
         {forkedFrom ? <ForkOrigin origin={forkedFrom} parent={forkParent} onOpen={selectSession} /> : null}
 
-        {sessionLoadError && !signInExpired ? (
+        {loadErrorShown ? (
           <div className="error-banner" role="alert">
-            <span>{sessionLoadError}</span>
+            <span>{loadErrorShown}</span>
             <button
               aria-label="Retry loading sessions"
               className="error-banner__retry"

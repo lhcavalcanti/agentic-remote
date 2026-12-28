@@ -1081,7 +1081,9 @@ it.each(['terminal:allow', 'terminal:stop'])('does not send %s into a same-layou
   const request = await controller.pendingPermission('fixture', mcpRequests)
   expect(request).toBeDefined()
   vi.stubEnv('FAKE_PANE_AT_SEND', mcpPermissionPane(3, 1, 'another-repo'))
-  await expect(controller.replyPermission('fixture', request!, option, mcpRequests)).rejects.toThrow(/changed/u)
+  // tmux refused the first key, so nothing was typed: a conflict, shown with its text (#1189).
+  await expect(controller.replyPermission('fixture', request!, option, mcpRequests))
+    .rejects.toMatchObject({ message: expect.stringMatching(/changed/u), statusCode: 409 })
   expect(await keys()).toEqual([])
 })
 

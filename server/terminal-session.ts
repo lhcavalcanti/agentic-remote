@@ -39,6 +39,9 @@ function inactivePermission(beforeKey: boolean) {
   return beforeKey ? Object.assign(error, { statusCode: 409 }) : error
 }
 
+/** tmux's guard answered "changed": it sent none of the keys. */
+class TerminalKeysNotSent extends Error {}
+
 const execFileAsync = promisify(execFile)
 
 /**
@@ -1456,7 +1459,8 @@ export class TmuxTerminalSessionController
     }
     if (result === 'sent') return
     if (result !== 'changed' && providerRequestId) throw new TerminalApprovalDeliveryUncertain(providerRequestId)
-    throw new Error('The terminal changed or entered copy mode before keyboard input')
+    const text = 'The terminal changed or entered copy mode before keyboard input'
+    throw result === 'changed' ? new TerminalKeysNotSent(text) : new Error(text)
   }
 
   private async folderTrustInPane(pane: string, owner: TerminalOwner) {
@@ -1524,9 +1528,15 @@ export class TmuxTerminalSessionController
           return active
         }
         const active = await recheck(true)
+        let typed = false
+        const send = (keys: Array<'Up' | 'Down' | 'Escape' | 'Enter'>, guard: string, providerId?: string) =>
+          this.sendApprovalKeys(owner, keys, guard, providerId).then(() => { typed = true }, (error: unknown) => {
+            // Refused before the first key went out: nothing was typed (#1189).
+            throw !typed && error instanceof TerminalKeysNotSent ? Object.assign(error, { statusCode: 409 }) : error
+          })
         if (!active.keyGuard) throw new Error('The active terminal permission menu could not be verified immediately before input')
         if (optionId === 'terminal:stop') {
-          await this.sendApprovalKeys(owner, ['Escape'], active.keyGuard, active.binding.providerId)
+          await send(['Escape'], active.keyGuard, active.binding.providerId)
           return { providerRequestId: active.binding.providerId }
         }
         if (optionId !== 'terminal:allow' || active.allow === undefined) throw new Error('The selected permission option is not available')
@@ -1534,7 +1544,7 @@ export class TmuxTerminalSessionController
         let selected = active
         if (offset) {
           const keys = Array<'Down' | 'Up'>(Math.abs(offset)).fill(offset > 0 ? 'Down' : 'Up')
-          await this.sendApprovalKeys(owner, keys, active.keyGuard)
+          await send(keys, active.keyGuard)
           // A redraw or ignored arrow must not submit a broader approval.
           for (let attempt = 0; ; attempt += 1) {
             selected = await recheck()
@@ -1546,7 +1556,7 @@ export class TmuxTerminalSessionController
         if (!selected.keyGuard || !selected.selectedPlainYes) {
           throw new Error('The plain Yes row could not be verified immediately before input')
         }
-        await this.sendApprovalKeys(owner, ['Enter'], selected.keyGuard, selected.binding.providerId)
+        await send(['Enter'], selected.keyGuard, selected.binding.providerId)
         return { providerRequestId: active.binding.providerId }
       }
       const pane = await capture()

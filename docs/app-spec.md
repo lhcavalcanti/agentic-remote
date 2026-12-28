@@ -307,11 +307,14 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   MUST NOT use that fallback when its event socket is offline.
   The hub MUST record unexpected node socket closes without pairing tokens.
   On visible pages, the browser MUST time out a stalled opening handshake
-  after 60 seconds. Once the hub confirms keepalive support, it MUST also
-  reconnect after 60 seconds with no event or transport keepalive. Browser
-  socket retries use jittered backoff
-  capped at 30 seconds; returning online or becoming visible MUST cancel
-  backoff and reconnect immediately. Reconnect still refreshes authoritative
+  after 35 seconds. Once the hub confirms keepalive support (sent every
+  25 seconds), it MUST also reconnect after 35 seconds with no event or
+  transport keepalive; a socket whose hub never confirmed it keeps no
+  silence deadline. Browser socket retries use jittered backoff capped at
+  10 seconds, so a restarting hub is found again promptly, whatever the
+  browser reports about its network.
+  Returning online or becoming visible MUST cancel backoff and reconnect
+  immediately. Reconnect still refreshes authoritative
   state without sending work or discarding drafts.
 - **Reconnect** MUST verify the stored node identity with the stored endpoint
   and credential. **Replace** MUST authenticate the candidate and allocate a

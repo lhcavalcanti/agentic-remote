@@ -5,6 +5,18 @@ test('replaces a silent event socket and reconnects promptly on network return',
   await page.clock.install()
   const state = createWorkspaceFixtureState()
   const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL!, knowledgeMode: 'hidden', state })
+  // Counts event-socket messages the page has dispatched. Added after the
+  // fixture's socket route, so it wraps Playwright's mock rather than being replaced by it.
+  await page.addInitScript(() => {
+    const RoutedWebSocket = window.WebSocket
+    const counted = Object.assign(window, { eventMessages: 0 })
+    window.WebSocket = class extends RoutedWebSocket {
+      constructor(...args: ConstructorParameters<typeof WebSocket>) {
+        super(...args)
+        this.addEventListener('message', () => { counted.eventMessages += 1 })
+      }
+    }
+  })
   await page.goto(fixture.url)
   const composer = page.getByRole('textbox', { name: 'Message' })
   await composer.fill('Draft to keep')
@@ -14,11 +26,14 @@ test('replaces a silent event socket and reconnects promptly on network return',
 
   await page.clock.fastForward(75_000)
   expect(state.eventSockets.has(initial)).toBe(true)
+  const received = await page.evaluate(() => (window as unknown as { eventMessages: number }).eventMessages)
   initial.send('{"type":"keepalive"}')
-  await page.evaluate(() => undefined)
-  await page.clock.fastForward(40_000)
+  // The silence deadline starts from the keepalive only once the page has taken it in.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { eventMessages: number }).eventMessages))
+    .toBe(received + 1)
+  await page.clock.fastForward(30_000)
   expect(state.eventSockets.has(initial)).toBe(true)
-  await page.clock.fastForward(21_000)
+  await page.clock.fastForward(6_000)
   await expect.poll(() => state.eventSockets.has(initial)).toBe(false)
 
   await page.evaluate(() => window.dispatchEvent(new Event('online')))

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { eventReconnectDelay } from '../shared/event-socket'
-import { watchHubEventSocket } from './hub-event-watchdog'
+import { HUB_EVENT_MAX_RECONNECT_MS, hubEventReconnectDelay, watchHubEventSocket } from './hub-event-watchdog'
 
 afterEach(() => vi.useRealTimers())
 
@@ -9,9 +9,9 @@ it('gives a visible socket a fresh silence deadline after each keepalive', () =>
   const expired = vi.fn()
   const watchdog = watchHubEventSocket(expired, () => true)
   watchdog.activity()
-  vi.advanceTimersByTime(35_000)
+  vi.advanceTimersByTime(25_000)
   watchdog.activity()
-  vi.advanceTimersByTime(59_999)
+  vi.advanceTimersByTime(34_999)
   expect(expired).not.toHaveBeenCalled()
   vi.advanceTimersByTime(1)
   expect(expired).toHaveBeenCalledOnce()
@@ -54,7 +54,7 @@ it('does not enforce open-socket silence until the hub confirms keepalive suppor
 
   keepaliveConfirmed = true
   watchdog.activity()
-  vi.advanceTimersByTime(60_000)
+  vi.advanceTimersByTime(35_000)
   expect(expired).toHaveBeenCalledOnce()
 })
 
@@ -63,4 +63,12 @@ it('jitters event retries without stretching the maximum delay past 30 seconds',
   expect(eventReconnectDelay(1_000, 0.5)).toBe(1_000)
   expect(eventReconnectDelay(1_000, 1)).toBe(1_200)
   expect(eventReconnectDelay(30_000, 1)).toBe(30_000)
+})
+
+it('retries the hub at least every 10 seconds however long it has been down', () => {
+  expect(HUB_EVENT_MAX_RECONNECT_MS).toBe(10_000)
+  expect(hubEventReconnectDelay(1_000, 0.5)).toBe(1_000)
+  expect(hubEventReconnectDelay(8_000, 1)).toBe(9_600)
+  expect(hubEventReconnectDelay(10_000, 0)).toBe(8_000)
+  expect(hubEventReconnectDelay(10_000, 1)).toBe(10_000)
 })

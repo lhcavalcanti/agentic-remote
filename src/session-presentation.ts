@@ -106,6 +106,17 @@ const stateLabels: Record<SessionState, string> = {
   offline: 'Offline',
 }
 
+/**
+ * Whether running work the model waits for remains: a shell it left running
+ * detached, such as a server, is not (#1192). A task without an attachment
+ * mode is attached, and a running agent the list doesn't show still counts.
+ */
+function waitsForTasks(snapshot: BackgroundTaskSnapshot | undefined): boolean {
+  const detached = snapshot?.tasks.filter((task) => task.type === 'shell' && task.status === 'running' &&
+    task.executionMode === 'background' && task.attachmentMode === 'detached').length ?? 0
+  return (snapshot?.runningCount || 0) - detached > 0 || Boolean(snapshot?.hasRunningBackgroundAgent)
+}
+
 export function sessionPresentation(
   session: ManagedSession,
   snapshot?: BackgroundTaskSnapshot,
@@ -138,7 +149,7 @@ export function sessionPresentation(
             ? 'error'
             : session.status === 'running'
               ? 'running'
-              : (snapshot?.runningCount || 0) > 0
+              : waitsForTasks(snapshot)
                 ? 'tasks'
                 : 'idle'
   const needsAttention = ['question', 'permission', 'waiting', 'unconfirmed', 'error'].includes(

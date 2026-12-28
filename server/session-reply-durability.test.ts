@@ -1581,7 +1581,10 @@ describe('Accepted reply ownership', () => {
       const earlier = store.update(sessionId, (session) => { session.title = 'Earlier write' })
       await gate.started
       const newerRequest = copilotRequest(service, kind)
-      const rejected = expect(older.reply()).rejects.toThrow('no longer pending')
+      const rejected = expect(older.reply()).rejects.toMatchObject({
+        message: expect.stringContaining('no longer pending'),
+        statusCode: 409,
+      })
       gate.finish()
       await earlier
       const newer = await newerRequest

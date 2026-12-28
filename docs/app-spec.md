@@ -400,8 +400,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   visible and unannounced, as every bottom notice does (#1160). As before this, a 403, a read that
   fails while live updates work, and a WebSocket refused only for its Origin
   say what they said; such a socket, or a 403 to the probe, reads as **Live
-  updates can't connect.**, which is true there. As before, an expired sign-in
-  hides other errors, and a 401 that lands after the socket reopened still
+  updates can't connect.**, which is true there. An expired sign-in
+  hides only what repeats it; a refusal in its own words stays. A 401 that lands after the socket reopened still
   shows the sign-in notice. Nothing is resent, no draft is touched, and the
   page never reloads itself.
 - A page MUST keep the current loss of the event socket in one local-storage
@@ -446,7 +446,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   errors, including queued delivery that requires confirmation. Pending actions
   MUST take precedence over passive runtime status.
   Working MUST include running background tasks, but MUST NOT represent a
-  disconnected computer's last-known activity as live work.
+  disconnected computer's last-known activity as live work. A shell left
+  running detached, such as a server, MUST NOT count as Working: it is
+  something the model doesn't wait for (#1192).
 - The New session provider selector MUST show the selected computer's available
   and unavailable providers before creation.
 - Computer-group headers MUST NOT show provider tags; provider identity belongs
@@ -624,8 +626,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   even while background tasks run. A separate Tasks status action MUST retain
   touch and keyboard access to the task panel without replacing the session's
   activity time. An idle foreground with running background tasks MUST still
-  show Tasks; attention, suspension, and offline states retain their existing
-  precedence.
+  show Tasks, unless every one of them is a shell left running detached: that
+  session is Idle, and its Tasks button still lists them (#1192); attention,
+  suspension, and offline states retain their existing precedence.
 - A Copilot turn that ends with exactly `No response was returned. Send your
   message again to retry.` while background work is in flight, as after a
   steer moves a foreground command to the background, MUST read as idle with
@@ -2518,14 +2521,24 @@ Stop answer, such a Stop MUST mark every waiting message, and one already
 claimed for delivery, with that Stop's time; a claimed message whose delivery
 is then refused comes back to the head still held. A card's Stop whose key
 went out counts as gone through even when Copilot does not confirm it in time:
-the error is shown and the queue is held. A Stop on a card whose Allow is
+the error is shown and the queue is held. When the turn ends without Copilot
+confirming the card's answer, its Stop succeeds, as the composer's Stop does,
+and holds; an Allow keeps its error (#1189). A Stop on a card whose Allow is
 still awaiting confirmation holds nothing, and neither does a second Stop on
 a card whose first Stop is still awaiting confirmation: only the answer that
 Stop sent counts. A stale card's Stop is refused as any stale reply, before
-anything is typed, and holds nothing. A message whose text is already in
-Copilot's box when Stop is pressed is in delivery, not waiting: it goes out,
-and that Stop waits up to 1.5 s for its turn to show and stops it. Any Stop
-within 2 s of a submit (a direct Send's too) waits like this.
+anything is typed, and holds nothing: a 409 "Permission request is no longer
+pending", shown with its text, or, when the terminal no longer shows that
+card, a 409 "The terminal permission request is no longer active", or, when
+it changes as the first key is sent and tmux sends nothing, a 409 "The
+terminal changed or entered copy mode before keyboard input" (#1189). The
+same check of another card's answer, when it starts, is a 409 with its text
+too: a newer card stored ahead of it, or a question the terminal no longer
+shows. A
+message whose text is already in Copilot's box when Stop is pressed is in
+delivery, not waiting: it goes out, and that Stop waits up to 1.5 s for its
+turn to show and stops it. Any Stop within 2 s of a submit (a direct Send's
+too) waits like this.
 While any of several overlapping Stops is still being decided, the drain types
 nothing. A Stop pressed just as the
 turn ended still holds, so the next message does not start by itself. The

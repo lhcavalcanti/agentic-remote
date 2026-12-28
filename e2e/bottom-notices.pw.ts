@@ -140,13 +140,10 @@ async function openList(page: Page, ui: 'classic' | 'v2') {
   }
 }
 
-/** Widens the session list as far as it goes; false when it is folded into the rail. */
+/** Widens the session list as far as it goes. */
 async function widenList(page: Page) {
-  // A narrow v2 window folds the list into the rail beside an open session.
-  if (await page.locator('.app-shell[data-sessions-collapsed]').count()) return false
   await page.getByRole('separator', { name: 'Resize sidebar' }).focus()
   for (let press = 0; press < 12; press += 1) await page.keyboard.press('Shift+ArrowRight')
-  return true
 }
 
 async function screenshot(page: Page, name: string) {
@@ -599,8 +596,10 @@ for (const ui of ['classic', 'v2'] as const) {
     test(`keeps the list full height beside the bar, in ${ui}`, async ({ page }, testInfo) => {
       const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
       try {
-        const widened = await widenList(page)
-        expect(widened, 'only v2 folds the list').toBe(ui === 'classic')
+        // A narrow v2 window folds the list into the rail once the session is open.
+        const widened = ui === 'classic'
+        if (widened) await widenList(page)
+        else await expect(page.locator('.app-shell[data-sessions-collapsed]')).toBeVisible()
         await showUpdate(page)
         const bar = await barBounds(page)
         const sidebar = await bounds(page.locator('.sidebar'))

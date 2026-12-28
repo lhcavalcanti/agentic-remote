@@ -141,11 +141,14 @@ So a selection inside a reply that is still streaming (or a running fold,
 or a table being rewritten) disappears at the next update, within about
 750 ms; select again once it settles. Selections in rows above it survive.
 A collapsed prompt shows, selects and copies its first 12 lines (at most
-1,200 characters); **Copy message** keeps the original Markdown and all lines.
+1,200 characters, ending in "…"), and a tool label its first line or two
+(100 characters a line), wrapping instead of being cut at the window edge;
+**Copy message** keeps the original Markdown and all lines.
 **Copy conversation** uses the active session's loaded turns in order,
 not the viewport. With partial history, use **Copy loaded messages only**
 or **Load earlier messages** first. **Command-A** in the transcript selects
-the loaded messages (matching messages during search). Right-click the
+the loaded messages (matching messages during search) as one snapshot, and
+its Copy exports their Markdown. Right-click the
 session header or status line to copy the full title, path or session ID.
 
 Use the matching hub for pairing-checked session actions and revision-checked

@@ -105,14 +105,14 @@ func transcriptSelectionChecks() throws {
     try check(TranscriptExcerpt(at: key("control"), offset: 0, text: "Generated context", in: history) == nil &&
               TranscriptExcerpt(at: key("control", 0, [-2]), offset: 0, text: "You", in: history) == nil,
               "app-generated rows are not selectable")
-    let preview = "First line\n" + Array(repeating: "earlier", count: 11).joined(separator: "\n")
+    let preview = "First line\n" + Array(repeating: "earlier", count: 11).joined(separator: "\n") + "…"
     let prompt = try select(history, (key("old"), 0, preview), (key("diff", 1, [0, 102]), 9, "+extra 99"))
     try check(prompt.text.hasPrefix(preview + "\n\nCopilot\n") && !prompt.text.contains("Generated context") &&
-              prompt.text.hasSuffix("earlier\n\nCopilot\n4:20 PM\n@@ -1 +1 @@\n-old\n+new\n" +
+              prompt.text.hasSuffix("earlier…\n\nCopilot\n4:20 PM\n@@ -1 +1 @@\n-old\n+new\n" +
                                     (0..<100).map { "+extra \($0)" }.joined(separator: "\n")),
               "a Shift-click across an unmounted diff copies every line: \(prompt.text.suffix(80).debugDescription)")
     let wide = try live([turn("wide", "user", String(repeating: "a", count: 2_500))])
-    try check(TranscriptExcerpt(at: key("wide"), offset: 0, text: String(repeating: "a", count: 1_200), in: wide) != nil,
+    try check(TranscriptExcerpt(at: key("wide"), offset: 0, text: String(repeating: "a", count: 1_200) + "…", in: wide) != nil,
               "a collapsed prompt freezes the preview it shows, at most 1,200 characters")
 
     let reads = [turn("tool:a", "activity", "Read · A", ["activityKind": "tool"]),
@@ -132,8 +132,30 @@ func transcriptSelectionChecks() throws {
     try check(moving.survive(try live(pair("running", "completed"))),
               "the running mark moving between calls with the same label keeps the selection")
     let crlf = try live([turn("crlf", "user", String(repeating: "line\r\n", count: 40))])
-    try check(TranscriptExcerpt(at: key("crlf"), offset: 0, text: String(repeating: "line\r\n", count: 11) + "line", in: crlf) != nil,
+    try check(TranscriptExcerpt(at: key("crlf"), offset: 0, text: String(repeating: "line\r\n", count: 11) + "line…", in: crlf) != nil,
               "a collapsed CRLF prompt freezes 12 lines")
+    let command = "Bash · " + String(repeating: "x", count: 300)
+    let labels = try live([turn("tool:long", "activity", command, ["activityKind": "tool"]), turn("u", "user", "Next"),
+                           turn("tool:r1", "activity", "Read · A", ["activityKind": "tool"]),
+                           turn("tool:r2", "activity", command, ["activityKind": "tool", "activityStatus": "running"])])
+    try check(TranscriptExcerpt(at: key("tool:long"), offset: 0, text: String(command.prefix(200)) + "…", in: labels) != nil &&
+              TranscriptExcerpt(at: key("tool:r1", 0, [1], call: .summary), offset: 0, text: String(command.prefix(100)) + "…",
+                                in: labels) != nil,
+              "a tool label freezes the preview it shows, not a tail hidden by the window edge")
+    let toolSlot = TranscriptSlot(block: .init(message: "tool:route", block: 0), call: .primary)
+    let label = (key("tool:route"), 0, "Read · Route notes")
+    let bare = try base(["tool:route": ["activityResult": NSNull()]])
+    var disclosed = try select(try live(bare, [toolSlot: TranscriptPresentation(loadable: true)]), label, (label.0, 4, label.2))
+    try check(!disclosed.survive(try live(bare, [toolSlot: TranscriptPresentation(expanded: true, loadable: true)])),
+              "expanding a selected tool that only reveals Load tool details clears the selection")
+
+    var everything = try TranscriptExcerpt.all(in: rows).unwrap()
+    try check(everything.text.hasPrefix("You\n4:20 PM\nCheck the Cedar") && everything.text.hasSuffix("Watch for ice."),
+              "Select All snapshots every row: \(everything.text.debugDescription)")
+    try check(everything.range(for: key("m3"), text: "The northern trail is open. Watch for ice.") == NSRange(location: 0, length: 42),
+              "Select All highlights a whole frozen field")
+    try check(everything.survive(try live(base() + [turn("m4", "user", "New turn")])), "Select All ignores a new row after it")
+    try check(!everything.survive(try live(base(["m3": ["content": "Changed."]]))), "Select All clears when a selected reply changes")
 
     let fold = try live([turn("tool:a", "activity", "Read · A", ["activityKind": "tool"]),
                          turn("tool:b", "activity", "Read · B", ["activityKind": "tool", "activityStatus": "running"])],

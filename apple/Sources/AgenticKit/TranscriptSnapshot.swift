@@ -95,16 +95,20 @@ package struct TranscriptRowSource: Hashable, Sendable {
 
     /// Which messages the row shows, in order. Rule 2 treats a regrouped row as changed.
     var grouping: [String?] { [message?.id, parent?.id] + calls.map(\.id) }
+    /// Which of its parts are expanded. A disclosure can change what's shown without changing a field.
+    var disclosure: Set<TranscriptCall> { Set(presentation.filter(\.value.expanded).keys) }
 
-    /// A collapsed prompt shows exactly this, whatever the width: its first 12 lines, at most 1,200 characters.
-    package static func preview(_ text: String) -> String {
+    /// What a collapsed prompt or a tool label shows, whatever the width: its first `lines` lines,
+    /// at most 100 characters a line, and "…" when anything was cut.
+    package static func preview(_ text: String, lines: Int) -> String {
         var end = text.endIndex
         var breaks = 0
         for index in text.indices where text[index].isNewline {
             breaks += 1
-            if breaks == 12 { end = index; break }
+            if breaks == lines { end = index; break }
         }
-        return String(text[..<end].prefix(1_200))
+        let shown = text[..<end].prefix(100 * lines)
+        return shown.endIndex == text.endIndex ? text : shown + "…"
     }
 
     func fields(_ parse: (String) -> ReadingDocument) -> [TranscriptField] {
@@ -125,7 +129,7 @@ package struct TranscriptRowSource: Hashable, Sendable {
         }
         func activity(_ call: Call, _ slot: TranscriptCall) {
             guard !call.generated else { return }
-            add(first, slot, [0], call.content, "\n\n")
+            add(first, slot, [0], Self.preview(call.content, lines: 2), "\n\n")
             let shown = presentation[slot] ?? TranscriptPresentation()
             guard shown.expanded else { return }
             if let result = call.result, shown.details?.result == nil { code(first, slot, 1, result, "Result") }
@@ -138,8 +142,8 @@ package struct TranscriptRowSource: Hashable, Sendable {
 
         guard let message else {
             if let parent { activity(parent, .primary) }
-            add(first, .summary, [0], summary, "\n\n")
-            if let running, !running.generated { add(first, .summary, [1], running.content, "\n") }
+            add(first, .summary, [0], Self.preview(summary, lines: 1), "\n\n")
+            if let running, !running.generated { add(first, .summary, [1], Self.preview(running.content, lines: 1), "\n") }
             if presentation[.summary]?.expanded == true {
                 for call in calls { activity(call, .member(call.id)) }
             }
@@ -155,7 +159,7 @@ package struct TranscriptRowSource: Hashable, Sendable {
             let long = text.prefix(2_001).count > 2_000 || text.prefix(2_000).count(where: \.isNewline) >= 30
             let expanded = presentation[.primary]?.expanded == true
             if (!long || expanded) && LocalDocument.wholeMessage(text) != nil { break }
-            add(first, .primary, [0], long && !expanded ? Self.preview(text) : text, "\n")
+            add(first, .primary, [0], long && !expanded ? Self.preview(text, lines: 12) : text, "\n")
         default:
             byline(name)
             guard LocalDocument.wholeMessage(message.content) == nil else { break }
@@ -221,6 +225,15 @@ package struct TranscriptExcerpt {
         guard field(key)?.text == text else { return nil }
     }
 
+    /// Select All: every row from the first field to the end of the last (rule 1).
+    package static func all(in live: TranscriptLive) -> TranscriptExcerpt? {
+        guard let first = live.rows.indices.lazy.compactMap({ live.fields($0).first }).first,
+              let last = live.rows.indices.reversed().lazy.compactMap({ live.fields($0).last }).first,
+              var excerpt = TranscriptExcerpt(at: first.key, offset: 0, text: first.text, in: live),
+              excerpt.extend(to: last.key, offset: (last.text as NSString).length, text: last.text, in: live) else { return nil }
+        return excerpt
+    }
+
     /// Re-freezes from the live rows. Keeps the old selection when the new end isn't the text shown.
     package mutating func extend(to key: TranscriptKey, offset: Int, text: String, in live: TranscriptLive) -> Bool {
         guard let from = live.row(anchor.key.block.message), let to = live.row(key.block.message) else { return false }
@@ -243,7 +256,9 @@ package struct TranscriptExcerpt {
             let row = start + offset
             guard live.rows[row].id == frozen.source.id else { return false }
             if live.rows[row] != frozen.source {
-                guard live.rows[row].grouping == frozen.source.grouping, live.fields(row) == frozen.fields else { return false }
+                let source = live.rows[row]
+                guard source.grouping == frozen.source.grouping, source.disclosure == frozen.source.disclosure,
+                      live.fields(row) == frozen.fields else { return false }
                 rows[offset].source = live.rows[row]
             }
         }

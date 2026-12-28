@@ -171,7 +171,7 @@ final class TranscriptSelection: NSView {
     private var name = ""
     var focus: FocusState<Focus?>.Binding?
     var position: Binding<ScrollPosition>?
-    private var selectedAll = false
+    private var selectedAll: [Message]?
     private var excerpt: TranscriptExcerpt?
     private var presentation = [TranscriptSlot: TranscriptPresentation]()
     private var current: TranscriptLive?
@@ -247,7 +247,7 @@ final class TranscriptSelection: NSView {
         viewport = nil
         startingScroll = nil
         export?.cancel()
-        selectedAll = false
+        selectedAll = nil
         excerpt = nil
         for view in views.allObjects { view.highlight(nil) }
     }
@@ -255,7 +255,6 @@ final class TranscriptSelection: NSView {
     func restore(_ view: TranscriptTextView) {
         guard view.participates, view.window != nil, view.window === window else { view.highlight(nil); return }
         let visible = NSRange(location: 0, length: view.visibleLength)
-        if selectedAll { view.highlight(visible); return }
         view.highlight(excerpt?.range(for: view.key, text: view.string).map { NSIntersectionRange($0, visible) })
     }
 
@@ -373,13 +372,14 @@ final class TranscriptSelection: NSView {
         guard var next = excerpt, next.extend(to: view.key, offset: offset, text: view.string, in: live) else { return }
         export?.cancel()
         excerpt = next
+        selectedAll = nil
         for view in views.allObjects { restore(view) }
     }
 
     @objc func copy(_ sender: Any?) {
         guard session != nil else { return }
         if let visit = (sender as? NSMenuItem)?.representedObject as? TranscriptClipboard.Visit, !visit.current { return }
-        if selectedAll { copySource(messages); return }
+        if let all = selectedAll { copySource(all); return }
         guard let excerpt, !excerpt.isEmpty else { return }
         export?.cancel()
         TranscriptClipboard.copy(excerpt.text)
@@ -389,7 +389,9 @@ final class TranscriptSelection: NSView {
         guard session != nil else { return }
         if let visit = (sender as? NSMenuItem)?.representedObject as? TranscriptClipboard.Visit, !visit.current { return }
         clear()
-        selectedAll = true
+        // A snapshot like any other (rules 1-4); Copy still exports the frozen messages' Markdown.
+        excerpt = TranscriptExcerpt.all(in: live)
+        selectedAll = excerpt == nil ? nil : messages
         for view in views.allObjects { restore(view) }
     }
 

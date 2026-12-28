@@ -1087,10 +1087,6 @@ export function SessionNavigation({
   onRefresh?: () => void
   refreshState?: 'fresh' | 'refreshing' | 'stale'
   refreshMessage?: string
-  /**
-   * Set while the sign-in gateway refuses requests, which every connection and
-   * refresh failure would then only repeat.
-   */
   /** Why the hub turns this page away, if it does; its own notice says the rest. */
   hubAccess?: HubAccessRefusal
   /** How many closed sessions can still be reopened, once known. */

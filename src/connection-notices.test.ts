@@ -82,6 +82,26 @@ describe('connection notices', () => {
     watch.online()
     expect(shown).toBeUndefined()
     expect(socketLost).toBe(true)
+    // The first failure with the network back waits its own grace, not the offline spell's.
+    watch.lost('socket', { kind: 'unreachable' })
+    expect(shown).toBeUndefined()
+    vi.advanceTimersByTime(29_999)
+    expect(shown).toBeUndefined()
+    vi.advanceTimersByTime(1)
+    expect(shown).toEqual({ kind: 'unreachable' })
+  })
+
+  it("keeps the reads' cause up while the socket's probe runs", () => {
+    const watch = notices()
+    watch.lost('reads', { kind: 'hub-not-answering' })
+    watch.lost('socket')
+    vi.advanceTimersByTime(30_000)
+    expect(shown).toEqual({ kind: 'hub-not-answering' })
+    watch.found('socket')
+    watch.lost('socket')
+    expect(shown).toEqual({ kind: 'hub-not-answering' })
+    watch.lost('socket', { kind: 'cloudflare' })
+    expect(shown).toEqual({ kind: 'cloudflare' })
   })
 
   it('says offline after 10 s, and leaves a refusal to its own notice', () => {

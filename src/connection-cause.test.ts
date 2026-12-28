@@ -53,7 +53,7 @@ describe('connection causes', () => {
   it("leaves the hub's own answers to the hub's own message", () => {
     expect(causeFromAnswer({ kind: 'response', status: 200 }, true)).toBeUndefined()
     // A 403 the hub sends for another reason is about that request, not this browser.
-    expect(causeFromAnswer({ kind: 'response', status: 403, hubRefusal: 'workspace.path-escapes-root' }, true)).toBeUndefined()
+    expect(causeFromAnswer({ kind: 'response', status: 403, hubRefusal: 'workspace.path-escapes-root', fromHub: true }, true)).toBeUndefined()
     // A paired computer offline, the hub's own 500, an older hub's error: the hub answered.
     expect(causeFromAnswer({ kind: 'response', status: 503, hubRefusal: '1', fromHub: true }, true)).toBeUndefined()
     expect(causeFromAnswer({ kind: 'response', status: 500, fromHub: true }, true)).toBeUndefined()

@@ -353,7 +353,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   `x-agentic-remote-hub-error` set to `host-not-allowed` or
   `origin-not-allowed`. The load banner, the error banners, and the session
   list's status yield to that notice; the list says only "Sign-in expired",
-  "Address not allowed", or "No access".
+  "Address not allowed", or "No access". Once a refused address or account
+  is let through again, the page refreshes at once.
 - When the event socket or a refresh loses the hub, the browser MUST name the
   most likely cause, from the answer to a request for `/api/version`, in one
   `role="status"` notice in the bottom notices row: **You're offline.**
@@ -366,9 +367,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   **Try again** (the hub answered twice in a row while the socket failed); or
   **Something between you and the hub failed (code).** with **Try again**. A
   reply the hub sent itself, such as a paired computer being offline, keeps
-  the hub's own sentence. While the socket is lost, only one check at a time
-  runs and it alone names the cause, so the text does not alternate. These
-  wait 30 seconds from the first loss, so a hub restart shows only the session
+  the hub's own sentence. While the socket is lost, one check at a time runs
+  (even when the browser says it is offline) and its answer names the cause,
+  so the text does not alternate; until it answers, the reads' cause stands. These
+  wait 30 seconds from the first loss (or from the network's return), so a hub restart shows only the session
   list's "reconnecting to the hub", which follows the socket. A page shown
   again starts that wait afresh. A cause is announced once when it changes,
   never per retry, and the notice goes away when the hub is back. A failed

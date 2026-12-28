@@ -4914,6 +4914,27 @@ describe('App', () => {
     expect(screen.getAllByText(/This account can't open the hub/)).toHaveLength(1)
     expect(screen.getByText('No access')).toBeInTheDocument()
     expect(screen.queryAllByText('Forbidden')).toHaveLength(0)
+
+    // Let through again: the page catches up at once, as after a renewed sign-in.
+    const before = vi.mocked(listSessionListing).mock.calls.length
+    act(() => setHubAccessRefused(undefined))
+    await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(before + 1))
+    await screen.findAllByText('Project chat')
+    expect(screen.queryByText("This account can't open the hub.")).not.toBeInTheDocument()
+  })
+
+  it('asks to sign in when the socket is refused, even while the browser wrongly says it is offline', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    render(<App />)
+    await screen.findAllByText('Project chat')
+    vi.mocked(probeHubConnection).mockImplementationOnce(async () => {
+      setHubSignInExpired(true)
+      return { kind: 'sign-in' }
+    })
+    await act(async () => { MockWebSocket.instances.at(-1)?.onclose?.() })
+    expect(await screen.findByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.queryByText("You're offline.")).not.toBeInTheDocument()
   })
 
   it('stops saying offline once the socket still receives, without an online event', async () => {
@@ -4921,19 +4942,52 @@ describe('App', () => {
     const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
     const { unmount } = render(<App />)
     await screen.findAllByText('Project chat')
-    act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+    const socket = MockWebSocket.instances.at(-1)!
+    act(() => socket.onopen?.())
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
     try {
       onLine.mockReturnValue(false)
       act(() => window.dispatchEvent(new Event('offline')))
-      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
       await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
       expect(screen.getByText("You're offline.")).toBeInTheDocument()
-      // The flag stays wrong, but the retried socket opens and receives.
-      const socket = MockWebSocket.instances.at(-1)!
-      act(() => socket.onopen?.())
+      // The flag stays wrong, but the socket never closed and still receives.
       act(() => socket.onmessage?.({ data: HUB_EVENT_KEEPALIVE } as MessageEvent))
       expect(screen.queryByText("You're offline.")).not.toBeInTheDocument()
+      expect(MockWebSocket.instances.at(-1)).toBe(socket)
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('says live updates cannot connect only after two probes in a row find the hub answering', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const { unmount } = render(<App />)
+    await screen.findAllByText('Project chat')
+    act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
+    const close = async () => {
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => undefined)
+    }
+    const liveUpdates = () => screen.queryByText("Live updates can't connect.")
+    try {
+      await close()
+      await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+      // One answering probe could be a restart finishing between the socket and the probe.
+      expect(liveUpdates()).not.toBeInTheDocument()
+      await close()
+      const notice = liveUpdates()!.closest('[role="status"]') as HTMLElement
+      expect(within(notice).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+
+      // An opening starts the count again.
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+      act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+      expect(liveUpdates()).not.toBeInTheDocument()
+      await close()
+      await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+      expect(liveUpdates()).not.toBeInTheDocument()
     } finally {
       unmount()
       vi.useRealTimers()
@@ -36537,7 +36591,7 @@ describe('App', () => {
 
       const reason = 'Your sign-in has expired; sign in again to reconnect.'
       await waitFor(() => expect(forkStatus()).toHaveTextContent(`Couldn’t fork: ${reason}`))
-      expect(screen.queryAllByRole('alert').some((alert) => alert.textContent?.includes('Your sign-in has expired'))).toBe(false)
+      expect(screen.queryAllByRole('alert').some((alert) => alert.textContent?.includes('Your sign-in expired.'))).toBe(false)
       await waitFor(() => expect(announcement()).toHaveTextContent(`Couldn’t fork Project chat: ${reason}`))
     })
 

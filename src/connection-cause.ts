@@ -41,7 +41,7 @@ export function causeFromAnswer(answer: HubAnswer, online: boolean): ConnectionC
     return { kind: 'address-refused' }
   }
   // The hub answered: a paired computer offline, its own 500, an older hub's error.
-  if (hubRefusal !== undefined || answer.fromHub) return undefined
+  if (answer.fromHub) return undefined
   if (status === 403) return { kind: 'account-refused' }
   if (NOT_ANSWERING.has(status)) return { kind: 'hub-not-answering' }
   if (status === CLOUDFLARE_NO_TUNNEL) return { kind: 'cloudflare' }

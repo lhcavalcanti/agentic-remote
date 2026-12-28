@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { hubReadErrorMessage } from './connection-cause'
 import {
   cancelBackgroundTask,
   createOracleVoiceTicket,
@@ -325,6 +326,18 @@ describe('API request headers', () => {
     const unavailable = await listComputers().catch((error: unknown) => error)
     expect(unavailable).toMatchObject({ statusCode: 503, message: 'Session is unavailable.' })
     expect(unavailable).not.toHaveProperty('hubReadUnavailable')
+  })
+
+  it("keeps the hub's own sentence for its 503, and names a gateway's", async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Computer "Laptop" is offline' }, {
+      status: 503, headers: { 'x-agentic-remote-hub-error': '1' },
+    })))
+    const fromHub = await listComputers().catch((error: unknown) => error)
+    expect(hubReadErrorMessage(fromHub)).toBe('Computer "Laptop" is offline')
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>Service Unavailable</html>', { status: 503 })))
+    const fromGateway = await listComputers().catch((error: unknown) => error)
+    expect(hubReadErrorMessage(fromGateway)).toBe("The hub isn't answering. It may be restarting.")
   })
 
   it('does not classify other read errors as a restarting hub', async () => {

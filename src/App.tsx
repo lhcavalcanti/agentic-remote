@@ -9173,13 +9173,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const onSocketClosed = (current: WebSocket) => {
       if (!releaseSocket(current) || stopped) return
-      // The flag can be wrong, so the retries below go on regardless.
-      if (navigator.onLine) {
-        notices.lost('socket')
-        probeLostSocket()
-      } else {
-        notices.lost('socket', { kind: 'offline' })
-      }
+      // Probed even when the browser says it is offline: the flag can be wrong,
+      // and a probe that really is offline fails at once and says so.
+      notices.lost('socket')
+      probeLostSocket()
       const delay = hubEventReconnectDelay(reconnectDelay)
       reconnectDelay = Math.min(reconnectDelay * 2, HUB_EVENT_MAX_RECONNECT_MS)
       retry = window.setTimeout(() => {
@@ -9556,6 +9553,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
     }
     const unsubscribeSignIn = subscribeHubSignIn(handleSignIn)
+    // A refused address or account let through again: catch up at once, as a renewed sign-in does.
+    let accessRefusal = hubAccessRefusal()
+    const handleAccess = () => {
+      const was = accessRefusal
+      accessRefusal = hubAccessRefusal()
+      if (stopped || accessRefusal || !was || was === 'sign-in') return
+      void refreshAllAuthoritativeState(setSessionLoadError).catch(() => undefined)
+    }
+    const unsubscribeAccess = subscribeHubAccess(handleAccess)
 
     reconnectHubRef.current = () => {
       reconnectNow()
@@ -9579,6 +9585,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       document.removeEventListener('visibilitychange', handleVisibility)
       unsubscribeSignIn()
+      unsubscribeAccess()
       clearSocketRetry()
       if (socket) {
         const previous = socket

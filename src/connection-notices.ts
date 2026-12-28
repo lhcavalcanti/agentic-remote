@@ -47,7 +47,8 @@ export function createConnectionNotices(
   }
   const update = () => {
     clearTimer()
-    const cause = since.has('socket') ? causes.get('socket') : causes.get('reads')
+    // The socket's own cause wins; the reads' fill in while its probe runs.
+    const cause = causes.get('socket') ?? causes.get('reads')
     if (!visible || !since.size || !cause || isRefusalCause(cause)) {
       shown = undefined
     } else if (shown) {
@@ -72,8 +73,12 @@ export function createConnectionNotices(
       update()
     },
     online() {
+      const now = Date.now()
       for (const [source, cause] of causes) {
-        if (cause.kind === 'offline') causes.delete(source)
+        if (cause.kind !== 'offline') continue
+        causes.delete(source)
+        // A failure after the network is back waits its own grace.
+        if (since.has(source)) since.set(source, now)
       }
       update()
     },

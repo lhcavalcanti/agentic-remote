@@ -366,9 +366,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   the session list's "reconnecting to the hub", which follows the socket; a
   page shown again or a network returning starts the wait afresh, and a
   returning network retries a session list that failed at once, as its
-  **Retry** would. The notice goes when the socket opens or receives, and a
-  socket back after a loss drops a red banner that only said the hub wasn't
-  answering, so it doesn't show again as the hub returns. The
+  **Retry** would. The notice goes when the socket opens or receives. A red
+  banner that only said the hub wasn't answering goes when the socket is back
+  after a loss and whenever the first load's banner goes (a retry, or a list
+  that loads), so it doesn't take that banner's place. The
   client records the words of every read (GET) the hub never answered, in the
   one place every request fails; sends are never recorded. While the notice,
   the sign-in notice or the first load's banner names the cause, a red banner

@@ -253,7 +253,10 @@ extension ConnectedSweep {
         window.setContentSize(.init(width: 1440, height: 450))
         await settle()
         choose("Copy conversation", prompt)
+        // Rule 3: a requested copy finishes while a panel covers the chat.
+        desk.space.chatCovered = true
         await TranscriptClipboard.finishCopy()
+        desk.space.chatCovered = false
         let whole = board.string(forType: .string) ?? ""
         require(whole.contains(earlier) && whole.components(separatedBy: "Check the Cedar Loop").count == 2 &&
                 whole.hasSuffix("Watch for ice.") && whole.contains("Read · Route notes") &&

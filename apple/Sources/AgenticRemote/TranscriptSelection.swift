@@ -67,11 +67,13 @@ extension EnvironmentValues {
             visit = space.visits
         }
 
-        // Leaving and reopening the same session is a later visit.
-        var current: Bool {
-            profiles.ticket == ticket && profiles.space === space && !space.chatCovered &&
+        // Leaving and reopening the same session is a later visit; a panel over the chat isn't leaving.
+        var ongoing: Bool {
+            profiles.ticket == ticket && profiles.space === space &&
                 space.selection == owner && space.visits == visit && space.stillPresent(owner)
         }
+
+        var current: Bool { ongoing && !space.chatCovered }
 
         var session: Session? {
             guard current, space.detail?.key == owner.key else { return nil }
@@ -124,7 +126,8 @@ extension EnvironmentValues {
     }
 
     // One pending copy for the app. A requested copy owns its snapshot: whatever happens to the
-    // selection or the responder that asked (Sent history replaces the transcript), it finishes
+    // selection or the responder that asked (Sent history replaces the transcript, a panel covers
+    // the chat), it finishes
     // unless another copy replaces it (here or on the board) or its visit ends.
     private static var export: Task<Void, Never>?
 
@@ -133,7 +136,7 @@ extension EnvironmentValues {
         export?.cancel()
         let revision = board.changeCount
         export = Task {
-            guard let text = await prepare(), !Task.isCancelled, visit.session != nil, board.changeCount == revision,
+            guard let text = await prepare(), !Task.isCancelled, visit.ongoing, board.changeCount == revision,
                   !write(text) else { return }
             NSSound.beep()
         }

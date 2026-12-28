@@ -4738,6 +4738,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [sessionLoadAttempt, setSessionLoadAttempt] = useState(0)
   const sessionLoadFailedRef = useRef(false)
   sessionLoadFailedRef.current = sessionLoadError !== undefined
+  // A no-answer error goes with the first load's banner that was hiding it, and
+  // only then: a list that loads says nothing about the reads still failing.
+  const clearSessionLoadError = () => {
+    if (sessionLoadFailedRef.current) setError(withoutNoAnswer)
+    setSessionLoadError(undefined)
+  }
   const [sending, setSending] = useState(false)
   // Messages the terminal took that its CLI has not logged yet, per session.
   const [pendingEchoes, setPendingEchoes] = useState<Record<string, PendingEcho[]>>({})
@@ -8391,8 +8397,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         if (!active) {
           return
         }
-        setSessionLoadError(undefined)
-        setError(withoutNoAnswer)
+        clearSessionLoadError()
         const whole = asked > snapshotApplied.current
         const { accepts } = fenceSessionSnapshot(listing, loadedComputers, startedAtSequence, asked, whole)
         const answeredIds = listing.answeredComputerIds.filter(accepts)
@@ -9139,8 +9144,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             if (retryable(failure.reason) && document.visibilityState === 'visible') return
             onSessionListFailed?.(hubReadErrorMessage(failure.reason))
           } else {
-            setSessionLoadError(undefined)
-            setError(withoutNoAnswer)
+            clearSessionLoadError()
           }
         }),
         dispatchAuthoritativeRefresh(retryable, observeFailure),
@@ -9604,9 +9608,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (resumeRetry === undefined) {
         // A list that failed while offline is retried now, as its Retry would.
         if (!sessionLoadFailedRef.current) return
-        setError(withoutNoAnswer)
         setLoading(true)
-        setSessionLoadError(undefined)
+        clearSessionLoadError()
         setSessionLoadAttempt((current) => current + 1)
         return
       }
@@ -17646,9 +17649,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               aria-label="Retry loading sessions"
               className="error-banner__retry"
               onClick={() => {
-                setError(withoutNoAnswer)
                 setLoading(true)
-                setSessionLoadError(undefined)
+                clearSessionLoadError()
                 setSessionLoadAttempt((current) => current + 1)
               }}
               type="button"

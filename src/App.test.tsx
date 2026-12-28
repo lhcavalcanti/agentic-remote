@@ -4578,6 +4578,35 @@ describe('App', () => {
     expect(screen.queryByRole('status', { name: 'Session data freshness' })).not.toBeInTheDocument()
   })
 
+  it('keeps the resume warning when the list loads again but session details still get no answer', async () => {
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    const { unmount } = render(<App />)
+    try {
+      await screen.findAllByText('Project chat')
+      await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled())
+      await act(async () => undefined)
+      const realNow = Date.now.bind(Date)
+      let offset = 0
+      vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset)
+      vi.mocked(listBackgroundTasks).mockRejectedValue(new TypeError('Failed to fetch'))
+      fireEvent(document, new Event('visibilitychange'))
+      await screen.findByRole('status', { name: 'Session data freshness' })
+      offset = 31_000
+      await screen.findAllByText("Can't reach the hub. Retrying automatically…", undefined, { timeout: 4_000 })
+      // The next retry's list loads; its task read hangs as one that times out.
+      vi.mocked(listBackgroundTasks).mockClear().mockImplementation(() => new Promise(() => undefined))
+      await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled(), { timeout: 4_000 })
+      await act(async () => undefined)
+      expect(screen.getAllByText("Can't reach the hub. Retrying automatically…").length).toBeGreaterThan(0)
+    } finally {
+      unmount()
+    }
+  })
+
   it('keeps a background-task request that cannot reach the hub on returning out of the error banner', async () => {
     vi.mocked(getManager).mockResolvedValue({
       available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],

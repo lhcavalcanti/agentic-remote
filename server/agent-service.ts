@@ -14187,9 +14187,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       try {
         const steerKey = midTurnSteer ? await this.terminalSteerKey(sessionId, next.content) : undefined
+        let workingAtSubmit = true
         const handedAt = Date.now()
         const sent = midTurnSteer
-          ? await this.terminalController.send(sessionId, next.content, false, { allowDuringAgentExecution: true })
+          ? await this.terminalController.send(sessionId, next.content, false, {
+              allowDuringAgentExecution: true,
+              onSubmitted: (working) => { if (working !== undefined) workingAtSubmit = working },
+            })
           : besideBackgroundShells
             // Typed in as a steer is, but only while the pane and the event
             // log still agree under the send lock, before the paste and again
@@ -14207,7 +14211,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         if (!sent) {
           throw new Error('External terminal is no longer available')
         }
-        await this.recordTerminalSteer(sessionId, next.id, next.content, steerKey)
+        if (workingAtSubmit) await this.recordTerminalSteer(sessionId, next.id, next.content, steerKey)
         this.awaitTranscriptEcho(sessionId, handedAt)
         // Use the confirmed handoff, not FIFO acceptance or a pre-readiness timestamp.
         const confirmedAt = new Date().toISOString()

@@ -16488,6 +16488,22 @@ describe('AgentService deletion', () => {
         ])
       })
 
+      it('lists no queued steer the drain typed when its Enter found an idle prompt', async () => {
+        const { service, terminal, sessionId } = await steering()
+        await service.store.update(sessionId, (session) => {
+          session.queuedPrompts = [{ id: 'queued-steer', content: steer, createdAt: new Date().toISOString(), steer: true }]
+        })
+        terminal.send.mockImplementationOnce(async (...args: unknown[]) => {
+          (args[3] as { onSubmitted?: (working: boolean) => void } | undefined)?.onSubmitted?.(false)
+          return true
+        })
+
+        await service['drainTerminalQueue'](sessionId)
+
+        expect(terminal.send).toHaveBeenCalledWith(sessionId, steer, false, expect.objectContaining({ allowDuringAgentExecution: true }))
+        expect(service.store.terminalSteers(sessionId)).toEqual([])
+      })
+
       it('forgets a steer silently when the turn ends without a stop', async () => {
         const { service, sessionId, log } = await steering()
         await service.sendMessage(sessionId, steer)

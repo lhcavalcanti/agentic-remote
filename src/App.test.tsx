@@ -28282,6 +28282,21 @@ describe('App', () => {
       expect(screen.getByRole('treeitem', { name: note.name })).toBeVisible()
       expect(screen.getByRole('heading', { name: 'Workspace guide' })).toBeVisible()
     })
+
+    it('leaves the cause to the sign-in notice and says its own error once the notice is gone', async () => {
+      render(<App />)
+      await openNote()
+      vi.mocked(listKnowledgeEntries).mockRejectedValue(new Error('Folder listing failed'))
+      act(() => setHubSignInExpired(true))
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh current folder' }))
+      expect(await screen.findByText("Couldn't load this folder.")).toBeInTheDocument()
+      expect(screen.queryByText('Folder listing failed')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Retry loading root folder' })).toBeInTheDocument()
+
+      act(() => setHubSignInExpired(false))
+      expect(await screen.findByText('Folder listing failed')).toBeInTheDocument()
+      expect(screen.queryByText("Couldn't load this folder.")).toBeNull()
+    })
   })
 
   it('keeps custom ordering while explicit sorted views also drive keyboard navigation', async () => {

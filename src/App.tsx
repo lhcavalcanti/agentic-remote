@@ -5365,6 +5365,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const shownConnectionNotice = hubAccess || sessionLoadError ? undefined : connectionNotice
   // The session list follows the event socket too; a refusal's own notice already says why.
   const socketReconnecting = hubSocketLost && !hubAccess && refreshState === 'fresh'
+  // A notice or the load banner already names the cause; a failed read says only what failed.
+  const connectionCauseShown = Boolean(hubAccess || connectionNotice)
   const bottomNotices = Boolean(noticeToast || (refusedCategoryMove && !signInExpired) || shownConnectionNotice)
   const [bottomNoticeHeight, setBottomNoticeHeight] = useState(0)
   useLayoutEffect(() => {
@@ -17010,7 +17012,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                             ? row.message || 'Loading...'
                             : row.variant === 'empty'
                               ? 'Empty folder'
-                              : row.message}</span>
+                              : connectionCauseShown
+                                ? "Couldn't load this folder."
+                                : row.message}</span>
                           {row.variant === 'error' ? (
                             <button
                               aria-label={`Retry loading ${row.path === '.' ? 'root folder' : row.path}`}

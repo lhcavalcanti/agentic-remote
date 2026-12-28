@@ -374,7 +374,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   list's "reconnecting to the hub", which follows the socket. A page shown
   again starts that wait afresh. A cause is announced once when it changes,
   never per retry, and the notice goes away when the hub is back. A failed
-  first load names the same cause. Nothing is resent, no draft is touched, and
+  first load names the same cause. While this notice, the load banner, or a
+  sign-in or access notice names the cause, a Knowledge folder that fails to
+  load says only "Couldn't load this folder." with **Retry**, and its own
+  error once that is gone. Nothing is resent, no draft is touched, and
   the page never reloads itself.
 - Clearing a session replaces its identity, and the replacement MUST take the
   predecessor's exact position in the custom order and stay hidden if it was.

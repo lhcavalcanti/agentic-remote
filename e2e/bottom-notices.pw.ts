@@ -822,6 +822,36 @@ test.describe('on a v2 phone on its side, 460 px high', () => {
   })
 })
 
+// Too short for both notices: the row keeps a focused button in sight rather
+// than going back to the new first notice.
+test.describe('on a v2 phone on its side, 365 px high', () => {
+  test.use({ hasTouch: true, viewport: { width: 667, height: 365 } })
+
+  test('keeps a focused Update now in sight when the sign-in expires', async ({ page }, testInfo) => {
+    const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, 'v2', withReviewsCategory)
+    await refuseCategoryMoves(page)
+    try {
+      await stackNotices(page, 'v2')
+      const bar = page.locator('.bottom-notices')
+      expect(await bar.evaluate((element) => element.scrollHeight > element.clientHeight), 'the bar scrolls').toBe(true)
+      const update = bar.getByRole('button', { name: 'Update now', exact: true })
+      await update.focus()
+      await expect(update).toBeInViewport({ ratio: 1 })
+      await page.route('**/api/**', (route) => route.fulfill({
+        status: 401, headers: { 'www-authenticate': 'Cloudflare-Access resource_metadata="https://hub.example/x"' },
+      }))
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await expect(bar.getByRole('link', { name: 'Sign in', exact: true })).toHaveCount(1)
+      await expect(update).toBeFocused()
+      const [button, shown] = await Promise.all([bounds(update), bounds(bar)])
+      expect(button.y, 'Update now below the bar\'s top').toBeGreaterThanOrEqual(shown.y)
+      expect(button.y + button.height, 'Update now above the bar\'s bottom').toBeLessThanOrEqual(shown.y + shown.height)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
 // A short v2 window has no room for both, so the bar takes the status row's
 // room, as a held queue's line does, and focus on its Tasks button moves to
 // Session actions rather than to the page.

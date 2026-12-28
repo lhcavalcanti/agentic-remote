@@ -1994,11 +1994,11 @@ Questions and permissions are the highest-priority UI state.
 - Best effort, in memory (#1164): the hub remembers the last 10 messages typed
   with Enter into a running turn (steers, sent directly or by the queue), each
   with the last event logged right before it was sent; not a slash or `!`
-  command, not a text the transcript hides (it would leave no mark), not one whose Enter found an idle prompt or a pane that couldn't be
+  command, not one whose Enter found an idle prompt or a pane that couldn't be
   read, and not when the log is empty or unreadable. About 2 seconds after the
   app's own Stop, it reads the log once. A steer was not sent when a stop
-  follows its event and no user message at all is logged after its event,
-  before or after the stop: it is quoted in a notice ("Stopped before Copilot took this message in, so it was not sent."),
+  follows its event and no user message of any kind (hidden, a continuation or
+  an agent's included) is logged after its event, before or after the stop: it is quoted in a notice ("Stopped before Copilot took this message in, so it was not sent."),
   once, in place of a "start had not been confirmed" notice under the same ID.
   A steer remembered when the Stop lands and then dropped by a stop in the
   terminal within those 2 seconds is told too. A steer Copilot

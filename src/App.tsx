@@ -7226,8 +7226,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         timers.add(timer)
       }
     }
-    const handleFocusIn = () => {
-      keyboardFocusGapUntilRef.current = 0
+    // Only an editor ends the gap: a press on Send or Dismiss keeps the keyboard's
+    // layout for the gap, so its release lands where the press was (#1200).
+    const handleFocusIn = (event: FocusEvent) => {
+      if (event.target instanceof HTMLElement && event.target.matches('input, textarea, select, [contenteditable="true"]')) {
+        keyboardFocusGapUntilRef.current = 0
+      }
       handleViewportChange()
     }
     const handleFocusOut = () => {

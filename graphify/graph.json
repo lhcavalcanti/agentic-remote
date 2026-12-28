@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "795621531e050ba3c8c495997d0a377dfa6eb59a",
+  "built_at_commit": "950e4533b3be43dca6279990ae5324ebe456a072",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -140114,7 +140114,7 @@
       "relation": "contains",
       "source": "e2e_bottom_notices_pw",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L464",
+      "source_location": "L461",
       "target": "e2e_bottom_notices_pw_barbounds",
       "weight": 1.0
     },
@@ -140147,7 +140147,7 @@
       "relation": "contains",
       "source": "e2e_bottom_notices_pw",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L866",
+      "source_location": "L865",
       "target": "e2e_bottom_notices_pw_closekeyboard",
       "weight": 1.0
     },
@@ -140169,7 +140169,7 @@
       "relation": "contains",
       "source": "e2e_bottom_notices_pw",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L842",
+      "source_location": "L841",
       "target": "e2e_bottom_notices_pw_emulatekeyboard",
       "weight": 1.0
     },
@@ -140180,7 +140180,7 @@
       "relation": "contains",
       "source": "e2e_bottom_notices_pw",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L476",
+      "source_location": "L473",
       "target": "e2e_bottom_notices_pw_expectabove",
       "weight": 1.0
     },
@@ -140213,7 +140213,7 @@
       "relation": "contains",
       "source": "e2e_bottom_notices_pw",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L285",
+      "source_location": "L282",
       "target": "e2e_bottom_notices_pw_longoracleconversation",
       "weight": 1.0
     },
@@ -140235,7 +140235,7 @@
       "relation": "contains",
       "source": "e2e_bottom_notices_pw",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L470",
+      "source_location": "L467",
       "target": "e2e_bottom_notices_pw_navigationbottoms",
       "weight": 1.0
     },
@@ -140246,7 +140246,7 @@
       "relation": "contains",
       "source": "e2e_bottom_notices_pw",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L857",
+      "source_location": "L856",
       "target": "e2e_bottom_notices_pw_openkeyboard",
       "weight": 1.0
     },
@@ -140268,7 +140268,7 @@
       "relation": "contains",
       "source": "e2e_bottom_notices_pw",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L303",
+      "source_location": "L300",
       "target": "e2e_bottom_notices_pw_openoracle",
       "weight": 1.0
     },
@@ -140279,7 +140279,7 @@
       "relation": "contains",
       "source": "e2e_bottom_notices_pw",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L262",
+      "source_location": "L259",
       "target": "e2e_bottom_notices_pw_openworkspace",
       "weight": 1.0
     },
@@ -140312,7 +140312,7 @@
       "relation": "contains",
       "source": "e2e_bottom_notices_pw",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L152",
+      "source_location": "L149",
       "target": "e2e_bottom_notices_pw_screenshot",
       "weight": 1.0
     },
@@ -140334,7 +140334,7 @@
       "relation": "contains",
       "source": "e2e_bottom_notices_pw",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L323",
+      "source_location": "L320",
       "target": "e2e_bottom_notices_pw_showupdate",
       "weight": 1.0
     },
@@ -140345,7 +140345,7 @@
       "relation": "contains",
       "source": "e2e_bottom_notices_pw",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L684",
+      "source_location": "L683",
       "target": "e2e_bottom_notices_pw_stacknotices",
       "weight": 1.0
     },
@@ -140510,7 +140510,7 @@
       "relation": "calls",
       "source": "e2e_bottom_notices_pw_barbounds",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L466",
+      "source_location": "L463",
       "target": "e2e_bottom_notices_pw_bounds",
       "weight": 1.0
     },
@@ -140570,7 +140570,7 @@
       "relation": "calls",
       "source": "e2e_bottom_notices_pw_openworkspace",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L269",
+      "source_location": "L266",
       "target": "e2e_workspace_fixtures_createworkspacefixturestate",
       "weight": 1.0
     },
@@ -140582,7 +140582,7 @@
       "relation": "calls",
       "source": "e2e_bottom_notices_pw_openworkspace",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L272",
+      "source_location": "L269",
       "target": "e2e_workspace_fixtures_setupworkspacefixture",
       "weight": 1.0
     },
@@ -140594,7 +140594,7 @@
       "relation": "calls",
       "source": "e2e_bottom_notices_pw_stacknotices",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L691",
+      "source_location": "L690",
       "target": "e2e_bottom_notices_pw_bounds",
       "weight": 1.0
     },
@@ -140606,7 +140606,7 @@
       "relation": "calls",
       "source": "e2e_bottom_notices_pw_stacknotices",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L687",
+      "source_location": "L686",
       "target": "e2e_bottom_notices_pw_moveintoreviews",
       "weight": 1.0
     },
@@ -140618,7 +140618,7 @@
       "relation": "calls",
       "source": "e2e_bottom_notices_pw_stacknotices",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L686",
+      "source_location": "L685",
       "target": "e2e_bottom_notices_pw_openlist",
       "weight": 1.0
     },
@@ -140630,7 +140630,7 @@
       "relation": "calls",
       "source": "e2e_bottom_notices_pw_stacknotices",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L685",
+      "source_location": "L684",
       "target": "e2e_bottom_notices_pw_showupdate",
       "weight": 1.0
     },
@@ -601011,7 +601011,7 @@
       "label": "barBounds()",
       "norm_label": "barbounds()",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L464"
+      "source_location": "L461"
     },
     {
       "_callable": true,
@@ -601048,7 +601048,7 @@
       "label": "closeKeyboard()",
       "norm_label": "closekeyboard()",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L866"
+      "source_location": "L865"
     },
     {
       "_origin": "ast",
@@ -601071,7 +601071,7 @@
       "label": "emulateKeyboard()",
       "norm_label": "emulatekeyboard()",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L842"
+      "source_location": "L841"
     },
     {
       "_callable": true,
@@ -601083,7 +601083,7 @@
       "label": "expectAbove()",
       "norm_label": "expectabove()",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L476"
+      "source_location": "L473"
     },
     {
       "_callable": true,
@@ -601119,7 +601119,7 @@
       "label": "longOracleConversation()",
       "norm_label": "longoracleconversation()",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L285"
+      "source_location": "L282"
     },
     {
       "_callable": true,
@@ -601143,7 +601143,7 @@
       "label": "navigationBottoms()",
       "norm_label": "navigationbottoms()",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L470"
+      "source_location": "L467"
     },
     {
       "_callable": true,
@@ -601155,7 +601155,7 @@
       "label": "openKeyboard()",
       "norm_label": "openkeyboard()",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L857"
+      "source_location": "L856"
     },
     {
       "_callable": true,
@@ -601179,7 +601179,7 @@
       "label": "openOracle()",
       "norm_label": "openoracle()",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L303"
+      "source_location": "L300"
     },
     {
       "_callable": true,
@@ -601191,7 +601191,7 @@
       "label": "openWorkspace()",
       "norm_label": "openworkspace()",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L262"
+      "source_location": "L259"
     },
     {
       "_callable": true,
@@ -601227,7 +601227,7 @@
       "label": "screenshot()",
       "norm_label": "screenshot()",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L152"
+      "source_location": "L149"
     },
     {
       "_callable": true,
@@ -601251,7 +601251,7 @@
       "label": "showUpdate()",
       "norm_label": "showupdate()",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L323"
+      "source_location": "L320"
     },
     {
       "_callable": true,
@@ -601263,7 +601263,7 @@
       "label": "stackNotices()",
       "norm_label": "stacknotices()",
       "source_file": "e2e/bottom-notices.pw.ts",
-      "source_location": "L684"
+      "source_location": "L683"
     },
     {
       "_callable": true,

@@ -11057,7 +11057,7 @@ describe('AgentService deletion', () => {
     }
 
     const steerSend = (sessionId: string, content: string) =>
-      [sessionId, content, false, { allowDuringAgentExecution: true, confirm: expect.any(Function) }]
+      [sessionId, content, false, { allowDuringAgentExecution: true, confirm: expect.any(Function), onSubmitted: expect.any(Function) }]
 
     // A runnable steer re-arms its look in 250 ms; anything else waits 750 ms
     // or for the watcher. Tests read the delay of the retry timer the service
@@ -11451,7 +11451,7 @@ describe('AgentService deletion', () => {
             sessionId,
             action === 'edit' ? 'Edited steer' : 'Retained steer',
             false,
-            { allowDuringAgentExecution: true, confirm: expect.any(Function) },
+            { allowDuringAgentExecution: true, confirm: expect.any(Function), onSubmitted: expect.any(Function) },
           ), delivered)
         } finally {
           await service.stop()
@@ -11683,7 +11683,7 @@ describe('AgentService deletion', () => {
             sessionId,
             'Retained across restart',
             false,
-            { allowDuringAgentExecution: true, confirm: expect.any(Function) },
+            { allowDuringAgentExecution: true, confirm: expect.any(Function), onSubmitted: expect.any(Function) },
           ),
           delivered,
         )
@@ -16582,6 +16582,303 @@ describe('AgentService deletion', () => {
 
         expect(service.getSession(sessionId)?.queueState).toBeUndefined()
         expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
+      })
+    })
+
+    // A message typed with Enter while a turn runs (#1164). The app's own Stop
+    // can end the turn before Copilot takes it in. Best effort, in memory: told
+    // when a stop follows its key with no message between; every doubt is silent.
+    describe('a steer the app\'s Stop dropped', () => {
+      const steer = 'Steer while it works'
+      const notices = (service: AgentService, sessionId: string) =>
+        service.store.get(sessionId)?.messages.filter((message) => message.role === 'notice') ?? []
+      const droppedText = (content: string) =>
+        `Stopped before Copilot took this message in, so it was not sent. Its text:\n\n${content}`
+      const dropped = (content: string) => expect.objectContaining({ content: droppedText(content) })
+      const stop = (log: (type: string, data?: Record<string, unknown>, at?: number) => string, at: number) => {
+        log('abort', {}, at + 1)
+        log('assistant.turn_end', {}, at + 5)
+        log('session.idle', {}, at + 6)
+      }
+      // A running turn with nothing queued, its timers faked from here on, and
+      // a terminal that reports whether the turn still ran at each Enter.
+      const steering = async ({ working }: { working?: boolean } = { working: true }) => {
+        const harness = await queuedForPrompt(busy, false)
+        vi.useRealTimers()
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
+        harness.terminal.send.mockImplementation(async (...args: unknown[]) => {
+          (args[3] as { onSubmitted?: (working: boolean | undefined) => void } | undefined)?.onSubmitted?.(working)
+          return true
+        })
+        return harness
+      }
+      // The 2 s after a Stop, and the one read and write that follow them.
+      const settled = async (service: AgentService) => {
+        for (let round = 0; round < 12; round += 1) {
+          await vi.advanceTimersByTimeAsync(250)
+          await service.store.flush()
+        }
+      }
+      const stopped = async (service: AgentService, sessionId: string) => {
+        await service.cancel(sessionId)
+        await settled(service)
+      }
+      const queueSteer = async (service: AgentService, sessionId: string, content: string) => {
+        await service.store.update(sessionId, (session) => {
+          session.queuedPrompts = [{ id: 'queued-steer', content, createdAt: new Date().toISOString(), steer: true }]
+        })
+        await service['drainTerminalQueue'](sessionId)
+      }
+
+      it.each(['direct', 'queued'])('tells once of a %s steer the Stop dropped, also after a second Stop', async (kind) => {
+        const { service, terminal, sessionId, log } = await steering()
+        if (kind === 'queued') {
+          await queueSteer(service, sessionId, steer)
+          expect(terminal.send).toHaveBeenCalledWith(sessionId, steer, false, expect.objectContaining({ allowDuringAgentExecution: true }))
+        } else {
+          await service.sendMessage(sessionId, steer)
+        }
+        stop(log, Date.now())
+
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([
+          kind === 'queued'
+            ? expect.objectContaining({ id: 'terminal-handoff:queued-steer', content: droppedText(steer) })
+            : dropped(steer),
+        ])
+        await stopped(service, sessionId)
+        expect(notices(service, sessionId)).toHaveLength(1)
+      })
+
+      it('tells of a dropped steer and holds the message waiting behind it, with one Stop', async () => {
+        const { service, terminal, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, steer)
+        await service.store.update(sessionId, (session) => {
+          session.queuedPrompts = [{ id: 'waiting', content: 'Synthetic waiting message', createdAt: new Date().toISOString() }]
+        })
+        stop(log, Date.now())
+
+        await service.cancel(sessionId, { hold: true })
+        await settled(service)
+
+        expect(notices(service, sessionId)).toEqual([dropped(steer)])
+        expect(service.getSession(sessionId)?.queuedPrompts).toEqual([
+          expect.objectContaining({ id: 'waiting', stoppedAt: expect.any(String) }),
+        ])
+        expect(terminal.send).toHaveBeenCalledOnce()
+        expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
+      })
+
+      it.each([
+        ['alone', steer, 'steering'],
+        ['joined with another message', `Another message\n\n${steer}`, 'steering'],
+        ['in a form not known here', 'Copilot logged it another way', 'queued'],
+      ])('is silent about a steer Copilot took in %s', async (_case, content, delivery) => {
+        const { service, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, steer)
+        const at = Date.now()
+        log('user.message', { content, delivery }, at + 10)
+        stop(log, at + 20)
+
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it.each([
+        ['different', 'Second steer'],
+        ['equal', steer],
+      ])('tells only of the second of two steers with %s texts when the first was taken in', async (_case, second) => {
+        const { service, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, steer)
+        const at = Date.now()
+        log('user.message', { content: steer, delivery: 'steering' }, at + 10)
+        await service.refreshTranscripts()
+        await service.sendMessage(sessionId, second)
+        stop(log, at + 20)
+
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([dropped(second)])
+      })
+
+      it('is silent about a steer whose own text is logged after the stop', async () => {
+        const { service, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, steer)
+        const at = Date.now()
+        stop(log, at)
+        log('user.message', { content: steer }, at + 20)
+        log('assistant.turn_start', {}, at + 21)
+
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is silent about a steer when the queue\'s next message is logged after the stop', async () => {
+        const { service, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, steer)
+        const at = Date.now()
+        stop(log, at)
+        log('user.message', { content: 'The queue\'s next message' }, at + 20)
+        log('assistant.turn_start', {}, at + 21)
+
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is silent about a steer logged joined behind hidden context', async () => {
+        const { service, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, steer)
+        const at = Date.now()
+        log('user.message', { content: `<skill-context name="synthetic">Synthetic context</skill-context>\n\n${steer}`, delivery: 'steering' }, at + 10)
+        stop(log, at + 20)
+
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is silent about a steer logged joined with another after a stop that landed before its Enter', async () => {
+        const { service, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, steer)
+        const at = Date.now()
+        stop(log, at)
+        log('user.message', { content: `Another message\n\n${steer}`, delivery: 'steering' }, at + 20)
+        log('assistant.turn_start', {}, at + 21)
+
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it.each([false, undefined])('does not remember a steer whose Enter found the turn running: %s', async (working) => {
+        const { service, sessionId, log } = await steering({ working })
+        await service.sendMessage(sessionId, steer)
+        stop(log, Date.now())
+
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('does not remember a queued steer whose Enter found an idle prompt', async () => {
+        const { service, sessionId, log } = await steering({ working: false })
+        await queueSteer(service, sessionId, steer)
+        stop(log, Date.now())
+
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('keeps its notice the only one under the steer\'s ID when a later message is sent', async () => {
+        const { service, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, steer)
+        stop(log, Date.now())
+        await stopped(service, sessionId)
+
+        await service.sendMessage(sessionId, 'A later message')
+
+        expect(notices(service, sessionId)).toEqual([dropped(steer)])
+      })
+
+      it('is silent about a steer whose text the transcript would hide', async () => {
+        const { service, sessionId, log } = await steering()
+        const hidden = '<skill-context>Synthetic context</skill-context>'
+        await service.sendMessage(sessionId, hidden)
+        const at = Date.now()
+        log('user.message', { content: hidden, delivery: 'steering' }, at + 10)
+        stop(log, at + 20)
+
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('tells of two unconfirmed steers, the first in place of the delivery notice under its ID', async () => {
+        const { service, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, steer)
+        const first = service.store.terminalHandoff(sessionId)!.id
+        await service.sendMessage(sessionId, 'Second steer')
+        stop(log, Date.now())
+
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([
+          expect.objectContaining({ id: `terminal-handoff:${first}`, content: droppedText(steer) }),
+          dropped('Second steer'),
+        ])
+      })
+
+      it('does not remember a shell command typed with !', async () => {
+        const { service, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, '!echo synthetic')
+        stop(log, Date.now())
+
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('leaves a steer whose start Copilot never logged, its abort alone, to the delivery\'s own notice', async () => {
+        const { service, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, steer)
+        log('abort', {}, Date.now() + 1)
+
+        await stopped(service, sessionId)
+        expect(notices(service, sessionId)).toEqual([])
+
+        await service.refreshTranscripts()
+        await vi.advanceTimersByTimeAsync(61_000)
+        await service.refreshTranscripts()
+        expect(notices(service, sessionId)).toEqual([
+          expect.objectContaining({ content: expect.not.stringContaining('Stopped before Copilot') }),
+        ])
+      })
+
+      it('tells at a real Stop after one that only closed an overlay', async () => {
+        const { service, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, steer)
+        await stopped(service, sessionId)
+        expect(notices(service, sessionId)).toEqual([])
+
+        stop(log, Date.now())
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([dropped(steer)])
+      })
+
+      it('writes nothing for a Stop the terminal refused', async () => {
+        const { service, terminal, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, steer)
+        stop(log, Date.now())
+        terminal.cancel.mockRejectedValueOnce(
+          Object.assign(new Error('Review this plan in the Copilot terminal.'), { statusCode: 409 }))
+
+        await expect(service.cancel(sessionId)).rejects.toThrow()
+        await settled(service)
+
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it.each(['closed', 'cleared'])('writes nothing when the session is %s within the 2 s', async (action) => {
+        const { service, terminal, sessionId, log } = await steering()
+        Object.assign(terminal, {
+          reset: vi.fn(async (...args: unknown[]) => { await (args[4] as () => Promise<void>)(); return true }),
+        })
+        await service.sendMessage(sessionId, steer)
+        stop(log, Date.now())
+
+        await service.cancel(sessionId)
+        const after = action === 'closed' ? await service.closeSession(sessionId) : await service.clearConversation(sessionId)
+        await settled(service)
+
+        expect(notices(service, sessionId)).toEqual([])
+        expect(notices(service, after?.id ?? sessionId)).toEqual([])
+        expect(service['terminalSteers'].has(sessionId)).toBe(false)
       })
     })
   })

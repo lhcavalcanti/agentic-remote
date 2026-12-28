@@ -399,8 +399,8 @@ import {
   preferredRefreshFailure,
   withinHubSnapshotTimeout,
 } from './hub-reachability'
-import { EVENT_SOCKET_MAX_RECONNECT_MS, eventReconnectDelay, HUB_EVENT_KEEPALIVE } from '../shared/event-socket'
-import { watchHubEventSocket } from './hub-event-watchdog'
+import { HUB_EVENT_KEEPALIVE } from '../shared/event-socket'
+import { HUB_EVENT_MAX_RECONNECT_MS, hubEventReconnectDelay, watchHubEventSocket } from './hub-event-watchdog'
 import { SignInExpiredNotice } from './SignInExpiredNotice'
 import { innermostDialogFrame, subscribeDialogFrames } from './components/dialog-stack'
 import {
@@ -9169,8 +9169,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (!releaseSocket(current) || stopped) return
       // A WebSocket the gateway refused fails without saying why.
       void checkHubSignIn()
-      const delay = eventReconnectDelay(reconnectDelay)
-      reconnectDelay = Math.min(reconnectDelay * 2, EVENT_SOCKET_MAX_RECONNECT_MS)
+      const delay = hubEventReconnectDelay(reconnectDelay)
+      reconnectDelay = Math.min(reconnectDelay * 2, HUB_EVENT_MAX_RECONNECT_MS)
       retry = window.setTimeout(() => {
         retry = undefined
         connect()

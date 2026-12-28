@@ -4738,10 +4738,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [sessionLoadAttempt, setSessionLoadAttempt] = useState(0)
   const sessionLoadFailedRef = useRef(false)
   sessionLoadFailedRef.current = sessionLoadError !== undefined
+  const sessionLoadErrorRef = useRef<string | undefined>(undefined)
+  sessionLoadErrorRef.current = sessionLoadError
   // A no-answer error goes with the first load's banner that was hiding it, and
   // only then: a list that loads says nothing about the reads still failing.
   const clearSessionLoadError = () => {
-    if (sessionLoadFailedRef.current) setError(withoutNoAnswer)
+    const hiding = sessionLoadErrorRef.current
+    if (hiding !== undefined && isNoAnswerText(hiding)) setError(withoutNoAnswer)
     setSessionLoadError(undefined)
   }
   const [sending, setSending] = useState(false)
@@ -9629,6 +9632,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         reconnectDelay = 1_000
         connect()
       } else {
+        // Renewed while the socket stayed open: the loss ends here, not with the next outage.
+        if (socket?.readyState === WebSocket.OPEN) sendConnectionDrop()
         void refreshAllAuthoritativeState(setSessionLoadError).catch(() => undefined)
       }
     }

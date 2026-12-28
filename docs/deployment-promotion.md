@@ -658,12 +658,13 @@ Phase one graduates the commit into the local runtime and checks it. Phase two
 then runs, for each host in order:
 
 1. Refuse to continue if the remote checkout is dirty or unreachable.
-2. Run `./bin/agentic-remote update` there.
+2. Check out the validated commit there and run its `./bin/agentic-remote setup`.
 3. Require the remote `HEAD` to equal the validated commit. A host that landed
-   on a different tip did not install what was validated, so it is rolled back.
+   on a different tip did not install what was validated, so it is restored.
 4. Probe the health URL on that host, then run the
    [host canary](#host-canary) in `DOWNSTREAM_ROOT`.
-5. Roll that host back with `./bin/agentic-remote rollback` if any step fails.
+5. If any step fails, restore the host: check out the commit it was on and run
+   that commit's `./bin/agentic-remote setup`.
 
 The success marker only advances after every host succeeds, so a failure leaves
 the commit ungraduated and the next run retries it.
@@ -777,6 +778,14 @@ launches on the legacy socket (default, or the service's inherited `TMUX`
 socket) and makes rollback to an older release safe.
 Do not activate the setting until both the current release and every release
 eligible for automatic or manual rollback contain dual-socket discovery.
+
+`setup` and `update` keep `AGENTIC_REMOTE_TMUX_*`, `TMUX` and `TMUX_TMPDIR` from
+the service environment file and ignore the caller's own. Releases up to 3.19.1
+drop them, and a hub without the label no longer sees its dedicated panes. Every
+promotion runs `setup`, so activate the setting on a host only once a release
+that keeps it has graduated there. A later promotion that fails then restores
+that release, whose `setup` keeps it too. Don't run an older release's `setup`
+while the setting is active.
 
 After rollout approval, set `AGENTIC_REMOTE_TMUX_SOCKET=agentic-remote` in the
 service environment on the computer that owns the panes. New panes and probes

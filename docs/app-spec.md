@@ -2371,9 +2371,9 @@ uses Ctrl+Q as described above): while a turn or startup send is open, or the
 session is idle and its pane works or the FIFO is not empty, it joins the FIFO
 even before the session's event log exists. A session in `error` is not
 drained, so a Queue there goes out at once, as does one at an idle, free
-prompt of a session without a log. In a session with no event log that reads
-as running for anything but a message the hub sent, it goes into Copilot's own
-queue (#1169). A queued slash command in a session without a log still goes into
+prompt of a session without a log. In a session with no event log and nothing
+waiting in the hub's queue that reads as running for anything but a message the
+hub sent, it goes into Copilot's own queue (#1169). A queued slash command in a session without a log still goes into
 Copilot's own queue while a turn runs. Direct CLI-native queue entries are not
 required to be individually editable.
 

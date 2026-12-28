@@ -1309,7 +1309,7 @@
     "apple/scripts/document-check.sh": "86ab6d578b970c65e2414ca9316bb053b8119deed6af92bf6ffe1c3a04da0c12",
     "apple/scripts/icon.swift": "a71d2285de5399e0546d05bc43e47b0598efa155b2cf0d81e9e19462f488c964",
     "apple/scripts/verify.sh": "883a0d587dde7bb4642a0e9a445bb920c7cf6ffd15f246339cc2867b685c46b5",
-    "bin/agentic-remote": "eb4c18e0c7f6c579bb2a69b6aeedb5d08cf88f4430c12e92508310e0408ea9d4",
+    "bin/agentic-remote": "1994926427bde68c72dbf5b6e31148829e86063ec786af4204e9d0d5871650e9",
     "bin/agentic-remote-gate": "7e70b9ee2259c7d9de3d5a9d184122756cf8f4603693478c1cc8c3b45d86bd06",
     "bin/agentic-remote-promotion-monitor": "8dabc5c59a2c46abd58bdfe2c3f2ab25b814e984f452c525f1438dbb2d1a64e1",
     "bin/agentic-remote-promotion-setup": "a98d649946727ac53fe1df94ceea5a8dfe3bae83a0ea1f30da343e0699e220aa",
@@ -1322,7 +1322,7 @@
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
     "docs/background-tasks-running.svg": "d89bfcfd46ce5b83500e7cd4320de812c5729bd41ae063351138d61d38b716df",
     "docs/background-tasks.md": "3b4b2c505895a3608bd02a3b2d183dcd2b193e8923c195ed1e36e12f0dea5f34",
-    "docs/deployment-promotion.md": "ee47b60701660bd6f063acd5dde6d18c72548b5fc61f2db1427493b8b1736554",
+    "docs/deployment-promotion.md": "4db2509de43e0130c76a507d16caae91022aa293e7f48df69373a60ffc4373dc",
     "docs/design/activity-runs.md": "0416d243f28c41c4bfb53ac6d807fe839ae28c18ccfcb53520e9ab0986886cd6",
     "docs/design/agent-workspace.md": "1734ba1bed315d82b426587cdf244e2488f5dee21f555b9eb63ff88a1239dbe3",
     "docs/design/client-features.md": "c796fa70b2c4fc89ac0f8ed6d6562e1d37d5a9faf8a2e5512e4df9846b1bc227",
@@ -1967,7 +1967,7 @@
     "server/projection-test-helpers.ts": "9a6fb93727a17adf5fe42592bcf2cc5a5df0f15785b4589d63a3367ac8a2c1b3",
     "server/promotion-monitor.test.ts": "22faddab46cd6c40cd0cfd1bc6bf1bc3c1487685fb8127145966151eaac489ce",
     "server/promotion-setup-execution.test.ts": "1ad58247e5311d1e4f3621361dbd93f73f8dc2fc230cdc93c57a548381affdaf",
-    "server/promotion-setup.test.ts": "f0549c54fd5d385f3dda75e599191b105fe9157fb35ff122e5b16d8370c9b4f6",
+    "server/promotion-setup.test.ts": "a8378c3dd2abc867bbe65d4a6ee474ceb5da11e61b68f741bf52a656d9cfc1a8",
     "server/prompt-form-layout.test.ts": "74ae644b07a6a745c1541c4106492b27b24729dffdbe9d90f111125b06373ce6",
     "server/prompt-settlement.ts": "fc495cc4ccb1394f8ef78d876e968cdbd3bebe253c0a10278fce36126e7a0127",
     "server/provider-session-service.test.ts": "21e1ec678e516404341cf99c9f0212cf67d11e3e7b51e2611113585c07d4cfe3",
@@ -3017,15 +3017,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "f1405203a7dd9f17c5902b000850d9401a5875b5de6b6db5bcf359086f04ca05",
+    "GRAPH_REPORT.md": "7cdefbc5cce36faba74e3e1c08d499f9a7b275f06cae4b4dbbe406b140041a5d",
     "communities.json": "4d0eddfaebd0d5864ba23e2e0412803ad159776623676bb879233d6cae5fe0ee",
-    "graph.html": "785878fc00006b55d13850d00253c883799212ab1da08a3793de4086f5a28492",
-    "graph.json": "aa95ecfbf4b61c2cb64f3d9f12a6645018d9bb218e09a0159239c3a01d80b23f"
+    "graph.html": "92d073564b39affd5b6ab77daf05e6469dda20ddd8ef0e9c2eb3284d9f1ba893",
+    "graph.json": "9b4ea9a21c8857e2ed9ce2c15d92f35276c00efef99d59909f9e4acf31c48c33"
   },
   "schema_version": 1,
-  "source_commit": "bf08e0831b0625184d01d110263257ed8567129e",
-  "source_fingerprint": "b9049f34c590bdcfb5c574782dc9c5c0c72d795569e27b5e5ccde378dc758d4a",
+  "source_commit": "f70291bb764cd9e1b9c387adf07d4c50ec3e6bc2",
+  "source_fingerprint": "17c31c19137a1e230c4b3e4544c9d21c8af5de51a37e93add56c449655ff960f",
   "working_tree_changes": [
-    "docs/deployment-promotion.md"
+    "bin/agentic-remote",
+    "docs/deployment-promotion.md",
+    "server/promotion-setup.test.ts"
   ]
 }

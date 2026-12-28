@@ -52,9 +52,10 @@ async function setupFixture() {
       'AGENTIC_REMOTE_FEATURE_FUTURE_PREVIEW=off',
       'AGENTIC_REMOTE_SCHEDULE_WORKTREE_ROOTS=/fictional/allowed-worktrees',
       'AGENTIC_REMOTE_SESSION_SCOPE=off',
-      'AGENTIC_REMOTE_TMUX_SOCKET=fixture-socket',
+      '  AGENTIC_REMOTE_TMUX_SOCKET=fixture-socket',
       'AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH=1',
       'AGENTIC_REMOTE_TMUX_SESSION=fixture-session',
+      'TMUX=/fictional/tmux/legacy,1,0',
       'TMUX_TMPDIR=/fictional/tmux',
       'AGENTIC_REMOTE_DEVTUNNEL_ID=fixture.usw2',
       'AGENTIC_REMOTE_ORACLE_VOICE=on',
@@ -360,16 +361,24 @@ describe('reproducible promotion setup', () => {
   // Without the label, the hub looks for its sessions on the wrong tmux server.
   it.each(['setup_service', 'update_service'])('preserves the tmux server selection across %s and later promotions', async (command) => {
     const fixture = await setupFixture()
-    await fixture.run({}, command)
-    // A caller's scratch directory is not the service's.
-    await fixture.run({ TMUX_TMPDIR: '/fictional/scratch' }, command)
+    // A caller's own tmux server is not the service's.
+    const caller = {
+      AGENTIC_REMOTE_TMUX_SOCKET: 'scratch',
+      AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH: 'scratch',
+      AGENTIC_REMOTE_TMUX_SESSION: 'scratch',
+      TMUX: '/fictional/scratch,1,0',
+      TMUX_TMPDIR: '/fictional/scratch',
+    }
+    await fixture.run(caller, command)
+    await fixture.run(caller, command)
     const environment = await readFile(fixture.environment, 'utf8')
     for (const value of [
       'AGENTIC_REMOTE_TMUX_SOCKET=fixture-socket',
       'AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH=1',
       'AGENTIC_REMOTE_TMUX_SESSION=fixture-session',
+      'TMUX=/fictional/tmux/legacy,1,0',
       'TMUX_TMPDIR=/fictional/tmux',
-    ]) expect(environment.split(`${value}\n`)).toHaveLength(2)
+    ]) expect(environment.split(`\n${value}\n`)).toHaveLength(2)
     expect(environment).not.toContain('scratch')
   })
 

@@ -542,7 +542,7 @@
     visibility: hidden;
   }
 
-  :root[data-ui="v2"] .conversation:has(> :is(.phone-statusline, .web-statusline)) .composer-context > .session-line {
+  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .conversation:has(> :is(.phone-statusline, .web-statusline)) .composer-context > .session-line {
     position: absolute;
     inset-block-end: 100%;
     inset-inline: max(var(--composer-gutter), var(--app-safe-area-left)) max(var(--composer-gutter), var(--app-safe-area-right));

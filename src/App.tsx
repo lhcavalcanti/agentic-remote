@@ -578,7 +578,7 @@ function fillStatusRow(strip: HTMLDivElement | null) {
     || typeof MutationObserver !== 'function') return
   let row: Element | null = null
   const sizes = new ResizeObserver(() => {
-    if (row) strip.style.setProperty('--fork-status-row-size', `${row.getBoundingClientRect().height}px`)
+    if (row) strip.style.setProperty('--session-line-row-size', `${row.getBoundingClientRect().height}px`)
   })
   const followRow = () => {
     const next = conversation.querySelector(':scope > :is(.phone-statusline, .web-statusline)')
@@ -586,7 +586,7 @@ function fillStatusRow(strip: HTMLDivElement | null) {
     if (row) sizes.unobserve(row)
     row = next
     if (row) sizes.observe(row)
-    else strip.style.removeProperty('--fork-status-row-size')
+    else strip.style.removeProperty('--session-line-row-size')
   }
   const rows = new MutationObserver(followRow)
   rows.observe(conversation, { childList: true })
@@ -6723,7 +6723,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // is there: the open on-screen keyboard. Whatever leaves its saying to the
   // line reads this too.
   const holdLineHidden = keyboardOpen
-
   // Opening another session finishes dictation into the one it started in, and
   // drops a send waiting on its words, even if the reader comes back before
   // they arrive: they stay in its draft.
@@ -6841,9 +6840,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     [selected?.messages, selected?.carriedMessages],
   )
   const hasRunningTool = currentTool?.activityStatus === 'running'
+  // A question or permission still waiting for an answer; an expired one is
+  // only said in the session's line, so it brings nothing into view.
   const pendingActionId =
-    selected?.pendingPermission?.requestId ||
-    selected?.pendingUserInput?.requestId
+    (selected?.pendingPermission?.stale ? undefined : selected?.pendingPermission?.requestId) ||
+    (selected?.pendingUserInput?.stale ? undefined : selected?.pendingUserInput?.requestId)
   const selectedComputerId = selected?.computerId
   const selectedSessionId = selected?.id
   const selectedComputerOnline = computers.some(
@@ -6952,6 +6953,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         selected.provider,
       ) || selectedBackgroundTasks?.supported === true
     : false
+  // The open session's one line above the message box: its own state first,
+  // then a fork's progress or outcome, which waits behind it.
+  const sessionLine = !selected ? undefined
+    : !signInExpired && selected.restartRecovery?.state === 'recovering' ? 'recovering'
+      : !signInExpired && selected.restartRecovery?.state !== 'waiting-permission'
+        && (selected.interruption || selected.archivedAt) ? 'stopped'
+        : selectedHasStaleInteraction && !selectedShowsRecovery ? 'expired'
+          : selectedForking ? 'forking' : selectedForkOutcome ? 'fork-outcome' : undefined
+  // A request the session can no longer answer; the stopped line always names
+  // it, since the store marks it stale in the same write that stops the session.
+  const selectedExpiredRequest = selectedHasStaleInteraction
+    ? selected?.pendingPermission?.title || selected?.pendingUserInput?.question : undefined
+  // A title that ends its own sentence gets no second full stop.
+  const expiredRequestSentence = selectedExpiredRequest
+    && `Previous request expired: ${selectedExpiredRequest}${/[.?!]$/.test(selectedExpiredRequest) ? '' : '.'}`
+  // The recovering or stopped line's own words.
+  const sessionLineText = !selected ? undefined
+    : sessionLine === 'recovering'
+      ? selected.restartRecovery?.message || 'Recovering the SDK session. Queued work will wait until recovery finishes.'
+      : sessionLine === 'stopped' ? selected.restartRecovery?.message || retainedSessionNotice(selected) : undefined
   const selectedCanRecover =
     selectedShowsRecovery &&
     selectedComputerOnline &&
@@ -17610,10 +17631,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 </button>
               ) : null}
               {/* The status line's task count opens them; while it's hidden, this does. A v2 short
-                  screen gives the status row to a fork strip, a held queue's line or the notices'
-                  bar, so each lists them here too. */}
+                  screen gives the status row to the session's line, a held queue's line or the
+                  notices' bar, so each lists them here too. */}
               {selectedSupportsBackgroundTasks && (!(statusline.enabled && statusline.backgroundTasks) ||
-                (uiV2 && (bottomNotices || selectedForking || selectedForkOutcome || Boolean(selected && queueHold(selected))))) ? (
+                (uiV2 && (bottomNotices || sessionLine || Boolean(selected && queueHold(selected))))) ? (
                 <button className="session-action" onClick={openBackgroundTasks} type="button">
                   <ListTodo aria-hidden="true" size={17} />
                   <span>Background tasks</span>
@@ -17748,25 +17769,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         </header>
         {forkedFrom ? <ForkOrigin origin={forkedFrom} parent={forkParent} onOpen={selectSession} /> : null}
 
-        {signInExpired ? null : selected?.restartRecovery?.state === 'recovering' ? (
-          <div className="error-banner error-banner--recovery" role="status">
-            <span>{selected.restartRecovery.message || 'Recovering the SDK session. Queued work will wait until recovery finishes.'}</span>
-          </div>
-        ) : selected?.restartRecovery?.state === 'waiting-permission' ? null
-          : selected?.interruption || selected?.archivedAt ? (
-          <div className="error-banner" role="status">
-            <span>{selected.restartRecovery?.message || retainedSessionNotice(selected)}</span>
-            <button
-              className="error-banner__retry"
-              disabled={!selectedComputerOnline || reopening}
-              onClick={() => void reopenInterruptedSession()}
-              type="button"
-            >
-              {reopening ? 'Reopening...' : 'Reopen session'}
-            </button>
-          </div>
-        ) : null}
-
         <div className="timeline" onScroll={timelineScrolled} ref={timelineRef}>
           {!selected && selectedStart ? (
             <SessionStart
@@ -17846,11 +17848,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               }
             />
           ) : null}
-          {selectedHasStaleInteraction && !selectedShowsRecovery ? (
-            <div className="error-banner" role="status">
-              <span>Previous request expired: {selected?.pendingPermission?.title || selected?.pendingUserInput?.question}. Reopen the session, then send a new prompt to continue. Queued work remains retained.</span>
-            </div>
-          ) : null}
           {uiV2 && selected ? (
             <ConversationPermission
               disabled={permissionBusy || selectedRetained}
@@ -17888,6 +17885,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             )
           ) : null}
           {selected?.activity &&
+          // Nothing runs while the line says recovering or stopped, so the
+          // activity is that state again; only a recovery brief's own words differ.
+          !((sessionLine === 'recovering' || sessionLine === 'stopped') && !selected.recoverySeedState) &&
           !selected.pendingPermission &&
           !selected.pendingUserInput &&
           !hasRunningTool ? (
@@ -17947,21 +17947,46 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         {selected || startingComposerSession ? (
           <Composer
             selected={selected ?? startingComposerSession!}
-            // A fork's progress and outcome sit just above the message box, so the
+            // The open session's line sits just above the message box, so the
             // transcript gives up its bottom edge and nothing being read moves.
-            notice={selected && selectedForking ? (
-              <div className="error-banner error-banner--recovery fork-status" ref={fillStatusRow}>
-                <span className="fork-status__text">Forking this session…</span>
+            notice={!selected ? null : sessionLine === 'recovering' ? (
+              <div className="error-banner error-banner--recovery session-line" key={sessionLine} ref={fillStatusRow} role="status">
+                <span className="session-line__text">
+                  {sessionLineText}
+                </span>
               </div>
-            ) : selected && selectedForkOutcome ? (
-              <div className={`error-banner fork-status${selectedForkOutcome.child ? ' error-banner--recovery' : ''}`}
-                ref={fillStatusRow}>
-                <span className="fork-status__text">
+            ) : sessionLine === 'stopped' ? (
+              <div className="error-banner session-line session-line--stopped" key={sessionLine} ref={fillStatusRow} role="status">
+                <span className="session-line__text">
+                  {sessionLineText}
+                  {expiredRequestSentence ? ` ${expiredRequestSentence}` : null}
+                </span>
+                <span className="session-line__actions">
+                  <button className="error-banner__retry" disabled={!selectedComputerOnline || reopening}
+                    onClick={() => void reopenInterruptedSession()} type="button">
+                    {reopening ? 'Reopening...' : 'Reopen session'}
+                  </button>
+                </span>
+              </div>
+            ) : sessionLine === 'expired' ? (
+              <div className="error-banner session-line" key={sessionLine} ref={fillStatusRow} role="status">
+                <span className="session-line__text">
+                  {expiredRequestSentence} Send a new prompt to continue.
+                </span>
+              </div>
+            ) : sessionLine === 'forking' ? (
+              <div className="error-banner error-banner--recovery session-line" key={sessionLine} ref={fillStatusRow}>
+                <span className="session-line__text">Forking this session…</span>
+              </div>
+            ) : sessionLine === 'fork-outcome' && selectedForkOutcome ? (
+              <div className={`error-banner session-line${selectedForkOutcome.child ? ' error-banner--recovery' : ''}`}
+                key={sessionLine} ref={fillStatusRow}>
+                <span className="session-line__text">
                   {selectedForkOutcome.message}
                   {selectedForkOutcome.retry && selectedForkBlocked
                     ? <span id="fork-retry-blocked"> {selectedForkBlocked}</span> : null}
                 </span>
-                <span className="fork-status__actions">
+                <span className="session-line__actions">
                   {selectedForkOutcome.child ? (
                     <button className="error-banner__retry"
                       onClick={() => openForkedSession(selected, selectedForkOutcome.child!)} type="button">Open</button>

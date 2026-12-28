@@ -524,7 +524,7 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   service restarted while it was working, its terminal could not be started
   again (with the error), queued work waits for Reopen, or a recovered turn
   was cancelled. The first cause stands, except that a failed relaunch
-  replaces it. The banner MUST name the cause beside Reopen; one recorded
+  replaces it. The session's line MUST name the cause beside Reopen; one recorded
   without a cause keeps the generic notice. The owning computer MUST log one
   `sessionLifecycle` line for each interruption it records and for each
   completed close, reopen of a closed session, and expiry.
@@ -864,6 +864,27 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   placed it by then. As the
   strip comes, changes and goes, a reader following the end MUST keep the end
   in view, and a reader scrolled up keeps the same text in the same place.
+- The open session's own lines (#1190) MUST use the fork strip's place and
+  look, one at a time, in this order: a recovery in progress (the hub's words, or
+  "Recovering the SDK session. Queued work will wait until recovery
+  finishes."); an interrupted or archived session's
+  cause with **Reopen session**, followed by "Previous request expired: …."
+  when the stop left a request unanswered; "Previous request expired: ….
+  Send a new prompt to continue."; then the fork's strip. A request title
+  that ends in ".", "?" or "!" gets no second full stop. A fork's strip gives
+  way to the session's own state and comes back unchanged when that ends.
+  They follow the strip's rules above for the on-screen keyboard, short
+  windows, the status row, Session actions and the reader's scroll position.
+  Their status role sits on the strip the keyboard hides, so with the keyboard
+  open a line is said when the keyboard closes. In a window 420 px high or
+  less, the retained queue's list waits while a stopped session's line shows,
+  so Reopen session stays in sight; the list's buttons wait for it anyway.
+  While a recovering or stopped line shows, the timeline draws no activity
+  line, since nothing runs then; only a recovery brief's own words still show
+  there. An already expired request is not a required action, so it doesn't
+  bring the timeline's end into view.
+  Errors inside dialogs and forms, and the message box's own delivery
+  warnings, stay where they are.
 
 ### 3.3 Rename, restart, recover, clear, and delete
 

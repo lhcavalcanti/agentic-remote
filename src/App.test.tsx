@@ -23652,11 +23652,13 @@ describe('App', () => {
       expect(postConnectionDrop).toHaveBeenCalledExactlyOnceWith({ cause: 'sign-in', seconds: 3, samePage: true })
       expect(localStorage.getItem(CONNECTION_DROP_KEY)).toBeNull()
 
-      // Renewed while a replacement socket is still connecting: the record waits for its opening.
+      // A returning network replaces the open socket without a loss; renewed while
+      // the replacement is still connecting, the record waits for its opening.
       vi.mocked(postConnectionDrop).mockClear()
-      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
-      await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+      const previous = MockWebSocket.instances.at(-1)!
+      act(() => window.dispatchEvent(new Event('online')))
       const connecting = MockWebSocket.instances.at(-1)!
+      expect(connecting).not.toBe(previous)
       connecting.readyState = MockWebSocket.CONNECTING
       act(() => setHubSignInExpired(true))
       await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })

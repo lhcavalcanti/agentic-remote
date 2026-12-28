@@ -28,7 +28,9 @@ Pairing tokens, provider credentials, repositories, and session databases must
 remain on their owning computers and outside Git.
 
 Native Apple sign-in is device-local. Disconnect a profile to stop its
-automatic reconnect; this is not provider-side revocation. For a lost device,
+automatic reconnect; this is not provider-side revocation. A refused saved
+login stays on the device, unused for that run, until Disconnect or the next
+sign-in replaces it. For a lost device,
 revoke its access at the provider. In particular, removing a paired iPhone
 from the issuer stops new grants but cannot invalidate an existing Dev
 Tunnel grant. See [phone login and revocation](docs/phone-login.md) and

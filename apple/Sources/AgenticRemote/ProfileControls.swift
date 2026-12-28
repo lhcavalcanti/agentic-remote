@@ -152,7 +152,7 @@ struct ProfilePicker: View {
                             desk.request(.connect, from: ticket)
                         }.disabled(desk.space.busy)
                     }
-                    if desk.session.reconnecting || desk.session.suspendedLogin || desk.guided ||
+                    if desk.session.reconnecting || desk.session.needsSignIn || desk.guided ||
                         desk.web != nil || desk.space.handoffOrigin != nil || desk.space.address != nil {
                         Button("Disconnect") { expanded = false; desk.request(.disconnect, from: ticket) }
                             .disabled(desk.space.busy)
@@ -292,12 +292,12 @@ struct ProfileSettings<Additional: View>: View {
                     else if let address = space.address {
                         Label("\(space.ready ? "Native" : space.refreshing ? "Connecting" : "Unavailable") · \(address.absoluteString)",
                               systemImage: space.ready ? "checkmark.circle" : "network.slash").foregroundStyle(p.strongText)
-                    } else if desk.session.suspendedLogin { Text("Saved sign-in paused") }
+                    } else if desk.session.needsSignIn { Text("Sign in again") }
                     else { Text("Disconnected") }
                 }.fixedSize(horizontal: false, vertical: true)
                 HStack {
                     if !space.isSample { Button("Try Sample") { desk.request(.sample, from: ticket) } }
-                    if desk.session.reconnecting || desk.session.suspendedLogin || desk.guided || space.isSample ||
+                    if desk.session.reconnecting || desk.session.needsSignIn || desk.guided || space.isSample ||
                         space.address != nil || space.webURL != nil || desk.web != nil {
                         Button("Disconnect") { desk.request(.disconnect, from: ticket) }
                             .sampleFrame("profileLast")

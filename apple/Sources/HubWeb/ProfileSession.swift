@@ -24,7 +24,8 @@ package final class ProfileSession {
     private let logins: NativeLogins?
     package var cachedTunnel: NativeLogins.CachedTunnel?
     package var reconnecting: Bool { current.reconnecting }
-    package var suspendedLogin: Bool { logins?.hasSuspendedLogin(active.id) == true }
+    /// The saved login was refused in this run, or Disconnect could not remove it.
+    package var needsSignIn: Bool { logins?.needsSignIn(active.id) == true }
     package var restoreError: String? { current.restoreError }
     package var loginWarning: String? { logins?.warning }
     package var managedBrowser: ManagedBrowser?
@@ -104,7 +105,7 @@ package final class ProfileSession {
             if error as? HubError == .gatewayChanged { runtime.restoreError = error.localizedDescription }
             else {
                 runtime.restoreError = runtime.reconnecting ? "Reconnecting. Check your network and unlock this Mac." :
-                    "Native sign-in is no longer available. Check your account and choose Connect."
+                    "Sign in again: the saved sign-in was refused. Choose Connect."
             }
         }
     }
@@ -211,13 +212,14 @@ package final class ProfileSession {
             guard !space.busy else { throw ProfileError.busy }
             lanClient = Hub(approved: approval)
         }
+        var disconnecting = false
+        if case .disconnect = action { disconnecting = true }
+        // Only the user removes a saved login. If that fails, keep the profile so Disconnect can retry.
+        if remove || disconnecting || (active.id == next.active.id && (active.address != next.active.address ||
+            active.mode != next.active.mode || active.tunnelProvider != next.active.tunnelProvider)),
+           logins?.forget(active.id) == false, remove || !disconnecting { return false }
         if remove, let archiveRoot { try space.forgetDrafts(profile: active.id, root: archiveRoot) }
-        if remove || (active.id == next.active.id && (active.address != next.active.address ||
-            active.mode != next.active.mode || active.tunnelProvider != next.active.tunnelProvider)) {
-            logins?.forget(active.id)
-        }
         if persist, let defaults { try next.save(to: defaults) }
-        if case .disconnect = action { logins?.forget(active.id) }
         if switching {
             if remove {
                 current.stop()
@@ -267,11 +269,7 @@ package final class ProfileSession {
     }
 
     private func startNative(_ client: Hub, interactive: Bool = false) {
-        guard logins?.remember(client, profile: active) != false else {
-            space.disconnect()
-            current.restoreError = logins?.warning
-            return
-        }
+        logins?.remember(client, profile: active)
         let store = archiveRoot.map { DraftArchive(profile: active.id, origin: client.address, root: $0) }
         space.beginConnection(client: client, archive: store, profile: active.id)
         let owner = ticket

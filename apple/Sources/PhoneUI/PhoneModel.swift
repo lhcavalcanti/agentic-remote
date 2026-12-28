@@ -53,8 +53,8 @@ package final class PhoneModel {
     package private(set) var reconnecting = false
     var loginWarning: String? { logins?.warning }
     package var canDisconnect: Bool {
-        space.origin != nil || reconnecting || logins?.hasSuspendedLogin(profiles.active.id) == true ||
-            (loginRequired != nil && logins?.retainsLogin(profiles.active.id) == true)
+        // A refused login, or one Disconnect could not remove, stays until Disconnect removes it.
+        space.origin != nil || reconnecting || logins?.needsSignIn(profiles.active.id) == true
     }
     private enum Change {
         case disconnect, pick(UUID), forget, connect(Origin, web: Bool), reconnect, clearDrafts
@@ -144,7 +144,7 @@ package final class PhoneModel {
             if error as? HubError == .gatewayChanged { issue = error.localizedDescription }
             else {
                 issue = reconnecting ? "Reconnecting. Check your network and unlock this iPhone." :
-                    "Native sign-in is no longer available. Connect again."
+                    "Sign in again: the saved sign-in was refused. Connect again."
             }
         }
     }
@@ -330,13 +330,14 @@ package final class PhoneModel {
             var next = profiles
             switch change {
             case .disconnect:
-                logins?.forget(profiles.active.id)
+                let removed = logins?.forget(profiles.active.id) != false
                 tabChosen = false
                 restoring = nil
                 reconnecting = false
                 safari = nil
                 checkingSessions = false
                 space.disconnect()
+                if !removed { issue = logins?.warning }
                 return
             case .pick(let id): try next.pick(id)
             case .forget:
@@ -369,14 +370,17 @@ package final class PhoneModel {
             guard storageError == nil else { throw ProfileError.unavailable }
             space.flushDrafts()
             if space.draftWarning != nil && !confirmed { pendingChange = change; return }
+            if next.active.id == profiles.active.id,
+               next.active.origin != profiles.active.origin || next.active.mode != profiles.active.mode,
+               logins?.forget(profiles.active.id) == false {
+                // Keep the profile, so Disconnect can retry removing its saved login.
+                issue = logins?.warning
+                return
+            }
             if next.active.id == profiles.active.id, let tunnel = profiles.active.origin?.tunnel,
                next.active.origin != tunnel.origin {
                 // Delete before saving so an interrupted replacement can't resurrect an old enrollment.
                 try removePairing(profiles.active.id, tunnel.origin.url)
-            }
-            if next.active.id == profiles.active.id,
-               next.active.origin != profiles.active.origin || next.active.mode != profiles.active.mode {
-                logins?.forget(profiles.active.id)
             }
             try next.save(to: store)
             restoring = nil
@@ -417,11 +421,7 @@ package final class PhoneModel {
         let archive = usesEncryptedDrafts ? DraftArchive(profile: profiles.active.id, origin: origin.url) : nil
         let client = restored ?? grant.map { Hub(grant: $0, policy: .phone, transport: transport) } ??
             Hub(origin, policy: .phone, transport: transport)
-        if interactive || grant != nil, logins?.remember(client, profile: profiles.active) == false {
-            checkingSessions = false
-            issue = logins?.warning
-            return
-        }
+        if interactive || grant != nil { logins?.remember(client, profile: profiles.active) }
         space.beginConnection(client: client, archive: archive, profile: profiles.active.id, restoreFocus: !tabChosen)
         if interactive, let managedBrowser {
             let profile = profiles.active.id

@@ -59,106 +59,62 @@ Computers and Sessions are fetched again, not cached. A previous selection
 is restored passively only when the hub confirms the same computer pairing
 and open session. If that computer answers later, the app can still restore
 the selection unless you already navigated elsewhere. No notification is
-acknowledged or pending write retried.
-Unlock the device or restore the network to let a pending reconnect continue.
-If a previously direct HTTPS hub redirects a required startup request to
-Cloudflare Access, reconnect pauses. Choose Connect for native access or open
-the website separately. The app never follows the redirect or opens a browser
-on relaunch. An unavailable last-opened selection does not block Sessions.
+acknowledged or pending write retried. An unavailable last-opened selection
+does not block Sessions.
 If you switch to Settings or Oracle on iPhone during reconnect, the first
 roster and later computer responses leave that tab in place. Picking a
 saved profile in Settings keeps Settings visible without discarding the
 profile's selection for the next launch. **Connect** opens Sessions.
-A refusal on
-Sessions for a direct or Dev Tunnel login triggers one read of the computer
-roster to check the login, not a replay of the refused request.
-**Disconnect** stops automatic reconnect for that profile. On iPhone it
-remains available in Settings if a refused write pauses the workspace but
-leaves the saved login intact. Check delivery before repeating the write.
-Removing the profile or changing its address, mode or provider also
-clears that sign-in. Private HTTP
-still needs fresh approval. Trying the sample or a temporary Hub Web view
-does not disconnect the saved native login. WebKit and Safari stay separate.
+Private HTTP still needs fresh approval. Trying the sample or a temporary
+Hub Web view does not disconnect the saved native login. WebKit and Safari
+stay separate.
 
-For Managed OAuth, only the issuer, public client ID and refresh token are
-saved. The app checks the hub challenge and issuer metadata again on startup,
-and replaces rotated refresh tokens before using the new access token.
-If the rotated token can't be saved, reconnect waits and retries storage;
-unlock the device. Quitting before it is saved requires Connect again.
-If a new sign-in cannot be saved securely, the app shows a warning and
-retries storage. A verified replacement takes over only when it atomically
-replaces the prior device record. A session-only login without a refresh
-token does not delete an eligible renewable login. The previous login can
-be recovered only for the same profile, origin and method. For Managed
-OAuth the issuer must still match. A new
-public client ID identifies a registration, not a person: the app renews
-only the previously saved client and its own refresh token. Rejecting an
-unsaved replacement does not revoke a different saved registration. If an
-issuer change cannot be recorded, a mismatched login stays unavailable
-until the app can verify and save the correct issuer. If secure storage is
-locked during that check, the app keeps the saved login without scheduling
-its deletion. A failed attempt at a different issuer blocks automatic use,
-even across restarts, but does not revoke the original registration.
-The Mac profile menu and **Settings** on both platforms still offer
-**Disconnect** for that profile.
-It removes the saved login without forgetting the address or pairing.
-Verify the account and choose **Connect** to resume. If you intend to
-switch accounts, disconnect first. Older failed-save markers must match the
-saved registration exactly; otherwise, connect again. Dev Tunnels still
-require the same cached account or device pairing. Upgrading reuses the
-existing secure slot. A private, nonsecret per-profile index records
-disconnects before cleanup. If a disconnect cannot be recorded over a
-damaged index, the app retries that logout when storage recovers. The
-retry uses only the original removal targets.
-If an older credential is locked, the app
-retries removal after unlock, including after a restart. It checks the
-credential's profile before deleting it; a saved slot ID alone is not proof
-of ownership. The older app's preference must still name
-that same slot; it can veto recovery but cannot authorize it by itself.
+Each profile saves one login: its origin and sign-in method plus, for
+Managed OAuth, the issuer, public client ID and refresh token; for a Dev
+Tunnel, the CLI account fingerprint or the paired phone's grant. These
+rules decide what happens to it:
 
-**Before downgrading to a build that keeps sign-in only in memory, choose
-Disconnect in this build.** An in-memory-only build cannot record a logout
-or account switch for the newer app. Otherwise, upgrading again can reopen
-the previously saved account.
+1. **The app never deletes a saved login by itself.** Only **Disconnect**
+   (the Mac profile menu or **Settings**), removing the profile, changing
+   its address, mode or provider, changing the phone pairing, or a completed
+   new sign-in for that profile replaces or removes it. No server answer,
+   failed read or lost reply does.
+2. **Using it:** the app checks that the hub challenge and the issuer's
+   public metadata still name the saved issuer, exchanges the refresh
+   token, saves the rotated one, then goes on. The new access token serves
+   requests at once. If the rotated token can't be saved, the app keeps it
+   in memory, stays connected, shows a warning and retries storage every 15
+   seconds; it does not renew again until the token is saved. Unlock the
+   device before quitting. A new sign-in whose save fails is accepted with
+   the same warning; the previous login may reopen next time.
+3. **A refusal stops the profile for this run.** The profile shows "Sign in
+   again" and the app stops using the saved login until it quits. A refusal
+   is what the issuer or hub says in so many words: `invalid_grant`,
+   `invalid_client` or `unauthorized_client`; another issuer, resource or
+   token endpoint; an issuer that no longer offers refresh; the roster
+   refusing a bearer it never accepted; a protected hub answering its roster
+   without sign-in (no silent downgrade to direct access); a direct hub now
+   redirecting to Cloudflare Access; and local checks of the origin, the
+   CLI account or the phone grant.
+4. **Anything else is retried:** no network, a gateway or rate-limit error,
+   an unknown error, a captive portal, a lost or garbled exchange reply, or
+   a refusal of a bearer that a newer renewal already replaced. A 403 or a
+   denied route says nothing about the login; a refused Sessions read
+   triggers one roster read to check it, never a replay of the request.
+   If a lost reply hid a successful rotation, the retry is refused and the
+   profile says "Sign in again"; otherwise you never notice.
+5. **The next launch tries once more.** After a refusal, each launch makes
+   one attempt with the saved login before showing "Sign in again". Choose
+   **Connect** to sign in, or **Disconnect** to remove the saved login. If
+   **Disconnect** can't remove it (a locked device), the error shows, the
+   login isn't used for the rest of this run, and you can choose
+   **Disconnect** again.
 
-Older builds that support saved sign-ins cannot read a migrated credential.
-Before replacing a legacy sign-in, the app protects the existing record in
-the new format. If it can't do that, unlock the device and choose Connect
-again. The previous sign-in stays intact and no replacement has started.
-Disconnecting or replacing the saved login there prevents this build from
-silently reopening the old account. When a previous Disconnect still has
-cleanup to finish, it targets the original credential, not a newer sign-in
-saved by the older app. If the records disagree, verify the account and choose
-**Connect** again. The older app's login stays suspended in its existing
-secure slot until a verified replacement can be written there atomically.
-If a previous logout is still waiting for its index write, the app keeps the
-verified replacement in memory and retries storage without another sign-in.
-Quitting before that retry discards the pending replacement.
-If the app quits between that write and saving the index, the replacement
-stays suspended too. Choose **Connect** again, or **Disconnect** to remove it.
-An experimental index without an ownership marker also
-requires a fresh Connect. If a migrated record stays unreadable after
-unlocking the device, choose **Disconnect**, then **Connect**.
-
-A denied route or temporary firewall block does not, by itself, revoke a
-saved login. Only the roster refusing that exact login removes it. If the
-roster answered but a later startup read failed, the next roster challenge
-renews the login instead of removing it. If the previously protected hub now returns its roster without
-sign-in, the app stops instead of automatically switching to direct access.
-Verify the access policy with the operator before choosing Connect again.
-Before renewing an active login, the app checks the verified issuer's public
-metadata without sending credentials. If that check fails, the app keeps the
-login and tries again when polling resumes. Only then does it mark the saved
-token as in use and submit the refresh. A failure to establish a connection
-can be retried.
-A gateway error, interrupted exchange or incomplete reply may hide a
-successful rotation. The app will not replay a possibly spent token.
-Connect again in that case, after revocation, or
-when no renewable login remains. The iPhone uses non-synchronizing,
-device-only Keychain storage. On Mac the sandbox stores a Secure Enclave
-sealed record excluded from backup, like encrypted drafts. Ad hoc Mac builds
-have no data-protection Keychain entitlement; classic Keychain access can
-prompt after a signing change. There is no plaintext fallback.
+The iPhone uses non-synchronizing, device-only Keychain storage. On Mac the
+sandbox stores a Secure Enclave sealed record excluded from backup, like
+encrypted drafts. Ad hoc Mac builds have no data-protection Keychain
+entitlement; classic Keychain access can prompt after a signing change.
+There is no plaintext fallback.
 
 Connect retries one initial roster timeout; background polls never start sign-in. The client uses the
 hub origin as the OAuth resource and refreshes expiring grants for API and
@@ -331,26 +287,15 @@ models and the Mac Dev Tunnel path. These checks use synthetic provider
 responses and inspect the actual event upgrade requests; they do not open
 external browsers, contact a real issuer or test a live Access WebSocket.
 
-`bash Tests/relaunch.sh` uses an isolated, nonactivating ad hoc Mac sandbox
-and changes the signature between synthetic login and relaunch. After
-`make phone-build`, `bash Tests/simulator-relaunch.sh <iOS-runtime-identifier>`
+`bash Tests/relaunch.sh` uses an isolated, nonactivating ad hoc Mac sandbox.
+After `make phone-build`, `bash Tests/simulator-relaunch.sh <iOS-runtime-identifier>`
 creates and deletes a dedicated simulator for a separate signed test host.
-It checks device-only Keychain persistence across process termination, not
-physical-device pairing or the production callback.
-To test an upgrade, pass the prior build's `LoginChecks` executable as the
-Mac script's first argument or the prior checkout's built `apple` directory
-as the simulator script's second argument. Use only trusted synthetic test
-builds. The earlier build saves a login. The new build tests a locked vault
-during replacement, a successful replacement with stale preferences, a
-session-only grant and termination while a renewal is outstanding. Fresh
-processes check both successful reopen and refusal to reuse the spent token.
-For a downgrade and re-upgrade check, pass the built legacy `apple`
-directory as a second Mac argument (after its `LoginChecks` executable),
-or append `rollback` as the third simulator argument. These tests link
-the offline driver to the unchanged prior libraries in a disposable identity.
-Use `settings` instead of `rollback` to check just the iPhone profile picker,
-immediate and late results, explicit Connect and startup selection against
-the built `apple` directory supplied as the second argument.
+Each step is a new process reading the real device vault: sign in, reopen,
+a refused renewal that keeps the saved login, the next launch trying once
+more, Disconnect, and an idle launch. The iPhone run also checks the
+profile picker and startup selection. They check device-only Keychain
+persistence across process termination, not physical-device pairing or the
+production callback. Use only trusted synthetic test builds.
 
 The bottom bar keeps **Settings**, **Sessions**, **Oracle** and **+** within
 reach in a conversation or Knowledge. It hides while typing. **Sessions**

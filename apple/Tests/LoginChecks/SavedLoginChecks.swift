@@ -190,10 +190,6 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         guard !failRemove else { throw HubError.offline }
         records[id] = nil
     }
-    // Read only by the previous design; keeps these checks compiling against it.
-    var controls = [UUID: Data]()
-    func loadControl(_ profile: UUID) throws -> Data? { controls[profile] }
-    func saveControl(_ data: Data, profile: UUID) throws { controls[profile] = data }
 }
 
 @MainActor private final class Bench {

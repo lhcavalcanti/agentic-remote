@@ -158,7 +158,10 @@ name the configured tunnel and contain no port other than the configured one.
 The `lifeTime` and `expiration` fields are accepted and never logged.
 
 The phone stops reusing a grant at the earlier of a supplied expiry and one
-hour after receipt, on clock rollback before receipt, or on a tunnel refusal.
+hour after receipt, or on clock rollback before receipt. A tunnel refusal
+stops it for the rest of that run; a later launch within that window tries
+it once more. The app never deletes the saved grant by itself: Disconnect,
+forgetting the pairing or the next approved Login replaces it.
 An opaque grant has no client-verifiable deadline: the tunnel still decides
 whether it is valid. Relaunch never invokes the issuer. A new grant requires
 the normal browser and confirmation flow.

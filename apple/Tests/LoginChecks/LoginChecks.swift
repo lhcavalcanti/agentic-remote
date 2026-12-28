@@ -12,7 +12,6 @@ struct LoginChecks {
         }
         await savedLoginChecks()
         try await managedChecks()
-        try await relaunchChecks()
         let origin = try Origin("https://test-work-4317.usw2.devtunnels.ms/")
         guard let tunnel = origin.tunnel else { throw HubError.invalidOrigin }
         let login = Data(#"{"status":"Logged in","provider":"GitHub"}"#.utf8)

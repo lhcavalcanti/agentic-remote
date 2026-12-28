@@ -3952,7 +3952,7 @@ Priority order:
   and floating Oracle ends above it. The bar is at most 40% of the window's
   height and scrolls its notices beyond that; when a notice arrives the bar
   goes back to its top, so a bar scrolled down shows the first one, unless the
-  focus is in the bar, which stays in sight.
+  focus is in the bar: then that stays in sight.
 - While the on-screen keyboard is open the bar waits at no height, as main's
   notices were behind it, at every size and in both UIs: a notice's text stays
   in the accessibility tree and is announced as it is anywhere else, its

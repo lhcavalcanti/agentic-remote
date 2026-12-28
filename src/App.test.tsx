@@ -4585,6 +4585,29 @@ describe('App', () => {
     }
   })
 
+  it('keeps a refresh’s own refusal on the freshness line while a lost socket waits out its grace', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+    await act(async () => undefined)
+    vi.mocked(listComputers).mockRejectedValueOnce(new SubmissionError('Computer listing refused', 403))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
+    const freshness = () => screen.getByRole('status', { name: 'Session data freshness' })
+    await waitFor(() => expect(freshness()).toHaveTextContent('Data may be stale: Computer listing refused'), { timeout: 4_000 })
+
+    vi.mocked(probeHubConnection).mockResolvedValueOnce({ kind: 'hub-not-answering' })
+    act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+    await act(async () => undefined)
+    // No notice yet: the refusal still says why, not "reconnecting".
+    expect(screen.queryByRole('group', { name: 'Connection' })).toBeNull()
+    expect(freshness()).toHaveTextContent('Data may be stale: Computer listing refused')
+    expect(freshness()).not.toHaveTextContent('reconnecting to the hub')
+  })
+
   it('treats a hub the page cannot reach on returning as reconnecting and retries without an error', async () => {
     vi.mocked(getManager).mockResolvedValue({
       available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
@@ -4992,6 +5015,32 @@ describe('App', () => {
 
     expect(await screen.findByText('This session may not read that folder.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+  })
+
+  it('keeps a first load the hub never answered behind the sign-in notice, not one refused in its own words', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.mocked(listSessionListing).mockRejectedValueOnce(unanswered(Object.assign(
+      new Error('The gateway could not reach Agentic Remote (502). Check the hub service and tunnel, then retry.'),
+      { hubReadUnavailable: true },
+    )))
+    const unansweredLoad = render(<App />)
+    try {
+      await screen.findByRole('button', { name: 'Retry loading sessions' })
+      act(() => setHubSignInExpired(true))
+      await screen.findByRole('link', { name: 'Sign in' })
+      expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).not.toBeInTheDocument()
+    } finally {
+      unansweredLoad.unmount()
+      act(() => setHubSignInExpired(false))
+    }
+
+    vi.mocked(listSessionListing).mockRejectedValueOnce(new Error('Forbidden'))
+    render(<App />)
+    await screen.findByRole('button', { name: 'Retry loading sessions' })
+    act(() => setHubSignInExpired(true))
+    await screen.findByRole('link', { name: 'Sign in' })
+    expect(screen.getByRole('button', { name: 'Retry loading sessions' }).closest('[role="alert"]'))
+      .toHaveTextContent('Forbidden')
   })
 
   it('keeps the sign-in notice outside every pane that can hide the conversation', async () => {

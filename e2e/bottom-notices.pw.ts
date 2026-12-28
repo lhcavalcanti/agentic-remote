@@ -566,7 +566,7 @@ for (const ui of ['classic', 'v2'] as const) {
       }
     })
 
-    if (ui === 'classic') test('starts floating Oracle under the sign-in notice, not lower, beside the bar, in classic', async ({ page }, testInfo) => {
+    if (ui === 'classic') test('puts the sign-in notice first in the bar, with floating Oracle at the top above it, in classic', async ({ page }, testInfo) => {
       const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: true })
       try {
         await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()
@@ -579,10 +579,9 @@ for (const ui of ['classic', 'v2'] as const) {
           headers: { 'www-authenticate': 'Cloudflare-Access resource_metadata="https://hub.example/.well-known/cloudflare-access-protected-resource/api"' },
         }))
         await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--signed-out/)
-        const band = await page.locator('.app-shell').evaluate((shell) => parseFloat(getComputedStyle(shell).paddingTop))
-        expect(band).toBeGreaterThan(0)
-        await expect.poll(async () => Math.round((await bounds(oracle)).y), 'Oracle starts right under the band').toBe(Math.round(band))
+        await expect(page.locator('.bottom-notices > .sign-in-notice:first-child')).toBeVisible()
+        await expect(page.locator('.bottom-notices').getByText('An Agentic Remote update is ready.')).toBeVisible()
+        expect((await bounds(oracle)).y, 'Oracle still starts at the top').toBeCloseTo(0, 0)
         expectAbove(await bounds(oracle), await barBounds(page), 'floating Oracle')
       } finally {
         fixture.assertHealthy()
@@ -794,6 +793,59 @@ test.describe('on a v2 phone on its side, 460 px high', () => {
       await stackNotices(page, 'v2')
       await expect(page.locator('.conversation > :is(.phone-statusline, .web-statusline)')).toBeVisible()
       await expectClearOfNotices(page, page.getByRole('button', { name: 'Send message', exact: true }), 'Send beside two notices')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('goes back to the top of the bar when the sign-in expires with the bar scrolled down', async ({ page }, testInfo) => {
+    const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, 'v2', withReviewsCategory)
+    await refuseCategoryMoves(page)
+    try {
+      await stackNotices(page, 'v2')
+      const bar = page.locator('.bottom-notices')
+      expect(await bar.evaluate((element) => element.scrollHeight > element.clientHeight), 'the bar scrolls').toBe(true)
+      await bar.evaluate((element) => { element.scrollTop = element.scrollHeight })
+      await expect.poll(() => bar.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+      await page.route('**/api/**', (route) => route.fulfill({
+        status: 401, headers: { 'www-authenticate': 'Cloudflare-Access resource_metadata="https://hub.example/x"' },
+      }))
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      const signIn = bar.getByRole('link', { name: 'Sign in', exact: true })
+      await expect(signIn).toBeVisible()
+      const [link, shown] = await Promise.all([bounds(signIn), bounds(bar)])
+      expect(link.y, 'Sign in below the bar\'s top').toBeGreaterThanOrEqual(shown.y)
+      expect(link.y + link.height, 'Sign in above the bar\'s bottom').toBeLessThanOrEqual(shown.y + shown.height)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+// Too short for both notices: the row keeps a focused button in sight rather
+// than going back to the new first notice.
+test.describe('on a v2 phone on its side, 365 px high', () => {
+  test.use({ hasTouch: true, viewport: { width: 667, height: 365 } })
+
+  test('keeps a focused Update now in sight when the sign-in expires', async ({ page }, testInfo) => {
+    const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, 'v2', withReviewsCategory)
+    await refuseCategoryMoves(page)
+    try {
+      await stackNotices(page, 'v2')
+      const bar = page.locator('.bottom-notices')
+      expect(await bar.evaluate((element) => element.scrollHeight > element.clientHeight), 'the bar scrolls').toBe(true)
+      const update = bar.getByRole('button', { name: 'Update now', exact: true })
+      await update.focus()
+      await expect(update).toBeInViewport({ ratio: 1 })
+      await page.route('**/api/**', (route) => route.fulfill({
+        status: 401, headers: { 'www-authenticate': 'Cloudflare-Access resource_metadata="https://hub.example/x"' },
+      }))
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await expect(bar.getByRole('link', { name: 'Sign in', exact: true })).toHaveCount(1)
+      await expect(update).toBeFocused()
+      const [button, shown] = await Promise.all([bounds(update), bounds(bar)])
+      expect(button.y, 'Update now below the bar\'s top').toBeGreaterThanOrEqual(shown.y)
+      expect(button.y + button.height, 'Update now above the bar\'s bottom').toBeLessThanOrEqual(shown.y + shown.height)
     } finally {
       fixture.assertHealthy()
     }

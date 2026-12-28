@@ -338,8 +338,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   transcript and task caches, whether first reported by HTTP or the socket.
   See [pairing replacement](design/pairing-replacement.md).
 - When the hub's sign-in gateway refuses requests because its session lapsed,
-  the app MUST show one sign-in-expired notice above every pane, covering none
-  of their controls, or inside an open modal, which keeps focus within itself.
+  the app MUST show one sign-in-expired notice, the first entry of the bottom
+  notices row (also beside the v2 Settings page), or, in the row's look,
+  inside an open modal, which keeps focus within itself (#1190).
   It replaces the app-wide error banners and the session list's stale or failed
   connection state that refusal causes, and MUST say **Your sign-in
   expired.** Drafts stay on this device. with **Sign in**, a
@@ -383,8 +384,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   While a notice or that banner names the cause, a Knowledge folder that fails
   to load says only "Couldn't load this folder." with **Retry**. Focus on a
   notice's button when it goes moves where the held queue's line sends it, or
-  to the dialog or settings page it sat in; one in the bottom notices row
-  behind the desktop v2 Settings page, or behind the phone's Sessions drawer
+  to the dialog it sat in or the v2 Settings page it sat beside; one in the
+  bottom notices row behind the phone's Sessions drawer
   covering the workspace, leaves focus where main leaves it for every bottom
   notice. A cause that appears behind an open dialog waits there,
   visible and unannounced, as every bottom notice does (#1160). As before this, a 403, a read that
@@ -3945,20 +3946,24 @@ Priority order:
 - Update checks SHOULD run at startup, foreground return, and on demand.
 - Update now MUST activate/reload the deployed release.
 - The prompt MAY be dismissed without discarding update availability.
-- The update prompt, a settings notice, and a refused category move's notice
-  MUST show in a bar of the app's own layout, never over its panes, so they
-  cover none of their controls and never hide the keyboard focus. A refused
-  move's notice comes first, in reading and Tab order. On a phone (960 px and
+- An expired sign-in's notice, the update prompt, a settings notice, and a
+  refused category move's notice MUST show in a bar of the app's own layout,
+  never over its panes, so they cover none of their controls and never hide
+  the keyboard focus. The sign-in notice comes first, then a refused move's
+  notice, in reading and Tab order. On a phone (960 px and
   narrower) the bar takes the screen's width at the bottom, above the v2 phone
   navigation, and the app lays out in the height above it. On a desktop it lies under the workspace (the conversation and any
   docked side panel) alone: the rail and session list keep their full height,
   and floating Oracle ends above it. The bar is at most 40% of the window's
-  height and scrolls its notices beyond that.
+  height and scrolls its notices beyond that; when a notice arrives the bar
+  goes back to its top, so a bar scrolled down shows the first one, unless the
+  focus is in the bar, which stays in sight.
 - While the on-screen keyboard is open the bar waits at no height, as main's
   notices were behind it, at every size and in both UIs: a notice's text stays
   in the accessibility tree and is announced as it is anywhere else, its
   actions wait out of the tab order, and the bar MUST return when the keyboard
-  closes.
+  closes. An expired sign-in waits there too: its notice is announced at once,
+  and drafts stay.
 - In a short window with the keyboard closed, at every width, the bar MUST
   leave a one-line message box with nothing above it (no fork strip or held
   queue's line) and Send in sight as long as the window also fits one notice

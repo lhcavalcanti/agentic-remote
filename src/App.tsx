@@ -5141,7 +5141,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const brandIcon = '/icon.svg'
   const [error, setError] = useState<string>()
   const signInExpired = useSyncExternalStore(subscribeHubSignIn, hubSignInExpired)
-  // Errors from requests the hub never answered; a connection or sign-in notice already says why.
   // An open modal carries the notice itself.
   const modalOpen = useSyncExternalStore(
     subscribeDialogFrames,
@@ -9206,6 +9205,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       lostAt = lostCause = undefined
       answeringProbes = 0
       setHubSocketLost(false)
+      // The hub is back: a hidden error that only said it wasn't answering would show again.
+      setError((current) => current !== undefined && isNoAnswerText(current) ? undefined : current)
       showNotice()
     }
     // A WebSocket that fails never says why; an HTTP request to the hub does.

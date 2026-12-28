@@ -23382,8 +23382,8 @@ describe('App', () => {
 
       act(() => MockWebSocket.instances.at(-1)!.onopen?.())
       expect(screen.queryByText("The hub isn't answering.")).not.toBeInTheDocument()
-      // Its own error again once the notice is gone.
-      expect(screen.getAllByText('Failed to fetch').length).toBeGreaterThan(0)
+      // Nor does that hidden error show as the hub comes back.
+      expect(screen.queryByText('Failed to fetch')).not.toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: /^Project chat,/ }))
       await act(async () => undefined)
       expect(screen.getByLabelText('Message')).toHaveValue('Draft across the drop')

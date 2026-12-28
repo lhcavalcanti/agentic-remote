@@ -1,0 +1,121 @@
+import AgenticKit
+import Foundation
+
+private let briefing = "## Trail briefing\n\nBring **water** and a [map](https://example.org/map).\n\nKeep the map offline.\n\n" +
+    "- Pack a rain shell.\n- Check the bridge.\n\n| Route | Distance |\n| --- | --- |\n| Cedar | 3.5 km |\n\n" +
+    "```sh\ntrail check\ntrail save\n```"
+private let diff = "---\n\n```diff\n@@ -1 +1 @@\n-old\n+new\n" + (0..<100).map { "+extra \($0)\n" }.joined() + "```"
+
+private func turn(_ id: String, _ role: String, _ content: String, _ extra: [String: Any] = [:]) -> [String: Any] {
+    ["id": id, "role": role, "content": content, "createdAt": "2026-09-04T16:20:00.000Z"].merging(extra) { $1 }
+}
+
+private func messages(_ turns: [[String: Any]]) throws -> [Message] {
+    try JSONDecoder().decode([Message].self, from: JSONSerialization.data(withJSONObject: turns))
+}
+
+private func base(_ changes: [String: [String: Any]] = [:]) throws -> [[String: Any]] {
+    [turn("m0", "user", "Check the Cedar Loop route before departure."),
+     turn("m1", "assistant", briefing),
+     turn("tool:route", "activity", "Read · Route notes",
+          ["activityKind": "tool", "activityStatus": "completed", "activityResult": "Bridge checked.\nNo closures."]),
+     turn("m3", "assistant", "The northern trail is open. Watch for ice.")].map { $0.merging(changes[$0["id"] as! String] ?? [:]) { $1 } }
+}
+
+private func live(_ turns: [[String: Any]], _ presentation: [TranscriptSlot: TranscriptPresentation] = [:]) throws -> TranscriptLive {
+    TranscriptLive(try messages(turns), name: "Copilot", stamp: { _ in "4:20 PM" }, presentation: presentation)
+}
+
+private func key(_ message: String, _ block: Int = 0, _ path: [Int] = [0], call: TranscriptCall = .primary) -> TranscriptKey {
+    TranscriptKey(block: TranscriptBlockID(message: message, block: block), call: call, path: path)
+}
+
+private func select(_ live: TranscriptLive, _ from: (TranscriptKey, Int, String), _ to: (TranscriptKey, Int, String)) throws -> TranscriptExcerpt {
+    var excerpt = try TranscriptExcerpt(at: from.0, offset: from.1, text: from.2, in: live).unwrap()
+    try check(excerpt.extend(to: to.0, offset: to.1, text: to.2, in: live), "extend to \(to.0)")
+    return excerpt
+}
+
+private func same(_ actual: String, _ expected: String, _ label: String) throws {
+    try check(actual == expected, "\(label): \(actual.debugDescription)")
+}
+
+func transcriptSelectionChecks() throws {
+    let rows = try live(base())
+    let bring = (key("m1", 1), 2, "Bring water and a map.")
+    let code = (key("m1", 6), 19, "trail check\ntrail save\n")
+    let excerpt = "ing water and a map.\n\nKeep the map offline.\n\nPack a rain shell.\nCheck the bridge.\n" +
+        "Route\tDistance\nCedar\t3.5 km\ntrail check\ntrail s"
+    let forward = try select(rows, bring, code)
+    try same(forward.text, excerpt, "cross-block copy matches web v2")
+    try same(try select(rows, code, bring).text, excerpt, "reverse drag copies the same text")
+
+    try check(TranscriptExcerpt(at: key("m1", 1), offset: 0, text: "Bring water", in: rows) == nil,
+              "a stale or preview view cannot start a selection")
+    try check(forward.range(for: key("m1", 2), text: "Keep the map offline.") == NSRange(location: 0, length: 21) &&
+              forward.range(for: key("m1", 1), text: "Bring water and a map.") == NSRange(location: 2, length: 20) &&
+              forward.range(for: key("m1", 6), text: "trail check\ntrail save\n") == NSRange(location: 0, length: 19) &&
+              forward.range(for: key("m1", 0), text: "Trail briefing") == nil &&
+              forward.range(for: key("m1", 2), text: "Keep the map.") == nil,
+              "highlight only fields whose text equals the snapshot")
+
+    var survivor = forward
+    try check(survivor.survive(try live(base(["m1": ["deliveryState": "sent"], "tool:route": ["activityStatus": "running"]]))),
+              "a same-value revision keeps the selection")
+    try check(survivor.survive(try live([turn("older", "user", "Earlier")] + base(["m3": ["content": "Changed."]]) +
+                                        [turn("m4", "user", "New turn")])),
+              "changes outside the snapshot keep the selection")
+    try same(survivor.text, excerpt, "survivor copies the snapshot")
+    for (label, turns) in [("changed selected text", try base(["m1": ["content": briefing.replacingOccurrences(of: "offline", with: "local")]])),
+                           ("changed unselected block in a selected row", try base(["m1": ["content": briefing + "\n\nMore."]])),
+                           ("removed row", try base().filter { $0["id"] as? String != "m1" })] {
+        var copy = forward
+        try check(!copy.survive(try live(turns)), "\(label) clears the selection")
+    }
+
+    let turns = try select(rows, (key("m0"), 6, "Check the Cedar Loop route before departure."),
+                           (key("m3"), 33, "The northern trail is open. Watch for ice."))
+    try same(turns.text, "the Cedar Loop route before departure.\n\nCopilot\n4:20 PM\nTrail briefing\nBring water and a map." +
+             "\n\nKeep the map offline.\n\nPack a rain shell.\nCheck the bridge.\nRoute\tDistance\nCedar\t3.5 km\ntrail check\ntrail save" +
+             "\n\nRead · Route notes\n\nCopilot\n4:20 PM\n\nThe northern trail is open. Watch", "selection across prompts, tools and replies")
+    for (label, row, index) in [("inserted row", turn("m2", "user", "Between"), 2),
+                                ("regrouped tool", turn("tool:other", "activity", "Read · Other", ["activityKind": "tool"]), 3)] {
+        var copy = turns
+        var changed = try base()
+        changed.insert(row, at: index)
+        try check(!copy.survive(try live(changed)), "\(label) inside the snapshot clears the selection")
+    }
+    let open: [TranscriptSlot: TranscriptPresentation] = [TranscriptSlot(block: .init(message: "tool:route", block: 0), call: .primary):
+                                                           TranscriptPresentation(expanded: true)]
+    var collapsed = turns
+    try check(!collapsed.survive(try live(base(), open)), "expanding a selected tool clears the selection")
+    var outside = forward
+    try check(outside.survive(try live(base(), open)), "expanding a tool outside the snapshot keeps the selection")
+    let output = try select(try live(base(), open), (key("tool:route"), 0, "Read · Route notes"),
+                            (key("tool:route", 0, [1]), 29, "Bridge checked.\nNo closures."))
+    try same(output.text, "Read · Route notes\nBridge checked.\nNo closures.", "expanded tool output")
+    let details = TranscriptPresentation(expanded: true, details: .init(arguments: "{\"path\":\"notes\"}", result: "Full output."))
+    let loaded = try live(base(), [TranscriptSlot(block: .init(message: "tool:route", block: 0), call: .primary): details])
+    try same(try select(loaded, (key("tool:route"), 0, "Read · Route notes"), (key("tool:route", 0, [3]), 12, "Full output.")).text,
+             "Read · Route notes\n{\"path\":\"notes\"}\nFull output.", "loaded tool details replace the summary result")
+
+    let history = try live([turn("old", "user", "First line\n" + String(repeating: "earlier\n", count: 340)),
+                            turn("control", "user", "Generated context", ["appGenerated": true]),
+                            turn("diff", "assistant", diff)] + base())
+    try check(TranscriptExcerpt(at: key("control"), offset: 0, text: "Generated context", in: history) == nil &&
+              TranscriptExcerpt(at: key("control", 0, [-2]), offset: 0, text: "You", in: history) == nil,
+              "app-generated rows are not selectable")
+    let prompt = try select(history, (key("old"), 0, String(("First line\n" + String(repeating: "earlier\n", count: 340)).prefix(4096))),
+                            (key("diff", 1, [0, 102]), 9, "+extra 99"))
+    try check(prompt.text.hasPrefix("First line\nearlier\n") && !prompt.text.contains("Generated context") &&
+              prompt.text.hasSuffix("earlier\n\nCopilot\n4:20 PM\n@@ -1 +1 @@\n-old\n+new\n" +
+                                    (0..<100).map { "+extra \($0)" }.joined(separator: "\n")),
+              "a Shift-click across an unmounted diff copies every line: \(prompt.text.suffix(80).debugDescription)")
+
+    let fold = try live([turn("tool:a", "activity", "Read · A", ["activityKind": "tool"]),
+                         turn("tool:b", "activity", "Read · B", ["activityKind": "tool", "activityStatus": "running"])],
+                        [TranscriptSlot(block: .init(message: "tool:a", block: 0), call: .summary): TranscriptPresentation(expanded: true)])
+    try same(try select(fold, (key("tool:a", call: .summary), 0, "Read 2 files"),
+                        (key("tool:a", call: .member("tool:b")), 8, "Read · B")).text,
+             "Read 2 files\nRead · B\n\nRead · A\n\nRead · B", "an expanded fold copies its summary and calls")
+}

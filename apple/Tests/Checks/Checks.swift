@@ -22,7 +22,8 @@ struct Checks {
             try chatChecks()
             try await appearanceChecks()
             try localDocumentChecks()
-            print("PASS layout width clamps, mode restore, profile purge, offline tree, confined links and draft target")
+            try transcriptSelectionChecks()
+            print("PASS layout width clamps, mode restore, profile purge, offline tree, confined links, draft target and transcript selection")
             return
         }
         if CommandLine.arguments[1] == "--local-speech" {

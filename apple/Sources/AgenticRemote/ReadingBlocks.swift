@@ -99,7 +99,7 @@ struct ReadingBlocks: View {
         else if let level = block.heading {
             let factor: CGFloat = level == 1 ? 1.5 : level == 2 ? 1.25 : level == 3 ? 1.1 : 1
             let points = article ? density.size(level == 1 ? 26 : level == 2 ? 19 : 16) : size * factor
-            TranscriptInline(text: block.text, size: points, separator: "\n", bold: true, height: points * 1.3).fontWeight(.bold)
+            TranscriptInline(text: block.text, size: points, bold: true, height: points * 1.3).fontWeight(.bold)
                 .lineHeight(.multiple(factor: 1.3)).accessibilityAddTraits(.isHeader)
                 #if DEBUG
                 .background {
@@ -115,8 +115,7 @@ struct ReadingBlocks: View {
         } else if !block.table.isEmpty {
             TranscriptTable(block: block, size: size, article: article)
         } else {
-            TranscriptInline(text: block.text, size: size, separator: document.transcriptSeparator(for: block),
-                             color: block.quote ? Palette(scheme).strongText : nil)
+            TranscriptInline(text: block.text, size: size, color: block.quote ? Palette(scheme).strongText : nil)
                 #if DEBUG
                 .background {
                     if ConnectedSweep.measuringTranscript && !article &&
@@ -149,14 +148,13 @@ struct ReadingCode: View {
                     copyStatus = TranscriptClipboard.write(text) ? "Copied" : "Copy failed"
                 }.buttonStyle(.link).onChange(of: text) { copyStatus = "Copy" }
             }.font(.caption).foregroundStyle(p.strongText)
-            if ["patch", "diff"].contains(language.lowercased()) || text.hasPrefix("diff --git ") ||
-                (text.hasPrefix("--- ") && text.contains("\n+++ ")) {
+            if ReadingPatch.matches(text, language: language) {
                 ReadingDiff(text: text, part: part)
             } else {
                 ScrollView([.horizontal, .vertical]) {
                     if let fragment {
                         TranscriptText(fragment: fragment, text: AttributedString(text), size: density.size(12.5),
-                                       path: [part], separator: "\n", mono: true, height: density.size(20)).fixedSize()
+                                       path: [part], mono: true, height: density.size(20)).fixedSize()
                     } else {
                         Text(verbatim: text).fixedSize().textSelection(.enabled)
                             .font(.system(size: density.size(12.5), design: .monospaced))
@@ -205,21 +203,12 @@ struct ReadingDiff: View {
     let text: String
     var part = 0
     @Environment(\.transcriptFragment) private var fragment
-    private struct Source: Equatable {
-        let text: String
-        let activity: TranscriptActivity?
-    }
-
-    @LocalState private var parsed: (source: Source, lines: [ReadingPatch.Line])?
-    @LocalState private var toolPatch: UUID?
+    @LocalState private var parsed: (text: String, lines: [ReadingPatch.Line])?
     @Environment(\.v2Density) private var density
 
     var body: some View {
-        let activity: TranscriptActivity? = if case .activity(let owner) = fragment?.source { owner } else { nil }
-        let source = Source(text: text, activity: activity)
-        // Reusing a tool view must not label the previous result's lines
-        // with the new result's identity during the asynchronous parse.
-        let lines = activity == nil || parsed?.source == source ? parsed?.lines ?? [] : []
+        // A reused view must not show the previous text's lines while it parses.
+        let lines = parsed?.text == text ? parsed?.lines ?? [] : []
         ScrollView([.horizontal, .vertical]) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(lines) { line in
@@ -228,8 +217,7 @@ struct ReadingDiff: View {
                         Text(verbatim: line.new.map(String.init) ?? "").frame(minWidth: 36, alignment: .trailing)
                         if let fragment {
                             TranscriptText(fragment: fragment, text: AttributedString(line.text), size: density.size(12.5),
-                                           path: [part, line.id], separator: "\n", mono: true, height: density.size(18),
-                                           patch: lines).fixedSize()
+                                           path: [part, line.id], mono: true, height: density.size(18)).fixedSize()
                         } else {
                             Text(verbatim: line.text).fixedSize().textSelection(.enabled)
                         }
@@ -242,33 +230,10 @@ struct ReadingDiff: View {
         }.defaultScrollAnchor(.topLeading, for: .alignment)
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: CGFloat(min(16, max(2, lines.count))) * (density.size(18) + 4))
-            .onDisappear {
-                if let toolPatch { fragment?.selection.removeToolPatch(toolPatch) }
-                toolPatch = nil
-            }
-            .task(id: source) {
-                if let toolPatch { fragment?.selection.removeToolPatch(toolPatch) }
-                let token = fragment.flatMap { $0.selection.registerToolPatch($0, part: part) }
-                toolPatch = token
-                if let token, !lines.isEmpty {
-                    fragment?.selection.finishToolPatch(token, lines: lines)
-                    return
-                }
-                let finish = token == nil && lines.isEmpty ? fragment.map { $0.selection.loadingPatch($0) } : nil
-                defer { finish?() }
-                #if DEBUG
-                if ConnectedSweep.background, let id = fragment?.block.message, ConnectedSweep.holdPatch,
-                   id == "pending-middle" || id.hasPrefix("tool:waiting-") {
-                    ConnectedSweep.heldDiff = id
-                    defer { ConnectedSweep.heldDiff = nil }
-                    await ConnectedSweep.waitFor("release delayed patch") { Task.isCancelled || !ConnectedSweep.holdPatch }
-                    guard !Task.isCancelled else { return }
-                }
-                #endif
+            .task(id: text) {
+                guard parsed?.text != text else { return }
                 let next = await Self.parse(text)
-                guard !Task.isCancelled else { return }
-                parsed = (source, next)
-                if let token { fragment?.selection.finishToolPatch(token, lines: next) }
+                if !Task.isCancelled { parsed = (text, next) }
             }
     }
 

@@ -79,14 +79,6 @@ struct Conversation: View {
             if let owner = space.selection { ReviewCard(space: space, target: owner, card: card) }
         }
         .sheet(item: $recovery) { QueueRecoverySheet(space: space, review: $0) }
-        #if DEBUG
-        .onReceive(NotificationCenter.default.publisher(for: ConnectedSweep.route)) { event in
-            if ConnectedSweep.background, let command = event.object as? String, command.hasPrefix("selectionFind:") {
-                query = String(command.dropFirst("selectionFind:".count))
-                finding = !query.isEmpty
-            }
-        }
-        #endif
     }
 
     private func recoveryNotice(_ text: String, _ session: Session) -> some View {
@@ -126,7 +118,9 @@ struct Conversation: View {
             if sentOnly, let owner = space.selection {
                 SentHistoryView(space: space, owner: owner, detail: detail, query: query, read: space.sentPage).id(query)
             } else {
-                let messages = Transcript.matching(detail.messages, query: query)
+                let messages = query.isEmpty ? detail.messages : detail.messages.filter {
+                    $0.content.localizedCaseInsensitiveContains(query)
+                }
                 if messages.isEmpty {
                     ScrollView {
                         VStack(spacing: 8) {
@@ -141,7 +135,7 @@ struct Conversation: View {
                 } else {
                     Transcript(messages: messages, name: detail.engine, older: finding ? 0 : detail.messagesStart ?? 0,
                                space: space, target: space.selection, localSend: localSend, focus: focus,
-                               visit: TranscriptClipboard.Visit(desk), query: query)
+                               visit: TranscriptClipboard.Visit(desk))
                 }
             }
         } else if space.detailError == nil {
@@ -191,7 +185,6 @@ struct Transcript: View {
     var localSend: UUID?
     var focus: FocusState<Focus?>.Binding?
     var visit: TranscriptClipboard.Visit?
-    var query = ""
     @LocalState private var follow = true
     @LocalState private var revealedConfirmation: String?
     @LocalState private var position = ScrollPosition(idType: Item.ID.self)
@@ -200,16 +193,9 @@ struct Transcript: View {
     @Environment(\.v2Scheme) private var scheme
     @Environment(\.v2Density) private var density
 
-    static func matching(_ messages: [Message], query: String) -> [Message] {
-        query.isEmpty ? messages : messages.filter { $0.content.localizedCaseInsensitiveContains(query) }
-    }
-
     // A single reply can be many screens tall. Give its parsed blocks their own
     // scroll targets in the same lazy stack as the messages, not a nested scroller.
-    struct BlockID: Hashable {
-        let message: String
-        let block: Int
-    }
+    typealias BlockID = TranscriptBlockID
     private struct Item: Identifiable {
         typealias ID = BlockID
         let row: ReadingRow
@@ -271,7 +257,7 @@ struct Transcript: View {
                 ForEach(rows) { item in
                     entry(item)
                         .environment(\.transcriptFragment, !oracle && target != nil ?
-                            TranscriptFragment(selection: selection, block: item.id, source: .init(item.row, document: item.document)) : nil)
+                            TranscriptFragment(selection: selection, block: item.id, selectable: item.row.message?.appGenerated != true) : nil)
                         .padding(.bottom, item.last && (oracle || item.id != end) ? gap : 0)
                 }
                 if let streaming, !streaming.isEmpty {
@@ -290,16 +276,8 @@ struct Transcript: View {
         }
         .background {
             if !oracle, let visit, let focus {
-                TranscriptResponder(selection: selection, visit: visit, messages: messages, query: query,
-                                    blocks: rows.compactMap { item in
-                                        if item.row.message?.appGenerated == true { return nil }
-                                        // The first block also owns the selectable byline.
-                                        if item.index > 0, let block = item.document?.blocks[item.index],
-                                           block.divider || block.preview != nil {
-                                            return nil
-                                        }
-                                        return item.id
-                                    }, focus: focus, position: $position)
+                TranscriptResponder(selection: selection, visit: visit, messages: messages, name: name,
+                                    focus: focus, position: $position)
                     .focused(focus, equals: .transcript)
             }
         }
@@ -369,11 +347,8 @@ struct Transcript: View {
             if user, let state = message.deliveryState ?? message.state { Text(state.capitalized).lineLimit(1) }
             if message.streaming == true { ProgressView().controlSize(.mini) }
             Spacer(minLength: 2)
-            if !oracle, target != nil, let date = (try? Date(message.createdAt, strategy: .iso8601.time(includingFractionalSeconds: true))) ??
-                (try? Date(message.createdAt, strategy: .iso8601)) {
-                let stamp = Calendar.current.isDateInToday(date) ? date.formatted(date: .omitted, time: .shortened) :
-                    date.formatted(.dateTime.month(.abbreviated).day())
-                TranscriptInline(text: AttributedString(stamp), size: density.size(12), path: [-1], separator: "\n",
+            if !oracle, target != nil, let stamp = TranscriptSelection.stamp(message) {
+                TranscriptInline(text: AttributedString(stamp), size: density.size(12), path: [-1],
                                  color: p.muted, height: density.size(15)).fixedSize()
             } else { TimeLabel(stamp: message.createdAt).monospacedDigit().fixedSize() }
         }.font(.system(size: density.size(12))).foregroundStyle(p.muted)
@@ -417,7 +392,6 @@ struct Transcript: View {
                         ReadingBlocks(document: document, blockIndex: item.index)
                     } else {
                         MessageText(text: message.content, markdown: true, oracle: oracle, mode: .conversation) { document in
-                            selection.refreshBody(message, document: document)
                             documents[message.id] = (message.content, message.role, document)
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }

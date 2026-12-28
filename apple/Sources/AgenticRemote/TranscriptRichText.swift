@@ -6,7 +6,6 @@ struct TranscriptText: NSViewRepresentable {
     let text: AttributedString
     let size: CGFloat
     var path = [0]
-    var separator = "\n\n"
     var bold = false
     var mono = false
     var color: Color?
@@ -14,7 +13,6 @@ struct TranscriptText: NSViewRepresentable {
     var lines = 0
     var alignment: NSTextAlignment = .natural
     var tap: (() -> Void)?
-    var patch: [ReadingPatch.Line]?
     @Environment(\.openURL) private var openURL
     @Environment(\.v2Scheme) private var scheme
 
@@ -39,9 +37,7 @@ struct TranscriptText: NSViewRepresentable {
             group.views.add(view)
         }
         view.key = TranscriptKey(block: fragment.block, call: fragment.call, path: path)
-        view.source = fragment.source
-        view.patch = patch
-        view.separator = separator
+        view.selectable = fragment.selectable
         view.tap = tap
         view.open = { [openURL] url in openURL(url) }
         view.textContainer?.maximumNumberOfLines = lines
@@ -99,7 +95,6 @@ struct TranscriptInline: View {
     let text: AttributedString
     let size: CGFloat
     var path = [0]
-    var separator = "\n\n"
     var bold = false
     var color: Color?
     var height: CGFloat?
@@ -109,7 +104,7 @@ struct TranscriptInline: View {
 
     var body: some View {
         if let fragment {
-            TranscriptText(fragment: fragment, text: text, size: size, path: path, separator: separator,
+            TranscriptText(fragment: fragment, text: text, size: size, path: path,
                            bold: bold, color: color, height: height, alignment: alignment)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
@@ -208,8 +203,7 @@ struct TranscriptTable: View {
                     ForEach(block.table[row].indices, id: \.self) { column in
                         let alignment = block.tableAlignments[column]
                         let placement: Alignment = alignment == .right ? .trailing : alignment == .center ? .center : .leading
-                        TranscriptInline(text: block.table[row][column], size: size, path: [row, column],
-                                         separator: column == 0 ? "\n" : "\t", bold: header,
+                        TranscriptInline(text: block.table[row][column], size: size, path: [row, column], bold: header,
                                          alignment: alignment == .right ? .right : alignment == .center ? .center : .left)
                             .fontWeight(header ? .bold : nil)
                             .monospacedDigit()

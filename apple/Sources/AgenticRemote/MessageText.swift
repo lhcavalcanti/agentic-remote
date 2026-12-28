@@ -30,7 +30,7 @@ struct MessageText: View {
                 richText
             } else if let fragment {
                 TranscriptText(fragment: fragment, text: AttributedString(long && !expanded ? String(text.prefix(4096)) : text),
-                               size: density.size(14), separator: "\n",
+                               size: density.size(14),
                                lines: long && !expanded ? 12 : 0)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -47,6 +47,9 @@ struct MessageText: View {
         }
         .font(.system(size: density.size(14))).lineHeight(.multiple(factor: 1.55))
         .foregroundStyle(Palette(scheme).text).tint(Palette(scheme).green)
+        .onChange(of: expanded, initial: true) {
+            if collapsible { fragment?.present(TranscriptPresentation(expanded: expanded)) }
+        }
     }
 
     private var richText: some View {
@@ -54,8 +57,8 @@ struct MessageText: View {
         return Group {
             if let parsed, parsed.source == source {
                 ReadingBlocks(document: parsed.document)
-            } else if let fragment, case .message = fragment.source, onBlocks != nil {
-                TranscriptText(fragment: fragment.parsing(text), text: AttributedString(String(text.prefix(4_096))),
+            } else if let fragment, onBlocks != nil {
+                TranscriptText(fragment: fragment.parsing(), text: AttributedString(String(text.prefix(4_096))),
                                size: density.size(14), lines: 4)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -65,17 +68,6 @@ struct MessageText: View {
             }
         }.task(id: source) {
             guard parsed?.source != source else { return }
-            #if DEBUG
-            if ConnectedSweep.background, fragment?.block.message == "pending-middle", ConnectedSweep.holdMiddle {
-                let token = UUID()
-                ConnectedSweep.heldMiddle = (token, source.text)
-                defer {
-                    if ConnectedSweep.heldMiddle?.token == token { ConnectedSweep.heldMiddle = nil }
-                }
-                await ConnectedSweep.waitFor("release delayed Markdown") { Task.isCancelled || !ConnectedSweep.holdMiddle }
-                guard !Task.isCancelled else { return }
-            }
-            #endif
             let document = await ReadingDocument.parse(source.text, mode: source.mode)
             guard !Task.isCancelled else { return }
             if let onBlocks, !document.blocks.isEmpty, fragment != nil || document.blocks.count > 1 { onBlocks(document) }
@@ -87,13 +79,6 @@ struct MessageText: View {
 // The system disclosure adds its own row insets and sibling spacing. In the
 // transcript the label owns the hit area and only the outer stack separates runs.
 private struct ActivityDisclosure: DisclosureGroupStyle {
-    static func binding(_ expanded: Binding<Bool>, fragment: TranscriptFragment?, group: Bool) -> Binding<Bool> {
-        Binding(get: { expanded.wrappedValue }, set: { value in
-            if !value, let fragment { fragment.selection.collapse(fragment, group: group) }
-            expanded.wrappedValue = value
-        })
-    }
-
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { configuration.isExpanded.toggle() } label: {
@@ -126,10 +111,9 @@ struct ActivityFold: View {
 
     var body: some View {
         let p = Palette(scheme)
-        let disclosure = ActivityDisclosure.binding($expanded, fragment: fragment, group: true)
         VStack(alignment: .leading, spacing: 0) {
             if let parent = row.parent { ActivityRow(message: parent, space: space, owner: owner) }
-            DisclosureGroup(isExpanded: disclosure) {
+            DisclosureGroup(isExpanded: $expanded) {
                 ForEach(row.calls, id: \.id) { call in
                     ActivityRow(message: call, space: space, owner: owner)
                         .transformEnvironment(\.transcriptFragment) { $0?.call = .member(call.id) }
@@ -142,7 +126,7 @@ struct ActivityFold: View {
                         let color = row.failed > 0 ? p.danger : p.strongText
                         if let fragment {
                             TranscriptText(fragment: fragment.nested(.summary), text: AttributedString(row.summary), size: density.size(12.5),
-                                           color: color, height: density.size(16), lines: 1, tap: { disclosure.wrappedValue.toggle() })
+                                           color: color, height: density.size(16), lines: 1, tap: { expanded.toggle() })
                                 .help(row.summary)
                         } else {
                             Text(verbatim: row.summary).lineLimit(1).truncationMode(row.failed > 0 ? .middle : .tail)
@@ -155,9 +139,9 @@ struct ActivityFold: View {
                     }
                     if let running = row.running {
                         if let fragment {
-                            TranscriptText(fragment: fragment.nested(.summary).forActivity(running, output: false), text: AttributedString(running.content),
-                                           size: density.size(11), path: [1], separator: "\n", color: p.strongText,
-                                           height: density.size(14), lines: 1, tap: { disclosure.wrappedValue.toggle() })
+                            TranscriptText(fragment: fragment.nested(.summary).forActivity(running), text: AttributedString(running.content),
+                                           size: density.size(11), path: [1], color: p.strongText,
+                                           height: density.size(14), lines: 1, tap: { expanded.toggle() })
                         } else {
                             Text(verbatim: running.content).font(.caption).foregroundStyle(p.strongText).lineLimit(1)
                         }
@@ -183,6 +167,7 @@ struct ActivityFold: View {
             }
             #endif
         }
+        .onChange(of: expanded, initial: true) { fragment?.present(TranscriptPresentation(expanded: expanded), at: .summary) }
     }
 }
 
@@ -198,8 +183,7 @@ struct ActivityRow: View {
 
     var body: some View {
         let p = Palette(scheme)
-        let disclosure = ActivityDisclosure.binding($expanded, fragment: fragment, group: false)
-        DisclosureGroup(isExpanded: disclosure) {
+        DisclosureGroup(isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 8) {
                 if let text = message.activityResult, result?.result == nil {
                     ReadingCode(text: text, language: "Result", part: 1)
@@ -209,8 +193,7 @@ struct ActivityRow: View {
                     part("Arguments", result.arguments, 2)
                     part("Output", result.result, 3)
                     part("Error", result.error, 4)
-                } else if let space, let owner, message.id.hasPrefix("tool:"),
-                          let row = space.detail, space.data.capability(row)?.supportsActivityDetails == true {
+                } else if loadable, let space, let owner {
                     Button("Load tool details") { loadDetails(space, owner) }
                         .disabled(space.busy || !space.ready)
                         #if DEBUG
@@ -229,8 +212,8 @@ struct ActivityRow: View {
                 Image(systemName: message.role == "notice" ? "info.circle" : "terminal")
                     .accessibilityHidden(true)
                 if let fragment {
-                    TranscriptText(fragment: fragment.forActivity(message, output: false), text: AttributedString(message.content), size: density.size(12.5),
-                                   color: p.strongText, height: density.size(16), lines: 2, tap: { disclosure.wrappedValue.toggle() })
+                    TranscriptText(fragment: fragment.forActivity(message), text: AttributedString(message.content), size: density.size(12.5),
+                                   color: p.strongText, height: density.size(16), lines: 2, tap: { expanded.toggle() })
                         .help(message.content)
                 } else {
                     Text(verbatim: message.content).lineLimit(2).help(message.content)
@@ -252,16 +235,26 @@ struct ActivityRow: View {
             #endif
         }.font(.system(size: density.size(12.5))).foregroundStyle(p.strongText)
             .disclosureGroupStyle(ActivityDisclosure())
-            .environment(\.transcriptFragment, fragment?.forActivity(message, output: true))
+            .environment(\.transcriptFragment, fragment?.forActivity(message))
             .padding(.horizontal, 6)
+            .onChange(of: presentation, initial: true) { fragment?.present(presentation) }
+    }
+
+    private var loadable: Bool {
+        guard let space, owner != nil, message.id.hasPrefix("tool:"), let row = space.detail else { return false }
+        return space.data.capability(row)?.supportsActivityDetails == true
+    }
+
+    // What the expanded row shows, so a selection can tell when it changes.
+    private var presentation: TranscriptPresentation {
+        TranscriptPresentation(expanded: expanded, loadable: loadable, details: result.map {
+            .init(arguments: $0.arguments?.text, result: $0.result?.text, error: $0.error?.text)
+        })
     }
 
     private func loadDetails(_ space: Workspace, _ owner: Target) {
-        Task { [fragment] in
+        Task {
             guard let detail = await space.activity(owner, id: message.id) else { return }
-            if detail.result != nil, let fragment {
-                fragment.selection.collapse(fragment, group: false)
-            }
             result = detail
         }
     }

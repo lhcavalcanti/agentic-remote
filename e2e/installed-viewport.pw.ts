@@ -319,6 +319,32 @@ for (const phone of phones) {
         fixture.assertHealthy()
       }
     })
+
+    test('holds an update notice back while the keyboard is open, and shows it above the composer once it closes', async ({ page, baseURL }) => {
+      const fixture = await launch(page, baseURL!, { standalone: true })
+      try {
+        await message(page).focus()
+        const visible = phone.viewport.height - keyboard
+        await report(page, { visualHeight: visible }, ['viewport-resize'])
+        const shell = page.locator('.app-shell')
+        await expect(shell).toHaveClass(/app-shell--keyboard-open/)
+        await expect.poll(async () => (await layout(page)).composer).toBe(visible)
+        await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
+        await expect(page.getByRole('status').filter({ hasText: 'An Agentic Remote update is ready.' })).toHaveCount(1)
+        await expect.poll(() => page.locator('.bottom-notices').evaluate((bar) => bar.getBoundingClientRect().height)).toBe(0)
+        expect((await layout(page)).composer).toBe(visible)
+
+        await message(page).blur()
+        await report(page, {}, ['viewport-resize'])
+        await expect(shell).not.toHaveClass(/app-shell--keyboard-open/)
+        const toast = page.locator('.update-toast')
+        await expect(toast).toBeInViewport({ ratio: 1 })
+        const top = await toast.evaluate((element) => Math.round(element.getBoundingClientRect().top))
+        expect((await layout(page)).composer).toBeLessThanOrEqual(top)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
   })
 }
 
@@ -431,8 +457,11 @@ test.describe('iPhone 16 Pro standalone with UI v2', () => {
 
       await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
       const toast = page.locator('.update-toast')
-      await expect(toast).toHaveCSS('position', 'absolute')
       await expect(toast).toBeInViewport({ ratio: 1 })
+      // In the shell's own layout, above the navigation.
+      const notices = await page.locator('.bottom-notices').boundingBox()
+      const navigation = await bar.boundingBox()
+      expect(notices!.y + notices!.height).toBeLessThanOrEqual(navigation!.y + 0.5)
     } finally { fixture.assertHealthy() }
   })
 

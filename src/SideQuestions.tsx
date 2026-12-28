@@ -11,6 +11,8 @@ export interface SideQuestionEntry {
   question: string
   status: 'pending' | 'answered' | 'failed'
   answer?: string
+  /** Answered from the latest turns only, since the conversation was too long. */
+  contextTrimmed?: boolean
   error?: string
 }
 
@@ -125,6 +127,11 @@ export function SideQuestionPanel({
                   >
                     {entry.answer || ''}
                   </ReactMarkdown>
+                  {entry.contextTrimmed ? (
+                    <p className="side-question__note">
+                      Some of this session was left out of this answer, such as earlier turns, tool output, or attachments.
+                    </p>
+                  ) : null}
                 </div>
               )}
             </li>

@@ -3,9 +3,11 @@ import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
 import { userInputReplySchema } from './user-input-reply.js'
 import { steerMessageSchema } from './steering.js'
-import { CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, updateQueuedPromptSchema } from './queued-prompt-input.js'
+import {
+  CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, skipFailedPromptSchema, updateQueuedPromptSchema,
+} from './queued-prompt-input.js'
 import { retainedDeleteQuerySchema } from './session-service.js'
-import { USER_INPUT_REPLY_BODY_LIMIT } from '../shared/contracts.js'
+import { USER_INPUT_REPLY_BODY_LIMIT, type SideQuestionAnswer } from '../shared/contracts.js'
 import {
   SIDE_QUESTION_EARLIER_ANSWER_MAX_LENGTH,
   SIDE_QUESTION_EARLIER_LIMIT,
@@ -159,6 +161,7 @@ const sendMessageSchema = z.object({
 
 const permissionReplySchema = z.object({
   optionId: z.string().trim().min(1).max(500),
+  hold: z.boolean().optional(),
 })
 
 const discardQueuedDispatchSchema = z.object({
@@ -167,7 +170,10 @@ const discardQueuedDispatchSchema = z.object({
 
 const reorderQueueSchema = z.object({
   order: z.array(z.string().min(1)),
+  release: z.string().min(1).max(64).optional(),
 })
+
+const cancelSessionSchema = z.object({ hold: z.boolean().optional() })
 
 const executeCommandSchema = z.object({
   acknowledgesFailure: z.string().max(64).optional(),
@@ -181,6 +187,7 @@ const configureRuntimeSchema = z.object({
   reasoningEffort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
   contextTier: z.enum(['default', 'long_context']),
   mode: z.enum(['interactive', 'plan', 'autopilot']).optional(),
+  baseModel: z.string().trim().min(1).max(200).optional(),
 })
 
 const recoverConversationSchema = z.object({
@@ -1299,6 +1306,16 @@ export async function registerHubRoutes(
     },
   )
 
+  app.post<{ Params: SessionParams }>(
+    '/api/computers/:computerId/sessions/:sessionId/failed-prompt/skip',
+    async (request) => {
+      const input = skipFailedPromptSchema.parse(request.body)
+      return {
+        session: await manager.skipFailedPrompt(pairedComputer(request), request.params.sessionId, input.failedAt),
+      }
+    },
+  )
+
   app.put<{ Params: SessionParams }>(
     '/api/computers/:computerId/sessions/:sessionId/queue',
     async (request) => {
@@ -1308,6 +1325,7 @@ export async function registerHubRoutes(
           pairedComputer(request),
           request.params.sessionId,
           input.order,
+          input.release,
         ),
       }
     },
@@ -1380,7 +1398,8 @@ export async function registerHubRoutes(
   app.post<{ Params: SessionParams }>(
     '/api/computers/:computerId/sessions/:sessionId/cancel',
     async (request, reply) => {
-      await manager.cancel(pairedComputer(request), request.params.sessionId)
+      const { hold } = cancelSessionSchema.parse(request.body ?? {})
+      await manager.cancel(pairedComputer(request), request.params.sessionId, ...(hold ? [{ hold }] : []))
       return reply.code(202).send({ ok: true })
     },
   )
@@ -1389,14 +1408,12 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions/:sessionId/ask',
     async (request) => {
       const input = sideQuestionSchema.parse(request.body)
-      return {
-        answer: await manager.askSession(
-          pairedComputer(request),
-          request.params.sessionId,
-          input.question,
-          input.earlier,
-        ),
-      }
+      return await manager.askSession(
+        pairedComputer(request),
+        request.params.sessionId,
+        input.question,
+        input.earlier,
+      ) satisfies SideQuestionAnswer
     },
   )
 

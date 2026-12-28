@@ -28,7 +28,7 @@ function provider(id: AgentProvider, supported = true) {
     removeQueuedPrompt: vi.fn(async () => ({
       session, prompt: { id: 'prompt', content: 'original', createdAt: session.updatedAt },
     })),
-    askSession: vi.fn(async (_sessionId: string, question: string) => `Answer: ${question}`),
+    askSession: vi.fn(async (_sessionId: string, question: string) => ({ answer: `Answer: ${question}` })),
     readActivityDetail: vi.fn(async (_sessionId: string, toolCallId: string) => ({
       toolCallId, toolName: 'bash', kind: 'tool' as const, status: 'completed' as const,
     })),
@@ -207,7 +207,7 @@ describe('provider queued dispatch aggregation', () => {
       claude as unknown as SessionService,
     )
 
-    await expect(aggregate.askSession('copilot-session', 'Why?')).resolves.toBe('Answer: Why?')
+    await expect(aggregate.askSession('copilot-session', 'Why?')).resolves.toEqual({ answer: 'Answer: Why?' })
     expect(copilot.askSession).toHaveBeenCalledExactlyOnceWith('copilot-session', 'Why?', undefined)
     const earlier = [{ question: 'What?', answer: 'This.' }]
     await aggregate.askSession('copilot-session', 'Why that?', earlier)

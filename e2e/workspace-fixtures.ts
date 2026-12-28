@@ -901,6 +901,10 @@ export interface WorkspaceFixtureOptions {
   manager?: ManagerSnapshot
   dreamer?: DreamerSnapshot
   sessionForks?: boolean
+  /** The Copilot provider queues `/model <id>` for a model-only change. */
+  modelSwitchCommand?: boolean
+  /** Every provider can skip a failed message (#1052). */
+  skipFailedPrompt?: boolean
   /** Keeps a speech model download or switch where it is, for a still picture of it. */
   holdSpeechModelProgress?: boolean
   /** Omitted keeps the hub notification center disabled, as in production. */
@@ -1501,11 +1505,17 @@ export async function setupWorkspaceFixture(
     }
     if (method === 'GET' && path === '/api/computers') {
       await respond({
-        computers: options.sessionForks ? fixtureComputers.map((computer) => ({
-          ...computer,
-          providers: computer.providers?.map((provider) =>
-            provider.id === 'copilot' ? { ...provider, supportsSessionFork: true, supportsForkContextTier: true } : provider),
-        })) : fixtureComputers,
+        computers: options.sessionForks || options.modelSwitchCommand || options.skipFailedPrompt
+          ? fixtureComputers.map((computer) => ({
+            ...computer,
+            providers: computer.providers?.map((provider) => ({
+              ...provider,
+              ...(provider.id === 'copilot' && options.sessionForks ? { supportsSessionFork: true, supportsForkContextTier: true } : {}),
+              ...(provider.id === 'copilot' && options.modelSwitchCommand ? { supportsModelSwitchCommand: true } : {}),
+              ...(options.skipFailedPrompt ? { supportsSkipFailedPrompt: true } : {}),
+            })),
+          }))
+          : fixtureComputers,
       })
       return
     }
@@ -2182,7 +2192,7 @@ export async function setupWorkspaceFixture(
       }
       if (method === 'POST' && action === '/commands') {
         const input = request.postDataJSON() as { command?: unknown; enqueue?: unknown; replaceTerminalDraft?: unknown }
-        if (typeof input.command !== 'string' || !/^\/help(?:\s|$)/.test(input.command.trim()) ||
+        if (typeof input.command !== 'string' || !/^\/(?:help(?:\s|$)|model\s+\S+$)/.test(input.command.trim()) ||
           input.command.trim().length > 10_000 ||
           (input.enqueue !== undefined && typeof input.enqueue !== 'boolean') ||
           (input.replaceTerminalDraft !== undefined && typeof input.replaceTerminalDraft !== 'boolean')) {
@@ -2192,7 +2202,7 @@ export async function setupWorkspaceFixture(
         const content = input.command.trim()
         const id = `fixture-command-${session.revision}`
         if (input.enqueue) {
-          session.queuedPrompts = [...(session.queuedPrompts ?? []), { id, content, createdAt: FIXTURE_NOW }]
+          session.queuedPrompts = [...(session.queuedPrompts ?? []), { id, content, createdAt: FIXTURE_NOW, command: true }]
           session.queuedCount = session.queuedPrompts.length
         } else {
           session.messages.push({ id, role: 'user', content, createdAt: FIXTURE_NOW })
@@ -2249,15 +2259,27 @@ export async function setupWorkspaceFixture(
         return
       }
       if (method === 'PUT' && action === '/queue') {
-        const { order } = request.postDataJSON() as { order?: unknown }
+        const { order, release } = request.postDataJSON() as { order?: unknown; release?: unknown }
         const prompts = session.queuedPrompts ?? []
+        if (release !== undefined) {
+          // As the hub does (#1170): a release ignores the order and lets go of the Stop's marks.
+          if (prompts.find((prompt) => prompt.stoppedAt)?.stoppedAt !== release) {
+            await reject(route, 'Unexpected fixture queue release')
+            return
+          }
+          session.queuedPrompts = prompts.map(({ stoppedAt: _released, ...rest }) => rest)
+          session.queueState = undefined
+          commitSession()
+          await respond({ session })
+          return
+        }
         if (!Array.isArray(order) || order.length !== prompts.length ||
           new Set(order).size !== prompts.length ||
           order.some((id) => !prompts.some((prompt) => prompt.id === id))) {
           await reject(route, 'Unexpected fixture queue order')
           return
         }
-        session.queuedPrompts = order.map((id) => prompts.find((prompt) => prompt.id === id)!)
+        session.queuedPrompts = order.map((id) => prompts.find((entry) => entry.id === id)!)
         commitSession()
         await respond({ session })
         return
@@ -2275,7 +2297,47 @@ export async function setupWorkspaceFixture(
         await respond({ session, prompt })
         return
       }
+      if (method === 'DELETE' && queued) {
+        const prompt = session.queuedPrompts?.find((prompt) => prompt.id === queued[1])
+        if (!prompt) {
+          await reject(route, 'Unexpected fixture queue removal')
+          return
+        }
+        const receipt = session.promptReceipts?.find((entry) => entry.promptId === prompt.id)
+        if (receipt) {
+          receipt.state = 'rejected'
+          receipt.outcome = 'stopped'
+        }
+        session.queuedPrompts = session.queuedPrompts!.filter((entry) => entry !== prompt)
+        session.queuedCount = session.queuedPrompts.length
+        if (session.queueState?.promptId === prompt.id) session.queueState = undefined
+        commitSession()
+        await respond({ session, prompt })
+        return
+      }
+      // As the hub does (#1170): a Stop that asks marks what is waiting.
+      const holdQueue = () => {
+        if (!session.queuedPrompts?.length) return
+        const stoppedAt = options.realClock ? new Date().toISOString() : FIXTURE_NOW
+        session.queuedPrompts = session.queuedPrompts.map((prompt) => ({ ...prompt, stoppedAt }))
+      }
+      const permission = action.match(/^\/permissions\/([^/]+)$/)
+      if (method === 'POST' && permission && session.pendingPermission?.requestId === decodeURIComponent(permission[1]!)) {
+        const input = (request.postDataJSON() ?? {}) as { optionId?: unknown; hold?: unknown }
+        // A card read only from the pane keeps main's reply and holds nothing.
+        if (input.optionId === 'terminal:stop' && input.hold === true && session.pendingPermission.kind !== 'terminal') {
+          holdQueue()
+          session.status = 'idle'
+          session.activity = undefined
+        }
+        session.pendingPermission = undefined
+        commitSession()
+        await respond({ session })
+        return
+      }
       if (method === 'POST' && action === '/cancel') {
+        const input = (request.postDataJSON() ?? {}) as { hold?: unknown }
+        if (input.hold === true) holdQueue()
         session.status = 'idle'
         session.activity = undefined
         commitSession()

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Composer } from './Composer'
@@ -33,7 +33,7 @@ const props = (overrides: Partial<ComposerProps> = {}): ComposerProps => ({
   onDragOver: vi.fn(), onDrop: vi.fn(), onSelectCommand: vi.fn(), onRetryAttachment: vi.fn(),
   onRemoveAttachment: vi.fn(), onBeforeInput: vi.fn(), onCut: vi.fn(), onChange: vi.fn(), onKeyDown: vi.fn(),
   onPaste: vi.fn(), onFileChange: vi.fn(), onStopRecording: vi.fn(), onSubmitSideQuestion: vi.fn(),
-  onStopSession: vi.fn(), onOpenAttachmentInput: vi.fn(), onStartRecording: vi.fn(), onSubmitMessage: vi.fn(),
+  onStopSession: vi.fn(), onOpenAttachmentInput: vi.fn(), onStartRecording: vi.fn(), onSubmitMessage: vi.fn(), onResolveQueueHold: vi.fn(),
   onOpenRuntime: vi.fn(), onRecallSentMessage: vi.fn(), onCancelSentMessage: vi.fn(),
   onUseSentMessage: vi.fn(() => true),
   ...overrides,
@@ -142,5 +142,101 @@ describe('runtime setup button', () => {
   ])('is not shown while $state', ({ overrides }) => {
     render(<Composer {...props(overrides)} />)
     expect(screen.queryByTestId('composer-runtime')).toBeNull()
+  })
+})
+
+// On touch the click lands on whatever is under the finger when it lifts. When
+// the queue's head leaves meanwhile, that is the next message's button (#1081).
+describe('a press in the queued list', () => {
+  const one = { id: 'one', content: 'Check the notes.', createdAt: '2026-11-19T12:00:00Z' }
+  const two = { id: 'two', content: 'Then check the links.', createdAt: '2026-11-19T12:01:00Z' }
+  const three = { id: 'three', content: 'Then write it up.', createdAt: '2026-11-19T12:02:00Z' }
+  const handlers = () => ({ onEditQueuedPrompt: vi.fn(), onRemoveQueuedPrompt: vi.fn() })
+  const queue = (queuedPrompts: typeof one[], overrides: Partial<ComposerProps>) => {
+    const base = props(overrides)
+    return <Composer {...base} selected={{ ...base.selected, queuedCount: queuedPrompts.length, queuedPrompts }} />
+  }
+  const button = (name: string) => screen.getByRole('button', { name })
+  const press = (element: Element, isPrimary = true) => fireEvent.pointerDown(element, { isPrimary })
+  // A pointer's click has a click count; a keyboard's or screen reader's has none.
+  const tap = (element: HTMLElement) => fireEvent.click(element, { detail: 1 })
+
+  it.each([
+    ['Remove', 'onRemoveQueuedPrompt'],
+    ['Edit', 'onEditQueuedPrompt'],
+  ] as const)('does not %s the message that moved under the finger', (control, callback) => {
+    const on = handlers()
+    const { rerender } = render(queue([one, two, three], on))
+    press(button(`${control} queued prompt 2`))
+    rerender(queue([two, three], on))
+    tap(button(`${control} queued prompt 2`))
+    expect(on[callback]).not.toHaveBeenCalled()
+    // The next press is a new one.
+    press(button(`${control} queued prompt 1`))
+    tap(button(`${control} queued prompt 1`))
+    expect(on[callback]).toHaveBeenCalledTimes(1)
+  })
+
+  it('acts on the message a normal tap pressed', () => {
+    const on = handlers()
+    render(queue([one, two, three], on))
+    press(button('Remove queued prompt 2'))
+    tap(button('Remove queued prompt 2'))
+    expect(on.onRemoveQueuedPrompt).toHaveBeenCalledWith('two')
+    press(button('Edit queued prompt 3'))
+    tap(button('Edit queued prompt 3'))
+    expect(on.onEditQueuedPrompt).toHaveBeenCalledWith(three)
+  })
+
+  it('keeps a keyboard or screen-reader click working after a press that never clicked', () => {
+    const on = handlers()
+    render(queue([one, two, three], on))
+    fireEvent.click(button('Remove queued prompt 3'))
+    expect(on.onRemoveQueuedPrompt).toHaveBeenCalledWith('three')
+    // A long press lifts without a click.
+    press(button('Remove queued prompt 1'))
+    fireEvent.click(button('Edit queued prompt 2'))
+    expect(on.onEditQueuedPrompt).toHaveBeenCalledWith(two)
+  })
+
+  it("acts on Firefox's screen-reader click, which has a click count but no pointer", () => {
+    const on = handlers()
+    render(queue([one, two, three], on))
+    const remove = button('Remove queued prompt 2')
+    tap(remove)
+    expect(on.onRemoveQueuedPrompt).not.toHaveBeenCalled()
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })
+    Object.defineProperty(click, 'mozInputSource', { value: 0 })
+    fireEvent(remove, click)
+    expect(on.onRemoveQueuedPrompt).toHaveBeenCalledWith('two')
+  })
+
+  it('does nothing when a touch that began outside the list lifts on Remove', () => {
+    const on = handlers()
+    render(queue([one, two, three], on))
+    press(document.body)
+    tap(button('Remove queued prompt 2'))
+    expect(on.onRemoveQueuedPrompt).not.toHaveBeenCalled()
+  })
+
+  it("keeps a held touch's press through a keyboard click", () => {
+    const on = handlers()
+    const { rerender } = render(queue([one, two, three], on))
+    press(button('Remove queued prompt 2'))
+    fireEvent.click(button('Edit queued prompt 1'))
+    expect(on.onEditQueuedPrompt).toHaveBeenCalledWith(one)
+    rerender(queue([two, three], on))
+    tap(button('Remove queued prompt 2'))
+    expect(on.onRemoveQueuedPrompt).not.toHaveBeenCalled()
+  })
+
+  it('does nothing when a second finger lands', () => {
+    const on = handlers()
+    render(queue([one, two, three], on))
+    press(button('Remove queued prompt 2'))
+    press(button('Remove queued prompt 3'), false)
+    tap(button('Remove queued prompt 3'))
+    tap(button('Remove queued prompt 2'))
+    expect(on.onRemoveQueuedPrompt).not.toHaveBeenCalled()
   })
 })

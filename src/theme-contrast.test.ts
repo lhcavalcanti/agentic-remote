@@ -72,10 +72,13 @@ describe('accent contrast', () => {
     expect(contrast(onAccent, color)).toBeGreaterThanOrEqual(4.5)
   })
 
-  it('stops theme transitions for people who ask for reduced motion', () => {
+  it('starts no transition for people who ask for reduced motion', () => {
     const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))
-    expect(reduced).toMatch(/transition-duration:\s*0\.01ms !important/)
-    expect(reduced).toMatch(/animation-duration:\s*0\.01ms !important/)
+    const everything = reduced.slice(0, reduced.indexOf('}'))
+    // Even a near-zero transition keeps the old value for the frame of a change (#986).
+    expect(everything).toMatch(/transition-duration:\s*0s !important/)
+    expect(everything).toMatch(/transition-delay:\s*0s !important/)
+    expect(everything).toMatch(/animation-duration:\s*0\.01ms !important/)
   })
 
   it('keeps each hidden accent radio inside its own option, so focusing it scrolls nothing else', () => {

@@ -238,6 +238,12 @@ describe('SettingsProfileStore', () => {
       { computerOrder: { value: ['a', 'a'], baseRevision: 0 } },
       { computerOrder: { value: ['a', ''], baseRevision: 0 } },
       { computerOrder: { value: 'a', baseRevision: 0 } },
+      { railOrder: { value: ['oracle', 'oracle'], baseRevision: 0 } },
+      { railOrder: { value: ['sessions', ''], baseRevision: 0 } },
+      { railOrder: { value: ['sessions', 7], baseRevision: 0 } },
+      { railOrder: { value: ['x'.repeat(65)], baseRevision: 0 } },
+      { railOrder: { value: Array.from({ length: 33 }, (_, index) => `entry-${index}`), baseRevision: 0 } },
+      { railOrder: { value: 'sessions', baseRevision: 0 } },
       { newSessionFolders: { value: { pc: '   ' }, baseRevision: 0 } },
       { newSessionFolders: { value: { pc: 'x'.repeat(4097) }, baseRevision: 0 } },
       { newSessionRuntimes: { value: { gemini: {} }, baseRevision: 0 } },
@@ -291,12 +297,18 @@ describe('SettingsProfileStore', () => {
         value: Array.from({ length: 200 }, (_, index) => `computer-${index}`),
         baseRevision: 0,
       },
+      // Unknown entries are kept, so an order saved by a newer release survives an older one.
+      railOrder: {
+        value: ['oracle', 'sessions', 'x'.repeat(64), ...Array.from({ length: 29 }, (_, index) => `entry-${index}`)],
+        baseRevision: 0,
+      },
     })
     expect(result.conflicts).toEqual([])
     expect(Object.keys(result.settings.values).sort()).toEqual([
       'accent', 'appearance', 'computerOrder', 'newSessionBackend', 'newSessionFolders',
-      'newSessionRuntimes', 'notificationScope', 'oracleResponseStyle', 'sessionSort', 'statusline',
+      'newSessionRuntimes', 'notificationScope', 'oracleResponseStyle', 'railOrder', 'sessionSort', 'statusline',
     ])
+    expect(result.settings.values.railOrder?.slice(0, 2)).toEqual(['oracle', 'sessions'])
     expect(
       await statusOf(profile.update({
         newSessionFolders: {

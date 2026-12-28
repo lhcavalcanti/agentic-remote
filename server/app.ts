@@ -24,6 +24,7 @@ import { ClaudeAgentService } from './claude-agent-service.js'
 import { createCliCanary } from './cli-canary.js'
 import { ComputerManager } from './computer-manager.js'
 import { ComputerRegistry } from './computer-registry.js'
+import { registerConnectionDropRoute } from './connection-drops.js'
 import { registerHubRoutes } from './hub-routes.js'
 import { registerPhoneLogin, tracePhoneLoginApprovals } from './phone-login.js'
 import type { PhoneLoginIssuer } from './phone-login-issuer.js'
@@ -1152,6 +1153,7 @@ export async function buildApp(
       reply.header('cache-control', 'no-store')
       return refusals.snapshot()
     })
+    registerConnectionDropRoute(app)
   }
 
   app.get('/health', async () => ({

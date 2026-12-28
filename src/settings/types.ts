@@ -7,6 +7,7 @@ import type { SettingsProfileState } from '../settings-profile'
 import type { DefaultRuntimeSettings, DefaultSessionFolders } from '../session-setup/types'
 import type { accentThemes } from './options'
 import type { AudioOwnerSetting } from '../../shared/audio-owners'
+import type { RailOrderSettingProps } from './RailOrderSetting'
 
 export type StatuslineSettings = {
   enabled: boolean
@@ -52,6 +53,9 @@ export type AppSettingsDialogProps = {
   appearance: AppearanceSetting
   onAppearanceChange: (appearance: AppearanceSetting) => void
   settingsSync: SettingsProfileState
+  /** A refused or conflicting setting, which the classic dialog shows itself. */
+  settingsNotice?: string
+  onDismissSettingsNotice?: () => void
   oracleResponseStyle: OracleResponseStyle
   onOracleResponseStyleChange: (style: OracleResponseStyle) => void
   notificationScope: NotificationScope
@@ -69,6 +73,8 @@ export type AppSettingsDialogProps = {
   /** Why the hub cannot keep that choice now, if it cannot. */
   collapsedCategoryShowsUnavailable?: string
   onCollapsedCategoryShowsChange: (value: CollapsedCategoryShows) => void
+  /** The desktop rail's order; unset where the rail is not shown (phone, classic UI). */
+  railOrder?: RailOrderSettingProps
   shortcuts: ShortcutDefinition[]
   shortcutOverrides: Partial<Record<ShortcutId, ShortcutBinding>>
   onShortcutsChange: (

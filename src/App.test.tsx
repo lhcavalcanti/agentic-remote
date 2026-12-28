@@ -4499,7 +4499,9 @@ describe('App', () => {
       Object.assign(new Error('Startup listing gateway unavailable'), { hubReadUnavailable: true }),
     )
     const { unmount } = render(<App />)
-    expect(await screen.findByText('Startup listing gateway unavailable')).toBeVisible()
+    // The first load's banner names the cause rather than the gateway's words.
+    expect(await screen.findByText("The hub isn't answering. It may be restarting.")).toBeVisible()
+    expect(screen.queryByText('Startup listing gateway unavailable')).not.toBeInTheDocument()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
@@ -23446,6 +23448,10 @@ describe('App', () => {
       expect(screen.getAllByRole('alert')).toEqual([retryLoad.closest('[role="alert"]')])
       expect(retryLoad.closest('[role="alert"]')).toHaveTextContent("The hub isn't answering. It may be restarting.")
       expect(screen.queryByText(/The gateway could not reach/)).not.toBeInTheDocument()
+      // Retry while the hub is still away: the hidden duplicate doesn't take the banner's place.
+      vi.mocked(listSessionListing).mockReturnValueOnce(new Promise(() => undefined))
+      fireEvent.click(retryLoad)
+      expect(screen.queryByText(/The gateway could not reach/)).not.toBeInTheDocument()
     } finally {
       unmount()
     }
@@ -23455,8 +23461,10 @@ describe('App', () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     vi.mocked(listSessionListing).mockRejectedValueOnce(unanswered(new TypeError('Failed to fetch')))
+    vi.mocked(getPushSettings).mockRejectedValueOnce(unanswered(new TypeError('Push settings got no answer')))
     const { unmount } = render(<App />)
     try {
+      await waitFor(() => expect(getPushSettings).toHaveBeenCalled())
       const retryLoad = await screen.findByRole('button', { name: 'Retry loading sessions' })
       expect(retryLoad.closest('[role="alert"]')).toHaveTextContent("You're offline.")
       onLine.mockReturnValue(true)
@@ -23464,6 +23472,8 @@ describe('App', () => {
       expect(await screen.findByLabelText('Message')).toBeInTheDocument()
       expect(screen.queryByText("You're offline.")).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).not.toBeInTheDocument()
+      // Another read's hidden no-answer error doesn't take the load banner's place.
+      expect(screen.queryByText('Push settings got no answer')).not.toBeInTheDocument()
     } finally {
       unmount()
     }

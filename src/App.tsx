@@ -4163,6 +4163,10 @@ const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
 // The resume loop's own words are said only for reads the hub never answered.
 const isNoAnswerText = (text: string) =>
   text === HUB_UNREACHABLE_MESSAGE || text === HUB_RESTARTING_MESSAGE || isNoAnswerMessage(text)
+// A hidden error that only said the hub wasn't answering would show again once
+// nothing names the cause, and is stale by then: it goes with the load banner.
+const withoutNoAnswer = (current: string | undefined) =>
+  current !== undefined && isNoAnswerText(current) ? undefined : current
 
 function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClient }) {
   const desktopRail = usePreviewFeature('desktopRail')
@@ -8388,6 +8392,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           return
         }
         setSessionLoadError(undefined)
+        setError(withoutNoAnswer)
         const whole = asked > snapshotApplied.current
         const { accepts } = fenceSessionSnapshot(listing, loadedComputers, startedAtSequence, asked, whole)
         const answeredIds = listing.answeredComputerIds.filter(accepts)
@@ -9135,6 +9140,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             onSessionListFailed?.(hubReadErrorMessage(failure.reason))
           } else {
             setSessionLoadError(undefined)
+            setError(withoutNoAnswer)
           }
         }),
         dispatchAuthoritativeRefresh(retryable, observeFailure),
@@ -9205,8 +9211,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       lostAt = lostCause = undefined
       answeringProbes = 0
       setHubSocketLost(false)
-      // The hub is back: a hidden error that only said it wasn't answering would show again.
-      setError((current) => current !== undefined && isNoAnswerText(current) ? undefined : current)
+      setError(withoutNoAnswer)
       showNotice()
     }
     // A WebSocket that fails never says why; an HTTP request to the hub does.
@@ -9599,6 +9604,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (resumeRetry === undefined) {
         // A list that failed while offline is retried now, as its Retry would.
         if (!sessionLoadFailedRef.current) return
+        setError(withoutNoAnswer)
         setLoading(true)
         setSessionLoadError(undefined)
         setSessionLoadAttempt((current) => current + 1)
@@ -17640,6 +17646,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               aria-label="Retry loading sessions"
               className="error-banner__retry"
               onClick={() => {
+                setError(withoutNoAnswer)
                 setLoading(true)
                 setSessionLoadError(undefined)
                 setSessionLoadAttempt((current) => current + 1)

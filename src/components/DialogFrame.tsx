@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
-import { hubSignInExpired, subscribeHubSignIn } from '../hub-sign-in'
-import { SignInExpiredNotice } from '../SignInExpiredNotice'
+import { hubAccessRefusal, subscribeHubAccess } from '../hub-sign-in'
+import { HubAccessNotice } from '../ConnectionNotice'
 import { usePreviewFeature } from '../preview-features'
 import { sessionActionsButton } from '../session-actions-focus'
 import { innermostDialogFrame, isolateDialogBackground, openDialogFrame, subscribeDialogFrames } from './dialog-stack'
@@ -72,7 +72,7 @@ export function DialogFrame({
   }, [frame, page])
   const topFrame = useSyncExternalStore(subscribeDialogFrames, innermostDialogFrame)
   const innermost = topFrame === frame
-  const signedOut = useSyncExternalStore(subscribeHubSignIn, hubSignInExpired)
+  const refusal = useSyncExternalStore(subscribeHubAccess, hubAccessRefusal)
   const uiV2 = usePreviewFeature('uiV2')
 
   useLayoutEffect(() => {
@@ -237,7 +237,7 @@ export function DialogFrame({
             {close}
           </div>
         )}
-        {signedOut && (page ? !topFrame : innermost) ? <SignInExpiredNotice placement="inline" /> : null}
+        {refusal && (page ? !topFrame : innermost) ? <HubAccessNotice placement="inline" refusal={refusal} /> : null}
         {children}
       </section>
     </div>

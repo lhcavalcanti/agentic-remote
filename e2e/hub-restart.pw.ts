@@ -15,7 +15,7 @@ test('recovers the session list from a release-time gateway failure without losi
   await refresh.click()
   const freshness = page.getByRole('status', { name: 'Session data freshness' })
   await expect(freshness).toContainText('reconnecting to the hub')
-  await expect(page.getByText(/may be restarting|check the hub service and tunnel/i)).toHaveCount(0)
+  await expect(page.getByText(/isn't answering|may be restarting/i)).toHaveCount(0)
   await expect(composer).toHaveValue('Draft during the restart')
   unavailable = false
   await expect(freshness).toHaveCount(0, { timeout: 6_000 })

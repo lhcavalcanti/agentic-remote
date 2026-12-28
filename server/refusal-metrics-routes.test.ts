@@ -268,6 +268,9 @@ describe('refusal counting', () => {
       })
       expect(response.statusCode).toBe(403)
       expect(response.json()).toEqual({ error: 'Origin is not allowed' })
+      // The browser tells the hub's refusal of its address from its gateway's.
+      expect(response.headers['x-agentic-remote-hub-error'])
+        .toBe(headers.host === trusted.host ? 'origin-not-allowed' : 'host-not-allowed')
     }
 
     const snapshot = await refusals(runtime)

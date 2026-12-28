@@ -328,7 +328,6 @@ import {
   cancelBackgroundTask,
   askSession,
   cancelSession,
-  checkHubSignIn,
   clearConversation,
   recoverConversation,
   createSession,
@@ -384,15 +383,19 @@ import {
   getTranscriptionOwner,
   uploadSessionFile,
   skipFailedPrompt,
+  probeHubConnection,
 } from './api'
 import {
   HUB_SIGN_IN_EXPIRED_MESSAGE,
   HubSignInExpiredError,
+  hubAccessRefusal,
   hubSignInExpired,
+  subscribeHubAccess,
   subscribeHubSignIn,
 } from './hub-sign-in'
+import { type ConnectionCause, causeFromAnswer, causeFromError, hubReadErrorMessage } from './connection-cause'
+import { type ConnectionNoticeView, createConnectionNotices } from './connection-notices'
 import {
-  hubReadErrorMessage,
   isHubReadTimeout,
   isHubReadUnavailable,
   isHubUnreachable,
@@ -401,7 +404,7 @@ import {
 } from './hub-reachability'
 import { HUB_EVENT_KEEPALIVE } from '../shared/event-socket'
 import { HUB_EVENT_MAX_RECONNECT_MS, hubEventReconnectDelay, watchHubEventSocket } from './hub-event-watchdog'
-import { SignInExpiredNotice } from './SignInExpiredNotice'
+import { ConnectionWaitNotice, HubAccessNotice } from './ConnectionNotice'
 import { innermostDialogFrame, subscribeDialogFrames } from './components/dialog-stack'
 import {
   currentSessionEventSequence,
@@ -4150,12 +4153,10 @@ function startupSessionKey(
   return fallbackSessionKey(sessions, closing)
 }
 
-// After the page returns (unlock, wake), requests can fail before the network or
-// tunnel is back. Such failures only mark the data stale and retry; an error is
-// shown only if the hub stays unreachable this long after the page returned.
-const HUB_UNREACHABLE_GRACE_MS = 30_000
-const HUB_UNREACHABLE_MESSAGE = "Can't reach the hub. Retrying automatically…"
-const HUB_RESTARTING_MESSAGE = "Can't reach the hub. It may be restarting. Retrying automatically…"
+// After the page returns (unlock, wake) or loses its event socket, requests can
+// fail before the network or tunnel is back. Such failures only mark the data
+// stale and retry; the cause is shown only once it outlasts its grace
+// (`connectionNoticeDelay`), so a normal hub restart shows nothing.
 const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
 
 function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClient }) {
@@ -4185,6 +4186,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const authoritativeRefreshGeneration = useRef(0)
   const [refreshState, setRefreshState] = useState<'fresh' | 'refreshing' | 'stale'>('fresh')
   const [refreshMessage, setRefreshMessage] = useState<string>()
+  const [connectionNotice, setConnectionNotice] = useState<ConnectionNoticeView>()
+  const [hubSocketLost, setHubSocketLost] = useState(false)
+  const reconnectHubRef = useRef<() => void>(() => undefined)
   const subscribeManager = useCallback((listener: (event: ManagerEvent) => void) => {
     managerListenersRef.current.add(listener)
     return () => {
@@ -5129,6 +5133,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const brandIcon = '/icon.svg'
   const [error, setError] = useState<string>()
   const signInExpired = useSyncExternalStore(subscribeHubSignIn, hubSignInExpired)
+  const hubAccess = useSyncExternalStore(subscribeHubAccess, hubAccessRefusal)
   // An open modal carries the notice itself.
   const modalOpen = useSyncExternalStore(
     subscribeDialogFrames,
@@ -5356,7 +5361,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const noticeToast = updateRegistration && !updateToastDismissed
     ? 'update'
     : settingsNotice(settingsProfile) ? 'settings' : undefined
-  const bottomNotices = Boolean(noticeToast || (refusedCategoryMove && !signInExpired))
+  // The waiting notice; an access refusal or a failed first load already says why.
+  const shownConnectionNotice = hubAccess || sessionLoadError ? undefined : connectionNotice
+  // The session list follows the event socket too; a refusal's own notice already says why.
+  const socketReconnecting = hubSocketLost && !hubAccess && refreshState === 'fresh'
+  const bottomNotices = Boolean(noticeToast || (refusedCategoryMove && !signInExpired) || shownConnectionNotice)
   const [bottomNoticeHeight, setBottomNoticeHeight] = useState(0)
   useLayoutEffect(() => {
     const bar = bottomNotices ? bottomNoticesRef.current : null
@@ -8456,9 +8465,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       })
       .catch((caught: unknown) => {
         if (active) {
-          setSessionLoadError(
-            caught instanceof Error ? caught.message : String(caught),
-          )
+          // An installed app restarted on unlock fails here first, so it names the cause too.
+          setSessionLoadError(hubReadErrorMessage(caught))
         }
       })
       .finally(() => {
@@ -8681,47 +8689,27 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // One recovery loop owns the retry and notice for the whole refresh.
     let resumeSince: number | undefined
     let resumeRetry: number | undefined
-    let resumeNotice: number | undefined
     let resumeDelay = 1_000
     let resumeMayBeRestarting = false
-    // The error this recovery showed; it only ever replaces nothing or itself.
-    let resumeError: string | undefined
+    // One waiting notice for the socket and the reads, each with its own clock.
+    const notices = createConnectionNotices((socketLost, notice) => {
+      setHubSocketLost(socketLost)
+      setConnectionNotice(notice)
+    })
+    notices.setVisible(visible())
+    // Counts openings, so a probe that answers after the socket is back says nothing.
+    let socketOpenings = 0
     const stopResumeRetry = () => {
       if (resumeRetry !== undefined) window.clearTimeout(resumeRetry)
-      if (resumeNotice !== undefined) window.clearTimeout(resumeNotice)
       resumeRetry = undefined
-      resumeNotice = undefined
       resumeDelay = 1_000
-    }
-    const showResumeError = (message: string) => {
-      const previous = resumeError
-      resumeError = message
-      setError((current) => current === undefined || current === previous ? message : current)
-    }
-    const armResumeNotice = () => {
-      if (resumeSince === undefined) return
-      const warn = () => {
-        if (resumeSince !== undefined && !stopped && document.visibilityState === 'visible') {
-          showResumeError(resumeMayBeRestarting ? HUB_RESTARTING_MESSAGE : HUB_UNREACHABLE_MESSAGE)
-        }
-      }
-      const remaining = HUB_UNREACHABLE_GRACE_MS - (Date.now() - resumeSince)
-      if (remaining <= 0) warn()
-      else if (resumeNotice === undefined) resumeNotice = window.setTimeout(warn, remaining)
-    }
-    const clearResumeError = () => {
-      if (resumeError === undefined) return
-      const shown = resumeError
-      resumeError = undefined
-      // Only its own message: anything shown since is newer news.
-      setError((current) => current === shown ? undefined : current)
     }
     const endResume = () => {
       stopResumeRetry()
       resumeSince = undefined
       resumeMayBeRestarting = false
       resumeRecoveringRef.current = false
-      clearResumeError()
+      notices.found('reads')
     }
 
     const refreshSnapshot = async (
@@ -9087,7 +9075,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           if (!isHubUnreachable(caught)) {
             refused = true
             stopResumeRetry()
-            clearResumeError()
+            notices.found('reads')
           }
           return
         }
@@ -9096,7 +9084,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         resumeRecoveringRef.current = true
         setRefreshState('stale')
         setRefreshMessage(HUB_RECONNECTING_MESSAGE)
-        armResumeNotice()
+        const cause: ConnectionCause | undefined = resumeMayBeRestarting
+          ? { kind: 'hub-not-answering' }
+          : causeFromError(caught, navigator.onLine)
+        notices.lost('reads', cause, resumeSince)
       }
       if (resumeRetry !== undefined) {
         window.clearTimeout(resumeRetry)
@@ -9167,8 +9158,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const onSocketClosed = (current: WebSocket) => {
       if (!releaseSocket(current) || stopped) return
-      // A WebSocket the gateway refused fails without saying why.
-      void checkHubSignIn()
+      // Nothing can answer until the network is back, and `online` reconnects then.
+      if (!navigator.onLine) {
+        notices.lost('socket', { kind: 'offline' })
+        return
+      }
+      notices.lost('socket')
+      // A WebSocket that fails never says why; an HTTP request to the hub does.
+      const openings = socketOpenings
+      void probeHubConnection().then((answer) => {
+        if (stopped || openings !== socketOpenings) return
+        notices.lost('socket', causeFromAnswer(answer, navigator.onLine) ?? { kind: 'failed', code: 'websocket' })
+      })
       const delay = hubEventReconnectDelay(reconnectDelay)
       reconnectDelay = Math.min(reconnectDelay * 2, HUB_EVENT_MAX_RECONNECT_MS)
       retry = window.setTimeout(() => {
@@ -9213,6 +9214,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       current.onopen = () => {
         if (socket !== current) return
         opened = true
+        socketOpenings += 1
+        notices.found('socket')
         liveness.activity()
         setEventSocketOpen(true)
         publishFeatureEvent({ type: 'hub.connected' })
@@ -9502,6 +9505,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const handleVisibility = () => {
       stopResumeRetry()
       const isVisible = visible()
+      notices.setVisible(isVisible)
       const returning = isVisible && !wasVisible
       wasVisible = isVisible
       if (returning) reconnectNow()
@@ -9516,9 +9520,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         resumeRecoveringRef.current = false
       }
     }
+    const handleOffline = () => {
+      if (!stopped) notices.lost('socket', { kind: 'offline' })
+    }
     // The browser reports its network back: retry now rather than after the backoff.
     const handleOnline = () => {
       reconnectNow()
+      // A socket that survived the outage needs no new opening to count as back.
+      if (socket?.readyState === WebSocket.OPEN) notices.found('socket')
       if (resumeRetry === undefined) return
       window.clearTimeout(resumeRetry)
       refreshAfterResume()
@@ -9536,14 +9545,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const unsubscribeSignIn = subscribeHubSignIn(handleSignIn)
 
+    reconnectHubRef.current = () => {
+      reconnectNow()
+      void refreshAllAuthoritativeState(setSessionLoadError).catch(() => undefined)
+    }
+
     connect()
     document.addEventListener('visibilitychange', handleVisibility)
     window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
     return () => {
       stopped = true
       stopResumeRetry()
+      notices.stop()
       resumeRecoveringRef.current = false
+      reconnectHubRef.current = () => undefined
       window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
       if (authoritativeRefreshRef.current === refreshAllAuthoritativeState) {
         authoritativeRefreshRef.current = async () => undefined
       }
@@ -16815,8 +16833,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 }}
                 onShowHiddenChange={changeShowHiddenSessions}
                 onRefresh={refreshAuthoritative}
-                refreshMessage={refreshMessage}
-                refreshState={refreshState}
+                refreshMessage={socketReconnecting ? HUB_RECONNECTING_MESSAGE : refreshMessage}
+                refreshState={socketReconnecting ? 'stale' : refreshState}
                 creationError={
                   !signInExpired && !newSessionOpen && sidebarOpen && sidebarView === 'sessions'
                     ? sessionCreationError
@@ -17070,7 +17088,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       } ${viewportFillsWindow ? 'app-shell--fills-window' : ''} ${
         viewportFillsScreen ? 'app-shell--fills-screen' : ''
       } ${
-        signInExpired ? 'app-shell--signed-out' : ''
+        hubAccess ? 'app-shell--signed-out' : ''
       } ${
         bottomNotices ? 'app-shell--bottom-notices' : ''
       } ${
@@ -18447,14 +18465,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         session={selected}
         modelSwitch={switchesModelInPlace(selected, selectedProviderCapability)}
       />
-      {signInExpired && !modalOpen && !(uiV2 && settingsOpen) ? (
+      {hubAccess && !modalOpen && !(uiV2 && settingsOpen) ? (
         // Everything else would fail the same way, so this stands alone.
-        <SignInExpiredNotice placement="floating" />
+        <HubAccessNotice placement="floating" refusal={hubAccess} />
       ) : null}
       {bottomNotices ? (
         // A row of the shell's layout, not a layer over it. A dialog covers the
         // app; the notices wait behind it, keeping their place.
         <div className="bottom-notices" inert={modalOpen} ref={bottomNoticesRef}>
+          {shownConnectionNotice ? (
+            <ConnectionWaitNotice notice={shownConnectionNotice} onRetry={() => reconnectHubRef.current()} />
+          ) : null}
           {refusedCategoryMove && !signInExpired ? (
             // An expired sign-in is the whole story, and its own notice says it.
             <div className="update-toast category-refusal-toast" role="alert">

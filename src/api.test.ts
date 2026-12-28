@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   cancelBackgroundTask,
-  checkHubSignIn,
   createOracleVoiceTicket,
+  probeHubConnection,
   createSession,
   dispatchQueuedPrompt,
   executeCommand,
@@ -51,6 +51,8 @@ import {
 import {
   HubSignInExpiredError,
   hubSignInExpired,
+  hubAccessRefusal,
+  setHubAccessRefused,
   setHubSignInExpired,
 } from './hub-sign-in'
 import {
@@ -1185,7 +1187,10 @@ describe('Hub sign-in', () => {
   const redirected = () =>
     ({ type: 'opaqueredirect', status: 0, ok: false, headers: new Headers() }) as Response
 
-  afterEach(() => setHubSignInExpired(false))
+  afterEach(() => {
+    setHubSignInExpired(false)
+    setHubAccessRefused(undefined)
+  })
 
   it.each([
     ['a JSON request', () => listComputers()],
@@ -1269,15 +1274,37 @@ describe('Hub sign-in', () => {
     expect(hubSignInExpired()).toBe(false)
   })
 
-  it('checks the sign-in without failing on the answer', async () => {
+  it('probes the connection without failing on the answer', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => gatewayChallenge()))
-    await expect(checkHubSignIn()).resolves.toBeUndefined()
+    await expect(probeHubConnection()).resolves.toEqual({ kind: 'sign-in' })
     expect(hubSignInExpired()).toBe(true)
 
     // An unreachable hub says nothing about the sign-in either way.
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
-    await expect(checkHubSignIn()).resolves.toBeUndefined()
+    await expect(probeHubConnection()).resolves.toEqual({ kind: 'no-answer', timedOut: false })
     expect(hubSignInExpired()).toBe(true)
+  })
+
+  it('records a refusal of every request until a request gets through', async () => {
+    const hubRefusal = new Response('{"error":"Origin is not allowed"}', {
+      status: 403, headers: { 'x-agentic-remote-hub-error': 'host-not-allowed' },
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => hubRefusal))
+    await expect(probeHubConnection()).resolves.toEqual({ kind: 'response', status: 403, hubRefusal: 'host-not-allowed' })
+    expect(hubAccessRefusal()).toBe('address')
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('Forbidden', { status: 403 })))
+    await probeHubConnection()
+    expect(hubAccessRefusal()).toBe('account')
+
+    // A hub failure is not a refusal of this browser, but it doesn't end one either.
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 530 })))
+    await expect(probeHubConnection()).resolves.toEqual({ kind: 'response', status: 530, hubRefusal: undefined })
+    expect(hubAccessRefusal()).toBe('account')
+
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ version: '1.0.0' })))
+    await probeHubConnection()
+    expect(hubAccessRefusal()).toBeUndefined()
   })
 })
 

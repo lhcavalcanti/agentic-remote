@@ -47,13 +47,6 @@ export function isHubReadUnavailable(error: unknown): boolean {
   return error instanceof Error && Reflect.get(error, 'hubReadUnavailable') === true
 }
 
-export function hubReadErrorMessage(error: unknown): string {
-  if (isHubReadUnavailable(error) || isHubReadTimeout(error)) {
-    return 'The hub may be restarting. Try again shortly.'
-  }
-  return error instanceof Error ? error.message : String(error)
-}
-
 export function preferredRefreshFailure(
   results: readonly PromiseSettledResult<unknown>[],
   retryable: (error: unknown) => boolean = () => false,

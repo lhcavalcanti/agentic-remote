@@ -166,6 +166,11 @@ export function noteRefusalReason(request: FastifyRequest, reason: string): void
   if (safe) notedReasons.set(request, safe)
 }
 
+/** The reason noted for this request's refusal, if any. */
+export function notedRefusalReason(request: FastifyRequest): string | undefined {
+  return notedReasons.get(request)
+}
+
 /**
  * Counts every refusal the app sends. Register before any route plugin so
  * encapsulated plugins inherit the hook.

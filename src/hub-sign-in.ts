@@ -29,6 +29,9 @@ let expired = false
 let sent = 0
 let newestHeard = 0
 const listeners = new Set<() => void>()
+// A 403 from the hub's address check or the gateway's account check.
+let refused: 'address' | 'account' | undefined
+const accessListeners = new Set<() => void>()
 
 export function hubSignInExpired(): boolean {
   return expired
@@ -38,6 +41,27 @@ export function setHubSignInExpired(next: boolean): void {
   if (expired === next) return
   expired = next
   for (const listener of [...listeners]) listener()
+  for (const listener of [...accessListeners]) listener()
+}
+
+export type HubAccessRefusal = 'sign-in' | 'address' | 'account'
+
+/** Why every request to the hub is turned away, if one is. */
+export function hubAccessRefusal(): HubAccessRefusal | undefined {
+  return expired ? 'sign-in' : refused
+}
+
+export function setHubAccessRefused(next: 'address' | 'account' | undefined): void {
+  if (refused === next) return
+  refused = next
+  for (const listener of [...accessListeners]) listener()
+}
+
+export function subscribeHubAccess(listener: () => void): () => void {
+  accessListeners.add(listener)
+  return () => {
+    accessListeners.delete(listener)
+  }
 }
 
 export function subscribeHubSignIn(listener: () => void): () => void {
@@ -67,6 +91,9 @@ export async function hubFetch(input: string, init?: RequestInit): Promise<Respo
     if (newest) setHubSignInExpired(true)
     throw new HubSignInExpiredError()
   }
-  if (newest) setHubSignInExpired(false)
+  if (newest) {
+    setHubSignInExpired(false)
+    if (response.ok) setHubAccessRefused(undefined)
+  }
   return response
 }

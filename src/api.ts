@@ -129,9 +129,10 @@ import type {
   SettingsProfileValues,
   SettingsUpdateResult,
 } from '../shared/settings-profile'
-import { HubSignInExpiredError, hubFetch } from './hub-sign-in'
+import { HubSignInExpiredError, hubFetch, setHubAccessRefused } from './hub-sign-in'
 import { HUB_ERROR_RESPONSE_HEADER, isTransientHubReadStatus } from '../shared/hub-read-failure'
-import { hubReadUnavailable, withinHubSnapshotTimeout } from './hub-reachability'
+import { hubReadUnavailable, isHubReadTimeout, withinHubSnapshotTimeout } from './hub-reachability'
+import { causeFromAnswer, type HubAnswer, withHubAnswer } from './connection-cause'
 import { currentSessionEventSequence, rememberSessionResponse } from './session-response-order'
 import {
   TRANSCRIPT_WINDOW,
@@ -193,12 +194,16 @@ async function responseError(
     typeof payload?.statusCode === 'number' &&
     typeof payload?.message === 'string'
   const detail = isDefaultEnvelope && response.status < 500 ? payload?.message : undefined
-  const error = new SubmissionError(
+  const error = withHubAnswer(new SubmissionError(
     detail || payload?.error || fallback,
     response.status,
     submission,
     options,
-  )
+  ), {
+    kind: 'response',
+    status: response.status,
+    hubRefusal: response.headers.get(HUB_ERROR_RESPONSE_HEADER) ?? undefined,
+  })
   return gatewayRead ? hubReadUnavailable(error) : error
 }
 
@@ -604,9 +609,28 @@ export async function saveCollapsedCategoryShows(
   return response.sessionCategories
 }
 
-/** Asks the hub something cheap only to learn whether the gateway still lets requests through. */
-export async function checkHubSignIn(): Promise<void> {
-  await hubFetch('/api/version', { cache: 'no-store' }).catch(() => undefined)
+/**
+ * Asks the hub something cheap to learn what stands between this page and it,
+ * as a WebSocket that fails never says why. A refusal of every request is
+ * recorded for its notice.
+ */
+export async function probeHubConnection(): Promise<HubAnswer> {
+  let answer: HubAnswer
+  try {
+    const response = await withinHubSnapshotTimeout((signal) => hubFetch('/api/version', { cache: 'no-store', signal }))
+    answer = {
+      kind: 'response',
+      status: response.status,
+      hubRefusal: response.headers.get(HUB_ERROR_RESPONSE_HEADER) ?? undefined,
+    }
+  } catch (caught) {
+    if (caught instanceof HubSignInExpiredError) return { kind: 'sign-in' }
+    return { kind: 'no-answer', timedOut: isHubReadTimeout(caught) }
+  }
+  const cause = causeFromAnswer(answer, true)
+  if (cause?.kind === 'address-refused') setHubAccessRefused('address')
+  else if (cause?.kind === 'account-refused') setHubAccessRefused('account')
+  return answer
 }
 
 export async function listComputers(): Promise<ComputerSummary[]> {

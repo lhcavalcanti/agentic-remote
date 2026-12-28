@@ -341,11 +341,30 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   the app MUST show one sign-in-expired notice above every pane, covering none
   of their controls, or inside an open modal, which keeps focus within itself.
   It replaces the app-wide error banners and the session list's stale or failed
-  connection state that refusal causes, and MUST offer **Sign in again**, a
+  connection state that refusal causes, and MUST offer **Sign in**, a
   navigation through the gateway's login that keeps every draft. A refused
   send or queued dispatch was not delivered. Event-stream
   reconnects MUST pause until a request gets through again, which MUST resume
-  them and refresh authoritative state.
+  them and refresh authoritative state. A 403 to the connection check takes
+  the same place: one the hub marks as its address check says **The hub
+  doesn't allow this address.** Open it at its usual address.; any other says
+  **This account can't open the hub.** Sign in with an account that has
+  access. The hub MUST mark every refusal it sends itself with
+  `x-agentic-remote-hub-error` set to the refusal's reason.
+- When the event socket or a refresh loses the hub, the browser MUST name the
+  most likely cause, from the answer to a request for `/api/version`, in one
+  `role="status"` notice in the bottom notices row: **You're offline.**
+  Reconnecting when your network returns. (after 10 seconds); **The hub isn't
+  answering.** It may be restarting. (unmarked 502-504 or 520-524, or no answer
+  in 15 seconds); **Cloudflare can't reach the hub.** Check that the hub's
+  computer is on. (530); **Can't reach** the page's host name (no answer
+  while online); or **Something between you and the hub failed (code).** with
+  **Try again**. These wait 30 seconds from the first loss, so a hub restart
+  shows only the session list's "reconnecting to the hub", which follows the
+  socket. A page shown again starts that wait afresh. A cause is announced once
+  when it changes, never per retry; recovery after a shown cause says
+  **Reconnected.** once. A failed first load names the same cause. Nothing is
+  resent, no draft is touched, and the page never reloads itself.
 - Clearing a session replaces its identity, and the replacement MUST take the
   predecessor's exact position in the custom order and stay hidden if it was.
   Closing or deleting a session MUST remove it, and removing a computer MUST

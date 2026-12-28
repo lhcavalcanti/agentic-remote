@@ -419,7 +419,6 @@ package final class Hub {
                 if catalogDate == nil {
                     next.lastOpened = try await Self.$readingSnapshot.withValue(false) { try await lastOpened() }
                 }
-                catalogDate = .now
             } else {
                 next.settings = verified.settings
                 next.settingsTemporarilyUnavailable = verified.settingsTemporarilyUnavailable
@@ -435,6 +434,10 @@ package final class Hub {
                 else if let grant { lease.commit(grant.saved) }
                 else { lease.commit(.direct) }
             }
+            // A rotated token counts only once it is saved. Until retryStorage saves it, the
+            // restored reconnect stays incomplete but keeps this grant rather than refreshing again.
+            if restoring, catalogDate == nil, lease?.unsaved == true { throw HubError.offline }
+            if catalog { catalogDate = .now }
             verified = next
             expiry = .now + .seconds(45)
             return verified

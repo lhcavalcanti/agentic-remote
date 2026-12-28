@@ -102,6 +102,7 @@ private struct RollbackSlot {
     }
 
     var current: Bool { owner?.leases[scope.profile] === self || owner?.candidates[scope.profile] === self }
+    var unsaved: Bool { pending != nil }
     var hasFocus: Bool { current && owner?.defaults.data(forKey: "focus.\(id)") != nil }
 
     func cancelCandidate() {
@@ -871,11 +872,6 @@ private struct RollbackSlot {
         } catch HubError.access {
             lease.revoke()
             throw HubError.access
-        }
-        if lease.pending != nil {
-            // A rotated token counts only once it is saved. retryStorage saves it before the next attempt.
-            client.close()
-            throw HubError.offline
         }
         guard lease.current, candidates[profile.id]?.verified != true, !Task.isCancelled else {
             client.close()

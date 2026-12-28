@@ -101,8 +101,9 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 if denied { return reply("", 401) }
                 if scenario == "revoked-tunnel" { return reply("", 401) }
                 if Self.run.withLock({ $0.tunnelFirewall }) { return reply("{}", 403) }
-            } else if scenario == "direct" || url.host == "work.example" || (auth == nil && redirect != nil) {
+            } else if scenario.hasPrefix("direct") || url.host == "work.example" || (auth == nil && redirect != nil) {
                 precondition(auth == nil && request.httpMethod == "GET" && url.query?.contains("opened=1") != true)
+                if scenario == "direct-list" && url.path == "/api/sessions" { return reply("", 401) }
             } else if auth == nil {
                 precondition(url.path == "/api/computers")
                 let attempt = Self.run.withLock { $0.rosterAttempts += 1; return $0.rosterAttempts }
@@ -170,6 +171,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                     precondition(request.value(forHTTPHeaderField: "X-Tunnel-Authorization") == nil)
                 }
             }
+            if scenario == "categories-down" && url.path == "/api/session-categories" { return reply("", 503) }
             if scenario == "late" && url.path == "/api/sessions" {
                 return reply(#"{"sessions":[],"answeredComputerIds":[],"pairingGenerations":{"forge":"g"}}"#)
             }
@@ -2209,6 +2211,72 @@ import SwiftUI
     await again.refreshConnection()
     if !again.space.ready { issues.append("cancelled replacement stranded rotation") }
     again.disconnect()
+    // A saved login ends only when the roster refuses that login, never after another read failed.
+    let direct = NativeLogins(defaults: defaults, vault: vault)
+    let seed = Hub(savedProfile.origin!, policy: .phone, transport: AccessFixture.self)
+    AccessFixture.run.withLock { $0 = .init(scenario: "direct") }
+    direct.remember(seed, profile: savedProfile)
+    _ = try await seed.snapshot()
+    seed.close()
+    let directRecords = vault.records
+    let listed = NativeLogins(defaults: defaults, vault: vault)
+    if let lister = try await listed.restore(savedProfile, policy: .phone, transport: AccessFixture.self) {
+        AccessFixture.run.withLock { $0 = .init(scenario: "direct-list") }
+        do { _ = try await lister.snapshot(); issues.append("denied direct list accepted") }
+        catch HubError.response(401) {}
+        catch { issues.append("denied direct list ended the connection: \(error)") }
+        if !listed.hasLogin(savedProfile.id) || vault.records != directRecords { issues.append("list-only 401 erased direct login") }
+        AccessFixture.run.withLock { $0.scenario = "direct" }
+        if (try? await lister.snapshot().sessions.count) != 1 { issues.append("direct login did not recover") }
+        lister.close()
+    } else {
+        issues.append("direct login did not resume")
+    }
+    listed.forget(savedProfile.id)
+    _ = await login()
+    let partial = NativeLogins(defaults: defaults, vault: vault)
+    AccessFixture.run.withLock { $0 = .init() }
+    if let resumed = try await partial.restore(savedProfile, policy: .phone, transport: AccessFixture.self) {
+        AccessFixture.run.withLock { $0.scenario = "categories-down" }
+        do { _ = try await resumed.snapshot(); issues.append("unavailable categories accepted") }
+        catch HubError.response(503) {}
+        AccessFixture.run.withLock { $0.scenario = "restore-events" }
+        do { _ = try await resumed.snapshot() }
+        catch { issues.append("roster expiry after a partial restore did not renew: \(error)") }
+        if !partial.hasLogin(savedProfile.id) || vault.records.isEmpty { issues.append("partial restore erased login") }
+        resumed.close()
+    } else {
+        issues.append("partial restore did not resume")
+    }
+    partial.forget(savedProfile.id)
+    // A rotated token counts only once it is saved; until then the reconnect stays incomplete.
+    _ = await login()
+    let unsaved = NativeLogins(defaults: defaults, vault: vault)
+    AccessFixture.run.withLock { $0 = .init(scenario: "held-renewal") }
+    let rotating = Task { try await unsaved.restore(savedProfile, policy: .phone, transport: AccessFixture.self) }
+    for _ in 0..<300 where AccessFixture.heldRenewal.withLock({ $0 == nil }) {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    guard let release = AccessFixture.heldRenewal.withLock({ held in defer { held = nil }; return held })
+    else { throw HubError.stale }
+    vault.rejectSave = true
+    release()
+    do {
+        let early = try await rotating.value
+        early?.close()
+        issues.append("unsaved rotated token completed the reconnect")
+    } catch HubError.offline {}
+    vault.rejectSave = false
+    unsaved.retryStorage()
+    AccessFixture.run.withLock { $0 = .init(scenario: "restore-events") }
+    let relaunched = NativeLogins(defaults: defaults, vault: vault)
+    if let saved = try? await relaunched.restore(savedProfile, policy: .phone, transport: AccessFixture.self) {
+        if (try? await saved.snapshot().sessions.count) != 1 { issues.append("saved rotation did not reconnect") }
+        saved.close()
+    } else {
+        issues.append("saved rotation required another sign-in")
+    }
+    relaunched.forget(savedProfile.id)
     for action in [ProfileSession.Action.sample, .openWeb, .signIn] {
         let sessions = NativeLogins(defaults: defaults, vault: vault)
         let mac = ProfileSession(defaults: defaults, transport: AccessFixture.self, logins: sessions)

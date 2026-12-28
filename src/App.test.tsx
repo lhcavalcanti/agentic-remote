@@ -49,7 +49,7 @@ import {
   type SettingsProfileValues,
 } from '../shared/settings-profile'
 import {
-  checkHubSignIn,
+  probeHubConnection,
   fetchHubFeatureFlags,
   getActivityDetail,
   getManager,
@@ -298,7 +298,7 @@ vi.mock('./api', async (importOriginal) => ({
   request: vi.fn(async () => ({ defaultDisplayName: 'Sample User' })),
   SessionKnowledgeRequestError: (await importOriginal<typeof import('./api')>()).SessionKnowledgeRequestError,
   sessionReadInFlight: (await importOriginal<typeof import('./api')>()).sessionReadInFlight,
-  checkHubSignIn: vi.fn(async () => undefined),
+  probeHubConnection: vi.fn(async () => 'answered' as const),
   fetchHubFeatureFlags: vi.fn(async () => defaultHubFeatureFlags),
   getActivityDetail: vi.fn(),
   getHubHealth: vi.fn(async () => ({
@@ -4828,10 +4828,10 @@ describe('App', () => {
     await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(listingBeforeExpiry + 2))
 
     // A navigation, not a fetch, is what the gateway's login can answer.
-    const signIn = await screen.findByRole('link', { name: 'Sign in again' })
+    const signIn = await screen.findByRole('link', { name: 'Sign in' })
     expect(signIn).toHaveAttribute('href', '/')
-    expect(signIn.closest('[role="alert"]')).toHaveTextContent('drafts stay on this device')
-    expect(screen.getAllByRole('link', { name: 'Sign in again' })).toEqual([signIn])
+    expect(signIn.closest('[role="alert"]')).toHaveTextContent('Your sign-in expired. Drafts stay on this device.')
+    expect(screen.getAllByRole('link', { name: 'Sign in' })).toEqual([signIn])
     expect(screen.queryByRole('button', { name: 'Dismiss error' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).not.toBeInTheDocument()
     const sessions = screen.getByRole('navigation', { name: 'Sessions' })
@@ -4842,7 +4842,7 @@ describe('App', () => {
     // Signed in again elsewhere: the next answer that gets through resynchronizes.
     const listingBeforeRecovery = vi.mocked(listSessionListing).mock.calls.length
     act(() => setHubSignInExpired(false))
-    expect(screen.queryByRole('link', { name: 'Sign in again' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
     await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(listingBeforeRecovery + 1))
     await waitFor(() => expect(screen.queryByText(/sign-in has expired/)).not.toBeInTheDocument())
     await waitFor(() => expect(within(sessions).queryByText('Sign-in expired')).not.toBeInTheDocument())
@@ -4862,9 +4862,9 @@ describe('App', () => {
 
     // Expanded Knowledge hides the conversation, and on a phone an open session
     // list or docked Knowledge covers it.
-    const signIn = await screen.findByRole('link', { name: 'Sign in again' })
+    const signIn = await screen.findByRole('link', { name: 'Sign in' })
     expect(signIn.closest('main, aside, nav, [hidden]')).toBeNull()
-    expect(screen.getAllByRole('link', { name: 'Sign in again' })).toEqual([signIn])
+    expect(screen.getAllByRole('link', { name: 'Sign in' })).toEqual([signIn])
     // Knowledge shows the app's errors as well, and this one only repeats the notice.
     await waitFor(() => expect(screen.queryByText('Your sign-in has expired; sign in again to reconnect'))
       .not.toBeInTheDocument())
@@ -4879,9 +4879,9 @@ describe('App', () => {
     vi.useFakeTimers()
     try {
       // A refused WebSocket fails without saying why, so the close asks.
-      vi.mocked(checkHubSignIn).mockImplementationOnce(async () => setHubSignInExpired(true))
+      vi.mocked(probeHubConnection).mockImplementationOnce(async () => { setHubSignInExpired(true); return undefined })
       await act(async () => { MockWebSocket.instances.at(-1)?.onclose?.() })
-      expect(checkHubSignIn).toHaveBeenCalledOnce()
+      expect(probeHubConnection).toHaveBeenCalledOnce()
       await act(async () => { vi.advanceTimersByTime(120_000) })
       expect(MockWebSocket.instances).toHaveLength(sockets)
 
@@ -12211,12 +12211,17 @@ describe('App', () => {
     const dialog = await screen.findByRole('dialog', { name: 'App settings' })
     act(() => setHubSignInExpired(true))
 
-    expect(screen.getAllByRole('link', { name: 'Sign in again' }))
-      .toEqual([within(dialog).getByRole('link', { name: 'Sign in again' })])
+    expect(screen.getAllByRole('link', { name: 'Sign in' }))
+      .toEqual([within(dialog).getByRole('link', { name: 'Sign in' })])
+    // Renewed elsewhere while its link has focus: focus stays in the dialog.
+    within(dialog).getByRole('link', { name: 'Sign in' }).focus()
+    act(() => setHubSignInExpired(false))
+    expect(dialog).toHaveFocus()
+    act(() => setHubSignInExpired(true))
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'App settings' })).not.toBeInTheDocument())
-    expect(screen.getByRole('link', { name: 'Sign in again' }).closest('[role="dialog"]')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Sign in' }).closest('[role="dialog"]')).toBeNull()
   })
 
   it('restores a send the sign-in gateway refused without an uncertainty warning', async () => {
@@ -12230,7 +12235,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
 
     await waitFor(() => expect(textarea).toHaveValue('kept for later'))
-    expect(await screen.findByRole('link', { name: 'Sign in again' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Sign in' })).toBeInTheDocument()
     expect(screen.queryByText(/Delivery could not be confirmed/)).not.toBeInTheDocument()
   })
 
@@ -23336,6 +23341,118 @@ describe('App', () => {
     }
   })
 
+  it('names why the event socket is lost only after a restart would have finished, and drops it when the socket is back', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.mocked(listSessions).mockResolvedValue([session, secondSession])
+    vi.mocked(getSession).mockImplementation(async (_computerId, sessionId) => {
+      if (sessionId === secondSession.id) throw new TypeError('Failed to fetch')
+      return session
+    })
+    const { unmount } = render(<App />)
+    const composer = await screen.findByLabelText('Message')
+    fireEvent.change(composer, { target: { value: 'Draft across the drop' } })
+    act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+    await act(async () => undefined)
+    vi.mocked(probeHubConnection).mockResolvedValueOnce({ kind: 'hub-not-answering' })
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => undefined)
+      // The session list follows the socket at once; the cause waits out a restart.
+      expect(screen.getByRole('status', { name: 'Session data freshness' })).toHaveTextContent('reconnecting to the hub')
+      await act(async () => { await vi.advanceTimersByTimeAsync(29_000) })
+      expect(screen.queryByText("The hub isn't answering.")).not.toBeInTheDocument()
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+      const notice = screen.getByText("The hub isn't answering.").closest('[role="status"]')
+      expect(notice).toHaveTextContent("The hub isn't answering. It may be restarting.")
+      expect(screen.queryAllByRole('alert')).toHaveLength(0)
+
+      // Opening a session the hub can't answer for adds no second guess at the cause.
+      fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      await act(async () => undefined)
+      expect(screen.queryByText('Failed to fetch')).not.toBeInTheDocument()
+
+      act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+      expect(screen.queryByText("The hub isn't answering.")).not.toBeInTheDocument()
+      // Its own error again once the notice is gone.
+      expect(screen.getAllByText('Failed to fetch').length).toBeGreaterThan(0)
+      fireEvent.click(screen.getByRole('button', { name: /^Project chat,/ }))
+      await act(async () => undefined)
+      expect(screen.getByLabelText('Message')).toHaveValue('Draft across the drop')
+      expect(sendMessage).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('says offline after 10 seconds and stops at once when the network returns, restarting the grace', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const { unmount } = render(<App />)
+    await screen.findByLabelText('Message')
+    vi.mocked(probeHubConnection).mockResolvedValue({ kind: 'offline' })
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+      expect(screen.getByText("You're offline.").closest('[role="status"]'))
+        .toHaveTextContent("You're offline. Reconnecting when your network returns.")
+
+      onLine.mockReturnValue(true)
+      vi.mocked(probeHubConnection).mockResolvedValue({ kind: 'hub-not-answering' })
+      act(() => window.dispatchEvent(new Event('online')))
+      expect(screen.queryByText("You're offline.")).not.toBeInTheDocument()
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(29_000) })
+      expect(screen.queryByText("The hub isn't answering.")).not.toBeInTheDocument()
+    } finally {
+      unmount()
+      vi.mocked(probeHubConnection).mockResolvedValue('answered')
+      vi.useRealTimers()
+    }
+  })
+
+  it('says live updates cannot connect only after two probes in a row find the hub answering', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const { unmount } = render(<App />)
+    const composer = await screen.findByLabelText('Message')
+    act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance', 'requestAnimationFrame'] })
+    const close = async () => {
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => undefined)
+    }
+    const liveUpdates = () => screen.queryByText("Live updates can't connect.")
+    try {
+      await close()
+      await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+      // One answering probe could be a restart finishing between the socket and the probe.
+      expect(liveUpdates()).not.toBeInTheDocument()
+      await close()
+      const notice = liveUpdates()!.closest('[role="status"]') as HTMLElement
+      const tryAgain = within(notice).getByRole('button', { name: 'Try again' })
+
+      // Focus on Try again goes to the message box when the notice goes.
+      tryAgain.focus()
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+      act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+      expect(liveUpdates()).not.toBeInTheDocument()
+      await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+      expect(composer).toHaveFocus()
+
+      // An opening starts the count again.
+      await close()
+      await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+      expect(liveUpdates()).not.toBeInTheDocument()
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('resynchronizes sessions when the event stream reconnects', async () => {
     render(<App />)
     await screen.findAllByText('Project chat')
@@ -28147,6 +28264,21 @@ describe('App', () => {
       await waitFor(() => expect(refresh).toBeEnabled())
       expect(screen.getByRole('treeitem', { name: note.name })).toBeVisible()
       expect(screen.getByRole('heading', { name: 'Workspace guide' })).toBeVisible()
+    })
+
+    it('leaves the cause to the sign-in notice and says its own error once the notice is gone', async () => {
+      render(<App />)
+      await openNote()
+      vi.mocked(listKnowledgeEntries).mockRejectedValue(new Error('Folder listing failed'))
+      act(() => setHubSignInExpired(true))
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh current folder' }))
+      expect(await screen.findByText("Couldn't load this folder.")).toBeInTheDocument()
+      expect(screen.queryByText('Folder listing failed')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Retry loading root folder' })).toBeInTheDocument()
+
+      act(() => setHubSignInExpired(false))
+      expect(await screen.findByText('Folder listing failed')).toBeInTheDocument()
+      expect(screen.queryByText("Couldn't load this folder.")).toBeNull()
     })
   })
 
@@ -36434,7 +36566,7 @@ describe('App', () => {
       await waitFor(() => expect(forkStatus()).toHaveTextContent(refused))
       expect(forkStatus()).not.toHaveTextContent('Couldn’t confirm')
       const tryAgain = within(forkStatus()!).getByRole('button', { name: 'Try again' })
-      expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('Your sign-in has expired'))).toBe(true)
+      expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('Your sign-in expired.'))).toBe(true)
       // The notice gives the reason; the fork's region only names the failed fork.
       await waitFor(() => expect(announcement()).toHaveTextContent(/^Couldn’t fork Project chat\.$/))
 

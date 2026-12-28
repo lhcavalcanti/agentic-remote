@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   cancelBackgroundTask,
-  checkHubSignIn,
   createOracleVoiceTicket,
   createSession,
   dispatchQueuedPrompt,
@@ -10,6 +9,7 @@ import {
   fetchHubFeatureFlags,
   fetchLastOpenedSession,
   getOracleVoiceCapabilities,
+  probeHubConnection,
   importSettingsProfile,
   saveLastOpenedSession,
   saveSettingsChanges,
@@ -1269,15 +1269,31 @@ describe('Hub sign-in', () => {
     expect(hubSignInExpired()).toBe(false)
   })
 
-  it('checks the sign-in without failing on the answer', async () => {
+  it('probes why the event socket failed, through the sign-in check', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => gatewayChallenge()))
-    await expect(checkHubSignIn()).resolves.toBeUndefined()
+    // An expired sign-in goes to its own notice.
+    await expect(probeHubConnection()).resolves.toBeUndefined()
     expect(hubSignInExpired()).toBe(true)
 
-    // An unreachable hub says nothing about the sign-in either way.
+    const answers = async (response: Response) => {
+      vi.stubGlobal('fetch', vi.fn(async () => response))
+      return probeHubConnection()
+    }
+    expect(await answers(new Response('<html>Bad gateway</html>', { status: 503 }))).toEqual({ kind: 'hub-not-answering' })
+    expect(await answers(new Response('<html>1033</html>', { status: 530 }))).toEqual({ kind: 'cloudflare' })
+    expect(await answers(new Response('<html></html>', { status: 525 }))).toBeUndefined()
+    // The hub's own errors: a paired computer offline, and an older hub's JSON.
+    expect(await answers(new Response('{"error":"Computer is offline"}', {
+      status: 503, headers: { 'x-agentic-remote-hub-error': '1' },
+    }))).toBe('answered')
+    expect(await answers(Response.json({ error: 'Bad gateway' }, { status: 502 }))).toBe('answered')
+    expect(await answers(Response.json({ version: '1' }))).toBe('answered')
+
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
-    await expect(checkHubSignIn()).resolves.toBeUndefined()
-    expect(hubSignInExpired()).toBe(true)
+    vi.stubGlobal('navigator', { onLine: true })
+    await expect(probeHubConnection()).resolves.toBeUndefined()
+    vi.stubGlobal('navigator', { onLine: false })
+    await expect(probeHubConnection()).resolves.toEqual({ kind: 'offline' })
   })
 })
 

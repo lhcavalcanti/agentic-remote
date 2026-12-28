@@ -131,7 +131,8 @@ import type {
 } from '../shared/settings-profile'
 import { HubSignInExpiredError, hubFetch } from './hub-sign-in'
 import { HUB_ERROR_RESPONSE_HEADER, isTransientHubReadStatus } from '../shared/hub-read-failure'
-import { hubReadUnavailable, withinHubSnapshotTimeout } from './hub-reachability'
+import { hubReadUnavailable, isHubReadTimeout, withinHubSnapshotTimeout } from './hub-reachability'
+import { type ConnectionCause, causeFromGatewayStatus, causeFromNoAnswer } from './connection-cause'
 import { currentSessionEventSequence, rememberSessionResponse } from './session-response-order'
 import {
   TRANSCRIPT_WINDOW,
@@ -605,8 +606,23 @@ export async function saveCollapsedCategoryShows(
 }
 
 /** Asks the hub something cheap only to learn whether the gateway still lets requests through. */
-export async function checkHubSignIn(): Promise<void> {
-  await hubFetch('/api/version', { cache: 'no-store' }).catch(() => undefined)
+/**
+ * Why a WebSocket failed, which it never says itself: `answered` when the hub
+ * itself replied, `undefined` when nothing is known (an expired sign-in goes
+ * through `hubFetch` to its own notice).
+ */
+export async function probeHubConnection(): Promise<ConnectionCause | 'answered' | undefined> {
+  try {
+    return await withinHubSnapshotTimeout(async (signal) => {
+      const response = await hubFetch('/api/version', { cache: 'no-store', signal })
+      if (response.ok || response.headers.has(HUB_ERROR_RESPONSE_HEADER)) return 'answered'
+      // Gateways answer in HTML; the hub, and every older hub, with a JSON `error`.
+      const payload = await response.json().catch(() => null) as { error?: unknown } | null
+      return typeof payload?.error === 'string' ? 'answered' : causeFromGatewayStatus(response.status)
+    })
+  } catch (caught) {
+    return caught instanceof HubSignInExpiredError ? undefined : causeFromNoAnswer(isHubReadTimeout(caught))
+  }
 }
 
 export async function listComputers(): Promise<ComputerSummary[]> {

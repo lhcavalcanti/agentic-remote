@@ -341,11 +341,36 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   the app MUST show one sign-in-expired notice above every pane, covering none
   of their controls, or inside an open modal, which keeps focus within itself.
   It replaces the app-wide error banners and the session list's stale or failed
-  connection state that refusal causes, and MUST offer **Sign in again**, a
+  connection state that refusal causes, and MUST say **Your sign-in
+  expired.** Drafts stay on this device. with **Sign in**, a
   navigation through the gateway's login that keeps every draft. A refused
   send or queued dispatch was not delivered. Event-stream
   reconnects MUST pause until a request gets through again, which MUST resume
   them and refresh authoritative state.
+- When the event socket is lost, the browser MUST name the most likely cause
+  from one request for `/api/version` (one at a time, at most 15 seconds, even
+  when the browser says it is offline), in one `role="status"` notice in the
+  bottom notices row: **You're offline.** Reconnecting when your network
+  returns. (no answer while offline; after 10 seconds, gone at once when the
+  browser reports its network back); **The hub isn't answering.** It may be
+  restarting. (502-504 or 520-524 not sent by the hub, or no answer in 15
+  seconds); **Cloudflare can't reach the hub.** Check that the hub's computer
+  is on. (530); or **Live updates can't connect.** with **Try again** (the hub
+  answered twice in a row while the socket failed). Any other answer names no
+  cause. The others wait 30 seconds from the loss, so a hub restart shows only
+  the session list's "reconnecting to the hub", which follows the socket; a
+  page shown again or a network returning starts the wait afresh. The notice
+  goes when the socket opens or receives. While it or the sign-in notice
+  shows, a red banner from a request that got no answer from the hub (opening
+  a session, the resume check) is hidden; one that says something of its own,
+  such as an unconfirmed send, stays. A failed first load names the same cause
+  in its own banner. While a notice or that banner names the cause, a
+  Knowledge folder that fails to load says only "Couldn't load this folder."
+  with **Retry**. Focus on a notice's button when it goes moves where the held
+  queue's line sends it, or to the dialog it sat in. As before this, a 403,
+  a read that fails while live updates work, and a WebSocket refused only for
+  its Origin say what they said. Nothing is resent, no draft is touched, and
+  the page never reloads itself.
 - Clearing a session replaces its identity, and the replacement MUST take the
   predecessor's exact position in the custom order and stay hidden if it was.
   Closing or deleting a session MUST remove it, and removing a computer MUST

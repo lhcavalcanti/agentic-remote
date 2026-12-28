@@ -2483,8 +2483,8 @@
     "src/session-patches.ts": "19674c2b900d65d8e376d7727537a1891251e46484d7928263fe74ed139ef969",
     "src/session-prefetch.test.ts": "39dd881484b8a97fc76f59e8fe143b63aa4e8245ed61a697d800b206d1de5a8f",
     "src/session-prefetch.ts": "4c5fb3cb29732af108a24a8d1383314217d3f2b69184cc9e80442fa5d2e6b65d",
-    "src/session-presentation.test.ts": "60aecedc2986f53dc2a7cf0411b3ec73710045d0cc2417eab9794c01842ec7ac",
-    "src/session-presentation.ts": "5b8a3afa8c93fca5a037659162a987875cb7ace51b263e00b0a4952e0b99f263",
+    "src/session-presentation.test.ts": "5885ee1c93d978f0fb3cf51a969f3cc523897808a02d55a502e3802699da3849",
+    "src/session-presentation.ts": "9220c80a1ccae58c65d6776dfb7e04cf6c95cc39050abf3a4293e55cb7210e03",
     "src/session-resource-commands.test.ts": "aad01518e46dd66c0910f8c113f9895712c7628bf9385eee6d33ef0f0e73e62a",
     "src/session-resource-commands.ts": "d78077a8ff92795de261d41fff61dcc8227a50a511905280716bfae658655849",
     "src/session-response-order.test.ts": "b42779409c218e193d405eeddfb861c179d114cd7e98f14bbb6c50da133a93d6",
@@ -3035,13 +3035,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "5ba785661c064769b3464ac32b69c16a893050a8c2016e6a4defb801dd00c6a9",
-    "communities.json": "6998d5b7cecdd38843a2d22163dcf7fce3fe2a5432989147a350ef56710ae37e",
-    "graph.html": "f0f8beb577e0343c1878fbc69b1b96cfda41c2aebe9cd254fac7353669843ecc",
-    "graph.json": "7598a5beb71a72e6867973a54cedd6e90f80993afa28237ffd0d2072f6339c81"
+    "GRAPH_REPORT.md": "42be0cc3485f6f719a842f62bacdf3499d4cafa154b15c9a38b28441b978eb40",
+    "communities.json": "985bc7c25539dfd693ec33f1f8f104f765d84568577f2e4e8ede8b0532a9449e",
+    "graph.html": "60fd758610d7e150ec47aa14560a753d3ae036dca6ca48dfe0ae55eace4923e2",
+    "graph.json": "c39d2045956340086a1392ef9500c3cd82bf5e5269cacc3a66d134440c2016bf"
   },
   "schema_version": 1,
-  "source_commit": "37a4807ef36dae0edb53aa5304858d9b3bd13e51",
-  "source_fingerprint": "09c808e7b18891066ea14f689ba358ab073e61885d5cfeadd2e40464feeb36d0",
+  "source_commit": "ae4112933e3a849ac4696795ef5ea2c36b80e5f7",
+  "source_fingerprint": "44b6cebf121cc45ba0d058b961060498b2f1e845d26beca3068ac3474277fce1",
   "working_tree_changes": []
 }

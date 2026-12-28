@@ -3542,7 +3542,7 @@
       "src_session_presentation_test",
       "src_session_presentation_test_session",
       "src_session_presentation_test_tasks",
-      "src_session_presentation_waitedfortaskcount",
+      "src_session_presentation_waitsfortasks",
       "src_session_setup_forksessiondialog_forkorigin",
       "src_session_setup_newsessiondialog",
       "src_session_setup_newsessiondialog_newsessiondialog",

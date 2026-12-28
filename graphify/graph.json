@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "37a4807ef36dae0edb53aa5304858d9b3bd13e51",
+  "built_at_commit": "ae4112933e3a849ac4696795ef5ea2c36b80e5f7",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -525198,7 +525198,7 @@
       "relation": "contains",
       "source": "src_session_presentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L205",
+      "source_location": "L206",
       "target": "src_session_presentation_attentionrank",
       "weight": 1.0
     },
@@ -525242,7 +525242,7 @@
       "relation": "contains",
       "source": "src_session_presentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L179",
+      "source_location": "L180",
       "target": "src_session_presentation_matchessessionsearch",
       "weight": 1.0
     },
@@ -525253,7 +525253,7 @@
       "relation": "contains",
       "source": "src_session_presentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L282",
+      "source_location": "L283",
       "target": "src_session_presentation_newsessiontitle",
       "weight": 1.0
     },
@@ -525264,7 +525264,7 @@
       "relation": "contains",
       "source": "src_session_presentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L254",
+      "source_location": "L255",
       "target": "src_session_presentation_ordersessionlane",
       "weight": 1.0
     },
@@ -525275,7 +525275,7 @@
       "relation": "contains",
       "source": "src_session_presentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L300",
+      "source_location": "L301",
       "target": "src_session_presentation_pendingsessionplacements",
       "weight": 1.0
     },
@@ -525297,7 +525297,7 @@
       "relation": "contains",
       "source": "src_session_presentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L218",
+      "source_location": "L219",
       "target": "src_session_presentation_recentfirst",
       "weight": 1.0
     },
@@ -525319,7 +525319,7 @@
       "relation": "contains",
       "source": "src_session_presentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L355",
+      "source_location": "L356",
       "target": "src_session_presentation_sessionactivitytime",
       "weight": 1.0
     },
@@ -525330,7 +525330,7 @@
       "relation": "contains",
       "source": "src_session_presentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L272",
+      "source_location": "L273",
       "target": "src_session_presentation_sessioncreationdraft",
       "weight": 1.0
     },
@@ -525341,7 +525341,7 @@
       "relation": "contains",
       "source": "src_session_presentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L352",
+      "source_location": "L353",
       "target": "src_session_presentation_sessionday",
       "weight": 1.0
     },
@@ -525363,7 +525363,7 @@
       "relation": "contains",
       "source": "src_session_presentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L119",
+      "source_location": "L120",
       "target": "src_session_presentation_sessionpresentation",
       "weight": 1.0
     },
@@ -525374,7 +525374,7 @@
       "relation": "contains",
       "source": "src_session_presentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L197",
+      "source_location": "L198",
       "target": "src_session_presentation_sessionsort",
       "weight": 1.0
     },
@@ -525385,7 +525385,7 @@
       "relation": "contains",
       "source": "src_session_presentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L199",
+      "source_location": "L200",
       "target": "src_session_presentation_sessionsortfrom",
       "weight": 1.0
     },
@@ -525407,7 +525407,7 @@
       "relation": "contains",
       "source": "src_session_presentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L353",
+      "source_location": "L354",
       "target": "src_session_presentation_sessiontime",
       "weight": 1.0
     },
@@ -525429,7 +525429,7 @@
       "relation": "contains",
       "source": "src_session_presentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L226",
+      "source_location": "L227",
       "target": "src_session_presentation_sortsessionview",
       "weight": 1.0
     },
@@ -525462,8 +525462,8 @@
       "relation": "contains",
       "source": "src_session_presentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L113",
-      "target": "src_session_presentation_waitedfortaskcount",
+      "source_location": "L114",
+      "target": "src_session_presentation_waitsfortasks",
       "weight": 1.0
     },
     {
@@ -525474,7 +525474,7 @@
       "relation": "calls",
       "source": "src_session_presentation_matchessessionsearch",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L190",
+      "source_location": "L191",
       "target": "src_session_presentation_executionmodename",
       "weight": 1.0
     },
@@ -525486,7 +525486,7 @@
       "relation": "calls",
       "source": "src_session_presentation_matchessessionsearch",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L189",
+      "source_location": "L190",
       "target": "src_session_presentation_providername",
       "weight": 1.0
     },
@@ -525498,7 +525498,7 @@
       "relation": "calls",
       "source": "src_session_presentation_matchessessionsearch",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L187",
+      "source_location": "L188",
       "target": "src_session_presentation_shortpath",
       "weight": 1.0
     },
@@ -525510,7 +525510,7 @@
       "relation": "calls",
       "source": "src_session_presentation_ordersessionlane",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L264",
+      "source_location": "L265",
       "target": "src_session_presentation_sessionkey",
       "weight": 1.0
     },
@@ -525522,7 +525522,7 @@
       "relation": "calls",
       "source": "src_session_presentation_ordersessionlane",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L261",
+      "source_location": "L262",
       "target": "src_session_presentation_sortsessionview",
       "weight": 1.0
     },
@@ -525534,7 +525534,7 @@
       "relation": "calls",
       "source": "src_session_presentation_pendingsessionplacements",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L319",
+      "source_location": "L320",
       "target": "src_session_presentation_newsessiontitle",
       "weight": 1.0
     },
@@ -525546,7 +525546,7 @@
       "relation": "calls",
       "source": "src_session_presentation_pendingsessionplacements",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L333",
+      "source_location": "L334",
       "target": "src_session_presentation_ordersessionlane",
       "weight": 1.0
     },
@@ -525558,7 +525558,7 @@
       "relation": "indirect_call",
       "source": "src_session_presentation_pendingsessionplacements",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L324",
+      "source_location": "L325",
       "target": "src_session_presentation_sessionkey",
       "weight": 1.0
     },
@@ -525570,7 +525570,7 @@
       "relation": "references",
       "source": "src_session_presentation_sessioncreationdraft",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L276",
+      "source_location": "L277",
       "target": "shared_contracts_agentprovider",
       "weight": 1.0
     },
@@ -525582,7 +525582,7 @@
       "relation": "references",
       "source": "src_session_presentation_sessioncreationdraft",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L277",
+      "source_location": "L278",
       "target": "shared_contracts_sessionexecutionmode",
       "weight": 1.0
     },
@@ -525594,7 +525594,7 @@
       "relation": "calls",
       "source": "src_session_presentation_sessionpresentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L126",
+      "source_location": "L127",
       "target": "src_queue_hold_queuehold",
       "weight": 1.0
     },
@@ -525606,7 +525606,7 @@
       "relation": "calls",
       "source": "src_session_presentation_sessionpresentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L170",
+      "source_location": "L171",
       "target": "src_queue_hold_queueholdquote",
       "weight": 1.0
     },
@@ -525618,7 +525618,7 @@
       "relation": "calls",
       "source": "src_session_presentation_sessionpresentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L170",
+      "source_location": "L171",
       "target": "src_queue_hold_queueholdreason",
       "weight": 1.0
     },
@@ -525630,8 +525630,8 @@
       "relation": "calls",
       "source": "src_session_presentation_sessionpresentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L151",
-      "target": "src_session_presentation_waitedfortaskcount",
+      "source_location": "L152",
+      "target": "src_session_presentation_waitsfortasks",
       "weight": 1.0
     },
     {
@@ -525642,7 +525642,7 @@
       "relation": "calls",
       "source": "src_session_presentation_sortsessionview",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L246",
+      "source_location": "L247",
       "target": "src_session_presentation_recentfirst",
       "weight": 1.0
     },
@@ -525654,7 +525654,7 @@
       "relation": "calls",
       "source": "src_session_presentation_sortsessionview",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L241",
+      "source_location": "L242",
       "target": "src_session_presentation_tasksnapshot",
       "weight": 1.0
     },
@@ -736638,7 +736638,7 @@
       "label": "attentionRank",
       "norm_label": "attentionrank",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L205"
+      "source_location": "L206"
     },
     {
       "_callable": true,
@@ -736685,7 +736685,7 @@
       "label": "matchesSessionSearch()",
       "norm_label": "matchessessionsearch()",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L179"
+      "source_location": "L180"
     },
     {
       "_callable": true,
@@ -736697,7 +736697,7 @@
       "label": "newSessionTitle()",
       "norm_label": "newsessiontitle()",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L282"
+      "source_location": "L283"
     },
     {
       "_callable": true,
@@ -736709,7 +736709,7 @@
       "label": "orderSessionLane()",
       "norm_label": "ordersessionlane()",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L254"
+      "source_location": "L255"
     },
     {
       "_callable": true,
@@ -736721,7 +736721,7 @@
       "label": "pendingSessionPlacements()",
       "norm_label": "pendingsessionplacements()",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L300"
+      "source_location": "L301"
     },
     {
       "_callable": true,
@@ -736745,7 +736745,7 @@
       "label": "recentFirst()",
       "norm_label": "recentfirst()",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L218"
+      "source_location": "L219"
     },
     {
       "_callable": true,
@@ -736769,7 +736769,7 @@
       "label": "sessionActivityTime()",
       "norm_label": "sessionactivitytime()",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L355"
+      "source_location": "L356"
     },
     {
       "_callable": true,
@@ -736782,7 +736782,7 @@
       "label": "SessionCreationDraft",
       "norm_label": "sessioncreationdraft",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L272"
+      "source_location": "L273"
     },
     {
       "_origin": "ast",
@@ -736793,7 +736793,7 @@
       "label": "sessionDay",
       "norm_label": "sessionday",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L352"
+      "source_location": "L353"
     },
     {
       "_callable": true,
@@ -736818,7 +736818,7 @@
       "label": "sessionPresentation",
       "norm_label": "sessionpresentation",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L119"
+      "source_location": "L120"
     },
     {
       "_callable": true,
@@ -736831,7 +736831,7 @@
       "label": "SessionSort",
       "norm_label": "sessionsort",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L197"
+      "source_location": "L198"
     },
     {
       "_callable": true,
@@ -736843,7 +736843,7 @@
       "label": "sessionSortFrom()",
       "norm_label": "sessionsortfrom()",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L199"
+      "source_location": "L200"
     },
     {
       "_callable": true,
@@ -736867,7 +736867,7 @@
       "label": "sessionTime",
       "norm_label": "sessiontime",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L353"
+      "source_location": "L354"
     },
     {
       "_callable": true,
@@ -736891,7 +736891,7 @@
       "label": "sortSessionView()",
       "norm_label": "sortsessionview()",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L226"
+      "source_location": "L227"
     },
     {
       "_origin": "ast",
@@ -736955,11 +736955,11 @@
       "community": 14,
       "community_name": "SessionNavigation.tsx",
       "file_type": "code",
-      "id": "src_session_presentation_waitedfortaskcount",
-      "label": "waitedForTaskCount()",
-      "norm_label": "waitedfortaskcount()",
+      "id": "src_session_presentation_waitsfortasks",
+      "label": "waitsForTasks()",
+      "norm_label": "waitsfortasks()",
       "source_file": "src/session-presentation.ts",
-      "source_location": "L113"
+      "source_location": "L114"
     },
     {
       "_origin": "ast",

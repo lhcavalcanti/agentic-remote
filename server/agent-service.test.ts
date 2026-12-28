@@ -12740,6 +12740,7 @@ describe('AgentService deletion', () => {
         }),
         sendWhenIdle: vi.fn(async () => true),
         capture: vi.fn(async () => pane.current),
+        pendingPermission: vi.fn(async () => parseTerminalPermission(pane.current)),
         cancel: vi.fn(async () => true),
         ownsStartupPrompt: vi.fn(() => startup.owned),
         resolveStartupPrompt: vi.fn(async () => true),
@@ -12754,7 +12755,7 @@ describe('AgentService deletion', () => {
       if (options.status === 'error') await service.store.updateStatus(client.session.sessionId, 'error')
       const typed = () => [...terminal.send.mock.calls, ...terminal.sendWhenIdle.mock.calls]
         .map((call) => (call as unknown[])[1])
-      return { service, terminal, pane, startup, sendGate, typed, sessionId: client.session.sessionId }
+      return { service, terminal, pane, startup, sendGate, typed, directory, sessionId: client.session.sessionId }
     }
 
     it('holds a message in the queue while the pane works', async () => {
@@ -12860,6 +12861,30 @@ describe('AgentService deletion', () => {
         const queued = await service.sendMessage(sessionId, 'Queued after the busy row', true)
         expect(typed()).toEqual(['/plan Start a synthetic turn', 'Queued after the busy row'])
         expect(terminal.send).toHaveBeenLastCalledWith(sessionId, 'Queued after the busy row', true, expect.anything())
+        expect(queued).toMatchObject({ status: 'running', activity: 'Queued in terminal' })
+        expect(service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    // Answered in the terminal itself, a new session's folder-trust card leaves
+    // it running ("Continuing") with no log, no handoff and no dispatch.
+    it('hands a Queue after a trust card answered in the terminal to Copilot\'s own queue, as on main', async () => {
+      const { service, terminal, pane, typed, directory, sessionId } = await noLogTerminal()
+      try {
+        pane.current = clippedFolderTrustPane.replace('/home/user/tmp-trust-858-project', directory)
+        await service.refreshTranscripts()
+        expect(service.getSession(sessionId)?.pendingPermission).toBeDefined()
+        pane.current = readyComposer()
+        await service.refreshTranscripts()
+        expect(service.getSession(sessionId)).toMatchObject({ status: 'running', activity: 'Continuing' })
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+
+        const queued = await service.sendMessage(sessionId, 'Queued after the trust card', true)
+
+        expect(typed()).toEqual(['Queued after the trust card'])
+        expect(terminal.send).toHaveBeenLastCalledWith(sessionId, 'Queued after the trust card', true, expect.anything())
         expect(queued).toMatchObject({ status: 'running', activity: 'Queued in terminal' })
         expect(service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
       } finally {

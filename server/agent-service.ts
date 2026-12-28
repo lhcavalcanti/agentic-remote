@@ -6703,8 +6703,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       return this.enqueueTerminalPrompt(sessionId, content, false, answers, delivery)
     }
-    // Behind a slash command's turn with no log yet, a Queue goes to Copilot's
-    // own queue as on main (#1169): nothing would reset that `running` for the hub's.
+    // Running with no log for anything but a message the hub sent, a Queue goes
+    // to Copilot's own queue as on main (#1169): nothing would reset that `running` for the hub's.
     const nativeEnqueue = enqueue && !startupReady && terminalBacked &&
       (await this.behindUnloggedCommand(sessionId))
     if (
@@ -7224,7 +7224,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async sendTerminalInput(
     sessionId: string,
     content: string,
-    // Copilot's own queue (Ctrl+Q): queued slash commands, and a message only behind an unlogged command (#1169).
+    // Copilot's own queue (Ctrl+Q): queued slash commands, and a message in an unlogged session running for another reason (#1169).
     enqueue: boolean,
     options?: TerminalSendOptions,
   ): Promise<boolean> {
@@ -7233,7 +7233,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const sent = await this.terminalController.send(sessionId, content, enqueue, ...(options ? [options] : []))
       if (sent) {
         this.admissions.markCommitted(sessionId)
-        // A command Copilot queues itself is only logged when its turn comes.
+        // A message Copilot queues itself is only logged when its turn comes.
         if (!enqueue) this.awaitTranscriptEcho(sessionId, handedAt)
       }
       return sent
@@ -7570,13 +7570,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   /**
-   * Running only for a slash command: a dispatch with no handoff, no log and
-   * nothing queued. A message queued here takes main's path, Copilot's own queue.
+   * Running with no log, no handoff and nothing queued: for anything but a
+   * message the hub sent, such as a slash command or a folder-trust card
+   * answered in the terminal. Nothing resets that `running` for the hub's
+   * queue, so a message queued here takes main's path, Copilot's own queue.
    */
   private async behindUnloggedCommand(sessionId: string): Promise<boolean> {
     const stored = this.store.get(sessionId)
     return stored?.status === 'running' &&
-      Boolean(this.store.queueDispatchAt(sessionId)) &&
       !this.store.terminalHandoff(sessionId) &&
       !stored.queuedPrompts?.length &&
       !(await this.sessionEventVersion(sessionId))

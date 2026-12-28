@@ -23591,27 +23591,50 @@ describe('App', () => {
     }
   })
 
-  it('notes an expired sign-in while the socket is still open, and the next page sends it', async () => {
+  it('notes an expired sign-in while the socket is still open, and sends it from the same page', async () => {
     localStorage.removeItem(CONNECTION_DROP_KEY)
     vi.mocked(postConnectionDrop).mockClear()
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-    const first = render(<App />)
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const { unmount } = render(<App />)
+    await screen.findByLabelText('Message')
+    act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
     try {
-      await screen.findByLabelText('Message')
-      act(() => MockWebSocket.instances.at(-1)!.onopen?.())
       act(() => setHubSignInExpired(true))
       expect(JSON.parse(localStorage.getItem(CONNECTION_DROP_KEY)!)).toMatchObject({ cause: 'sign-in' })
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+      act(() => setHubSignInExpired(false))
+      const reopened = MockWebSocket.instances.at(-1)!
+      act(() => reopened.onopen?.())
+      expect(postConnectionDrop).toHaveBeenCalledExactlyOnceWith({ cause: 'sign-in', seconds: 5, samePage: true })
     } finally {
-      first.unmount()
+      unmount()
       setHubSignInExpired(false)
+      vi.useRealTimers()
     }
-    const next = render(<App />)
+  })
+
+  it('sends a loss another page noted as not seen by this page', async () => {
+    localStorage.removeItem(CONNECTION_DROP_KEY)
+    vi.mocked(postConnectionDrop).mockClear()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const { unmount } = render(<App />)
+    await screen.findByLabelText('Message')
+    act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
     try {
-      await screen.findByLabelText('Message')
+      // A reload, or a second tab, left the slot.
+      localStorage.setItem(CONNECTION_DROP_KEY, JSON.stringify({ at: Date.now(), cause: 'sign-in' }))
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
       act(() => MockWebSocket.instances.at(-1)!.onopen?.())
-      expect(postConnectionDrop).toHaveBeenCalledExactlyOnceWith({ cause: 'sign-in', seconds: expect.any(Number), samePage: false })
+      expect(postConnectionDrop).toHaveBeenCalledExactlyOnceWith({ cause: 'sign-in', seconds: 5, samePage: false })
     } finally {
-      next.unmount()
+      unmount()
+      vi.useRealTimers()
     }
   })
 

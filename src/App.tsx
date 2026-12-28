@@ -9294,7 +9294,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         if (socket !== current) return
         opened = true
         openings += 1
-        sendConnectionDrop(lostAt !== undefined)
+        sendConnectionDrop()
         socketFound()
         liveness.activity()
         setEventSocketOpen(true)

@@ -17450,7 +17450,7 @@ describe('App', () => {
 
   it.each([
     ['desktop', 1024, 768], ['phone', 402, 874],
-  ])('says a failed start behind the UI v2 Settings page, and lets it go once its view has said it (%s)', async (_device, width, height) => {
+  ])('says a failed start behind the UI v2 Settings page, and lets it go once its view has said it (%s)', async (device, width, height) => {
     seedHubSettings({ previewFeatures: { uiV2: true } })
     const original = { width: window.innerWidth, height: window.innerHeight }
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
@@ -17467,8 +17467,12 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
     await screen.findByRole('status', { name: 'Creating GitHub Copilot session on development in ~' })
     const row = () => document.querySelector<HTMLElement>('.bottom-notices')?.textContent ?? ''
+    // A phone opens Settings from its navigation bar.
+    const openSettings = () => fireEvent.click(device === 'phone'
+      ? within(screen.getByRole('navigation', { name: 'Phone navigation' })).getByRole('button', { name: 'Settings' })
+      : screen.getAllByRole('button', { name: 'App settings' })[0])
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'App settings' })[0])
+    openSettings()
     const page = await screen.findByRole('main', { name: /settings/i })
     await act(async () => {
       failCreation?.(new Error('Folder is not available'))
@@ -17483,7 +17487,7 @@ describe('App', () => {
     await waitFor(() => expect(row()).not.toContain('Folder is not available'))
 
     // Read there, it doesn't come back with the page.
-    fireEvent.click(screen.getAllByRole('button', { name: 'App settings' })[0])
+    openSettings()
     await screen.findByRole('main', { name: /settings/i })
     expect(row()).not.toContain('Folder is not available')
   })

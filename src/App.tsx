@@ -5408,11 +5408,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     || (connectionCauseShown && (isNoAnswerText(text) || text === HUB_RECONNECTING_MESSAGE))
   const errorShown = error && !repeatsNotice(error) ? error : undefined
   // What covers the reader's workspace (it is inert then), and whether the
-  // open conversation is really in view: nothing covers it, expanded
-  // Knowledge doesn't hide it and a phone's drawer isn't over it.
+  // open conversation is really in view: no dialog or v2 Settings page is over
+  // it, expanded Knowledge doesn't hide it, and on a phone neither the
+  // Sessions drawer, Oracle nor Knowledge (each full screen there) is open.
   const workspaceCovered = phoneOracleOpen || (v2Phone && sidebarOpen) || (v2Desktop && settingsOpen)
-  const conversationOnScreen = !workspaceCovered && workspaceMode !== 'expanded'
-    && !(!desktopLayout && sidebarOpen)
+  const conversationOnScreen = !workspaceCovered && !modalOpen && !(uiV2 && settingsOpen)
+    && workspaceMode !== 'expanded'
+    && !(!desktopLayout && (sidebarOpen || (oracleOpen && oracleIndicator.available) || workspaceMode !== 'hidden'))
   // A failed start, unless the new-session dialog or that start's own view on screen says it.
   // Once that start's own view has said it, it has been read.
   const creationViewShown = Boolean(sessionCreationError) && !newSessionOpen
@@ -7084,8 +7086,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           backgroundTasksOpenRef.current &&
           selectedKeyStateRef.current === key
         ) {
-          // A new read for the open dialog replaces its last failure.
-          setBackgroundTasksError(undefined)
+          // A read the dialog asked for replaces its last failure; a silent one leaves it.
+          if (request.reportFailure) setBackgroundTasksError(undefined)
           setLoadingBackgroundTasks(true)
         }
         try {

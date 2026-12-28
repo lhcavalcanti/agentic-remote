@@ -163,7 +163,9 @@ export function DeliveryWaitLine({ reason, hidden, label = 'Message held', actio
 }) {
   const root = useRef<HTMLDivElement>(null)
   const focusLost = useRef(action?.onFocusLost)
-  focusLost.current = action?.onFocusLost
+  useLayoutEffect(() => {
+    focusLost.current = action?.onFocusLost
+  })
   const actionable = Boolean(action)
   useLayoutEffect(() => {
     const line = root.current

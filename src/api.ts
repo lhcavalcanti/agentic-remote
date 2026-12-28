@@ -1,5 +1,6 @@
 import { defaultHubFeatureFlags, type HubFeatureFlags } from '../shared/feature-flags'
-import type { ForkSessionInput } from '../shared/session-fork'
+import { FORK_REFUSAL_STATUSES, type ForkSessionInput } from '../shared/session-fork'
+import { CONNECTION_DROP_PATH, type ConnectionDropCause } from '../shared/connection-drops'
 import { PINNED_TRANSCRIPTION_PATH, TRANSCRIPTION_OWNER_HEADER, TRANSCRIPTION_PIN_PROTOCOL_UNAVAILABLE, type AudioOwnerPin } from '../shared/audio-owners'
 import { devTunnelsUploadError } from './dev-tunnels-upload'
 import type { HubHealth } from '../shared/hub-health'
@@ -131,7 +132,8 @@ import type {
 } from '../shared/settings-profile'
 import { HubSignInExpiredError, hubFetch } from './hub-sign-in'
 import { HUB_ERROR_RESPONSE_HEADER, isTransientHubReadStatus } from '../shared/hub-read-failure'
-import { hubReadUnavailable, withinHubSnapshotTimeout } from './hub-reachability'
+import { hubReadUnavailable, isHubReadTimeout, withinHubSnapshotTimeout } from './hub-reachability'
+import { type ConnectionCause, causeFromGatewayStatus, causeFromNoAnswer, rememberNoAnswerRead } from './connection-cause'
 import { currentSessionEventSequence, rememberSessionResponse } from './session-response-order'
 import {
   TRANSCRIPT_WINDOW,
@@ -177,7 +179,8 @@ async function responseError(
       response.status,
       payload?.uncertainDelivery,
       submission,
-      definiteStatuses,
+      // A body that can't be read may have stated a doubt.
+      payload ? definiteStatuses : undefined,
     ),
   }
   const gatewayRead = retrySafe && isTransientHubReadStatus(response.status) &&
@@ -204,6 +207,7 @@ async function responseError(
 export async function request<TResult>(
   path: string,
   init?: RequestInit,
+  definiteStatuses?: ReadonlySet<number>,
 ): Promise<TResult> {
   const startedAtSequence = currentSessionEventSequence()
   const headers = new Headers(init?.headers)
@@ -215,20 +219,30 @@ export async function request<TResult>(
   ) {
     headers.set('content-type', 'application/json')
   }
-  const response = await hubFetch(path, {
-    ...init,
-    headers,
-  })
-  if (!response.ok) {
-    throw await responseError(response, undefined, !init?.method || init.method.toUpperCase() === 'GET')
+  const read = !init?.method || init.method.toUpperCase() === 'GET'
+  try {
+    const response = await hubFetch(path, {
+      ...init,
+      headers,
+    })
+    if (!response.ok) {
+      throw await responseError(response, definiteStatuses, read)
+    }
+    return rememberSessionResponse(await response.json() as TResult, startedAtSequence)
+  } catch (caught) {
+    if (read) rememberNoAnswerRead(caught)
+    throw caught
   }
-  return rememberSessionResponse(await response.json() as TResult, startedAtSequence)
 }
 
 export { HUB_SNAPSHOT_TIMEOUT_MS } from './hub-reachability'
 
 function hubSnapshotRequest<TResult>(path: string): Promise<TResult> {
-  return withinHubSnapshotTimeout((signal) => request<TResult>(path, { signal }))
+  // The deadline can reject before the aborted fetch reaches request's record.
+  return withinHubSnapshotTimeout((signal) => request<TResult>(path, { signal })).catch((caught: unknown) => {
+    rememberNoAnswerRead(caught)
+    throw caught
+  })
 }
 
 async function requestVoid(path: string, init: RequestInit): Promise<void> {
@@ -602,9 +616,27 @@ export async function saveCollapsedCategoryShows(
   return response.sessionCategories
 }
 
-/** Asks the hub something cheap only to learn whether the gateway still lets requests through. */
-export async function checkHubSignIn(): Promise<void> {
-  await hubFetch('/api/version', { cache: 'no-store' }).catch(() => undefined)
+/**
+ * Why a WebSocket failed, which it never says itself: `answered` when the hub
+ * itself replied, `undefined` when nothing is known (an expired sign-in goes
+ * through `hubFetch` to its own notice).
+ */
+export async function probeHubConnection(): Promise<ConnectionCause | 'answered' | undefined> {
+  try {
+    return await withinHubSnapshotTimeout(async (signal) => {
+      const response = await hubFetch('/api/version', { cache: 'no-store', signal })
+      // A gateway's 5xx can carry JSON too; only the hub marks its own.
+      if (response.status < 500 || response.headers.has(HUB_ERROR_RESPONSE_HEADER)) return 'answered'
+      return causeFromGatewayStatus(response.status)
+    })
+  } catch (caught) {
+    return caught instanceof HubSignInExpiredError ? undefined : causeFromNoAnswer(isHubReadTimeout(caught))
+  }
+}
+
+/** Logs in the hub why this page lost it. */
+export function postConnectionDrop(drop: { cause: ConnectionDropCause; seconds: number; samePage: boolean }): Promise<void> {
+  return requestVoid(CONNECTION_DROP_PATH, { method: 'POST', body: JSON.stringify(drop) })
 }
 
 export async function listComputers(): Promise<ComputerSummary[]> {
@@ -966,6 +998,7 @@ export async function forkSession(
   const response = await request<{ session: ManagedSession }>(
     `${sessionPath(computerId, parentId)}/fork`,
     { method: 'POST', body: JSON.stringify(input), headers: pairingGenerationHeader(expectedLifecycleGeneration) },
+    FORK_REFUSAL_STATUSES,
   )
   return response.session
 }
@@ -1112,14 +1145,28 @@ export async function updateQueuedPrompt(
   )
 }
 
+/** `release` lets go of the queue the Stop at that time holds (#1170). */
 export async function reorderQueuedPrompts(
   computerId: string,
   sessionId: string,
   order: string[],
+  release?: string,
 ): Promise<ManagedSession> {
   const response = await request<{ session: ManagedSession }>(
     `${sessionPath(computerId, sessionId)}/queue`,
-    { method: 'PUT', body: JSON.stringify({ order }) },
+    { method: 'PUT', body: JSON.stringify({ order, release }) },
+  )
+  return response.session
+}
+
+export async function skipFailedPrompt(
+  computerId: string,
+  sessionId: string,
+  failedAt: string,
+): Promise<ManagedSession> {
+  const response = await request<{ session: ManagedSession }>(
+    `${sessionPath(computerId, sessionId)}/failed-prompt/skip`,
+    { method: 'POST', body: JSON.stringify({ failedAt }) },
   )
   return response.session
 }
@@ -1312,10 +1359,11 @@ export async function executeCommand(
 export async function cancelSession(
   computerId: string,
   sessionId: string,
+  options?: { hold?: boolean },
 ): Promise<void> {
   await request<{ ok: true }>(`${sessionPath(computerId, sessionId)}/cancel`, {
     method: 'POST',
-    body: '{}',
+    body: JSON.stringify({ hold: options?.hold }),
   })
 }
 
@@ -1325,8 +1373,8 @@ export async function askSession(
   sessionId: string,
   question: string,
   earlier: readonly SideQuestionExchange[] = [],
-): Promise<string> {
-  const response = await request<SideQuestionAnswer>(
+): Promise<SideQuestionAnswer> {
+  return request<SideQuestionAnswer>(
     `${sessionPath(computerId, sessionId)}/ask`,
     {
       method: 'POST',
@@ -1336,7 +1384,6 @@ export async function askSession(
       } satisfies SideQuestionInput),
     },
   )
-  return response.answer
 }
 
 /**

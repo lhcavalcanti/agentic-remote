@@ -16,6 +16,8 @@ import { SessionStatusline } from './composer/SessionStatusline'
 import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
+import type { QueueHoldAction } from './composer/QueueHoldLine'
+import { queueHold } from './queue-hold'
 import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
 import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import {
@@ -70,6 +72,7 @@ import { AppSettingsDialog } from './settings/AppSettingsDialog'
 import { SettingsPageNavigationContext } from './settings/settings-page-navigation'
 import { ShellNavigation } from './rail/ShellNavigation'
 import { DesktopRail } from './ui/v2/components/DesktopRail'
+import type { RailOrderSettingProps } from './settings/RailOrderSetting'
 import { DesktopPanel, type PanelTab } from './ui/v2/components/DesktopPanel'
 import { PhoneNavBar, phoneSessionsId } from './ui/v2/components/PhoneNavBar'
 import { publishFeatureEvent } from './features/events'
@@ -131,6 +134,7 @@ import {
   Bookmark,
   BookOpen,
   Bot,
+  CircleAlert,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -166,6 +170,7 @@ import ReactMarkdown from 'react-markdown'
 import { DocumentViewControls } from './DocumentViewControls'
 import { HtmlPreview } from './HtmlPreview'
 import { MarkdownCodeBlock } from './MarkdownCodeBlock'
+import { MarkdownLink } from './external-link'
 import { WorkspaceFileIcon } from './WorkspaceFileIcon'
 import { KnowledgeRootSelector } from './KnowledgeRootSelector'
 import {
@@ -229,6 +234,7 @@ import {
   categoryNewSession,
   forkAncestorOf,
   reorderSessionLaneWithHiddenFollowers,
+  listsAsOpen,
   sessionNavigationView,
   stepVisibleSession,
   type SessionFilter,
@@ -261,6 +267,7 @@ import {
 import remarkGfm from 'remark-gfm'
 import { remarkSafeBreaks } from './remark-safe-breaks'
 import { SideQuestionPanel } from './SideQuestions'
+import { SettingsNotice } from './settings/SettingsNotice'
 import { sideQuestionCommand } from './side-question-command'
 import { phoneEnterCreatesNewline } from './enter-behavior'
 import type { SideQuestionEntry, SideThread } from './SideQuestions'
@@ -321,7 +328,6 @@ import {
   cancelBackgroundTask,
   askSession,
   cancelSession,
-  checkHubSignIn,
   clearConversation,
   recoverConversation,
   createSession,
@@ -376,6 +382,8 @@ import {
   transcribeAudio,
   getTranscriptionOwner,
   uploadSessionFile,
+  skipFailedPrompt,
+  probeHubConnection,
 } from './api'
 import {
   HUB_SIGN_IN_EXPIRED_MESSAGE,
@@ -391,9 +399,12 @@ import {
   preferredRefreshFailure,
   withinHubSnapshotTimeout,
 } from './hub-reachability'
-import { EVENT_SOCKET_MAX_RECONNECT_MS, eventReconnectDelay, HUB_EVENT_KEEPALIVE } from '../shared/event-socket'
-import { watchHubEventSocket } from './hub-event-watchdog'
+import { HUB_EVENT_KEEPALIVE } from '../shared/event-socket'
+import { HUB_EVENT_MAX_RECONNECT_MS, hubEventReconnectDelay, watchHubEventSocket } from './hub-event-watchdog'
 import { SignInExpiredNotice } from './SignInExpiredNotice'
+import { ConnectionNotice } from './ConnectionNotice'
+import { noteConnectionDrop, sendConnectionDrop } from './connection-record'
+import { type ConnectionCause, connectionNoticeDelay, firstLoadErrorMessage, isNoAnswerMessage } from './connection-cause'
 import { innermostDialogFrame, subscribeDialogFrames } from './components/dialog-stack'
 import {
   currentSessionEventSequence,
@@ -474,6 +485,8 @@ import { prefetchCandidates } from './session-prefetch'
 import { useSessionPrefetch } from './use-session-prefetch'
 import { TRANSCRIPT_WINDOW } from '../shared/transcript-window'
 import { BackgroundTasksDialog } from './features/background-tasks/BackgroundTasksDialog'
+import { focusSessionActions, keepStatusRowFocus } from './session-actions-focus'
+import { forkBlockedReason, forkUnsupported } from './session-fork'
 import { backgroundTaskStopRequest } from './features/background-tasks/task-summary'
 import {
   PermissionCard,
@@ -489,6 +502,7 @@ import {
   compactTokens,
   computerProviders,
   newSessionRuntimeInput,
+  switchesModelInPlace,
 } from './session-setup/runtime-presentation'
 import type {
   DefaultRuntimeSettings,
@@ -552,6 +566,37 @@ function elementAtSteps(root: Element, steps: readonly number[]): Element | unde
   let node: Element | undefined = root
   for (const step of steps) node = node?.children[step]
   return node
+}
+
+// In a short v2 window the fork strip covers the status row's cell
+// (ui/v2/composer.css). The row is outside the strip's containing block, so
+// its height is copied for the strip to fill the whole cell. The row itself is
+// followed too: crossing 960 px or toggling the status line replaces it.
+function fillStatusRow(strip: HTMLDivElement | null) {
+  const conversation = strip?.closest('.conversation')
+  if (!strip || !conversation || typeof ResizeObserver !== 'function'
+    || typeof MutationObserver !== 'function') return
+  let row: Element | null = null
+  const sizes = new ResizeObserver(() => {
+    if (row) strip.style.setProperty('--fork-status-row-size', `${row.getBoundingClientRect().height}px`)
+  })
+  const followRow = () => {
+    const next = conversation.querySelector(':scope > :is(.phone-statusline, .web-statusline)')
+    if (next === row) return
+    if (row) sizes.unobserve(row)
+    row = next
+    if (row) sizes.observe(row)
+    else strip.style.removeProperty('--fork-status-row-size')
+  }
+  const rows = new MutationObserver(followRow)
+  rows.observe(conversation, { childList: true })
+  followRow()
+  const stopKeepingFocus = keepStatusRowFocus(strip)
+  return () => {
+    sizes.disconnect()
+    rows.disconnect()
+    stopKeepingFocus?.()
+  }
 }
 
 function isAudioFile(file: File): boolean {
@@ -647,6 +692,8 @@ function recordingDuration(seconds: number): string {
   return `${minutes}:${String(seconds % 60).padStart(2, '0')}`
 }
 
+const uncertainDeliveryWarning = 'This message may still be in the terminal. Check there before sending it again.'
+
 const pendingSessionPrefix = 'pending-session-'
 // Unique to this page, so nothing a previous page kept under a starting
 // session's key is ever taken for one started here.
@@ -673,6 +720,14 @@ type DeferredDictationSend = { key: string; action: 'send' | 'queue' | 'save-edi
 type KeyboardMoveSettlement = { report: FailureReport; settled: (committed: boolean) => void }
 /** A category move the hub refused: what it said, and the row and category it left the session in. */
 type RefusedCategoryMove = { message: string; key: string; categoryId?: string }
+/** How the last fork of a parent ended, said in the parent's conversation. */
+type ForkOutcome = {
+  message: string
+  /** The fork made, for Open: only what finds it. A record of the fork, not of the child's state. */
+  child?: Pick<ManagedSession, 'computerId' | 'id' | 'title'>
+  /** Refused for certain, so Try again reopens the dialog. */
+  retry?: true
+}
 
 function slashShortcut(value: string): string {
   const parts = value.split(/[-_]/)
@@ -765,6 +820,32 @@ function clearStored(key: string): void {
   }
 }
 
+const declinedFailurePrefix = 'agentic-remote:composer-declined:'
+
+function readDeclinedFailures(): Map<string, string> {
+  const declined = new Map<string, string>()
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const name = localStorage.key(index)
+      const stamp = name?.startsWith(declinedFailurePrefix) ? localStorage.getItem(name) : null
+      if (name && stamp) declined.set(name.slice(declinedFailurePrefix.length), stamp)
+    }
+  } catch {
+    // Unreadable storage remembers nothing, as with the other records.
+  }
+  return declined
+}
+
+// #1052: a token answers a failure under its current name or under one the
+// hub says it had before a resend renamed it.
+function answersFailure(
+  token: string | undefined,
+  failed: { content: string, failedAt?: string, replaces?: string[] } | undefined,
+): boolean {
+  if (token === undefined || !failed) return false
+  return token === (failed.failedAt || failed.content) || failed.replaces?.includes(token) === true
+}
+
 type CapturedTranscriptionOwner = { owner: AudioOwnerPin | undefined } | { error: unknown }
 
 const settingNames: Record<SettingsProfileKey, string> = {
@@ -776,6 +857,7 @@ const settingNames: Record<SettingsProfileKey, string> = {
   newSessionBackend: 'New-session backend',
   sessionSort: 'Session sort',
   computerOrder: 'Computer order',
+  railOrder: 'Rail order',
   oracleResponseStyle: 'Oracle’s response style',
   notificationScope: 'What notifies you',
   previewFeatures: 'Preview features',
@@ -1521,6 +1603,7 @@ const defaultStatusline: StatuslineSettings = {
 }
 
 const timelineBottomThreshold = 48
+
 const keyboardFocusGapMs = 200
 
 /** Drops the side questions of the sessions `gone` names. */
@@ -2430,23 +2513,32 @@ function EmptyConversation({ onCreate, onKnowledge }: {
 function StatuslineDialog({
   open,
   settings,
+  settingsNotice,
   onChange,
   onClose,
+  onDismissSettingsNotice,
 }: {
   open: boolean
   settings: StatuslineSettings
+  settingsNotice?: string
   onChange: (settings: StatuslineSettings) => void
   onClose: () => void
+  onDismissSettingsNotice: () => void
 }) {
   if (!open) {
     return null
   }
   return (
     <DialogFrame
+      className="statusline-dialog"
       eyebrow="Display"
       onClose={onClose}
       title="Status line"
     >
+      {settingsNotice ? (
+        <SettingsNotice className="app-settings-dialog__notice" message={settingsNotice}
+          onDismiss={onDismissSettingsNotice} />
+      ) : null}
       <StatuslineControls onChange={onChange} settings={settings} />
     </DialogFrame>
   )
@@ -2956,6 +3048,7 @@ function fencedSource(children: ReactNode): string {
 }
 
 const mermaidComponents = {
+  a: MarkdownLink,
   // Replacing the fenced block at the `pre` level, not the `code` level: an
   // override on `code` leaves React Markdown's own `<pre>` around the result,
   // which boxes the diagram in a code block and doubles the one the source
@@ -3013,7 +3106,9 @@ function mermaidFencedSource(children: ReactNode): string | undefined {
   if (!/\blanguage-mermaid\b/.test(props.className || '')) {
     return undefined
   }
-  return fencedSource(props.children).trimEnd()
+  // Only the newline that ends the fence; trailing spaces and blank lines
+  // are part of what was written and are copied as written.
+  return fencedSource(props.children).replace(/\n$/, '')
 }
 
 function missingDocumentFragment(fragment: string): string {
@@ -4065,6 +4160,13 @@ const HUB_UNREACHABLE_GRACE_MS = 30_000
 const HUB_UNREACHABLE_MESSAGE = "Can't reach the hub. Retrying automatically…"
 const HUB_RESTARTING_MESSAGE = "Can't reach the hub. It may be restarting. Retrying automatically…"
 const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
+// The resume loop's own words are said only for reads the hub never answered.
+const isNoAnswerText = (text: string) =>
+  text === HUB_UNREACHABLE_MESSAGE || text === HUB_RESTARTING_MESSAGE || isNoAnswerMessage(text)
+// A hidden error that only said the hub wasn't answering would show again once
+// nothing names the cause, and is stale by then: it goes with the load banner.
+const withoutNoAnswer = (current: string | undefined) =>
+  current !== undefined && isNoAnswerText(current) ? undefined : current
 
 function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClient }) {
   const desktopRail = usePreviewFeature('desktopRail')
@@ -4093,6 +4195,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const authoritativeRefreshGeneration = useRef(0)
   const [refreshState, setRefreshState] = useState<'fresh' | 'refreshing' | 'stale'>('fresh')
   const [refreshMessage, setRefreshMessage] = useState<string>()
+  // Why the event socket can't reach the hub, once that outlasts its grace.
+  const [connectionNotice, setConnectionNotice] = useState<ConnectionCause>()
+  const [hubSocketLost, setHubSocketLost] = useState(false)
+  const reconnectHubRef = useRef<() => void>(() => undefined)
   const subscribeManager = useCallback((listener: (event: ManagerEvent) => void) => {
     managerListenersRef.current.add(listener)
     return () => {
@@ -4460,12 +4566,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // is cleared as soon as the composer is restored, but a refresh can have
   // omitted the row before that cleanup runs.
   const submissionAnchors = useRef(new Set<string>())
-  // Failures that could not be shown because newer text was in the way, and
-  // the stamp of the one a session's composer is currently holding.
+  // Failures that could not be shown because newer text was in the way,
+  // deferred until the composer is free to offer them.
   const unshownFailures = useRef(
     new Map<string, { content: string; stamp: string }>(),
   )
-  const restoredFailures = useRef(new Map<string, string>())
+  // #1052: the failure whose copy the person emptied out of the box during a
+  // hold. It is not put back for that failure; stamps are unique, so a renamed
+  // one may be offered again.
+  // Kept across a reload beside the other recovery records, one item per
+  // session, so windows never write each other's.
+  const [declinedAtLoad] = useState(readDeclinedFailures)
+  const declinedFailures = useRef(declinedAtLoad)
+  function storeDeclinedFailure(key: string, stamp?: string) {
+    if (stamp === undefined) clearStored(declinedFailurePrefix + key)
+    else writeStored(declinedFailurePrefix + key, stamp)
+  }
   // Which draft was put in the composer by a recovery, and for which failure.
   // Survives a reload beside the draft itself, because after one the text is
   // all that is left and identical text is not proof of where it came from.
@@ -4620,6 +4736,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [loading, setLoading] = useState(true)
   const [sessionLoadError, setSessionLoadError] = useState<string>()
   const [sessionLoadAttempt, setSessionLoadAttempt] = useState(0)
+  const sessionLoadFailedRef = useRef(false)
+  sessionLoadFailedRef.current = sessionLoadError !== undefined
+  const sessionLoadErrorRef = useRef<string | undefined>(undefined)
+  sessionLoadErrorRef.current = sessionLoadError
+  // A no-answer error goes with the first load's banner that was hiding it, and
+  // only then: a list that loads says nothing about the reads still failing.
+  const clearSessionLoadError = () => {
+    const hiding = sessionLoadErrorRef.current
+    if (hiding !== undefined && isNoAnswerText(hiding)) setError(withoutNoAnswer)
+    setSessionLoadError(undefined)
+  }
   const [sending, setSending] = useState(false)
   // Messages the terminal took that its CLI has not logged yet, per session.
   const [pendingEchoes, setPendingEchoes] = useState<Record<string, PendingEcho[]>>({})
@@ -4682,8 +4809,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [resizingSidebar, setResizingSidebar] = useState(false)
   const [newSessionOpen, setNewSessionOpen] = useState(false)
   const [forkRequest, setForkRequest] = useState<{ parent: ManagedSession; computer: ComputerSummary }>()
-  const [forkPending, setForkPending] = useState(false)
-  const forkPendingRef = useRef(false)
+  // Each runs on its own once its dialog closes; one per parent from this browser.
+  const [forkingSessions, setForkingSessions] = useState<ReadonlySet<string>>(() => new Set())
+  const forkingSessionsRef = useRef(new Set<string>())
+  // Kept for this page only, by the parent's session key.
+  const [forkOutcomes, setForkOutcomes] = useState<Readonly<Record<string, ForkOutcome>>>({})
   const [pendingSessionCreations, setPendingSessionCreations] = useState<
     StartingSession[]
   >([])
@@ -4938,6 +5068,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     },
     [settingsClient],
   )
+  // Only the desktop UI v2 rail has an order to choose.
+  const railOrderSetting = useMemo<RailOrderSettingProps | undefined>(() => v2Desktop ? {
+    value: profile.railOrder,
+    onChange: (order) => saveSetting('railOrder', order),
+    onReset: () => saveSetting('railOrder', null),
+    oracleOff: oracleIndicator.confirmedUnavailable === true,
+  } : undefined, [oracleIndicator.confirmedUnavailable, profile.railOrder, saveSetting, v2Desktop])
   const statusline = useMemo<StatuslineSettings>(
     () => ({ ...defaultStatusline, ...profile.statusline }),
     [profile.statusline],
@@ -5232,29 +5369,47 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   >()
   // Said to a screen reader once the hub has committed a move or a reorder.
   const [categoryAnnouncement, setCategoryAnnouncement] = useState('')
+  // A fork's outcome has its own live region, so it and a category change can't replace each other.
+  const [forkAnnouncement, setForkAnnouncement] = useState('')
   // A keyboard move the hub refused, reported in a notice that every layout
   // shows, the list staying open, until dismissed or a later change commits.
   const [refusedCategoryMove, setRefusedCategoryMove] = useState<RefusedCategoryMove>()
-  // A notice already in the corner keeps its place; the refusal goes above it,
-  // measured again whenever one notice takes the other's place.
-  const noticeToastRef = useRef<HTMLDivElement>(null)
+  // The update or settings notice and, above it, a refused move share one
+  // bar in the shell's own layout: the panes lay out in the height it leaves,
+  // so none of their controls, or the focus, is ever under it.
+  const bottomNoticesRef = useRef<HTMLDivElement>(null)
   const noticeToast = updateRegistration && !updateToastDismissed
     ? 'update'
     : settingsNotice(settingsProfile) ? 'settings' : undefined
-  const [refusalToastLift, setRefusalToastLift] = useState(0)
+  const shownConnectionNotice = signInExpired ? undefined : connectionNotice
+  // The notice names the cause; a load banner that got no answer then waits.
+  const loadNoAnswer = sessionLoadError !== undefined && isNoAnswerText(sessionLoadError)
+  const loadErrorShown = sessionLoadError && !signInExpired && !(shownConnectionNotice && loadNoAnswer)
+    ? sessionLoadError : undefined
+  // A notice or the load banner already names the cause; a failed read then says only what failed.
+  const connectionCauseShown = Boolean(signInExpired || shownConnectionNotice || loadNoAnswer)
+  const errorShown = error && !signInExpired && !(connectionCauseShown && isNoAnswerText(error)) ? error : undefined
+  const bottomNotices = Boolean(noticeToast || (refusedCategoryMove && !signInExpired) || shownConnectionNotice)
+  const [bottomNoticeHeight, setBottomNoticeHeight] = useState(0)
   useLayoutEffect(() => {
-    const notice = refusedCategoryMove && noticeToast ? noticeToastRef.current : null
-    if (!notice) {
-      setRefusalToastLift(0)
+    const bar = bottomNotices ? bottomNoticesRef.current : null
+    if (!bar) {
+      setBottomNoticeHeight(0)
       return
     }
-    const lift = () => setRefusalToastLift(notice.getBoundingClientRect().height + 8)
-    lift()
-    if (typeof ResizeObserver !== 'function') return
-    const observer = new ResizeObserver(lift)
-    observer.observe(notice)
-    return () => observer.disconnect()
-  }, [noticeToast, refusedCategoryMove])
+    const measure = () => setBottomNoticeHeight(Math.ceil(bar.getBoundingClientRect().height))
+    measure()
+    // A short v2 window hides the status row for the bar (ui/v2/composer.css).
+    const conversation = bar.closest('.app-shell')?.querySelector<HTMLElement>('.conversation')
+    const stopKeepingFocus = conversation ? keepStatusRowFocus(conversation) : undefined
+    if (typeof ResizeObserver !== 'function') return stopKeepingFocus
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    return () => {
+      observer.disconnect()
+      stopKeepingFocus?.()
+    }
+  }, [bottomNotices])
   const sessionSort: SessionSort = profile.sessionSort ?? 'custom'
   const [sessionQuery, setSessionQuery] = useState(initialSessionNavigation.current.query)
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>(
@@ -5274,8 +5429,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const autoScrollRef = useRef(true)
   const [followingLatest, setFollowingLatest] = useState(true)
   const autoScrollSessionRef = useRef<string | undefined>(undefined)
-  const previousPendingActionRef = useRef<string | undefined>(undefined)
-  const requiredActionScrollRef = useRef(false)
+  // The open session's question or permission, and whether a follow frame
+  // has brought it into view yet. Only that frame marks it shown, so a frame
+  // cancelled before it runs leaves the reveal due (#1091).
+  const requiredActionRef = useRef<
+    { sessionKey: string | undefined; actionId: string; shown: boolean } | undefined
+  >(undefined)
+  // Where a reveal of a question or permission left the view for a reader who
+  // was not following. A scroll read there is the reveal's own, not the
+  // reader returning to the end.
+  const revealedScrollTopRef = useRef<number | undefined>(undefined)
   // Where the view last put the timeline's end. A scroll read there is the
   // content moving under a reader who stayed put, not the reader leaving.
   const pinnedScrollTopRef = useRef<number | undefined>(undefined)
@@ -5321,6 +5484,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // the reader is when its final text arrives.
   const [dictationTarget, setDictationTarget] = useState<string>()
   const dictationTargetRef = useRef<string | undefined>(undefined)
+  const dictationStatusRef = useRef<string>('idle')
   // Enter, Send or Queue while listening stops dictation; its final words are
   // then sent, queued, or saved back into the queued message being rewritten,
   // from the session they were dictated into.
@@ -6082,8 +6246,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const forkedFrom = selected?.forkedFrom
   const forkComputerId = selected?.computerId
   const forkParent = useMemo(() => forkedFrom && sessions.find((session) =>
-    session.id === forkedFrom.sessionId && session.computerId === forkComputerId && session.isOpen && !session.closedAt
-  ), [forkComputerId, forkedFrom, sessions])
+    session.id === forkedFrom.sessionId && session.computerId === forkComputerId &&
+      listsAsOpen(session, new Set(computers.map(({ id }) => id)))
+  ), [computers, forkComputerId, forkedFrom, sessions])
   // A session still being started, open in its place until it exists.
   const selectedStart = isPendingSessionKey(selectedKey)
     ? pendingSessionCreations.find((pending) => pending.id === selectedKey)
@@ -6488,6 +6653,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     selectedKey === dictationTarget
   // What the text box shows: while dictating here, the draft with the words in it.
   const composerShown = dictationHere && liveDictation.draft !== undefined ? liveDictation.draft : composer
+  // The one thing that hides a held queue's line (#1052) or #1127's while it
+  // is there: the open on-screen keyboard. Whatever leaves its saying to the
+  // line reads this too.
+  const holdLineHidden = keyboardOpen
 
   // Opening another session finishes dictation into the one it started in, and
   // drops a send waiting on its words, even if the reader comes back before
@@ -6511,9 +6680,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       announceCategory('Not sent: another session is open')
       return
     }
+    // Not deferred: Send would refuse it silently while another one is out.
+    if (sending && dictationSend.action !== 'save-edit') {
+      announceCategory('Not sent: another message is still being sent. Your words are in the message box.')
+      return
+    }
     if (dictationSend.action === 'save-edit') void saveQueuedPromptEdit()
     else void submitMessage(dictationSend.action === 'queue')
-  }, [dictationSend, dictationHere, selectedKey, submitMessage, saveQueuedPromptEdit])
+  }, [dictationSend, dictationHere, selectedKey, sending, submitMessage, saveQueuedPromptEdit])
 
   const selectedAttachments = selectedKey
     ? composerAttachments[selectedKey] || []
@@ -6665,7 +6839,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     selected.recoverySeedState !== 'pending' &&
     selected.recoverySeedState !== 'dispatching' &&
     selected.queuedPrompts?.[0]?.steer === true &&
-    !selected.queuedPrompts[0].command,
+    !selected.queuedPrompts[0].command &&
+    !selected.queuedPrompts[0].stoppedAt,
   )
   const selectedLifecycleBlocked = !selectedComputerOnline ||
     selectedRetained ||
@@ -6686,6 +6861,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         computers.find((computer) => computer.id === selected.computerId),
       ).find((provider) => provider.id === (selected.provider || 'copilot'))
     : undefined
+  const selectedForking = Boolean(selected && forkingSessions.has(forkKey(selected)))
+  const selectedForkOutcome = selected && !selectedForking ? forkOutcomes[forkKey(selected)] : undefined
+  function sessionForkBlocked(session: ManagedSession) {
+    const computer = computers.find(({ id }) => id === session.computerId)
+    return forkBlockedReason(session, {
+      supported: (session.provider ?? 'copilot') === 'copilot' && computerProviders(computer)
+        .some((provider) => provider.id === 'copilot' && provider.supportsSessionFork === true),
+      online: computer?.online === true,
+      closing: closingSessions.has(sessionKey(session)),
+      forking: forkingSessions.has(forkKey(session)),
+    })
+  }
+  const selectedForkBlocked = selected ? sessionForkBlocked(selected) : undefined
   const selectedHasStaleInteraction =
     selected?.pendingPermission?.stale === true ||
     selected?.pendingUserInput?.stale === true
@@ -7435,6 +7623,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // reader position and loaders without re-running on each of them.
   useEffect(() => {
     knowledgePositionsRef.current = knowledgePositions
+    dictationStatusRef.current = liveDictation.status
     // The offset is applied when the restore that asked for it finishes, so it
     // lands on the branch it belongs to rather than on a loading placeholder.
     applyKnowledgeScrollRef.current = (key: string) => {
@@ -8052,9 +8241,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // that token. An accepted recovery detaches it even if storage fails.
         const acknowledged = pending.acknowledgesFailure
         if (acknowledged !== undefined) {
-          if (restoredFailures.current.get(key) === acknowledged) {
-            restoredFailures.current.delete(key)
-          }
           if (restoredDraftStamps.current[key] === acknowledged) {
             const { [key]: _stamp, ...stamps } = restoredDraftStamps.current
             const { [key]: _content, ...contents } = restoredDraftContents.current
@@ -8215,7 +8401,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         if (!active) {
           return
         }
-        setSessionLoadError(undefined)
+        clearSessionLoadError()
         const whole = asked > snapshotApplied.current
         const { accepts } = fenceSessionSnapshot(listing, loadedComputers, startedAtSequence, asked, whole)
         const answeredIds = listing.answeredComputerIds.filter(accepts)
@@ -8303,11 +8489,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         )
       })
       .catch((caught: unknown) => {
-        if (active) {
-          setSessionLoadError(
-            caught instanceof Error ? caught.message : String(caught),
-          )
-        }
+        if (!active) return
+        // An installed app restarted on unlock fails here first, so this names the cause too.
+        const message = firstLoadErrorMessage(caught)
+        setSessionLoadError(message)
       })
       .finally(() => {
         if (active) {
@@ -8963,7 +9148,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             if (retryable(failure.reason) && document.visibilityState === 'visible') return
             onSessionListFailed?.(hubReadErrorMessage(failure.reason))
           } else {
-            setSessionLoadError(undefined)
+            clearSessionLoadError()
           }
         }),
         dispatchAuthoritativeRefresh(retryable, observeFailure),
@@ -9013,12 +9198,63 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       setEventSocketOpen(false)
       return true
     }
+    // The event socket's notice: when the socket was lost, and the cause its probe found.
+    // On the monotonic clock, so a device clock stepping back can't hold it off.
+    let lostAt: number | undefined
+    let lostCause: ConnectionCause | undefined
+    let noticeTimer: number | undefined
+    let probing = false
+    let openings = 0
+    // Probes in a row that found the hub answering while the socket still failed.
+    let answeringProbes = 0
+    const showNotice = () => {
+      window.clearTimeout(noticeTimer)
+      noticeTimer = undefined
+      const remaining = lostAt === undefined || !lostCause ? 0 : lostAt + connectionNoticeDelay(lostCause) - performance.now()
+      setConnectionNotice(remaining <= 0 && lostAt !== undefined ? lostCause : undefined)
+      if (remaining > 0) noticeTimer = window.setTimeout(showNotice, remaining)
+    }
+    const socketFound = () => {
+      if (lostAt === undefined) return
+      lostAt = lostCause = undefined
+      answeringProbes = 0
+      setHubSocketLost(false)
+      setError(withoutNoAnswer)
+      showNotice()
+    }
+    // A WebSocket that fails never says why; an HTTP request to the hub does.
+    // Even when the browser says it is offline: the flag can be wrong, and an
+    // expired sign-in reaches its own notice only through a request.
+    const probeLostSocket = () => {
+      if (probing) return
+      probing = true
+      const opening = openings
+      void probeHubConnection().then((answer) => {
+        probing = false
+        if (stopped || opening !== openings || lostAt === undefined) return
+        answeringProbes = answer === 'answered' ? answeringProbes + 1 : 0
+        // Once could be a restart finishing between the socket and the probe.
+        lostCause = answer !== 'answered' ? answer : answeringProbes >= 2 ? { kind: 'live-updates' } : undefined
+        // An expired sign-in notes itself; a single answering probe may be a restart finishing.
+        const noted = answer === undefined ? 'other' : lostCause?.kind
+        if (noted && visible() && !hubSignInExpired()) noteConnectionDrop(noted)
+        showNotice()
+      })
+    }
+    // Starts the grace again: a page coming back or a network returning is not yet a failure.
+    const restartNoticeClock = () => {
+      if (lostAt === undefined) return
+      lostAt = performance.now()
+      if (lostCause?.kind === 'offline') lostCause = undefined
+      showNotice()
+    }
     const onSocketClosed = (current: WebSocket) => {
       if (!releaseSocket(current) || stopped) return
-      // A WebSocket the gateway refused fails without saying why.
-      void checkHubSignIn()
-      const delay = eventReconnectDelay(reconnectDelay)
-      reconnectDelay = Math.min(reconnectDelay * 2, EVENT_SOCKET_MAX_RECONNECT_MS)
+      lostAt ??= performance.now()
+      setHubSocketLost(true)
+      probeLostSocket()
+      const delay = hubEventReconnectDelay(reconnectDelay)
+      reconnectDelay = Math.min(reconnectDelay * 2, HUB_EVENT_MAX_RECONNECT_MS)
       retry = window.setTimeout(() => {
         retry = undefined
         connect()
@@ -9061,6 +9297,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       current.onopen = () => {
         if (socket !== current) return
         opened = true
+        openings += 1
+        sendConnectionDrop()
+        socketFound()
         liveness.activity()
         setEventSocketOpen(true)
         publishFeatureEvent({ type: 'hub.connected' })
@@ -9082,6 +9321,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         const keepalive = message.data === HUB_EVENT_KEEPALIVE
         keepaliveConfirmed ||= keepalive
         liveness.activity()
+        socketFound()
         if (keepalive) return
         const wireEvent = JSON.parse(message.data as string) as HubWireEvent
         if (wireEvent.type === 'computer.updated' && isRetiredPairing(wireEvent.computer.id, wireEvent.computer.lifecycleGeneration)) return
@@ -9255,8 +9495,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           // it again. Left behind, the text of a prompt that failed stayed in
           // this browser's storage for good.
           forgetRestoredDraft(removedKey)
+          // Another window may have stored it after this one loaded.
+          declinedFailures.current.delete(removedKey)
+          storeDeclinedFailure(removedKey)
           handledFailures.current.delete(removedKey)
-          restoredFailures.current.delete(removedKey)
           unshownFailures.current.delete(removedKey)
           acceptedSubmissionTokens.current.delete(removedKey)
         } else if (event.type === 'session.tasks.updated') {
@@ -9350,6 +9592,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const isVisible = visible()
       const returning = isVisible && !wasVisible
       wasVisible = isVisible
+      if (returning) restartNoticeClock()
       if (returning) reconnectNow()
       else watchdog?.activity()
       if (isVisible) {
@@ -9364,23 +9607,41 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     // The browser reports its network back: retry now rather than after the backoff.
     const handleOnline = () => {
+      restartNoticeClock()
       reconnectNow()
-      if (resumeRetry === undefined) return
+      if (resumeRetry === undefined) {
+        // A list that failed while offline is retried now, as its Retry would.
+        if (!sessionLoadFailedRef.current) return
+        setLoading(true)
+        clearSessionLoadError()
+        setSessionLoadAttempt((current) => current + 1)
+        return
+      }
       window.clearTimeout(resumeRetry)
       refreshAfterResume()
     }
     // Renewed, perhaps in another tab: catch up on what was refused meanwhile.
     const handleSignIn = () => {
-      if (stopped || hubSignInExpired()) return
+      if (stopped) return
+      if (hubSignInExpired()) {
+        if (visible()) noteConnectionDrop('sign-in')
+        return
+      }
       if (paused) {
         paused = false
         reconnectDelay = 1_000
         connect()
       } else {
+        // Renewed while the socket stayed open: the loss ends here, not with the next outage.
+        if (socket?.readyState === WebSocket.OPEN) sendConnectionDrop()
         void refreshAllAuthoritativeState(setSessionLoadError).catch(() => undefined)
       }
     }
     const unsubscribeSignIn = subscribeHubSignIn(handleSignIn)
+    reconnectHubRef.current = () => {
+      reconnectNow()
+      void refreshAllAuthoritativeState(setSessionLoadError).catch(() => undefined)
+    }
 
     connect()
     document.addEventListener('visibilitychange', handleVisibility)
@@ -9388,6 +9649,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return () => {
       stopped = true
       stopResumeRetry()
+      window.clearTimeout(noticeTimer)
+      reconnectHubRef.current = () => undefined
       resumeRecoveringRef.current = false
       window.removeEventListener('online', handleOnline)
       if (authoritativeRefreshRef.current === refreshAllAuthoritativeState) {
@@ -9415,41 +9678,64 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     pinnedScrollTopRef.current = timeline.scrollTop
   }, [])
   const pinTimelineIfFollowing = useCallback(() => {
-    if (autoScrollRef.current) pinTimeline()
+    if (!autoScrollRef.current) return
+    const timeline = timelineRef.current
+    const pinnedAt = pinnedScrollTopRef.current
+    // Anything here shrinks the transcript from the bottom, so a view above
+    // where it was pinned, and away from the end, means the reader scrolled
+    // and their scroll event hasn't arrived yet.
+    if (
+      timeline &&
+      pinnedAt !== undefined &&
+      timeline.scrollTop < pinnedAt - 1 &&
+      timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight > timelineBottomThreshold
+    ) {
+      timelineScrolled()
+      return
+    }
+    pinTimeline()
   }, [pinTimeline])
   useEffect(() => {
     if (autoScrollSessionRef.current !== selectedKey) {
       autoScrollSessionRef.current = selectedKey
       setFollowsLatest(true)
     }
-    const pendingActionArrived =
-      pendingActionId !== undefined &&
-      pendingActionId !== previousPendingActionRef.current
-    previousPendingActionRef.current = pendingActionId
-    if (!autoScrollRef.current && !pendingActionArrived) {
+    const known = requiredActionRef.current
+    if (pendingActionId === undefined) {
+      requiredActionRef.current = undefined
+    } else if (
+      !known ||
+      known.sessionKey !== selectedKey ||
+      known.actionId !== pendingActionId
+    ) {
+      requiredActionRef.current = {
+        sessionKey: selectedKey,
+        actionId: pendingActionId,
+        shown: false,
+      }
+    }
+    const requiredAction = requiredActionRef.current
+    const revealDue = requiredAction !== undefined && !requiredAction.shown
+    if (!autoScrollRef.current && !revealDue) {
       return
     }
-    const preserveDisabledAutoScroll =
-      !autoScrollRef.current && pendingActionArrived
-    let releaseFrame: number | undefined
     const frame = window.requestAnimationFrame(() => {
-      requiredActionScrollRef.current = preserveDisabledAutoScroll
+      // Decided when the frame runs (#1089): a reader who left the end since
+      // it was asked for stays where they went, except that a question or
+      // permission not yet shown still comes into view, leaving them paused.
+      const revealOnly = !autoScrollRef.current
+      if (revealOnly && !revealDue) return
+      if (requiredAction) requiredAction.shown = true
       bottomRef.current?.scrollIntoView({ block: 'end' })
-      if (preserveDisabledAutoScroll) {
-        releaseFrame = window.requestAnimationFrame(() => {
-          requiredActionScrollRef.current = false
-        })
+      if (revealOnly) {
+        // The scroll event comes later; nothing smooth-scrolls the timeline,
+        // so this is already where the reveal left it.
+        revealedScrollTopRef.current = timelineRef.current?.scrollTop
       } else {
         pinTimeline()
       }
     })
-    return () => {
-      window.cancelAnimationFrame(frame)
-      if (releaseFrame !== undefined) {
-        window.cancelAnimationFrame(releaseFrame)
-      }
-      requiredActionScrollRef.current = false
-    }
+    return () => window.cancelAnimationFrame(frame)
   }, [
     selectedKey,
     selected?.messages.length,
@@ -9459,21 +9745,37 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   ])
 
   // Whatever changes the open session -- the agent's activity, a card, the
-  // queue under the conversation -- or a sent message waiting in its terminal
-  // keeps a reader who is following at the end. Done before the browser
+  // queue or fork status under the conversation -- or a sent message waiting
+  // in its terminal keeps a reader who is following at the end. Done before the browser
   // paints, so the new end never shows below the fold first.
   useLayoutEffect(() => {
     pinTimelineIfFollowing()
-  }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, uiV2])
+  }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, forkingSessions, forkOutcomes, selectedComputerOnline, selectedForkBlocked, uiV2])
+  // The bar shortens the transcript. A reader following it stays at its end.
+  useLayoutEffect(() => {
+    pinTimelineIfFollowing()
+  }, [bottomNoticeHeight, pinTimelineIfFollowing])
 
   function timelineScrolled() {
     const timeline = timelineRef.current
     if (!timeline) {
       return
     }
-    if (requiredActionScrollRef.current) {
-      setFollowsLatest(false)
-      return
+    // Still where a reveal put the view: its own scroll, and the reader who
+    // was not following still isn't. Anywhere else is the reader's doing.
+    // Lower than that AND at the very end is only the browser clamping it
+    // after the content shrank: a reader going up leaves the end, and one
+    // going down ends past revealedAt.
+    const revealedAt = revealedScrollTopRef.current
+    if (revealedAt !== undefined) {
+      const clamped = timeline.scrollTop < revealedAt &&
+        timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 1
+      if (Math.abs(timeline.scrollTop - revealedAt) < 1 || clamped) {
+        if (clamped) revealedScrollTopRef.current = timeline.scrollTop
+        setFollowsLatest(false)
+        return
+      }
+      revealedScrollTopRef.current = undefined
     }
     // Still where the view last put the end: the content grew or moved under
     // the reader, who did not go anywhere.
@@ -9494,6 +9796,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function setFollowsLatest(following: boolean) {
+    // Following again, on a session change, Scroll to latest, a send or a
+    // return to the end, ends what a reveal left behind.
+    if (following) revealedScrollTopRef.current = undefined
     autoScrollRef.current = following
     setFollowingLatest((current) =>
       current === following ? current : following,
@@ -9668,6 +9973,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return current?.failedPrompt?.failedAt || current?.failedPrompt?.content
   }
 
+  function liveSessionFor(key: string): ManagedSession | undefined {
+    return sessionsRef.current.find((session) => sessionKey(session) === followReplacementsRef.current(key))
+  }
+
   function reofferFailedPrompt(key: string) {
     key = followReplacementsRef.current(key)
     const failed = sessionsRef.current.find((session) => sessionKey(session) === key)?.failedPrompt
@@ -9688,6 +9997,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return
     }
     const stamp = failedAt || content
+    if (declinedFailures.current.get(key) === stamp) {
+      unshownFailures.current.delete(key)
+      return
+    }
+    // Hidden for a Send again that is out or still clearing: the next update
+    // says whether it is back, so nothing is offered meanwhile, not even into
+    // a box cleared since.
+    if (recoveryClaimLive(key)) return
     if (handledFailures.current.get(key) === stamp || acceptedSubmissionTokens.current.get(key)?.has(stamp)) {
       return
     }
@@ -9696,7 +10013,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (
       submissionInFlight(key) ||
       (composerDraftsRef.current[key]?.pendingSubmission &&
-        !composerDraftsRef.current[key]?.pendingSubmission?.accepted)
+        !composerDraftsRef.current[key]?.pendingSubmission?.accepted) ||
+      boxBusyWriting(key)
     ) {
       // Kept rather than dropped: if that submission then fails, nothing else
       // comes back to this, and the text would stay invisible while its
@@ -9711,7 +10029,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // answering its failure without claiming unrelated newer writing.
       handledFailures.current.set(key, stamp)
       unshownFailures.current.delete(key)
-      restoredFailures.current.set(key, stamp)
       // A browser-only command can empty a recovery without answering it.
       if (!draft?.text) {
         updateComposerDrafts([key], (current) =>
@@ -9728,7 +10045,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     handledFailures.current.set(key, stamp)
     unshownFailures.current.delete(key)
-    restoredFailures.current.set(key, stamp)
     rememberRestoredDraft(key, stamp, content)
     updateComposerDrafts([key], (current) =>
       writeComposerContent(current, key, { text: content, pastes: [] }),
@@ -9747,13 +10063,43 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (
       (draft.pendingSubmission && !draft.pendingSubmission.accepted) ||
       draft.deliveryUncertain ||
-      draft.text !== handed
+      draft.text !== handed ||
+      // The same words in a rewrite are that queued message, and under live
+      // dictation they are what the spoken words join. The copy stays,
+      // without its token, as an edited one does.
+      boxBusyWriting(key)
     ) {
       return
     }
-    updateComposerDrafts([key], (current) =>
-      writeComposerContent(current, key, { text: '', pastes: [] }),
-    )
+    // Cleared where it is: behind a history preview that is really open, in
+    // the parked draft, so the preview stays; otherwise in the box.
+    const history = composerHistoryRef.current[key]
+    if (!history || history.index >= history.messages.length) {
+      updateComposerDrafts([key], (current) =>
+        writeComposerContent(current, key, { text: '', pastes: [] }),
+      )
+      return
+    }
+    composerHistoryRef.current[key] = { ...history, draft: '', draftPastes: [] }
+    updateComposerDrafts([], (current) => current[key] ? { ...current } : current)
+  }
+
+  // A queued message being rewritten, or dictation listening or finishing,
+  // whose words are on screen but not yet stored. A failed message the hub
+  // reports is neither put into this box nor taken out of it until that is
+  // over. Connecting shows nothing yet and may never start, so it does not count.
+  function boxBusyWriting(rawKey: string): boolean {
+    const key = followReplacementsRef.current(rawKey)
+    const dictating = dictationTargetRef.current
+    return Boolean(composerDraftsRef.current[key]?.queuedEdit) ||
+      (dictating !== undefined &&
+        (dictationStatusRef.current === 'listening' || dictationStatusRef.current === 'finishing') &&
+        followReplacementsRef.current(dictating) === key)
+  }
+
+  function recoveryClaimLive(key: string): boolean {
+    return sessionsRef.current.some((session) =>
+      session.recoveryAcknowledgementPending && sessionKey(session) === key)
   }
 
   function submissionInFlight(key: string): boolean {
@@ -9761,6 +10107,37 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       followReplacementsRef.current(submittedKey) === key,
     )
   }
+
+  // #1052: during a hold, a session's own draft (the one parked behind an
+  // open history preview) that is empty, with nothing writing into it,
+  // carries no failure token, however it was emptied, so the next words are
+  // a new message, not the failure's copy. handledFailures stays, so the
+  // copy is not put back. It runs before the sync effect below, so a copy
+  // cleared under an earlier name is declined before that effect offers it.
+  useEffect(() => {
+    for (const session of sessions) {
+      if (!queueHold(session)) continue
+      const key = sessionKey(session)
+      if (!(key in restoredDraftStamps.current)) continue
+      const draft = composerDraftsRef.current[key]
+      if (draft?.queuedEdit || boxBusyWriting(key)) continue
+      // A Send on its way empties the box; its answer decides about the token.
+      if (submissionInFlight(key) || draft?.pendingSubmission) continue
+      const history = composerHistoryRef.current[key]
+      const text = history && history.index < history.messages.length ? history.draft : draft?.text ?? ''
+      if (text) continue
+      const token = restoredDraftStamps.current[key]
+      forgetRestoredDraft(key)
+      // Only the failure this copy answers is declined: one that arrived
+      // meanwhile has not been seen, and the sync effect offers it.
+      if (!answersFailure(token, session.failedPrompt)) continue
+      const declined = session.failedPrompt?.failedAt || session.failedPrompt?.content
+      if (declined && declinedFailures.current.get(key) !== declined) {
+        declinedFailures.current.set(key, declined)
+        storeDeclinedFailure(key, declined)
+      }
+    }
+  }, [sessions, sending, composerDrafts, dictationTarget, dictationStatus])
 
   // A browser that was not listening when the send failed learns about it from
   // the session itself. The event covers the connected case; this covers the
@@ -9774,6 +10151,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         if (failed?.content) unshownFailures.current.set(key, { content: failed.content, stamp: stamped })
         continue
       }
+      // Hidden while a Send again from somewhere is out or still clearing: it
+      // may come back under a new token, so nothing here restores, clears or
+      // unbinds until the hub says which.
+      if (session.recoveryAcknowledgementPending) continue
       if (acceptedSubmissionTokens.current.get(key)?.has(stamped)) continue
       const protectedDraft = Boolean(
         composerDrafts[key] &&
@@ -9786,14 +10167,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // screen has an offline tab resending it when it comes back.
         const held = restoredDraftStamps.current[key]
         const stamp = failed.failedAt || failed.content
-        if (held !== undefined && held !== stamp && !protectedDraft) {
+        // A copy of the same message under a name it had before (#1052)
+        // keeps that name while the box has text: the hub answers it with
+        // the current one.
+        const draft = composerDrafts[key]
+        const answering = answersFailure(held, failed) && Boolean(draft && durableComposerDraft(key, draft).text)
+        if (held !== undefined && held !== stamp && !protectedDraft && !answering) {
           const handed = restoredDraftContents.current[key]
           if (handed !== undefined) {
             removeUntouchedRecovery(key, handed)
           }
           forgetRestoredDraft(key)
           handledFailures.current.delete(key)
-          restoredFailures.current.delete(key)
         }
         restoreFailedPromptRef.current(key, failed.content, failed.failedAt)
         // Said again every time the text comes back. A reload, a reconnect or
@@ -9803,16 +10188,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // Only for the conversation the reader is looking at. Said for one
         // they are not, it was consumed on their behalf: selecting that
         // session cleared the banner, and this would not say it again.
-        if (
-          failed.uncertain &&
-          selectedRef.current &&
-          sessionKey(selectedRef.current) === key &&
-          warnedUncertain.current.get(key) !== stamped
-        ) {
+        const reading = Boolean(selectedRef.current && sessionKey(selectedRef.current) === key)
+        if (failed.uncertain && reading && queueHold(session)) {
+          // The hold says it instead (#1052): its line, or, while the keyboard
+          // hides that, the box's note. Not again here each time it opens.
+          setError((current) => current === uncertainDeliveryWarning ? undefined : current)
+        } else if (failed.uncertain && reading && warnedUncertain.current.get(key) !== stamped) {
           warnedUncertain.current.set(key, stamped)
-          setError(
-            'This message may still be in the terminal. Check there before sending it again.',
-          )
+          setError(uncertainDeliveryWarning)
         }
         continue
       }
@@ -9833,8 +10216,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         removeUntouchedRecovery(key, handed)
       }
       handledFailures.current.delete(key)
-      restoredFailures.current.delete(key)
       unshownFailures.current.delete(key)
+      if (declinedFailures.current.delete(key)) storeDeclinedFailure(key)
       forgetRestoredDraft(key)
     }
   }, [sessions, sending, composerDrafts])
@@ -9844,6 +10227,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // went on holding the queue.
   useEffect(() => {
     for (const [key, pending] of unshownFailures.current) {
+      if (boxBusyWriting(key) || recoveryClaimLive(key)) continue
       const draft = composerDrafts[key]
       if (draft && (
         (draft.pendingSubmission && !draft.pendingSubmission.accepted) ||
@@ -9854,7 +10238,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       handledFailures.current.delete(key)
       restoreFailedPromptRef.current(key, pending.content, pending.stamp)
     }
-  }, [composerDrafts])
+  }, [composerDrafts, dictationTarget, dictationStatus])
 
   function rememberRestoredDraft(key: string, stamp: string, content: string, submitted = false) {
     restoredDraftStamps.current = {
@@ -9921,20 +10305,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
     }
     const handled = handledFailures.current.get(fromKey)
-    const restored = restoredFailures.current.get(fromKey)
     const unshown = unshownFailures.current.get(fromKey)
+    // A decline answers the old session's line; the new one has none yet,
+    // and offers the copy, so the decline's handled stamp stays behind too.
+    const declined = declinedFailures.current.delete(fromKey)
+    if (declined) storeDeclinedFailure(fromKey)
     handledFailures.current.delete(fromKey)
-    restoredFailures.current.delete(fromKey)
     unshownFailures.current.delete(fromKey)
-    if (handled !== undefined && !handledFailures.current.has(toKey)) {
+    if (handled !== undefined && !declined && !handledFailures.current.has(toKey)) {
       handledFailures.current.set(toKey, handled)
-    }
-    if (
-      restored !== undefined &&
-      restoredDraftStamps.current[toKey] === restored &&
-      !restoredFailures.current.has(toKey)
-    ) {
-      restoredFailures.current.set(toKey, restored)
     }
     if (unshown !== undefined && !unshownFailures.current.has(toKey)) {
       unshownFailures.current.set(toKey, unshown)
@@ -10005,7 +10384,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!value && !fromHistory && !submissionInFlight(targetKey)) {
       forgetRestoredDraft(targetKey)
       handledFailures.current.delete(targetKey)
-      restoredFailures.current.delete(targetKey)
     }
     updateComposerDrafts(fromHistory ? [] : [targetKey], (current) => {
       const existing = current[targetKey] || { text: '', pastes: [] }
@@ -12114,30 +12492,158 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setError(undefined)
   }
 
-  function closeForkSession() {
-    if (!forkPendingRef.current) setForkRequest(undefined)
+  // The header's Fork session…, its Try again, and a v2 row's Fork all open
+  // the one dialog, for whichever session they belong to.
+  function requestSessionFork(parent: ManagedSession) {
+    const computer = computersRef.current.find(({ id }) => id === parent.computerId)
+    if (computer) setForkRequest({ parent, computer })
   }
 
-  async function submitSessionFork(input: ForkSessionInput) {
-    if (!forkRequest || forkPendingRef.current) return
+  function closeForkSession() {
+    setForkRequest(undefined)
+  }
+
+  // Fork state belongs to one pairing of the parent's computer, so after a
+  // computer is paired again, even under the same IDs, nothing old shows.
+  function forkKey(session: Pick<ManagedSession, 'computerId' | 'id'>,
+    generation = computers.find(({ id }) => id === session.computerId)?.lifecycleGeneration) {
+    return `${sessionKey(session)}\n${generation ?? ''}`
+  }
+
+  function setForking(key: string, forking: boolean) {
+    if (forking) forkingSessionsRef.current.add(key)
+    else forkingSessionsRef.current.delete(key)
+    setForkingSessions(new Set(forkingSessionsRef.current))
+  }
+
+  function setForkOutcome(key: string, outcome?: ForkOutcome) {
+    setForkOutcomes((current) => {
+      if (outcome) return { ...current, [key]: outcome }
+      if (!(key in current)) return current
+      const { [key]: _gone, ...rest } = current
+      return rest
+    })
+  }
+
+  // When the control that had focus is gone, as after Dismiss, focus goes to
+  // the message box; on a phone, where that opens the keyboard, to the
+  // session's actions instead.
+  function settleForkFocus(key: string, moving = false) {
+    window.requestAnimationFrame(() => {
+      const active = document.activeElement
+      if (!moving && active && active !== document.body && active.isConnected) return
+      // A question or permission card takes the composer's place.
+      const waiting = selectedRef.current?.pendingUserInput || selectedRef.current?.pendingPermission
+      if (desktopLayout && !waiting && focusComposer(key)) return
+      focusSessionActions()
+    })
+  }
+
+  // Whether the computer is still paired as it was when a fork began.
+  const samePairing = useCallback((computerId: string, generation?: string) =>
+    computersRef.current.some((current) => current.id === computerId && current.lifecycleGeneration === generation), [])
+
+  // Said once no dialog makes the live region inert, checked again as it is
+  // said: a dialog that opens meanwhile holds it until that dialog closes,
+  // and a computer paired again meanwhile drops it.
+  const pendingForkAnnouncements = useRef<{ message: string, computerId: string, generation?: string }[]>([])
+  const publishForkAnnouncements = useCallback(() => {
+    if (innermostDialogFrame() !== undefined || !pendingForkAnnouncements.current.length) return
+    setForkAnnouncement('')
+    window.setTimeout(() => {
+      if (innermostDialogFrame() !== undefined || !pendingForkAnnouncements.current.length) return
+      const current = pendingForkAnnouncements.current.filter(({ computerId, generation }) => samePairing(computerId, generation))
+      pendingForkAnnouncements.current = []
+      if (current.length) setForkAnnouncement(current.map(({ message }) => message).join(' '))
+    }, 100)
+  }, [samePairing])
+  function announceForkOutcome(message: string, computerId: string, generation?: string) {
+    pendingForkAnnouncements.current.push({ message, computerId, generation })
+    publishForkAnnouncements()
+  }
+  useEffect(() => {
+    if (!modalOpen) publishForkAnnouncements()
+  }, [modalOpen, publishForkAnnouncements])
+
+  function dismissForkOutcome(session: ManagedSession) {
+    setForkOutcome(forkKey(session))
+    settleForkFocus(sessionKey(session))
+  }
+
+  // The strip records the fork, so its child may not be listed yet, or may
+  // have been closed or archived since; the strip records that too, and Open
+  // works once the list shows the child as open.
+  function openForkedSession(parent: ManagedSession, child: NonNullable<ForkOutcome['child']>) {
+    const childKey = sessionKey(child)
+    const listedComputers = new Set(computersRef.current.map(({ id }) => id))
+    const current = sessionsRef.current.find((session) =>
+      sessionKey(session) === childKey && listsAsOpen(session, listedComputers))
+    if (!current) {
+      const message = `Forked as ${child.title}. It wasn’t in the list when you pressed Open.`
+      setForkOutcome(forkKey(parent), { message, child })
+      const computer = computersRef.current.find(({ id }) => id === parent.computerId)
+      if (computer) announceForkOutcome(message, computer.id, computer.lifecycleGeneration)
+      return
+    }
+    setForkOutcome(forkKey(parent))
+    selectSession(current)
+    settleForkFocus(childKey, true)
+  }
+
+  function submitSessionFork(input: ForkSessionInput) {
+    if (!forkRequest) return
     const { parent, computer } = forkRequest
+    const key = forkKey(parent, computer.lifecycleGeneration)
+    if (forkingSessionsRef.current.has(key)) throw new Error('A fork of this session is still starting.')
     const isCurrentComputer = () => computersRef.current.some((current) =>
       current.id === computer.id && current.lifecycleGeneration === computer.lifecycleGeneration &&
       current.registrationId === computer.registrationId)
     if (!isCurrentComputer()) throw new Error('The parent’s computer changed. Reopen the session before forking.')
-    forkPendingRef.current = true
-    setForkPending(true)
-    try {
-      const child = await forkSession(computer.id, parent.id, input, computer.lifecycleGeneration)
-      if (!isCurrentComputer()) throw new Error('The computer changed during the fork. Reload sessions before retrying.')
-      sessionsRef.current = upsertSession(sessionsRef.current, child)
-      setSessions((current) => upsertSession(current, child))
-      setForkRequest(undefined)
-      selectSession(child)
-    } finally {
-      forkPendingRef.current = false
-      setForkPending(false)
-    }
+    setForking(key, true)
+    setForkOutcome(key)
+    setForkRequest(undefined)
+    // Try again's button, the dialog's opener, gives way to "Forking this session…".
+    settleForkFocus(sessionKey(parent))
+    void (async () => {
+      let outcome: ForkOutcome
+      let announcement: string
+      try {
+        const child = await forkSession(computer.id, parent.id, input, computer.lifecycleGeneration)
+        if (!isCurrentComputer()) throw new Error('The computer changed during the fork.')
+        // The reply doesn't list the child; the hub's own event does.
+        outcome = { message: `Forked as ${child.title}.`, child: { computerId: child.computerId, id: child.id, title: child.title } }
+        announcement = `Forked ${parent.title} as ${child.title}.`
+      } catch (error) {
+        // The server answers a fork only once it is made or wholly undone, so a
+        // refusal is definite; without an answer, it may still be finishing. A
+        // refusal the hub can't vouch for, as when pairing changed mid-fork, is
+        // shown with its reason but not as final. An expired sign-in is refused
+        // by the gateway before the hub sees the fork, so it is definite too.
+        const status = error instanceof SubmissionError ? error.statusCode : undefined
+        const refusal = status !== undefined && ((status >= 400 && status < 500 && status !== 408) || status === 501)
+        const reason = error instanceof Error ? error.message.replace(/(?<![.!?])$/, '.') : 'The fork failed.'
+        const signInExpired = error instanceof HubSignInExpiredError
+        if (signInExpired || (refusal && !(error as SubmissionError).uncertainDelivery)) {
+          outcome = { message: `Couldn’t fork: ${reason}`, retry: true }
+          // The sign-in notice gives the reason while it shows; an answer to a
+          // newer request can have cleared it.
+          announcement = signInExpired && hubSignInExpired()
+            ? `Couldn’t fork ${parent.title}.`
+            : `Couldn’t fork ${parent.title}: ${reason}`
+        } else {
+          outcome = { message: refusal
+            ? `Couldn’t confirm the fork: ${reason} Check the session list before trying again.`
+            : 'Couldn’t confirm the fork. Check the session list before trying again.' }
+          announcement = `${parent.title}: ${outcome.message}`
+        }
+      } finally {
+        setForking(key, false)
+      }
+      // An answer for a pairing since removed has nowhere to go.
+      if (!samePairing(computer.id, computer.lifecycleGeneration)) return
+      setForkOutcome(key, outcome)
+      announceForkOutcome(announcement, computer.id, computer.lifecycleGeneration)
+    })()
   }
 
   function updateSideThread(key: string, change: (thread: SideThread) => SideThread) {
@@ -12175,10 +12681,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       entries: [...thread.entries, { id, question, status: 'pending' }],
     }))
     try {
-      settle({
-        status: 'answered',
-        answer: await askSession(session.computerId, session.id, question, earlier),
-      })
+      const { answer, contextTrimmed } = await askSession(session.computerId, session.id, question, earlier)
+      settle({ status: 'answered', answer, ...(contextTrimmed ? { contextTrimmed } : {}) })
     } catch (caught) {
       settle({
         status: 'failed',
@@ -12339,7 +12843,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const horizontalScroller =
         target instanceof Element &&
         target.closest(
-          'pre, table, .web-statusline, .queued-prompts__list, .command-menu',
+          'pre, table, .web-statusline, .queued-prompts__list, .command-menu, .mermaid-viewer__canvas, [aria-modal="true"]',
         )
       const ios =
         /iPad|iPhone|iPod/.test(navigator.userAgent) && !installedAsApp()
@@ -12806,8 +13310,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!held || viewing) followLatest()
     const submittedRecoveryToken = held
       ? undefined
-      : restoredFailures.current.get(targetKey) ??
-        restoredDraftStamps.current[targetKey]
+      : restoredDraftStamps.current[targetKey]
     const history = held ? undefined : composerHistoryRef.current[targetKey]
     const preview = history && history.index < history.messages.length
       ? history
@@ -12862,11 +13365,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // A pasted command longer than the threshold is shown as a placeholder, so
     // reading the display meant it was never recognised as a command and went
     // as an ordinary message.
-    const trimmedContent = content.trim()
-    const isCommand = trimmedContent.startsWith('/')
-    const commandName = isCommand
-      ? trimmedContent.slice(1).split(/\s+/, 1)[0].toLowerCase()
-      : ''
+    const {
+      trimmedContent, isCommand, commandName, command, effectiveCommandName, appLocal: appLocalCommand,
+    } = readSend(content, Boolean(held))
     const resourceCommand = sessionResourceCommand(content)
     if (resourceCommand) {
       consumeLocalCommand()
@@ -12907,24 +13408,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       await control.ask(oraclePrompt.prompt, { answerOnly: true })
       return
     }
-    const command = isCommand && !held
-      ? sessionCommands.find(
-          (candidate) =>
-            candidate.name.toLowerCase() === commandName ||
-            slashShortcut(candidate.name) === commandName ||
-            candidate.aliases?.some(
-              (alias) => alias.toLowerCase() === commandName,
-            ),
-        )
-      : undefined
-    const effectiveCommandName = command?.name || commandName
-    const appLocalCommand =
-      Boolean(resourceCommand) ||
-      ['statusline', 'clear', 'restart'].includes(effectiveCommandName) ||
-      (
-        commandName === 'cwd' &&
-        !trimmedContent.slice(commandName.length + 1).trim()
-      )
     if (effectiveCommandName === 'statusline') {
       const input = trimmedContent.slice(commandName.length + 1).trim().toLowerCase()
       if (input === 'off') {
@@ -13091,9 +13574,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       retireAttachments(submittedAttachments)
       const acknowledged = acknowledgedFailure
       acknowledgedStamp = acknowledged
-      if (restoredFailures.current.get(liveKey) === acknowledged) {
-        restoredFailures.current.delete(liveKey)
-      }
       if (restoredDraftStamps.current[liveKey] === acknowledged) {
         forgetRestoredDraft(liveKey)
       }
@@ -13170,13 +13650,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           })
           retireAttachments(submittedAttachments)
           const tokens = acceptedSubmissionTokens.current.get(liveKey) ?? new Set<string>()
-          if (submittedRecoveryToken) tokens.add(submittedRecoveryToken)
+          if (acknowledgedFailure) tokens.add(acknowledgedFailure)
           if (receipt.failedAt) tokens.add(receipt.failedAt)
           acceptedSubmissionTokens.current.set(liveKey, tokens)
           const handed = restoredDraftStamps.current[liveKey]
           if (handed && tokens.has(handed)) {
             forgetRestoredDraft(liveKey)
-            restoredFailures.current.delete(liveKey)
           }
           const deferred = unshownFailures.current.get(liveKey)
           if (deferred && tokens.has(deferred.stamp)) unshownFailures.current.delete(liveKey)
@@ -13195,20 +13674,37 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           })
           outcome = refusal
         } else {
-          const token =
-            receipt?.failedAt ??
-            acknowledgedFailure ??
-            submittedRecoveryToken
-          if (token) {
+          // A refusal of a Send that carried no token names the failure whose
+          // resend is still open. While a queue waits behind that failure,
+          // its line answers it, so the words stay the person's own (and a
+          // copy parked behind a preview keeps its own binding); with nothing
+          // waiting there is no line, and they take it on.
+          const othersFailure = acknowledgedFailure === undefined &&
+            receipt?.failedAt !== undefined && Boolean(liveSessionFor(liveKey)?.queuedPrompts?.length)
+          const token = othersFailure ? undefined : receipt?.failedAt ?? acknowledgedFailure
+          // #1052: a refusal of a token nothing answers to any more releases
+          // it: the words stay, and the next Send is a new message rather
+          // than the same refusal again. Somebody answered that failure,
+          // perhaps by sending it, so the copy says it may already have
+          // arrived. A lost answer keeps the token, and so does a 409 whose
+          // body did not confirm the refusal, or a send that did not carry
+          // the copy's token, such as one from a history preview.
+          const copyToken = restoredDraftStamps.current[liveKey]
+          const spent = acknowledgedFailure !== undefined && acknowledgedFailure === copyToken &&
+            !receipt && caught instanceof SubmissionError && caught.statusCode === 409 &&
+            caught.uncertainDelivery === false &&
+            !recoveryClaimLive(liveKey) && !answersFailure(acknowledgedFailure, liveSessionFor(liveKey)?.failedPrompt)
+          if (spent) {
+            forgetRestoredDraft(liveKey)
+          } else if (token) {
             rememberRestoredDraft(liveKey, token, displayContent, true)
             handledFailures.current.set(liveKey, token)
-            restoredFailures.current.set(liveKey, token)
             if (unshownFailures.current.get(liveKey)?.stamp === token) unshownFailures.current.delete(liveKey)
           }
           restoreComposerSubmission(
             targetKey,
             submission,
-            deliveryUncertaintyFromError(caught) ?? true,
+            spent || (deliveryUncertaintyFromError(caught) ?? true),
           )
         }
         if (
@@ -14515,6 +15011,142 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
 
+  function sessionCommandNamed(commandName: string) {
+    return sessionCommands.find(
+      (candidate) =>
+        candidate.name.toLowerCase() === commandName ||
+        slashShortcut(candidate.name) === commandName ||
+        candidate.aliases?.some(
+          (alias) => alias.toLowerCase() === commandName,
+        ),
+    )
+  }
+
+  // How the message box reads the text it sends. `appLocal` is a command this
+  // app answers itself, which is never handed to the session.
+  function readSend(content: string, held = false) {
+    const trimmedContent = content.trim()
+    const isCommand = trimmedContent.startsWith('/')
+    const commandName = isCommand ? trimmedContent.slice(1).split(/\s+/, 1)[0].toLowerCase() : ''
+    const command = isCommand && !held ? sessionCommandNamed(commandName) : undefined
+    const effectiveCommandName = command?.name || commandName
+    const appLocal = Boolean(sessionResourceCommand(content)) ||
+      Boolean(selectedSupportsSideQuestions && sideQuestionCommand(content)) ||
+      Boolean(oracleCommand(content)) ||
+      ['statusline', 'clear', 'restart'].includes(effectiveCommandName) ||
+      (commandName === 'cwd' && !trimmedContent.slice(commandName.length + 1).trim())
+    return { trimmedContent, isCommand, commandName, command, effectiveCommandName, appLocal }
+  }
+
+  // #1052: the message box holds the copy of the failure a queue is held by,
+  // so the box's own Send is that answer: the session's draft (the one parked
+  // behind a history preview) has text, is not a queued message being
+  // rewritten, and carries the failure's token, current or one the hub says
+  // it had before. The line reads only this.
+  function boxHoldsFailure(session: ManagedSession | undefined): boolean {
+    const failed = session?.failedPrompt
+    if (!session || !failed) return false
+    const key = sessionKey(session)
+    const draft = composerDrafts[key]
+    if (!draft || draft.queuedEdit) return false
+    // #1142: its Send empties the box while it is on its way; it is still
+    // the box's answer until it settles.
+    if (answersFailure(draft.pendingSubmission?.acknowledgesFailure, failed)) return true
+    if (!answersFailure(restoredDraftStamps.current[key], failed)) return false
+    const history = composerHistoryRef.current[key]
+    const text = history && history.index < history.messages.length ? history.draft : draft.text
+    return Boolean(text.trim())
+  }
+
+  // #1052: answer the failure a queue waits behind, from its line. It is the
+  // same answer as from another tab: it names the failure, so the hub refuses
+  // it once somebody else has answered. Send again sends the original; the
+  // line offers it only while the message box does not hold the copy. Neither
+  // answer touches the box: when the failure goes, the box's own rule clears
+  // or unbinds its copy. Focus moves only through the line's own report that
+  // it went away holding focus; a refused answer moves nothing.
+  async function answerQueueHold(action: QueueHoldAction, failedAt: string) {
+    const target = selected
+    const failed = target?.failedPrompt
+    if (!target || failed?.failedAt !== failedAt || selectedRetained) return
+    // An answer is a send: the message box waits for it, as it waits for its
+    // own, or its Send would meet this failure's refusal and take its token.
+    // Nothing else in the box matters to it, since it never touches the box.
+    if (sending) return
+    const key = sessionKey(target)
+    setSending(true)
+    setError(undefined)
+    try {
+      let updated: ManagedSession
+      if (action === 'skip') {
+        updated = await skipFailedPrompt(target.computerId, target.id, failedAt)
+      } else {
+        const content = failed.content
+        const { isCommand, command, appLocal } = readSend(content)
+        if (appLocal) {
+          throw new Error('This message is a command for this app, not for the session. Run it from the message box.')
+        }
+        const sendOptions = terminalSendOptions({
+          status: target.status,
+          provider: target.provider,
+          executionMode: target.executionMode,
+          enqueue: target.status === 'running' && isCommand && !command?.allowDuringAgentExecution,
+          appLocalCommand: false,
+        })
+        updated = await (isCommand
+          ? executeCommand(target.computerId, target.id, { acknowledgesFailure: failedAt, command: content, ...sendOptions })
+          : sendMessage(target.computerId, target.id, { acknowledgesFailure: failedAt, content, ...sendOptions }))
+      }
+      const current = currentSessionResponse(updated)
+      if (stillListed(current)) setSessions((sessions) => upsertSession(sessions, current))
+    } catch (caught) {
+      // Said only over the session it was for; the reader may have moved on.
+      if (selectedRef.current && sessionKey(selectedRef.current) === key) {
+        setError(caught instanceof Error ? caught.message : String(caught))
+      }
+    } finally {
+      setSending(false)
+    }
+  }
+
+  // #1170: the queue's own reorder, naming the Stop it lets go of, which the
+  // hub refuses once a later Stop holds the queue again.
+  async function releaseStoppedQueue(stoppedAt: string) {
+    const target = selected
+    if (!target?.queuedPrompts || selectedRetained || sending) return
+    setSending(true)
+    setError(undefined)
+    try {
+      const order = target.queuedPrompts.map((prompt) => prompt.id)
+      const current = currentSessionResponse(await reorderQueuedPrompts(target.computerId, target.id, order, stoppedAt))
+      if (stillListed(current)) setSessions((sessions) => upsertSession(sessions, current))
+    } catch (caught) {
+      if (selectedRef.current && sessionKey(selectedRef.current) === sessionKey(target)) {
+        setError(caught instanceof Error ? caught.message : String(caught))
+      }
+    } finally {
+      setSending(false)
+    }
+  }
+
+  // Focus the hold line no longer has, through an answer here or a change from
+  // another window, goes where the fork strip sends it: to the message box on
+  // a desktop with nothing to answer, otherwise to Session actions. Only while
+  // it is still lost; focus the user has since put somewhere stays there.
+  function refocusLostQueueHold() {
+    const lost = () => {
+      const active = document.activeElement
+      return !active || active === document.body || !active.isConnected
+    }
+    window.requestAnimationFrame(() => {
+      if (!lost()) return
+      const current = selectedRef.current
+      const waiting = current?.pendingUserInput || current?.pendingPermission
+      if (desktopLayout && current && !waiting && focusComposer(sessionKey(current))) return
+      focusSessionActions()
+    })
+  }
+
   async function manageQueuedPrompt(promptId: string, edit: boolean) {
     if (!selected || queueActionId || selectedRetained) {
       return
@@ -15026,7 +15658,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (
       target instanceof Element &&
       target.closest(
-        '[role="dialog"], .side-panel, .reader-resizer, .composer, .side-thread, .user-input-card, .permission-card, .drag-handle, .knowledge-panel, .sidebar-knowledge, .session-actions',
+        '[role="dialog"], .side-panel, .reader-resizer, .composer, .side-thread, .user-input-card, .permission-card, .drag-handle, .knowledge-panel, .sidebar-knowledge, .session-actions, .mermaid-viewer__canvas',
       )
     ) {
       return
@@ -15044,11 +15676,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setPermissionBusy(true)
     setError(undefined)
     try {
+      // The card's Stop holds the queue too (#1170); as a reply to that card,
+      // it can never stop a newer turn.
       const updated = await replyPermission(
         selected.computerId,
         selected.id,
         permission.requestId,
-        { optionId },
+        optionId === 'terminal:stop' ? { optionId, hold: true } : { optionId },
       )
       setSessions((current) => upsertSession(current, updated))
       return updated.pendingPermission?.requestId !== permission.requestId
@@ -15088,7 +15722,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setCancelling(true)
     setError(undefined)
     try {
-      await cancelSession(selected.computerId, selected.id)
+      // This page offers the held queue's line, so its Stop holds the queue (#1170).
+      await cancelSession(selected.computerId, selected.id, { hold: true })
       const updated = await getSession(selected.computerId, selected.id)
       setSessions((current) => upsertSession(current, updated))
     } catch (caught) {
@@ -15149,8 +15784,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return remaining
       })
       forgetRestoredDraft(closedKey)
+      declinedFailures.current.delete(closedKey)
+      storeDeclinedFailure(closedKey)
       handledFailures.current.delete(closedKey)
-      restoredFailures.current.delete(closedKey)
       unshownFailures.current.delete(closedKey)
       // Drafts are cleared for a closed session, and so is everything the
       // knowledge panel remembered about it.
@@ -16045,7 +16681,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (owned(key)) {
         forgetRestoredDraft(key)
         handledFailures.current.delete(key)
-        restoredFailures.current.delete(key)
         unshownFailures.current.delete(key)
       }
     }
@@ -16165,6 +16800,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       </span>
     </span>
   ) : null
+  // Fork state of each listed computer's current pairing, by session key.
+  const listedForkState = <T,>(entries: [string, T][]) => new Map(computers.flatMap((computer) => entries
+    .filter(([key]) => key.startsWith(`${computer.id}:`) && key.endsWith(`\n${computer.lifecycleGeneration ?? ''}`))
+    .map(([key, value]) => [key.slice(0, key.lastIndexOf('\n')), value] as const)))
+  const listedForkingSessions = new Set(listedForkState([...forkingSessions].map((key) => [key, true])).keys())
+  // A fork refused or left unclear, which the row says until its strip settles it.
+  const listedForkProblems = listedForkState(Object.entries(forkOutcomes).filter(([, outcome]) => !outcome.child))
   const headerSessionArchived = selected?.archivedAt && selectedComputerOnline
   const selectedHeaderPresentation = headerSession && selected && !headerSessionArchived
     ? sessionPresentation(selected, selectedBackgroundTasks, selectedComputerOnline)
@@ -16200,6 +16842,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             knowledgeOpen={knowledgeMode !== 'hidden'}
             oracle={oracleIndicator}
             oracleOpen={oracleOpen}
+            order={profile.railOrder}
             unreadCount={notifications.unreadCount}
             onKnowledge={() => settingsOpen ? leaveSettingsForRail('knowledge') : toggleKnowledgePanel()}
             onManageComputers={openManageComputers}
@@ -16304,8 +16947,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 }}
                 onShowHiddenChange={changeShowHiddenSessions}
                 onRefresh={refreshAuthoritative}
-                refreshMessage={refreshMessage}
-                refreshState={refreshState}
+                // The list follows the event socket too, also when it was already stale.
+                refreshMessage={hubSocketLost && !signInExpired ? HUB_RECONNECTING_MESSAGE : refreshMessage}
+                refreshState={hubSocketLost && !signInExpired && refreshState !== 'refreshing' ? 'stale' : refreshState}
                 creationError={
                   !signInExpired && !newSessionOpen && sidebarOpen && sidebarView === 'sessions'
                     ? sessionCreationError
@@ -16325,12 +16969,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 sort={sessionSort}
                 onSortChange={changeSessionSort}
                 closingSessions={closingSessions}
+                forkingSessions={listedForkingSessions}
+                forkProblems={listedForkProblems}
                 hiddenSessions={hiddenSessionKeys}
                 hidingSessions={hidingSessions}
                 onToggleSessionHidden={toggleSessionHidden}
                 unreadSessions={listedUnreadKeys}
                 markingUnreadSessions={markingUnreadKeys}
                 onToggleSessionUnread={toggleSessionUnread}
+                onForkSession={requestSessionFork}
+                forkBlocked={sessionForkBlocked}
                 recentlyClosedCount={recentlyClosed.sessions?.length}
                 onOpenRecentlyClosed={openRecentlyClosed}
                 categoryActions={categoryActions}
@@ -16458,7 +17106,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                             ? row.message || 'Loading...'
                             : row.variant === 'empty'
                               ? 'Empty folder'
-                              : row.message}</span>
+                              : connectionCauseShown
+                                ? "Couldn't load this folder."
+                                : row.message}</span>
                           {row.variant === 'error' ? (
                             <button
                               aria-label={`Retry loading ${row.path === '.' ? 'root folder' : row.path}`}
@@ -16557,6 +17207,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       } ${
         signInExpired ? 'app-shell--signed-out' : ''
       } ${
+        bottomNotices ? 'app-shell--bottom-notices' : ''
+      } ${
         !v2Desktop &&
         oracleOpen &&
         oracleIndicator.available &&
@@ -16589,6 +17241,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           '--sidebar-width': `${sidebarWidth}px`,
           ...(v2Desktop ? { '--v2-rail-width': `${railWidth}px` } : {}),
           '--oracle-panel-width': `${oraclePanelWidth ?? 440}px`,
+          ...(bottomNotices ? { '--bottom-notices-height': `${bottomNoticeHeight}px` } : {}),
         } as CSSProperties
       }
     >
@@ -16673,6 +17326,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           Knowledge, so a change from the session's actions is still said. */}
       <div aria-live="polite" className="visually-hidden session-category-announcement" role="status">
         {categoryAnnouncement}
+      </div>
+      <div aria-live="polite" className="visually-hidden fork-announcement" role="status">
+        {forkAnnouncement}
       </div>
 
       {sidebarOpen ? (
@@ -16863,20 +17519,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           )}
           {selected ? (
             <SessionActions key={selectedKey}>
-              {(selected.provider ?? 'copilot') === 'copilot' && selectedProviderCapability?.supportsSessionFork ? (
+              {selectedForkBlocked !== forkUnsupported ? (
                 <button className="session-action"
-                  disabled={!selectedComputerOnline || selectedClosing || !selected.isOpen || Boolean(selected.archivedAt || selected.interruption)}
-                  onClick={() => {
-                    const computer = computers.find(({ id }) => id === selected.computerId)
-                    if (computer) setForkRequest({ parent: selected, computer })
-                  }}
+                  aria-describedby={selectedForkBlocked ? 'fork-session-blocked' : undefined}
+                  disabled={Boolean(selectedForkBlocked)}
+                  onClick={() => requestSessionFork(selected)}
                   type="button">
                   <GitFork aria-hidden="true" size={17} />
-                  <span>Fork session…</span>
+                  <span>
+                    Fork session…
+                    {selectedForkBlocked ? <small id="fork-session-blocked">{selectedForkBlocked}</small> : null}
+                  </span>
                 </button>
               ) : null}
-              {/* The status line's task count opens them; while it's hidden, this does. */}
-              {selectedSupportsBackgroundTasks && !(statusline.enabled && statusline.backgroundTasks) ? (
+              {/* The status line's task count opens them; while it's hidden, this does. A v2 short
+                  screen gives the status row to a fork strip, a held queue's line or the notices'
+                  bar, so each lists them here too. */}
+              {selectedSupportsBackgroundTasks && (!(statusline.enabled && statusline.backgroundTasks) ||
+                (uiV2 && (bottomNotices || selectedForking || selectedForkOutcome || Boolean(selected && queueHold(selected))))) ? (
                 <button className="session-action" onClick={openBackgroundTasks} type="button">
                   <ListTodo aria-hidden="true" size={17} />
                   <span>Background tasks</span>
@@ -17011,15 +17671,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         </header>
         {forkedFrom ? <ForkOrigin origin={forkedFrom} parent={forkParent} onOpen={selectSession} /> : null}
 
-        {sessionLoadError && !signInExpired ? (
+        {loadErrorShown ? (
           <div className="error-banner" role="alert">
-            <span>{sessionLoadError}</span>
+            <span>{loadErrorShown}</span>
             <button
               aria-label="Retry loading sessions"
               className="error-banner__retry"
               onClick={() => {
                 setLoading(true)
-                setSessionLoadError(undefined)
+                clearSessionLoadError()
                 setSessionLoadAttempt((current) => current + 1)
               }}
               type="button"
@@ -17046,7 +17706,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             </button>
           </div>
         ) : null}
-        {error && !signInExpired ? (
+        {errorShown ? (
           <div className="error-banner" role="alert">
             <span>{error}</span>
             <button aria-label="Dismiss error" onClick={() => setError(undefined)}>
@@ -17251,6 +17911,37 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         {selected || startingComposerSession ? (
           <Composer
             selected={selected ?? startingComposerSession!}
+            // A fork's progress and outcome sit just above the message box, so the
+            // transcript gives up its bottom edge and nothing being read moves.
+            notice={selected && selectedForking ? (
+              <div className="error-banner error-banner--recovery fork-status" ref={fillStatusRow}>
+                <span className="fork-status__text">Forking this session…</span>
+              </div>
+            ) : selected && selectedForkOutcome ? (
+              <div className={`error-banner fork-status${selectedForkOutcome.child ? ' error-banner--recovery' : ''}`}
+                ref={fillStatusRow}>
+                <span className="fork-status__text">
+                  {selectedForkOutcome.message}
+                  {selectedForkOutcome.retry && selectedForkBlocked
+                    ? <span id="fork-retry-blocked"> {selectedForkBlocked}</span> : null}
+                </span>
+                <span className="fork-status__actions">
+                  {selectedForkOutcome.child ? (
+                    <button className="error-banner__retry"
+                      onClick={() => openForkedSession(selected, selectedForkOutcome.child!)} type="button">Open</button>
+                  ) : null}
+                  {selectedForkOutcome.retry ? (
+                    // Held rather than disabled, so focus stays on it while the reason shows.
+                    <button aria-describedby={selectedForkBlocked ? 'fork-retry-blocked' : undefined}
+                      aria-disabled={Boolean(selectedForkBlocked) || undefined} className="error-banner__retry"
+                      onClick={() => { if (!selectedForkBlocked) requestSessionFork(selected) }} type="button">Try again</button>
+                  ) : null}
+                  <button aria-label="Dismiss fork status" onClick={() => dismissForkOutcome(selected)} type="button">
+                    <X size={16} />
+                  </button>
+                </span>
+              </div>
+            ) : null}
             startingSession={!selected}
             heldQueue={selectedKey ? heldQueues[selectedKey] : undefined}
             onEditHeldMessage={(id) =>
@@ -17268,6 +17959,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             supportsQueuedPromptDispatch={selectedProviderCapability?.supportsQueuedPromptDispatch === true}
             providerCapability={selectedProviderCapability}
             queueActionId={queueActionId}
+            queuedDispatching={Boolean(queueActionId && selectedKey &&
+              queuedDispatchInFlight.current.get(selectedKey) === queueActionId)}
             // Holding a message for a session that is starting waits for nothing.
             sending={selected ? sending : false}
             editingQueuedPromptId={editingQueuedPromptId}
@@ -17276,7 +17969,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             expandedComposer={terminalDraftExpandedContent}
             uploadingFile={uploadingFile}
             transcribing={transcribing}
-            deliveryUncertain={Boolean(selectedKey && composerDrafts[selectedKey]?.deliveryUncertain)}
+            // A held queue's line says its copy in the box may not have
+            // arrived; while the keyboard hides the line, this note does, for
+            // a restored copy of an uncertain failure too (#1052).
+            deliveryUncertain={selected && queueHold(selected) && boxHoldsFailure(selected)
+              ? holdLineHidden && Boolean(selected.failedPrompt?.uncertain ||
+                composerDrafts[sessionKey(selected)]?.deliveryUncertain)
+              : Boolean(selectedKey && composerDrafts[selectedKey]?.deliveryUncertain)}
+            holdLineHidden={holdLineHidden}
             composerStorageError={composerStorageError}
             acceptanceReceiptMissing={acceptanceReceiptMissing}
             missingAcceptanceOwners={missingAcceptanceOwners}
@@ -17288,10 +17988,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <SideQuestionPanel
                 entries={selectedSideThread.entries}
                 markdownComponents={mermaidComponents}
-                onClear={() => updateSideThread(sessionKey(selected), (thread) => ({
-                  ...thread,
-                  entries: [],
-                }))}
+                onClear={() => {
+                  updateSideThread(sessionKey(selected), (thread) => ({
+                    ...thread,
+                    entries: [],
+                  }))
+                  // Clear goes away with the thread, so focus would fall to the page.
+                  window.requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }))
+                }}
                 onClose={closeSideQuestion}
                 onRetry={(entry) => {
                   updateSideThread(sessionKey(selected), (thread) => ({
@@ -17331,6 +18035,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             onDiscardUnconfirmed={() => {
               if (selected?.queuedDispatch) void manageQueuedPrompt(selected.queuedDispatch.promptId, false)
             }}
+            onResolveQueueHold={(action, failedAt) => void answerQueueHold(action, failedAt)}
+            onQueueHoldFocusLost={refocusLostQueueHold}
+            onReleaseQueueStop={(stoppedAt) => void releaseStoppedQueue(stoppedAt)}
+            queueHoldSkip={selectedProviderCapability?.supportsSkipFailedPrompt === true}
+            queueHoldInBox={boxHoldsFailure(selected)}
             onSaveQueuedPromptEdit={() => void saveQueuedPromptEdit()}
             onCancelQueuedPromptEdit={cancelQueuedPromptEdit}
             // A file is for the session; while the bar asks aside it would
@@ -17501,7 +18210,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             <X size={16} />
           </button>
         </header>}
-        {error && !signInExpired ? (
+        {errorShown ? (
           <div className="error-banner knowledge-panel__error">
             <span>{error}</span>
             <button aria-label="Dismiss error" onClick={() => setError(undefined)}>
@@ -17747,15 +18456,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         open={newSessionOpen}
       />
       {forkRequest ? (
-        <ForkSessionDialog parent={forkRequest.parent} pending={forkPending} onSubmit={submitSessionFork} onClose={closeForkSession}
+        <ForkSessionDialog parent={forkRequest.parent} onSubmit={submitSessionFork} onClose={closeForkSession}
           contextSizes={computerProviders(forkRequest.computer).find((provider) => provider.id === 'copilot')
             ?.supportsForkContextTier === true} />
       ) : null}
       <StatuslineDialog
         onChange={setStatusline}
         onClose={() => setStatuslineOpen(false)}
+        // The app's notices wait behind a dialog, in either UI.
+        onDismissSettingsNotice={() => settingsClient.dismissNotice()}
         open={statuslineOpen}
         settings={statusline}
+        settingsNotice={settingsNotice(settingsProfile)}
       />
       {selected ? (
         <BackgroundTasksDialog
@@ -17802,6 +18514,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         appearance={appearanceSetting}
         onAppearanceChange={(next) => saveSetting('appearance', next)}
         settingsSync={settingsProfile}
+        // The app's notices wait behind a dialog, so classic App settings
+        // shows this one itself; v2's Settings page leaves the bar in sight.
+        settingsNotice={uiV2 ? undefined : settingsNotice(settingsProfile)}
+        onDismissSettingsNotice={() => settingsClient.dismissNotice()}
         oracleResponseStyle={profile.oracleResponseStyle ?? 'balanced'}
         onOracleResponseStyleChange={(next) => saveSetting('oracleResponseStyle', next)}
         notificationScope={profile.notificationScope ?? 'all'}
@@ -17828,6 +18544,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           : sessionCategories.unavailable ?? 'Waiting for the hub’s categories…'}
         onCollapsedCategoryShowsChange={(next) => void sessionCategories.changeCollapsedShows(
           next, 'Could not change what collapsed categories show')}
+        railOrder={railOrderSetting}
         shortcutOverrides={shortcutOverrides}
         shortcuts={shortcuts}
         onUpdateReady={setUpdateRegistration}
@@ -17855,67 +18572,73 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }} />}
       <RuntimeDialog
         onClose={() => setRuntimeOpen(false)}
-        onConfigured={(session) => {
+        onConfigured={(session, announcement) => {
           setSessions((current) => upsertSession(current, session))
           setRuntimeOpen(false)
+          if (announcement) {
+            announceCategory(announcement)
+          }
         }}
         open={runtimeOpen}
         session={selected}
+        modelSwitch={switchesModelInPlace(selected, selectedProviderCapability)}
       />
       {signInExpired && !modalOpen && !(uiV2 && settingsOpen) ? (
         // Everything else would fail the same way, so this stands alone.
-        <SignInExpiredNotice placement="floating" />
+        <SignInExpiredNotice placement="floating" onFocusLost={refocusLostQueueHold} />
       ) : null}
-      {settingsNotice(settingsProfile) && !(updateRegistration && !updateToastDismissed) ? (
-        <div className="update-toast settings-toast" ref={noticeToastRef} role="status">
-          <span>{settingsNotice(settingsProfile)}</span>
-          <button
-            aria-label="Dismiss settings notice"
-            className="update-toast__dismiss"
-            onClick={() => settingsClient.dismissNotice()}
-            type="button"
-          >
-            <X size={16} />
-          </button>
-        </div>
-      ) : null}
-      {updateRegistration && !updateToastDismissed ? (
-        <div className="update-toast" ref={noticeToastRef} role="status">
-          <span>An Agentic Remote update is ready.</span>
-          <button
-            className="primary-button"
-            disabled={updatingApp}
-            onClick={() => void applyPwaUpdate()}
-            type="button"
-          >
-            {updatingApp ? 'Updating…' : 'Update now'}
-          </button>
-          <button
-            aria-label="Dismiss update"
-            className="update-toast__dismiss"
-            onClick={() => setUpdateToastDismissed(true)}
-            type="button"
-          >
-            <X size={16} />
-          </button>
-        </div>
-      ) : null}
-      {refusedCategoryMove && !signInExpired ? (
-        // An expired sign-in is the whole story, and its own notice says it.
-        <div
-          className="update-toast category-refusal-toast"
-          role="alert"
-          style={refusalToastLift ? { translate: `0 -${refusalToastLift}px` } : undefined}
-        >
-          <span>{refusedCategoryMove.message}</span>
-          <button
-            aria-label="Dismiss category error"
-            className="update-toast__dismiss"
-            onClick={dismissCategoryRefusal}
-            type="button"
-          >
-            <X size={16} />
-          </button>
+      {bottomNotices ? (
+        // A row of the shell's layout, not a layer over it. A dialog covers the
+        // app; the notices wait behind it, keeping their place.
+        <div className="bottom-notices" inert={modalOpen} ref={bottomNoticesRef}>
+          {shownConnectionNotice ? (
+            <ConnectionNotice
+              cause={shownConnectionNotice}
+              key={shownConnectionNotice.kind}
+              onFocusLost={refocusLostQueueHold}
+              onRetry={() => reconnectHubRef.current()}
+            />
+          ) : null}
+          {refusedCategoryMove && !signInExpired ? (
+            // An expired sign-in is the whole story, and its own notice says it.
+            <div className="update-toast category-refusal-toast" role="alert">
+              <CircleAlert aria-hidden="true" className="update-toast__icon" size={16} />
+              <span>{refusedCategoryMove.message}</span>
+              <button
+                aria-label="Dismiss category error"
+                className="update-toast__dismiss"
+                onClick={dismissCategoryRefusal}
+                type="button"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          ) : null}
+          {noticeToast === 'settings' ? (
+            <SettingsNotice message={settingsNotice(settingsProfile)!} onDismiss={() => settingsClient.dismissNotice()} />
+          ) : null}
+          {noticeToast === 'update' ? (
+            <div className="update-toast" role="status">
+              <RefreshCw aria-hidden="true" className="update-toast__icon" size={16} />
+              <span>An Agentic Remote update is ready.</span>
+              <button
+                className="primary-button"
+                disabled={updatingApp}
+                onClick={() => void applyPwaUpdate()}
+                type="button"
+              >
+                {updatingApp ? 'Updating…' : 'Update now'}
+              </button>
+              <button
+                aria-label="Dismiss update"
+                className="update-toast__dismiss"
+                onClick={() => setUpdateToastDismissed(true)}
+                type="button"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
       <RenameSessionDialog

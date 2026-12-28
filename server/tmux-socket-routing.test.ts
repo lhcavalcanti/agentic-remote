@@ -1263,7 +1263,9 @@ it.each([
   'confirmed reply store failure', 'poll raced with a reply', 'fenced Stop ended the turn',
   'tmux timed out after Escape', 'successor ended during cleanup', 'fenced Stop joins an awaiting Escape',
   'continuation read sees newer successor', 'background agent outlives the foreground turn',
-  'reply arrives during poll persistence',
+  'reply arrives during poll persistence', 'held card Stop', 'card Stop without hold', 'held Stop without acknowledgment',
+  'held Stop after an unconfirmed Allow', 'second held Stop while the first is refused',
+  'held card Stop ended the turn',
 ] as const)('handles MCP event and card lifecycle (%s)', async (scenario) => {
   const { controller, keys, setPane } = await fakePermission(readyComposer())
   const root = roots.at(-1)!
@@ -1432,6 +1434,94 @@ it.each([
       } finally {
         await escape
       }
+      return
+    }
+    // The card's Stop is its reply; asked to hold, it holds the queue once its key went out (#1170).
+    // An older node drops `hold`: that card is stopped and nothing is held, as on main.
+    if (scenario === 'held card Stop' || scenario === 'card Stop without hold') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      await service.store.update(sessionId, (session) => {
+        session.queuedPrompts = [{ id: 'waiting', content: 'Synthetic waiting message', createdAt: new Date().toISOString() }]
+      })
+      const hold = scenario === 'held card Stop'
+      const reply = hold
+        ? service.replyPermission(sessionId, requestId, 'terminal:stop', { hold: true })
+        : service.replyPermission(sessionId, requestId, 'terminal:stop')
+      await vi.waitFor(async () => expect(await keys()).toEqual([['Escape']]))
+      events.push({
+        type: 'permission.completed', id: 'acked', parentId: 'opened', timestamp: new Date().toISOString(),
+        data: { requestId: native.requestId, result: { kind: 'cancelled' } },
+      })
+      await setPane(readyComposer())
+      await service.refreshTranscripts()
+      await reply
+      expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([hold
+        ? expect.objectContaining({ id: 'waiting', stoppedAt: expect.any(String) })
+        : expect.not.objectContaining({ stoppedAt: expect.anything() })])
+      expect(await keys()).toEqual([['Escape']])
+      return
+    }
+    // The card's Stop holds the queue once its key went out, confirmed or not (#1170).
+    if (scenario === 'held Stop without acknowledgment' || scenario === 'held Stop after an unconfirmed Allow') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      await service.store.update(sessionId, (session) => {
+        session.queuedPrompts = [{ id: 'waiting', content: 'Synthetic waiting message', createdAt: new Date().toISOString() }]
+      })
+      const allowFirst = scenario === 'held Stop after an unconfirmed Allow'
+      if (allowFirst) {
+        await expect(service.replyPermission(sessionId, requestId, 'terminal:allow')).rejects.toThrow(/has not confirmed/u)
+      }
+      await expect(service.replyPermission(sessionId, requestId, 'terminal:stop', { hold: true }))
+        .rejects.toThrow(allowFirst ? /already awaiting/u : /has not confirmed/u)
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([allowFirst
+        ? expect.not.objectContaining({ stoppedAt: expect.anything() })
+        : expect.objectContaining({ id: 'waiting', stoppedAt: expect.any(String) })])
+      expect(await keys()).toEqual([[allowFirst ? 'Enter' : 'Escape']])
+      return
+    }
+    // The turn ends without Copilot confirming the card's Stop: main's error, and the key went out, so it holds.
+    if (scenario === 'held card Stop ended the turn') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      await service.store.update(sessionId, (session) => {
+        session.queuedPrompts = [{ id: 'waiting', content: 'Synthetic waiting message', createdAt: new Date().toISOString() }]
+      })
+      const reply = service.replyPermission(sessionId, requestId, 'terminal:stop', { hold: true })
+        .catch((error: unknown) => error)
+      await vi.waitFor(async () => expect(await keys()).toEqual([['Escape']]), { timeout: 10_000 })
+      await setPane(readyComposer())
+      events.push({
+        type: 'assistant.turn_end', id: 'stopped', parentId: events.at(-1)!.id, timestamp: new Date().toISOString(),
+        data: { turnId: 'fixture-turn' },
+      })
+      expect(await reply).toMatchObject({ message: 'Copilot ended the turn without confirming the permission response.' })
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([
+        expect.objectContaining({ id: 'waiting', stoppedAt: expect.any(String) }),
+      ])
+      expect(await keys()).toEqual([['Escape']])
+      return
+    }
+    // A second Stop on the same card does not count the first one's answer as its own.
+    if (scenario === 'second held Stop while the first is refused') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      await service.store.update(sessionId, (session) => {
+        session.queuedPrompts = [{ id: 'waiting', content: 'Synthetic waiting message', createdAt: new Date().toISOString() }]
+      })
+      let refuse!: () => void
+      const refused = new Promise<void>((resolve) => { refuse = resolve })
+      vi.spyOn(controller, 'replyPermission').mockImplementationOnce(async () => {
+        await refused
+        throw new Error('Synthetic key failure')
+      })
+      const first = service.replyPermission(sessionId, requestId, 'terminal:stop', { hold: true }).catch((error: unknown) => error)
+      await vi.waitFor(() => expect(service['answeredTerminalPermissions'].get(sessionId)?.requestId).toBe(requestId))
+      await expect(service.replyPermission(sessionId, requestId, 'terminal:stop', { hold: true })).rejects.toThrow(/already awaiting/u)
+      refuse()
+      expect(await first).toMatchObject({ message: 'Synthetic key failure' })
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([
+        expect.not.objectContaining({ stoppedAt: expect.anything() }),
+      ])
+      expect(await keys()).toEqual([])
       return
     }
     if (scenario !== 'clipped and replaced' && scenario !== 'fenced Stop' && scenario !== 'fenced Stop ended the turn') {

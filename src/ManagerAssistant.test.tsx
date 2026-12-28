@@ -2282,10 +2282,15 @@ describe('ManagerAssistant', () => {
       messages: [
         { id: 'u1', role: 'user', content: 'start docs', createdAt: 't', state: 'done' },
         { id: 'a1', role: 'activity', content: 'Started "Docs" on development', createdAt: 't', tool: 'create_session', sessionRefs: [{ computerId: 'hub', sessionId: 's1', title: 'Docs' }] },
-        { id: 'r1', role: 'assistant', content: 'Started [Docs](?computer=hub&session=s1).', createdAt: 't' },
+        { id: 'r1', role: 'assistant', content: 'Started [Docs](?computer=hub&session=s1). See [Upstream](https://example.com/up) and [Status](/status).', createdAt: 't' },
       ],
     })
     await openPanel()
+    expect(screen.getByRole('link', { name: 'Upstream' })).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(screen.getByRole('link', { name: 'Upstream' })).toHaveAttribute('target', '_blank')
+    // Oracle is not a document reader: any other link still leaves the app's tab alone.
+    expect(screen.getByRole('link', { name: 'Status' })).toHaveAttribute('target', '_blank')
+    expect(screen.getByRole('link', { name: 'Docs' })).not.toHaveAttribute('target')
     fireEvent.click(screen.getByRole('button', { name: 'Open Docs' }))
     expect(onOpenSession).toHaveBeenLastCalledWith({ computerId: 'hub', sessionId: 's1', title: 'Docs' })
     fireEvent.click(screen.getByRole('link', { name: 'Docs' }))

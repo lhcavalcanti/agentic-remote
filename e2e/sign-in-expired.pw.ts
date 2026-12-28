@@ -96,7 +96,7 @@ const layouts: Layout[] = [
     await expect(page.getByRole('dialog')).toBeVisible()
   }, check: async (page) => {
     // A modal keeps focus inside itself, so it carries the notice.
-    await expect(page.getByRole('dialog').getByRole('link', { name: 'Sign in again' })).toBeVisible()
+    await expect(page.getByRole('dialog').getByRole('link', { name: 'Sign in', exact: true })).toBeVisible()
   } },
 ]
 
@@ -153,7 +153,7 @@ for (const layout of layouts) {
       await layout.open?.(page)
       await expireSignIn(page)
 
-      const signIn = page.getByRole('link', { name: 'Sign in again' })
+      const signIn = page.getByRole('link', { name: 'Sign in', exact: true })
       await expect(signIn).toHaveCount(1)
       await expect(signIn).toBeInViewport({ ratio: 1 })
       await expect.poll(() => controlsUnderNotice(page)).toEqual([])

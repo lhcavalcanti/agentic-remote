@@ -4,6 +4,7 @@ import type {
   AgentProviderCapability,
   ComputerSummary,
   CreateSessionInput,
+  ManagedSession,
   RuntimeModelOption,
   RuntimeReasoningEffort,
 } from '../../shared/contracts'
@@ -15,6 +16,15 @@ export function agentModeName(mode: AgentMode, provider: AgentProvider): string 
     : mode === 'autopilot'
       ? provider === 'claude' ? 'Auto' : 'Autopilot'
       : 'Interactive'
+}
+
+/** Whether a model-only change goes in as a queued `/model <id>`, without a restart. */
+export function switchesModelInPlace(
+  session: Pick<ManagedSession, 'provider' | 'executionMode'> | undefined,
+  capability: Pick<AgentProviderCapability, 'supportsModelSwitchCommand'> | undefined,
+): boolean {
+  return session?.provider !== 'claude' && session?.executionMode === 'tmux' &&
+    capability?.supportsModelSwitchCommand === true
 }
 
 export function isRuntimeReasoningEffort(

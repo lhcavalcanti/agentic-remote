@@ -5,9 +5,11 @@ import { ModelFamilyIcon } from '../ModelFamilyIcon'
 import { usePreviewFeature } from '../preview-features'
 
 export function RuntimeStatus({
-  session, compactTokens, onOpen,
+  session, modelSwitch = false, compactTokens, onOpen,
 }: {
   session: ManagedSession
+  /** A model-only change goes in after the turn as a queued `/model`. */
+  modelSwitch?: boolean
   compactTokens: (tokens: number) => string
   onOpen: () => void
 }) {
@@ -15,7 +17,8 @@ export function RuntimeStatus({
   const runtime = session.runtime
   const busy = session.status === 'running' || session.status === 'waiting' ||
     Boolean(session.pendingPermission || session.pendingUserInput)
-  const description = busy ? 'Session setup · applies when idle' : 'Open session setup'
+  const hint = modelSwitch ? 'model after this turn, other changes when idle' : 'applies when idle'
+  const description = busy ? `Session setup · ${hint}` : 'Open session setup'
   const model = runtime?.model || 'Default model'
   const shortModel = shortModelName(model)
   const effort = runtime?.reasoningEffort || 'default'
@@ -64,7 +67,7 @@ export function RuntimeStatus({
               {modeIcon}
               <span className="composer-runtime__mode">{mode}</span>
             </span>
-            {busy && <span className="composer-runtime__hint">applies when idle</span>}
+            {busy && <span className="composer-runtime__hint">{hint}</span>}
           </>
         )}
       </span>

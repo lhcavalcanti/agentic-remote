@@ -410,6 +410,145 @@ describe('bounded terminal form viewport', () => {
     }])
   }, 20_000)
 
+  it('refuses a text field tmux will not load without submitting or repeating its value', async () => {
+    const f = await horizontalFormFixture({
+      compactPagination: true, width: 80, fullWidth: 200,
+      fields: ['Synthetic source publication', 'Synthetic frozen model', 'Synthetic final check'],
+      textField: 1,
+      question: 'Synthetic publication and fixed evaluation model only; no engine or service writes.',
+    })
+    const secret = 'Confidential model alias'
+    f.steps[1] = { kind: 'text', value: secret }
+    const realTmux = (await exec('sh', ['-c', 'command -v tmux'])).stdout.trim()
+    const bin = path.join(root, 'refusing-bin')
+    await mkdir(bin)
+    await writeFile(path.join(bin, 'tmux'), [
+      '#!/usr/bin/env bash',
+      'if [[ " $* " == *" load-buffer "* || " $* " == *" set-buffer "* ]]; then echo "synthetic refusal" >&2; exit 1; fi',
+      'exec "$REAL_TMUX" "$@"',
+    ].join('\n'), { mode: 0o755 })
+    vi.stubEnv('REAL_TMUX', realTmux)
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
+    const error: unknown = await f.controller.fillUserInputForm(f.sessionId, f.steps, f.identity)
+      .then(() => undefined, (caught) => caught)
+    expect(error).toBeInstanceOf(TerminalFormReplyError)
+    expect(error).toMatchObject({
+      outcome: 'not-submitted',
+      uncertainDelivery: false,
+      statusCode: 422,
+      message: 'The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.',
+    })
+    expect((error as Error).cause).toBeUndefined()
+    expect((error as Error).stack).not.toContain('Confidential')
+    // Every value is loaded before the first key, so a refusal leaves the
+    // form's own input, including the text field's default, untouched.
+    expect((await f.receipt()).keys).toEqual([])
+    expect((await f.receipt()).actions).toEqual([])
+  }, 20_000)
+
+  it('pastes form text with its buffer deleted by the paste, leaving no cleanup after submission', async () => {
+    const f = await horizontalFormFixture({
+      compactPagination: true, width: 80, fullWidth: 200,
+      fields: ['Synthetic source publication', 'Synthetic frozen model', 'Synthetic final check'],
+      textField: 1,
+      question: 'Synthetic publication and fixed evaluation model only; no engine or service writes.',
+    })
+    f.steps[1] = { kind: 'text', value: 'gpt-6.1-sol' }
+    const realTmux = (await exec('sh', ['-c', 'command -v tmux'])).stdout.trim()
+    const bin = path.join(root, 'logging-bin')
+    const argv = path.join(root, 'form-tmux-argv')
+    await mkdir(bin)
+    await writeFile(path.join(bin, 'tmux'), [
+      '#!/usr/bin/env bash',
+      'printf "%s\\n" "$*" >> "$ARGV_LOG"',
+      'exec "$REAL_TMUX" "$@"',
+    ].join('\n'), { mode: 0o755 })
+    vi.stubEnv('REAL_TMUX', realTmux)
+    vi.stubEnv('ARGV_LOG', argv)
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
+    expect(await f.controller.fillUserInputForm(f.sessionId, f.steps, f.identity)).toBe(true)
+    const commands = (await readFile(argv, 'utf8')).split('\n')
+    const pastes = commands.filter((command) => command.includes('paste-buffer'))
+    expect(pastes).toHaveLength(1)
+    expect(pastes[0]).toMatch(/ -d /)
+    // Nothing runs after the reply is confirmed, so a slow tmux can't turn it uncertain.
+    expect(commands.filter((command) => command.includes('delete-buffer'))).toEqual([])
+    expect((await f.receipt()).actions).toEqual([{
+      action: 'accept', selected: [0, 0, 0], textValue: 'gpt-6.1-sol',
+    }])
+  }, 20_000)
+
+  it('keeps the fixed refusal when the terminal size cannot be restored afterwards', async () => {
+    const f = await horizontalFormFixture({
+      compactPagination: true, width: 80, fullWidth: 200,
+      fields: ['Synthetic source publication', 'Synthetic frozen model', 'Synthetic final check'],
+      textField: 1,
+      question: 'Synthetic publication and fixed evaluation model only; no engine or service writes.',
+    })
+    f.steps[1] = { kind: 'text', value: 'Confidential model alias' }
+    const realTmux = (await exec('sh', ['-c', 'command -v tmux'])).stdout.trim()
+    const bin = path.join(root, 'unrestorable-bin')
+    await mkdir(bin)
+    await writeFile(path.join(bin, 'tmux'), [
+      '#!/usr/bin/env bash',
+      'if [[ " $* " == *" load-buffer "* ]]; then echo "synthetic refusal" >&2; exit 1; fi',
+      // Only restoration hands the window-size policy back.
+      'if [[ " $* " == *"set-option -w"*"window-size"* ]]; then echo "synthetic restore failure" >&2; exit 1; fi',
+      'exec "$REAL_TMUX" "$@"',
+    ].join('\n'), { mode: 0o755 })
+    vi.stubEnv('REAL_TMUX', realTmux)
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
+    const error: unknown = await f.controller.fillUserInputForm(f.sessionId, f.steps, f.identity)
+      .then(() => undefined, (caught) => caught)
+    expect(error).toBeInstanceOf(TerminalFormReplyError)
+    expect(error).toMatchObject({
+      outcome: 'not-submitted',
+      uncertainDelivery: false,
+      statusCode: 422,
+      message: 'The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.',
+    })
+    expect((error as Error).cause).toBeUndefined()
+    expect((await f.receipt()).widths).toContain(256)
+    expect((await f.receipt()).keys).toEqual([])
+  }, 20_000)
+
+  it('keeps the fixed refusal when a buffer loaded for an earlier field cannot be deleted', async () => {
+    const f = await horizontalFormFixture({
+      compactPagination: true, width: 80, fullWidth: 200,
+      fields: ['Synthetic source publication', 'Synthetic frozen model', 'Synthetic final check'],
+      textField: 1,
+      question: 'Synthetic publication and fixed evaluation model only; no engine or service writes.',
+    })
+    f.steps[0] = { kind: 'text', value: 'Loaded first' }
+    f.steps[1] = { kind: 'text', value: 'Confidential model alias' }
+    const realTmux = (await exec('sh', ['-c', 'command -v tmux'])).stdout.trim()
+    const bin = path.join(root, 'refusing-second-bin')
+    await mkdir(bin)
+    await writeFile(path.join(bin, 'tmux'), [
+      '#!/usr/bin/env bash',
+      'if [[ " $* " == *" load-buffer "* ]]; then',
+      '  if [[ -e "$LOADED_ONCE" ]]; then echo "synthetic refusal" >&2; exit 1; fi',
+      '  touch "$LOADED_ONCE"',
+      'fi',
+      'if [[ " $* " == *" delete-buffer "* ]]; then echo "synthetic delete failure" >&2; exit 1; fi',
+      'exec "$REAL_TMUX" "$@"',
+    ].join('\n'), { mode: 0o755 })
+    vi.stubEnv('REAL_TMUX', realTmux)
+    vi.stubEnv('LOADED_ONCE', path.join(bin, 'loaded-once'))
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
+    const error: unknown = await f.controller.fillUserInputForm(f.sessionId, f.steps, f.identity)
+      .then(() => undefined, (caught) => caught)
+    expect(error).toBeInstanceOf(TerminalFormReplyError)
+    expect(error).toMatchObject({
+      outcome: 'not-submitted',
+      uncertainDelivery: false,
+      statusCode: 422,
+      message: 'The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.',
+    })
+    expect((error as Error).cause).toBeUndefined()
+    expect((await f.receipt()).keys).toEqual([])
+  }, 20_000)
+
   it.each([
     '[Unrelated source approval] →',
     '[Synthetic source publication]→',

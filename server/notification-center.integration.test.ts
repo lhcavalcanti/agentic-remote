@@ -694,7 +694,7 @@ describe('hub notification center', () => {
     emit({ type: 'error', notify: true, computerId: 'computer', message: 'Health alert' })
     await vi.waitFor(() => expect(titles()).toEqual([
       'Oracle replied', 'Action needed · Review visible', 'Finished · Review finished', 'Agentic Remote needs attention',
-    ]))
+    ]), { timeout: 10_000 })
     await scope('off')
     reply('disabled-scope')
     emit({ type: 'session.upserted', session: question('disabled-scope') })

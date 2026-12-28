@@ -11,9 +11,11 @@ import {
   MANAGER_STRUCTURED_MEMORY_MAX_REQUEST_ID_CHARS,
   MANAGER_STRUCTURED_MEMORY_MAX_RESULTS,
   MANAGER_STRUCTURED_MEMORY_MAX_TOMBSTONES,
+  type ManagerStructuredMemoryAuthority,
   type ManagerStructuredMemoryCorrectInput,
   type ManagerStructuredMemoryForgetInput,
   type ManagerStructuredMemoryImportInput,
+  type ManagerStructuredMemoryOrigin,
   type ManagerStructuredMemoryRememberInput,
   type ManagerStructuredMemorySearchInput,
   type ManagerStructuredMemoryState,
@@ -630,6 +632,19 @@ export function validateStructuredMemorySearch(
   )
 }
 
+// A Map for the reason given at the rank tables in the search (#994).
+const authorityOrigin = new Map(Object.entries({
+  'direct-user-correction': 'direct-user',
+  'direct-user': 'direct-user',
+  'policy-authorized': 'policy',
+  'verified-outcome': 'session',
+  'session-derived': 'session',
+  inference: 'import',
+} satisfies Record<ManagerStructuredMemoryAuthority, ManagerStructuredMemoryOrigin>) as [
+  ManagerStructuredMemoryAuthority,
+  ManagerStructuredMemoryOrigin,
+][])
+
 export function validateStructuredMemoryState(
   input: unknown,
 ): ManagerStructuredMemoryState {
@@ -653,17 +668,9 @@ export function validateStructuredMemoryState(
   ) => JSON.stringify(left) === JSON.stringify(right)
   const contentDigest = (content: string) =>
     createHash('sha256').update(JSON.stringify(content)).digest('hex')
-  const authorityOrigin = {
-    'direct-user-correction': 'direct-user',
-    'direct-user': 'direct-user',
-    'policy-authorized': 'policy',
-    'verified-outcome': 'session',
-    'session-derived': 'session',
-    inference: 'import',
-  } as const
 
   for (const record of state.records) {
-    if (record.provenance.origin !== authorityOrigin[record.authority]) {
+    if (record.provenance.origin !== authorityOrigin.get(record.authority)) {
       throw new ManagerStructuredMemoryValidationError('malformed')
     }
     if (

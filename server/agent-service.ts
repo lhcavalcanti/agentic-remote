@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
@@ -8,6 +8,7 @@ import { createSessionForkWorktree } from './session-fork-worktree.js'
 import {
   deliveryUncertaintyFromError,
   SubmissionError,
+  submissionReceiptFromError,
   terminalDraftConflictFromError,
 } from '../shared/submission-error.js'
 import { hasActiveBackgroundTasks } from '../shared/background-tasks.js'
@@ -34,6 +35,7 @@ import {
   readCopilotSdkRuntimeDiagnostic,
   type CopilotSdkMissingSessionRetirement,
 } from './copilot-sdk-client.js'
+import type { CancelOptions } from './session-service.js'
 import type {
   AgentProvider,
   AgentProviderCapability,
@@ -73,10 +75,11 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
   WorkspaceSearchResponse,
+  SideQuestionAnswer,
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import { ACTIVITY_DETAIL_TEXT_LIMIT_BYTES } from '../shared/activity-details.js'
-import { isAppOnlyQueuedCommand } from '../shared/queued-commands.js'
+import { isAppOnlyQueuedCommand, isModelSwitchCommand } from '../shared/queued-commands.js'
 import {
   acceptanceReceipt,
   explicitlyRefused,
@@ -105,9 +108,12 @@ import { BackgroundTaskTracker, backgroundTaskNotFound, backgroundTaskSnapshot, 
 import {
   assertSessionNotRetained,
   isRetainedRefusal,
+  queueStoppedAt,
+  queueWaitsForSend,
   SessionReplacementCleanupError,
   SessionStore,
   StaleQueuedPromptReservationError,
+  terminalHandoffNoticePrefix,
   type TranscriptObservation,
   type QueuedPromptReservation,
   type TerminalHandoff,
@@ -127,6 +133,8 @@ import {
   stopActiveCopilotSession,
 } from './active-sessions.js'
 import {
+  contiguousLogStart,
+  findFirstSessionEvent,
   forgetSessionEvents,
   readSessionEvents,
   readSessionWorkspaceMetadata,
@@ -139,8 +147,14 @@ import {
   SIDE_QUESTION_RUNTIME_IDLE_MS,
   SIDE_QUESTION_TIMEOUT_MS,
   SideQuestionError,
+  foreground,
+  isForegroundPrompt,
   sideQuestionBoundary,
+  sideQuestionConversationLength,
   sideQuestionPrompt,
+  sideQuestionRecord,
+  sideQuestionRecordBudget,
+  sideQuestionRecordPrompt,
   withSideQuestionTimeout,
 } from './side-question.js'
 import { listHomeDirectories,
@@ -183,7 +197,9 @@ import {
   isTerminalSessionInUsePrompt,
   isTerminalVisiblyIdle,
   terminalMayBeWaitingForBackgroundShells,
+  terminalWorkIsOnlyBackgroundShells,
   terminalDraftMayBeBesideBackgroundShells,
+  terminalHoldsQueuedText,
   terminalCommandOutput,
   terminalFormReplyBudget,
   TmuxTerminalSessionController,
@@ -191,7 +207,13 @@ import {
   TerminalApprovalDeliveryUncertain,
   TERMINAL_PLAN_REQUEST_PREFIX,
   terminalOnlyApproval,
+  assertTerminalMessageFits,
+  asDrawn,
+  typedText,
+  stripAnsi,
   type BackgroundShellsEvidence,
+  type RelaunchRuntime,
+  type SubmitKey,
   type TerminalFormStep,
   type TerminalApprovalRequest,
   type TerminalPlanObservation,
@@ -268,6 +290,8 @@ interface PendingTerminalQueueSettlement {
   // Input refused before anything was typed goes back to the head of the queue
   // and waits for the composer again, without an error.
   quiet?: boolean
+  // `/model <id>` starts no turn, whatever the background shells' footer shows.
+  startsNoTurn?: true
 }
 
 type UserInputHandler = NonNullable<SessionConfig['onUserInputRequest']>
@@ -410,6 +434,33 @@ interface ModelPromptLimits {
   default?: number
   long?: number
   maximum?: number
+  /** The model offers the long context tier, as the dialog's choices do. */
+  longContext?: boolean
+}
+
+type ContextTier = 'default' | 'long_context'
+
+/**
+ * A model's window on a tier. A model with a long tier has no standard window
+ * in its overall maximum; a model with one window has it as its maximum.
+ */
+function windowOf(limits: ModelPromptLimits, tier: string | undefined): number | undefined {
+  if (tier === 'long_context') return limits.long || limits.maximum
+  return limits.longContext ? limits.default : limits.default || limits.maximum
+}
+
+/** A log event that sets the session's model and settings. */
+interface RuntimeSettingsStep {
+  at: number
+  kind: 'session.start' | 'session.resume' | 'session.model_change' | 'session.mode_changed'
+  model?: string
+  mode?: string
+  /** `null` is a model change to no effort; left out, none was given. */
+  effort?: string | null
+  /** `null` when nobody chose one: `/model`, or a launch without `--context`. */
+  tier?: ContextTier | null
+  /** A model change `/model` made, so a tier left out is the one it gives. */
+  slash?: boolean
 }
 
 interface CreationRuntime {
@@ -430,6 +481,12 @@ function isRuntimeReasoningEffort(
     value === 'xhigh' ||
     value === 'max'
   )
+}
+
+/** The terminal refused the text itself, so waiting for it to be idle would not help. */
+function terminalRefusedText(error: unknown): boolean {
+  const status = error && typeof error === 'object' ? Reflect.get(error, 'statusCode') : undefined
+  return status === 413 || status === 422
 }
 
 function terminalAnswerRefused(cause?: unknown): Error {
@@ -481,6 +538,9 @@ function isUncertainDelivery(error: unknown): boolean {
 // The watcher's pass over every session, and how often a session's event log
 // is checked for something new between passes.
 const TRANSCRIPT_POLL_MS = 750
+// How long a terminal queue may stay at rest on an idle session before the
+// watcher sends its head itself (#1130).
+const QUEUE_AT_REST_MS = 1_500
 const TERMINAL_PERMISSION_ACK_MS = 3_000
 
 interface TerminalPermissionReplyState {
@@ -505,6 +565,10 @@ const TRANSCRIPT_PACE_COST_FACTOR = 8
 // How long a message handed to a terminal is watched for in its event log.
 const TRANSCRIPT_ECHO_WAIT_MS = 5_000
 const TERMINAL_HANDOFF_START_TIMEOUT_MS = 60_000
+// A message sent at an idle prompt is logged within a second of its key, and
+// a stop can be logged between the key's time and the key: a stop drops a
+// queue delivery only on a read begun this long after it.
+const TERMINAL_DROP_SETTLE_MS = 2_000
 const SDK_ROSTER_RETRY_MS = 250
 const SDK_ROSTER_RETRY_MAX_MS = 5_000
 const TERMINAL_STEER_RETRY_MS = 250
@@ -832,6 +896,11 @@ export function messagesFromHistory(events: readonly SessionEvent[]): ChatMessag
   return builder.messages()
 }
 
+/** The transcript an Ask record quotes: the session's own, without its subagents' prompts or replies. */
+export function sideQuestionTranscript(events: readonly SessionEvent[]): ChatMessage[] {
+  return messagesFromHistory(events.filter(foreground))
+}
+
 /** A row as handed out: a frozen copy the builder never changes afterwards. */
 function publishedMessage(message: ChatMessage): ChatMessage {
   const copy = { ...message }
@@ -967,11 +1036,9 @@ export function createTranscriptBuilder(): TranscriptBuilder {
     }
     for (const event of events) {
       if (event.type === 'user.message') {
-        if (stringValue(recordValue(event.data).source)?.startsWith('agent-')) {
-          continue
-        }
+        const content = transcriptUserContent(event)
+        if (content === undefined) continue
         pendingTaskCompletions.clear()
-        const content = visibleUserContent(event.data.content)
         if (content) {
           finishRunningActivities()
           append({
@@ -1147,6 +1214,23 @@ export function createTranscriptBuilder(): TranscriptBuilder {
 // Projections kept for this many tmux sessions at once, as for parsed logs.
 const MAX_EVENT_PROJECTIONS = 16
 
+/** A user message or a stop, as a queue delivery's key is judged by it. */
+interface KeyMark {
+  /** Its place in the log. */
+  index: number
+  kind: 'message' | 'stop'
+  /** The message's or stop's log event ID. */
+  id?: string
+  /** A stop that ended the process (shutdown or resume), not an abort. */
+  ended?: boolean
+  /** A resume: Copilot writes it only with the next input after a relaunch. */
+  resume?: boolean
+  /** A digest of the message's text, as `deliveredTextDigest` takes it. */
+  text?: string
+  steering?: boolean
+  continuation?: boolean
+}
+
 /**
  * What a tmux session's event log projects to, kept between reads so a growing
  * log costs only its new events. It holds no copy of the events themselves.
@@ -1155,6 +1239,12 @@ export class SessionEventProjection {
   private firstId?: string
   private lastId?: string
   private count = 0
+  // Whether the events taken in begin at the log's own start: not behind
+  // records carried from before a window, nor with the start out of it.
+  private fromLogStart = false
+  // The place of the first event of the contiguous part, after any the
+  // reader carried from before its window.
+  private contiguousStart?: number
   private readonly backgroundTasks = createBackgroundTaskProjector({ assumeBackground: true })
   private readonly transcript = createTranscriptBuilder()
   private readonly question = createPendingUserInputTracker()
@@ -1168,8 +1258,22 @@ export class SessionEventProjection {
   private changedFolder = false
   private latestTurnEvidence = -Infinity
   private latestCompletion?: number
+  // The place in the log of the last root turn completion, or of Copilot
+  // shutting down or resuming, either of which ends a turn.
+  private lastEndIndex = -1
+  // Every user message not sent by an agent, and every stop, in log order.
+  private readonly keyMarks: KeyMark[] = []
+  private readonly messageIndexById = new Map<string, number>()
+  // Where the event a queue delivery is placed after was found, searched once
+  // through what was taken in, as events are only appended.
+  private keyPlace?: { id: string; searched: number; index?: number }
 
-  constructor(readonly metadataStart = 0) {}
+  /**
+   * `previous` is the projection this one replaces as the log's window moved:
+   * the background agents it still had working or idle are taken over, so
+   * their ending is still seen once their start is out of the window.
+   */
+  constructor(readonly metadataStart = 0, private previous?: SessionEventProjection) {}
 
   /**
    * Whether `events` continue the log taken in so far: the same first event,
@@ -1190,25 +1294,50 @@ export class SessionEventProjection {
     const appended = events.slice(this.count)
     this.transcript.apply(appended)
     this.runtimeTracker.apply(appended, Math.max(0, this.metadataStart - this.count))
-    // Split after each empty-response notice, so the status reads the tasks
-    // as of the notice rather than as of the end of what was appended.
-    let start = Math.max(this.metadataStart, this.count)
-    for (let index = start; index < events.length; index += 1) {
-      if (!isEmptyResponseNotice(events[index])) continue
-      this.apply(events.slice(start, index + 1))
-      start = index + 1
+    const from = Math.max(this.metadataStart, this.count)
+    if (this.count === 0) {
+      this.firstId = events[0]?.id
+      this.fromLogStart = contiguousLogStart(events) === 0 && events[0]?.type === 'session.start'
     }
-    if (start < events.length) this.apply(events.slice(start))
-    if (this.count === 0) this.firstId = events[0]?.id
+    const previous = this.previous
+    this.previous = undefined
+    // Seeded behind what the reader carried from before the window, which the
+    // previous projection had already taken in, and only when the window still
+    // holds that projection's last event: past a gap the agents may have ended.
+    const seedAt = Math.max(from, contiguousLogStart(events))
+    if (previous?.lastId && !this.fromLogStart && events.slice(seedAt).some(({ id }) => id === previous.lastId)) {
+      this.applySplit(events, from, seedAt)
+      this.backgroundTasks.seed(previous.backgroundTasks.agents())
+      this.applySplit(events, seedAt, events.length)
+    } else {
+      this.applySplit(events, from, events.length)
+    }
+    if (this.contiguousStart === undefined) {
+      const start = contiguousLogStart(events)
+      if (start < events.length) this.contiguousStart = start
+    }
     this.count = events.length
     this.lastId = events[events.length - 1]?.id
   }
 
-  private apply(events: readonly SessionEvent[]): void {
+  // Split after each empty-response notice, so the status reads the tasks
+  // as of the notice rather than as of the end of what was appended.
+  private applySplit(events: readonly SessionEvent[], from: number, to: number): void {
+    let start = from
+    for (let index = start; index < to; index += 1) {
+      if (!isEmptyResponseNotice(events[index])) continue
+      this.apply(events.slice(start, index + 1), start)
+      start = index + 1
+    }
+    if (start < to) this.apply(events.slice(start, to), start)
+  }
+
+  private apply(events: readonly SessionEvent[], offset: number): void {
     this.backgroundTasks.apply(events)
     this.question.apply(events)
     this.lifecycle.apply(events)
-    for (const event of events) {
+    for (const [position, event] of events.entries()) {
+      const index = offset + position
       if (event.type === 'session.start' || event.type === 'session.resume' || isForegroundCompletionEvent(event)) {
         this.pendingTerminalPermissions.clear()
       } else if (event.type === 'permission.requested' && event.data.requestId && !event.data.resolvedByHook) {
@@ -1216,6 +1345,8 @@ export class SessionEventProjection {
       } else if (event.type === 'permission.completed') {
         this.pendingTerminalPermissions.delete(event.data.requestId)
       }
+      // Only the root session's events: an agent's abort or end never bears on
+      // the root's turn, its queue or a delivery.
       if (eventAgentId(event)) continue
       if (event.type === 'session.start' || event.type === 'session.resume') {
         this.cwd = stringValue(recordValue(recordValue(event.data).context).cwd) || this.cwd
@@ -1226,6 +1357,27 @@ export class SessionEventProjection {
       if (event.type === 'user.message' || event.type === 'assistant.turn_start' || event.type === 'assistant.turn_end') {
         const time = Date.parse(event.timestamp)
         if (Number.isFinite(time)) this.latestTurnEvidence = Math.max(this.latestTurnEvidence, time)
+      }
+      // Copilot's own queue dies with a stop or with the process.
+      if (event.type === 'abort' || event.type === 'session.shutdown' || event.type === 'session.resume') {
+        this.keyMarks.push({
+          index, kind: 'stop', id: event.id, ended: event.type !== 'abort',
+          ...(event.type === 'session.resume' ? { resume: true } : {}),
+        })
+      } else if (event.type === 'user.message') {
+        const shown = transcriptUserContent(event)
+        if (shown !== undefined) {
+          const data = recordValue(event.data)
+          this.keyMarks.push({
+            index, kind: 'message', id: event.id,
+            text: deliveredTextDigest(event.data.content),
+            steering: data.delivery === 'steering', continuation: data.isAutopilotContinuation === true,
+          })
+          if (event.id) this.messageIndexById.set(event.id, index)
+        }
+      }
+      if (isForegroundCompletionEvent(event) || event.type === 'session.resume') {
+        this.lastEndIndex = index
       }
       if (isForegroundCompletionEvent(event)) {
         const time = Date.parse(event.timestamp)
@@ -1282,6 +1434,197 @@ export class SessionEventProjection {
   foregroundTurnRecordedSince(time: number): boolean {
     return this.latestTurnEvidence >= time
   }
+
+  /**
+   * The place of the event `id` in the contiguous part of `events`, which this
+   * projection took in: everything logged after it follows it there. '' names
+   * an empty log, before every event of a log read from its start. Unknown
+   * once the window moved past it; by place, never by time.
+   */
+  placeOf(id: string, events: readonly SessionEvent[]): number | undefined {
+    if (id === '') return this.fromLogStart ? -1 : undefined
+    if (this.keyPlace?.id !== id) this.keyPlace = { id, searched: this.contiguousStart ?? events.length }
+    const found = this.keyPlace
+    while (found.index === undefined && found.searched < Math.min(events.length, this.count)) {
+      if (events[found.searched].id === id) found.index = found.searched
+      found.searched += 1
+    }
+    return found.index
+  }
+
+  /** The user messages and stops logged after the log's `index`th event, in log order. */
+  marksAfter(index: number): KeyMark[] {
+    let low = 0
+    let high = this.keyMarks.length
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (this.keyMarks[middle].index <= index) low = middle + 1
+      else high = middle
+    }
+    return this.keyMarks.slice(low)
+  }
+
+  /** The user messages and stops in the contiguous part of the log. */
+  contiguousMarks(): KeyMark[] {
+    return this.contiguousStart === undefined ? [] : this.marksAfter(this.contiguousStart - 1)
+  }
+
+  /** Whether a turn ended (completed, or Copilot shut down or resumed) after the log's `index`th event. */
+  endedAfter(index: number): boolean {
+    return this.lastEndIndex > index
+  }
+
+  /** The place in the log of the user message with the event ID `id`, if it is still there. */
+  messageLoggedAs(id: string): number | undefined {
+    return this.messageIndexById.get(id)
+  }
+
+  /**
+   * Whether a turn ended in the contiguous part of the log. The records the
+   * reader carried in front of it never count.
+   */
+  endedInContiguousPart(): boolean {
+    return this.contiguousStart !== undefined && this.lastEndIndex >= this.contiguousStart
+  }
+
+  /** Whether the read log has a part after the records carried in front of it. */
+  hasContiguousPart(): boolean {
+    return this.contiguousStart !== undefined
+  }
+}
+
+/**
+ * A digest of a message's text as Copilot logs it: as drawn, composed
+ * canonically, without control (but tab and line feed), format and variation
+ * characters, as Copilot drops a vertical tab, with each run of whitespace one
+ * space or, holding a line break, one line break, and trimmed, as Copilot
+ * logs a tab as four spaces and trims. `a b` and `ab` differ.
+ */
+function deliveredTextDigest(content: string): string {
+  const text = asDrawn(typedText(content)).normalize('NFC')
+    .replace(/(?![\t\n])[\p{Cc}\p{Cf}\p{Variation_Selector}]/gu, '')
+    .replace(/\s*\n\s*/gu, '\n')
+    .replace(/\s+/gu, (run) => run.includes('\n') ? run : ' ')
+    .trim()
+  return createHash('sha256').update(text).digest('base64')
+}
+
+/**
+ * How one event after a queue delivery's key bears on it. Its message started
+ * only if it is our text, after either key; never one an agent sent (never
+ * kept), an autopilot continuation, or, behind Ctrl+Q, a steer. A stop or the
+ * process ending drops it with Copilot's own queue.
+ */
+function afterKey(mark: KeyMark, handoff: TerminalHandoff, own: string): 'started' | 'dropped' | undefined {
+  if (mark.kind === 'stop') return 'dropped'
+  return candidateMessage(mark, handoff) && mark.text === own ? 'started' : undefined
+}
+
+/** A message that may be a queue delivery's: not an autopilot continuation, nor, behind Ctrl+Q, a steer. */
+function candidateMessage(mark: KeyMark, handoff: TerminalHandoff): boolean {
+  return mark.kind === 'message' && !mark.continuation && !(handoff.submitKey === 'queue' && mark.steering)
+}
+
+/**
+ * A queue delivery is decided by the first event that bears on it after the
+ * last one logged before it was typed, by place in the log, never by time. A
+ * stop is overruled by a later message with exactly our text before the
+ * process typed into ends, as what was logged between that read and the key
+ * counts as after it. Only when the log could not be read before the key does
+ * time count: our text logged at or after the dispatch.
+ */
+function deliveryOutcome(
+  projection: SessionEventProjection,
+  handoff: TerminalHandoff,
+  events: readonly SessionEvent[],
+): { kind: 'started' | 'dropped'; index: number; id?: string; ended?: boolean } | undefined {
+  if (handoff.submitKey === undefined) return undefined
+  const own = deliveredTextDigest(handoff.content)
+  const ours = (mark: KeyMark) => candidateMessage(mark, handoff) && mark.text === own
+  if (handoff.keyAfter === undefined) {
+    // The log couldn't be read before the key: our text counts only if it
+    // was logged at or after the dispatch.
+    const dispatchedAt = Date.parse(handoff.dispatchedAt)
+    const ran = projection.contiguousMarks().find((mark) =>
+      ours(mark) && Date.parse(events[mark.index]?.timestamp ?? '') >= dispatchedAt)
+    return ran && { kind: 'started', index: ran.index, id: ran.id }
+  }
+  const place = projection.placeOf(handoff.keyAfter, events)
+  if (place === undefined) {
+    // The window moved past the key: everything in its contiguous part came
+    // after it, but what came first is gone, so only our own text is evidence.
+    const ran = projection.contiguousMarks().find(ours)
+    return ran && { kind: 'started', index: ran.index, id: ran.id }
+  }
+  const marks = projection.marksAfter(place)
+  for (const [index, mark] of marks.entries()) {
+    const outcome = afterKey(mark, handoff, own)
+    if (outcome === 'started') return { kind: 'started', index: mark.index, id: mark.id }
+    if (outcome === 'dropped') {
+      // Our text overrules the stop only until the process typed into ends:
+      // the same text typed again after that is a new message.
+      const rest = marks.slice(index)
+      const end = rest.findIndex((next, at) => endsProcess(next, at, rest))
+      const ran = rest.slice(1, end === -1 ? undefined : end).find(ours)
+      return ran
+        ? { kind: 'started', index: ran.index, id: ran.id }
+        : { kind: 'dropped', index: mark.index, id: mark.id, ended: end !== -1 }
+    }
+  }
+  return undefined
+}
+
+/**
+ * Whether a stop after a key ended the process typed into. A resume that no
+ * shutdown after the key preceded is that process's own: Copilot relaunched
+ * with --resume writes it only with the next input, so our message can still
+ * follow it in a later read. It waits the settle as an abort does.
+ */
+function endsProcess(mark: KeyMark, index: number, marks: readonly KeyMark[]): boolean {
+  if (mark.kind !== 'stop' || !mark.ended) return false
+  return !mark.resume || marks.slice(0, index).some((before) => before.kind === 'stop' && before.ended && !before.resume)
+}
+
+/**
+ * Whether a handoff's message started a turn. A queue delivery counts only by
+ * its own message after its key, which no turn begun before it can have, or
+ * by its start kept once seen.
+ */
+function handoffStarted(
+  projection: SessionEventProjection,
+  handoff: TerminalHandoff,
+  events: readonly SessionEvent[],
+): boolean {
+  return handoff.submitKey === undefined
+    ? projection.foregroundTurnRecordedSince(Date.parse(handoff.dispatchedAt))
+    : handoff.startedEventId !== undefined || deliveryOutcome(projection, handoff, events)?.kind === 'started'
+}
+
+/**
+ * A queue delivery is finished by a root turn completion, or Copilot shutting
+ * down or resuming, logged after the message that confirmed it, by place in
+ * the log. A confirmed message is found by its kept event ID, never read again
+ * as an outcome a later repeat of its text could take; once it has left the
+ * log's contiguous part, every event there came after it, and the records
+ * carried in front of it never count but to tell that no root turn is open,
+ * which with nothing waiting finishes it too.
+ */
+function handoffFinished(
+  projection: SessionEventProjection,
+  handoff: TerminalHandoff,
+  events: readonly SessionEvent[],
+): boolean {
+  if (handoff.startedEventId !== undefined) {
+    const echo = projection.messageLoggedAs(handoff.startedEventId)
+    if (echo !== undefined) return projection.endedAfter(echo)
+    // Its turn may have ended before the window too: no root turn open (the
+    // reader carries lifecycle events in front of it) and nothing waiting.
+    // A log that briefly reads empty finishes nothing.
+    return projection.endedInContiguousPart() || (projection.hasContiguousPart() &&
+      projection.status() !== 'waiting' && !foregroundTurnOpen(events, projection.metadataStart))
+  }
+  const outcome = deliveryOutcome(projection, handoff, events)
+  return outcome?.kind === 'started' && projection.endedAfter(outcome.index)
 }
 
 /** `pendingUserInputFromEvents` that takes in its log a few events at a time. */
@@ -1519,6 +1862,16 @@ function persistedFormAnswer(
   ].join('\n')
 }
 
+/**
+ * A user message as the transcript shows it: undefined for one an agent sent,
+ * empty for skill or system context, otherwise its text.
+ */
+function transcriptUserContent(event: Extract<SessionEvent, { type: 'user.message' }>): string | undefined {
+  return stringValue(recordValue(event.data).source)?.startsWith('agent-')
+    ? undefined
+    : visibleUserContent(event.data.content)
+}
+
 function visibleUserContent(content: string): string {
   const direct = content.trim()
   if (direct) {
@@ -1659,6 +2012,19 @@ function toolActivityContent(data: unknown): string {
   return `${title}\n${commandLike ? `$ ${detail}` : detail}`
 }
 
+// A slash command's name, and its argument kept exactly as it was written
+// after the one whitespace character that separates them.
+function slashCommandParts(command: string): { name: string; argument: string } {
+  const body = command.slice(1)
+  const name = body.split(/\s+/, 1)[0] ?? ''
+  return { name, argument: body.slice(name.length).replace(/^\s/, '') }
+}
+
+// The command as it is typed: the name, then one space and the argument.
+function typedSlashCommand(name: string, argument: string): string {
+  return `/${name}${argument ? ` ${argument}` : ''}`
+}
+
 function commandShortcut(value: string): string {
   const parts = value.split(/[-_]/)
   return parts.length > 1
@@ -1667,26 +2033,6 @@ function commandShortcut(value: string): string {
     .join('')
     .toLowerCase()
     : ''
-}
-
-const terminalEscape = String.fromCharCode(27)
-const terminalBell = String.fromCharCode(7)
-// Tried in order at each escape: CSI (colours, cursor moves); OSC (titles,
-// hyperlinks) ended by BEL or ST; DCS, SOS, PM and APC strings ended by ST;
-// any other escape with its final byte; and a stray escape or bell.
-const ansiSequence = new RegExp(
-  [
-    `${terminalEscape}\\[[0-?]*[ -/]*[@-~]`,
-    `${terminalEscape}\\][^${terminalBell}${terminalEscape}]*(?:${terminalBell}|${terminalEscape}\\\\)`,
-    `${terminalEscape}[PX^_][^${terminalEscape}]*${terminalEscape}\\\\`,
-    `${terminalEscape}[ -/]*[0-~]`,
-    `[${terminalEscape}${terminalBell}]`,
-  ].join('|'),
-  'g',
-)
-
-function stripAnsi(value: string): string {
-  return value.replace(ansiSequence, '')
 }
 
 const foregroundLifecycleEvents = new Set<SessionEvent['type']>([
@@ -1705,6 +2051,11 @@ function eventAgentId(event: SessionEvent): string | undefined {
     stringValue(event.agentId) ||
     stringValue(recordValue(event.data).agentId)
   )
+}
+
+/** Copilot's own process starting or resuming the session; an agent's start or resume is not. */
+function rootProcessStart(event: SessionEvent): boolean {
+  return (event.type === 'session.start' || event.type === 'session.resume') && !eventAgentId(event)
 }
 
 function isForegroundLifecycleEvent(event: SessionEvent): boolean {
@@ -1831,7 +2182,7 @@ export function createStatusTracker(tasksLive?: () => boolean): StatusTracker {
       for (const event of events) {
         const index = applied
         applied += 1
-        if (event.type === 'session.start' || event.type === 'session.resume') {
+        if (rootProcessStart(event)) {
           workingAgents.clear()
           status = 'idle'
           emptyResponse = undefined
@@ -1924,7 +2275,7 @@ export function createStatusTracker(tasksLive?: () => boolean): StatusTracker {
 export function foregroundTurnOpen(events: readonly SessionEvent[], start = 0): boolean {
   for (let index = events.length - 1; index >= start; index -= 1) {
     const event = events[index]
-    if (event.type === 'session.start' || event.type === 'session.resume') {
+    if (rootProcessStart(event)) {
       return false
     }
     if (isForegroundLifecycleEvent(event)) {
@@ -1953,6 +2304,11 @@ function backgroundShellsEvidence(
     turnOver: status === 'idle' && !live.some((task) => task.type === 'agent'),
     shellsRunning: live.some((task) => task.type === 'shell'),
   }
+}
+
+/** The log's work a Ctrl+Q delivery waits for. Copilot waits for an attached shell, never for a detached one. */
+function attachedWork(projection: SessionEventProjection): BackgroundShellsEvidence {
+  return backgroundShellsEvidence(projection.tasks(Infinity).filter((task) => task.attachmentMode !== 'detached'), 'idle')
 }
 
 function recordValue(value: unknown): Record<string, unknown> {
@@ -2133,27 +2489,47 @@ function runtimeProjectionFromEvents(events: readonly SessionEvent[], metadataSt
   return tracker.runtime()
 }
 
+/**
+ * What a relaunched Copilot starts on: the session's runtime, which a `/model`
+ * typed in it may have moved on from its command line. Copilot's settings
+ * events leave out an effort or tier the session doesn't have, so once the
+ * model is known a missing one is none; only a runtime without a model keeps
+ * the command line's flags. A mode it doesn't know keeps its flag.
+ */
+function relaunchRuntime(runtime: SessionRuntimeInfo | undefined): RelaunchRuntime | undefined {
+  const tier = runtime?.contextTier
+  const mode = agentMode(runtime?.mode)
+  const effort = isRuntimeReasoningEffort(runtime?.reasoningEffort) ? runtime.reasoningEffort : undefined
+  const knownTier = tier === 'default' || tier === 'long_context' ? tier : undefined
+  const known: RelaunchRuntime = {
+    ...(runtime?.model
+      ? { model: runtime.model, reasoningEffort: effort ?? null, contextTier: knownTier ?? null }
+      : {
+          ...(effort ? { reasoningEffort: effort } : {}),
+          ...(knownTier ? { contextTier: knownTier } : {}),
+        }),
+    ...(mode ? { mode } : {}),
+  }
+  return Object.keys(known).length ? known : undefined
+}
+
 export function createRuntimeTracker(): RuntimeTracker {
   // Which fields the log set, and the last value it gave each. An event that
   // gives nothing keeps what came before it, the stored runtime included.
   const set = {
-    model: false,
-    reasoningEffort: false,
-    contextTier: false,
-    mode: false,
     allowAllPermissions: false,
   }
   const last: Pick<
     SessionRuntimeInfo,
-    | 'model'
-    | 'reasoningEffort'
-    | 'contextTier'
-    | 'mode'
     | 'allowAllPermissions'
     | 'contextTokens'
     | 'contextTokenLimit'
   > = {}
   let exactContext = false
+  // The settings events, folded over the stored runtime when it is read, and
+  // the last message's model, which counts only when none of them names one.
+  const steps: RuntimeSettingsStep[] = []
+  let message: { at: number; model: string } | undefined
   const context = createContextEstimate()
   return {
     apply(events, metadataStart = 0) {
@@ -2171,19 +2547,32 @@ export function createRuntimeTracker(): RuntimeTracker {
           event.type === 'session.resume' ||
           event.type === 'session.model_change'
         ) {
-          last.model =
-            stringValue(
-              event.type === 'session.model_change' ? data.newModel : data.selectedModel,
-            ) || last.model
-          last.reasoningEffort =
-            stringValue(data.reasoningEffort) || last.reasoningEffort
-          last.contextTier = stringValue(data.contextTier) || last.contextTier
-          set.model = true
-          set.reasoningEffort = true
-          set.contextTier = true
+          const tier = stringValue(data.contextTier)
+          const effort = stringValue(data.reasoningEffort)
+          const model = stringValue(
+            event.type === 'session.model_change' ? data.newModel : data.selectedModel,
+          ) || undefined
+          const source = stringValue(data.source)
+          steps.push({
+            at: Date.parse(event.timestamp),
+            kind: event.type,
+            model,
+            // Copilot leaves out the effort of a model without one: a model
+            // change, or a start or resume naming its model, clears it.
+            ...(effort
+              ? { effort }
+              : model || (event.type === 'session.model_change' && 'reasoningEffort' in data)
+                ? { effort: null }
+                : {}),
+            tier: tier === 'default' || tier === 'long_context' ? tier : null,
+            // Only `/model` (or a CLI that doesn't say) leaves the tier to the model.
+            ...(event.type === 'session.model_change' && (!source || source === 'model_command')
+              ? { slash: true }
+              : {}),
+          })
         } else if (event.type === 'session.mode_changed') {
-          last.mode = stringValue(data.newMode) || last.mode
-          set.mode = true
+          const mode = stringValue(data.newMode)
+          if (mode) steps.push({ at: Date.parse(event.timestamp), kind: event.type, mode })
         } else if (
           event.type === 'session.permissions_changed' &&
           typeof data.allowAllPermissions === 'boolean'
@@ -2194,8 +2583,8 @@ export function createRuntimeTracker(): RuntimeTracker {
           event.type === 'assistant.message' ||
           event.type === 'tool.execution_start'
         ) {
-          last.model = stringValue(data.model) || last.model
-          set.model = true
+          const model = stringValue(data.model)
+          if (model) message = { at: Date.parse(event.timestamp), model }
         } else if (event.type === 'session.usage_info') {
           last.contextTokens =
             numberValue(data.currentTokens) || last.contextTokens
@@ -2209,17 +2598,38 @@ export function createRuntimeTracker(): RuntimeTracker {
       const logged = { ...last }
       const fields = { ...set }
       const exact = exactContext
+      const settings = [...steps]
+      const lastMessage = message
       const estimated = context.estimate()
       return (previous, modelLimits = new Map(), estimateContext = true) => {
         const runtime: SessionRuntimeInfo = { ...previous }
-        if (fields.model) runtime.model = logged.model || runtime.model
-        if (fields.reasoningEffort) {
-          runtime.reasoningEffort = logged.reasoningEffort || runtime.reasoningEffort
+        // A configuration the hub relaunched with outranks what came before it.
+        const since = previous?.configuredAt ? Date.parse(previous.configuredAt) : undefined
+        const current = (at: number) => since === undefined || at >= since
+        let named = false
+        for (const step of settings) {
+          if (!current(step.at)) continue
+          if (step.mode) runtime.mode = step.mode
+          if (step.kind === 'session.mode_changed') continue
+          if (step.model) {
+            runtime.model = step.model
+            named = true
+          }
+          if (step.effort !== undefined) runtime.reasoningEffort = step.effort || undefined
+          if (step.tier) {
+            runtime.contextTier = step.tier
+          } else if (step.slash && modelLimits.size) {
+            // What `/model` gives: the long tier where the model offers it.
+            runtime.contextTier = runtime.model && modelLimits.get(runtime.model)?.longContext
+              ? 'long_context'
+              : 'default'
+          }
         }
-        if (fields.contextTier) {
-          runtime.contextTier = logged.contextTier || runtime.contextTier
+        // A settings event's model, `auto` included, outranks what a message ran on.
+        // `auto` picks per message, so a message's model doesn't replace it.
+        if (!named && lastMessage && current(lastMessage.at) && runtime.model !== 'auto') {
+          runtime.model = lastMessage.model
         }
-        if (fields.mode) runtime.mode = logged.mode || runtime.mode
         if (fields.allowAllPermissions) {
           runtime.allowAllPermissions = logged.allowAllPermissions
         }
@@ -2230,15 +2640,9 @@ export function createRuntimeTracker(): RuntimeTracker {
           runtime.contextEstimated = false
         }
         const limits = runtime.model ? modelLimits.get(runtime.model) : undefined
-        if (
-          !exact &&
-          limits &&
-          previous?.contextEstimated !== false
-        ) {
-          runtime.contextTokenLimit =
-            runtime.contextTier === 'long_context'
-              ? limits.long || limits.maximum
-              : limits.default || limits.maximum
+        if (!exact && previous?.contextEstimated !== false) {
+          if (limits) runtime.contextTokenLimit = windowOf(limits, runtime.contextTier)
+          else if (runtime.model && modelLimits.size) runtime.contextTokenLimit = undefined
         }
 
         if (
@@ -2272,6 +2676,20 @@ function runtimeInfoMatches(
     left?.mode === right.mode &&
     left?.allowAllPermissions === right.allowAllPermissions
   )
+}
+
+/**
+ * A terminal session's stored runtime as its log is folded over. usage_info
+ * never reaches a terminal's log, so its context is always the log's estimate:
+ * an exact count from its SDK days doesn't stand, and without an estimate there
+ * is no size rather than the old count.
+ */
+function terminalLogBase(runtime: SessionRuntimeInfo | undefined): SessionRuntimeInfo | undefined {
+  return runtime && {
+    ...runtime,
+    ...(runtime.contextEstimated === false ? { contextTokens: undefined } : {}),
+    contextEstimated: true,
+  }
 }
 
 function isMissingSessionError(error: unknown): boolean {
@@ -2444,6 +2862,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private readonly retiredSdkPromptRuns = new Set<string>()
   private readonly sdkFollowUpTrackers = new Map<string, SdkFollowUpTracker>()
   private readonly drainingSessions = new Set<string>()
+  /** Stops asked to hold, being decided, per session: the drain types nothing while any is (#1170). */
+  private readonly stopping = new Map<string, number>()
   /** Old and replacement recovery tokens held by an in-flight dispatch. */
   private readonly claimedFailures = new Set<string>()
   private readonly recoveryClaims = new Map<string, RecoveryResendClaim>()
@@ -2458,6 +2878,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private readonly terminalQueueRetryTimers = new Map<string, NodeJS.Timeout>()
   /** What the reader is shown of a waiting terminal queue head. */
   private readonly terminalQueueStates = new Map<string, QueueState>()
+  /** Queue heads seen at rest, and since when (monotonic). */
+  private readonly queuesAtRest = new Map<string, { promptId: string; since: number }>()
   /**
    * The head each terminal queue is known to be waiting with, whether or not
    * the reader is told: a wait for Copilot's prompt usually ends by itself.
@@ -2494,6 +2916,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     { optionId: string; completion: Promise<SessionDetail> }
   >()
   private readonly terminalDrainRequested = new Set<string>()
+  /** Sessions whose queue waits for a relaunch; see withTerminalQueueHeld. */
+  private readonly heldTerminalQueues = new Map<string, number>()
   private readonly terminalQueueWakeups = new Map<string, Promise<void>>()
   private readonly pendingSdkQueueAdmissions = new Map<string, PendingQueueAdmission>()
   private resourceEpoch = 0
@@ -2516,6 +2940,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private sideQuestionIdleMs = SIDE_QUESTION_RUNTIME_IDLE_MS
   private sideQuestionCleanupMs = SIDE_QUESTION_CLEANUP_MS
   private readonly sideQuestionCleanups = new Set<Promise<void>>()
+  /** Scans of a log's head for a side question's record, which stop stops. */
+  private readonly sideQuestionScans = new Set<AbortController>()
   private sideQuestionRuntime?: {
     client: CopilotClientLike
     started: Promise<void>
@@ -2696,12 +3122,33 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   // Sessions just handed a message, and when: their changes are taken in at
   // once, even inside the watcher's interval, until that message is logged.
   private readonly awaitedTranscriptEchoes = new Map<string, number>()
+  // When a handoff's outcome is read again though its log has not changed: a
+  // stop read too early, or a write of the outcome that failed. In monotonic
+  // time (`performance.now()`), so a clock step moves no recheck.
+  private readonly terminalHandoffRechecks = new Map<string, number>()
+  // By session: the stop that decides its handoff, and when, in monotonic
+  // time, it was first read. Kept in memory only: a restart waits again.
+  private readonly terminalDropsSeen = new Map<string, { key: string; at: number }>()
+  // By session: the last steers typed into a running turn, each with the last
+  // event logged before it (#1164). In memory only, never taken or emptied.
+  private readonly terminalSteers = new Map<string, { id: string; content: string; keyAfter: string }[]>()
+  // By session: since when, in monotonic time, nothing was seen holding its
+  // handoff, and whether the last pass saw the log, or the last look the
+  // pane, hold it, and whether the log showed Copilot holding a Ctrl+Q one not
+  // yet started only for its background shells (#1127). In memory only: a
+  // restart starts the start timeout again.
+  private readonly terminalHandoffQuiet = new Map<string, {
+    id: string; since: number; held: boolean; paneHeld: boolean; shells?: boolean
+  }>()
   private externalSessionIds = new Set<string>()
   private readonly launchingTerminalSessionIds = new Set<string>()
   private readonly movingSdkToTerminal = new Set<string>()
   private discoveryGeneration = 0
   private readonly eventLogFingerprints = new Map<string, string>()
   private readonly eventLogVersions = new Map<string, string>()
+  // Logs taken in without the model catalog: a tierless /model there is read
+  // again once the catalog says what it gives.
+  private readonly takenInWithoutCatalog = new Set<string>()
   // Each tmux session's event log as projected so far, least recently used
   // first. Shared by the transcript refresh and the background task list.
   private readonly eventProjections = new Map<string, SessionEventProjection>()
@@ -2777,10 +3224,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         supportsSessionRetention: true,
         supportsRecoverableClose: true,
         supportsSideQuestions: true,
+        supportsSkipFailedPrompt: true,
         supportsSessionFork: true,
         supportsForkContextTier: true,
         supportsActivityDetails: true,
         supportsBackgroundTaskDetails: true,
+        supportsModelSwitchCommand: true,
       },
     ]
   }
@@ -2939,12 +3388,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * SDK session nor a tmux one is touched; a turn still under way is left out
    * of the fork, since a question asked over it is answered as that turn.
    * Discovery waits while the fork exists, and the fork is always deleted.
+   *
+   * A conversation too long for the query is asked about once more, over a
+   * written record of its latest prompts and replies in a fork that ends
+   * before the first prompt.
    */
   async askSession(
     id: string,
     question: string,
     earlier: readonly SideQuestionExchange[] = [],
-  ): Promise<string> {
+  ): Promise<SideQuestionAnswer> {
     const text = question.trim()
     if (!text) throw new SideQuestionError('Ask a question first.', 400)
     if (text.length > SIDE_QUESTION_MAX_LENGTH) {
@@ -2960,7 +3413,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const deadline = Date.now() + this.sideQuestionTimeoutMs
     const inTime = <T>(work: Promise<T>) =>
       withSideQuestionTimeout(work, Math.max(0, deadline - Date.now()))
-    const boundary = sideQuestionBoundary(await inTime(this.sessionEventReader(id)))
+    const events = await inTime(this.sessionEventReader(id))
+    const boundary = sideQuestionBoundary(events)
     return this.runSessionCreation(() => this.withSideQuestionClient(inTime, async (client) => {
       const fork = client.rpc.sessions?.fork
       if (!fork) {
@@ -2969,40 +3423,103 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           501,
         )
       }
-      const forks: string[] = []
-      const forkFrom = (sessionId: string, toEventId?: string) =>
-        this.copyCopilotFork(client, sessionId, toEventId, inTime, forks)
-      let forked: CopilotSessionLike | undefined
+      let refused: unknown
+      const askInFork = async (
+        toEventId: string | undefined,
+        prompt: string,
+        recheck: boolean,
+        sending?: () => void,
+      ) => {
+        const forks: string[] = []
+        const forkFrom = (sessionId: string, cut?: string) =>
+          this.copyCopilotFork(client, sessionId, cut, inTime, forks)
+        let forked: CopilotSessionLike | undefined
+        try {
+          let forkId = await forkFrom(id, toEventId)
+          // A prompt can start between reading the history and forking it. The
+          // fork's own copy says what it holds, and one that ends in an
+          // unfinished turn is forked again before it.
+          const late = recheck ? sideQuestionBoundary(await inTime(this.sessionEventReader(forkId))) : undefined
+          if (late) forkId = await forkFrom(forkId, late)
+          const resuming = client.resumeSession(forkId, {
+            streaming: false,
+            onPermissionRequest: () => ({ kind: 'user-not-available' }),
+            onExitPlanModeRequest: () => ({ approved: false }),
+          })
+          forked = await inTime(resuming).catch((error: unknown) => {
+            void resuming.then((late) => late.disconnect(), () => undefined).catch(() => undefined)
+            throw error
+          })
+          const ask = forked.rpc.ui?.ephemeralQuery
+          if (!ask) {
+            throw new SideQuestionError(
+              'Side questions need a newer GitHub Copilot on this computer.',
+              501,
+            )
+          }
+          sending?.()
+          return (await inTime(ask({ question: prompt }).catch((error: unknown) => {
+            if (!this.stopped) refused = error
+            throw error
+          }))).answer
+        } finally {
+          if (forked) {
+            await withSideQuestionTimeout(forked.disconnect(), this.sideQuestionCleanupMs)
+              .catch(() => undefined)
+          }
+          for (const forkId of forks) await this.discardSideQuestionFork(client, forkId)
+        }
+      }
       try {
-        let forkId = await forkFrom(id, boundary)
-        // A prompt can start between reading the history and forking it. The
-        // fork's own copy says what it holds, and one that ends in an
-        // unfinished turn is forked again before it.
-        const late = sideQuestionBoundary(await inTime(this.sessionEventReader(forkId)))
-        if (late) forkId = await forkFrom(forkId, late)
-        const resuming = client.resumeSession(forkId, {
-          streaming: false,
-          onPermissionRequest: () => ({ kind: 'user-not-available' }),
-          onExitPlanModeRequest: () => ({ approved: false }),
-        })
-        forked = await inTime(resuming).catch((error: unknown) => {
-          void resuming.then((late) => late.disconnect(), () => undefined).catch(() => undefined)
+        return { answer: await askInFork(boundary, sideQuestionPrompt(text, earlier), true) }
+      } catch (error) {
+        // Cleaning up the first fork can outlast the deadline or meet shutdown.
+        const retrying = () => error === refused && !this.stopped && Date.now() < deadline
+        if (!retrying()) throw error
+        const budget = sideQuestionRecordBudget(
+          this.store.inspect(id, ({ runtime }) => runtime?.contextTokenLimit),
+        )
+        // A turn that finished before the fork was copied is part of what was refused.
+        const latest = await inTime(this.sessionEventReader(id)).catch(() => events)
+        if (!retrying()) throw error
+        const length = sideQuestionConversationLength(latest)
+        const record = length > budget ? sideQuestionRecord(sideQuestionTranscript(latest), budget) : ''
+        // Tool output can fill the window read, leaving no prompt or reply.
+        if (length <= budget || !record) throw error
+        // A fork cannot be empty, so the record's fork keeps what precedes the log's first prompt.
+        // Any later prompt would be the wrong cut, so a scan that fails or finds none keeps the refusal.
+        let first: string | undefined
+        const scan = new AbortController()
+        this.sideQuestionScans.add(scan)
+        try {
+          first = (await inTime(findFirstSessionEvent(id, isForegroundPrompt, scan.signal)))?.id
+        } catch {
           throw error
-        })
-        const ask = forked.rpc.ui?.ephemeralQuery
-        if (!ask) {
-          throw new SideQuestionError(
-            'Side questions need a newer GitHub Copilot on this computer.',
-            501,
-          )
+        } finally {
+          // A scan the deadline left behind stops reading.
+          scan.abort()
+          this.sideQuestionScans.delete(scan)
         }
-        return (await inTime(ask({ question: sideQuestionPrompt(text, earlier) }))).answer
-      } finally {
-        if (forked) {
-          await withSideQuestionTimeout(forked.disconnect(), this.sideQuestionCleanupMs)
-            .catch(() => undefined)
+        if (!first || !retrying()) throw error
+        const category = error instanceof Error
+          ? `${error.name}${'code' in error ? ` ${String(error.code)}` : ''}`
+          : typeof error
+        console.warn(
+          `Side question in session ${id} was refused (${category}); asking over a record of ` +
+          `${record.length} of ${length} characters (budget ${budget})`,
+        )
+        // Until the second query is sent, any failure, shutdown and the
+        // deadline included, keeps the refusal; once sent, its own error.
+        let sent = false
+        try {
+          const answer = await askInFork(first, sideQuestionRecordPrompt(record, text, earlier), false, () => {
+            if (!retrying()) throw error
+            sent = true
+          })
+          return { answer, contextTrimmed: true }
+        } catch (second) {
+          throw sent ? second : error
         }
-        for (const forkId of forks) await this.discardSideQuestionFork(client, forkId)
       }
     }))
   }
@@ -3435,6 +3952,61 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
+  /**
+   * A level check behind every wake of a terminal queue: a head left at rest
+   * on an idle session, with nothing else owning its next step, is drained
+   * as a message queued on an idle session would be. It goes however old the
+   * last completion is, since the hub tracks its own dispatches. A due head
+   * is confirmed against the log as it is now: a version not yet taken in is
+   * left to the pass that takes it in, and a log whose last root start or end
+   * is a shutdown is left to discovery and Reopen, as is a terminal that is
+   * gone. A relaunched Copilot may log its resume only with the next input,
+   * but a message queued there goes by the direct drain; a lost wake needs a
+   * turn's end, which comes after a resume.
+   */
+  private async drainQueueAtRest(sessionId: string): Promise<void> {
+    const promptId = this.queueAtRest(sessionId)
+    const atRest = this.queuesAtRest.get(sessionId)
+    if (!promptId) {
+      this.queuesAtRest.delete(sessionId)
+    } else if (atRest?.promptId !== promptId) {
+      this.queuesAtRest.set(sessionId, { promptId, since: performance.now() })
+    } else if (performance.now() - atRest.since >= QUEUE_AT_REST_MS) {
+      if (!(await this.terminalController.has(sessionId).catch(() => false))) {
+        this.queuesAtRest.delete(sessionId)
+        return
+      }
+      const events = await this.sessionEventReader(sessionId)
+      const shutDown = events.findLast((event) => rootProcessStart(event) || isForegroundCompletionEvent(event))
+        ?.type === 'session.shutdown'
+      // Anything logged before this comparison fails it, and the pass that takes it in decides;
+      // what comes after is the drain's own window, as for a message queued on an idle session.
+      if (await this.sessionEventVersion(sessionId) !== this.eventLogVersions.get(sessionId)) return
+      // The awaits above can change anything, so the head must still be at rest.
+      this.queuesAtRest.delete(sessionId)
+      if (!shutDown && this.queueAtRest(sessionId) === promptId) await this.drainTerminalQueue(sessionId)
+    }
+  }
+
+  /** The head of a queue nothing else owns on an idle terminal session, if there is one. */
+  private queueAtRest(sessionId: string): string | undefined {
+    const promptId = this.store.inspect(sessionId, (session) => {
+      const head = session.queuedPrompts?.[0]
+      return this.externalSessionIds.has(sessionId) && session.status === 'idle' && head &&
+        !head.folderTrustRequestId && !head.stoppedAt && !session.failedPrompt && !session.queuedDispatch &&
+        !session.recoverySeed && !session.terminalQueueDispatch && session.queueState?.state !== 'error' &&
+        !session.interruption && !session.archivedAt && !session.pendingPermission && !session.pendingUserInput
+        ? head.id : undefined
+    })
+    if (!promptId || this.stopped || this.deletedSessionIds.has(sessionId) || this.isTerminalRecoveryPending(sessionId) ||
+        this.pendingTerminalQueueClaims.has(sessionId) || this.pendingTerminalQueueSettlements.has(sessionId) ||
+        this.drainingSessions.has(sessionId) || this.pendingTerminalPromptDispatches.has(sessionId) ||
+        this.heldTerminalQueues.has(sessionId) || this.startupTerminalQueues.has(sessionId) ||
+        this.rediscoveredTerminalQueues.has(sessionId) ||
+        this.terminalQueueStates.get(sessionId)?.message === QUEUE_REOPEN_MESSAGE) return undefined
+    return promptId
+  }
+
   private isTerminalRecoveryPending(sessionId: string): boolean {
     const backend = this.store.backend(sessionId)
     if (this.startupRecoveryPending && backend === undefined) {
@@ -3515,7 +4087,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.isTerminalRecoveryPending(sessionId)) {
       throw Object.assign(
         new Error('Terminal discovery has not settled. Wait for ownership to be confirmed before sending work.'),
-        { statusCode: 409 },
+        { statusCode: 409, uncertainDelivery: false },
       )
     }
   }
@@ -3524,6 +4096,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.resourceReads.stop()
     this.resourceEpoch += 1
     this.stopped = true
+    this.queuesAtRest.clear()
+    for (const scan of this.sideQuestionScans) scan.abort()
     this.stopTask ??= this.stopSettled()
     return this.stopTask
   }
@@ -3847,6 +4421,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         default: numberValue(tokenPrices.maxPromptTokens),
         long: numberValue(longContext.maxPromptTokens),
         maximum: numberValue(capabilityLimits.max_prompt_tokens),
+        longContext: Object.keys(longContext).length > 0,
       }
       promptLimits.set(model.id, limits)
       const supportedEfforts = Array.isArray(value.supportedReasoningEfforts)
@@ -3854,17 +4429,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             isRuntimeReasoningEffort,
           )
         : []
+      const defaultEffort = supportedEfforts.find((effort) => effort === value.defaultReasoningEffort)
+      const standardWindow = windowOf(limits, 'default')
       runtimeModels.set(model.id, {
         id: model.id,
         name: stringValue(value.name) || model.id,
         reasoningEfforts: supportedEfforts,
-        contextTiers:
-          Object.keys(longContext).length > 0
-            ? ['default', 'long_context']
-            : ['default'],
+        ...(defaultEffort ? { defaultReasoningEffort: defaultEffort } : {}),
+        contextTiers: limits.longContext
+          ? ['default', 'long_context']
+          : ['default'],
         contextTokenLimits: {
-          default: limits.default || limits.maximum,
-          long_context: limits.long || limits.maximum,
+          // A model with a long tier has no standard window in its overall
+          // maximum, which the dialog weighs a conversation against before it
+          // offers /model; a model with one window has it as its maximum.
+          ...(standardWindow ? { default: standardWindow } : {}),
+          long_context: windowOf(limits, 'long_context'),
         },
       })
     }
@@ -3910,6 +4490,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     // These read the whole session anyway, and what they publish stays whole.
     if (this.store.backend(id) === 'terminal') {
+      await this.settleOwnerlessHandoff(id)
       const interrupted = await this.store.markInterrupted(id, 'terminal-stopped')
       this.publish(interrupted)
       return this.publicSession(windowSession(interrupted, options.window))
@@ -4213,29 +4794,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   async configureRuntime(
     id: string,
-    input: ConfigureRuntimeInput,
+    { baseModel, ...input }: ConfigureRuntimeInput,
   ): Promise<SessionDetail> {
-    return this.serializeLifecycle(
-      id,
-      () => this.configureRuntimeSerialized(id, input),
-    )
-  }
-
-  private async configureRuntimeSerialized(
-    id: string,
-    input: ConfigureRuntimeInput,
-  ): Promise<SessionDetail> {
-    let stored = await this.store.readAfterWrites(id)
-    this.assertTerminalQueueSettled(id)
-    this.queuedDispatches.assertAvailable(id)
     this.assertNotRetained(id, 'changing its runtime')
-    stored = await this.reconcileRuntimeStatus(stored)
-    if (stored.status === 'running' || stored.status === 'waiting') {
-      throw new RuntimeConfigurationError(
-        'Runtime settings can only change while the session is idle',
-        409,
-      )
+    // The model the settings were based on: a /model taken in since, during
+    // the catalog refresh too, would be undone by settings that name it.
+    const knownModel = baseModel ?? this.store.get(id)?.runtime?.model
+    // A terminal's status is known once its log is taken in, below.
+    const current = await this.store.readAfterWrites(id)
+    if (!this.externalSessionIds.has(id) && (current.status === 'running' || current.status === 'waiting')) {
+      throw new RuntimeConfigurationError('Runtime settings can only change while the session is idle', 409)
     }
+    // The catalog comes first: from taking in the log to the relaunch nothing
+    // waits on the network, so a turn logged meanwhile can't be missed.
     try {
       await this.refreshRuntimeModels()
     } catch (error) {
@@ -4243,6 +4814,31 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         'Runtime models are temporarily unavailable. Try again.',
         503,
         { cause: error },
+      )
+    }
+    return this.withTerminalQueueHeld(id, () => this.serializeLifecycle(
+      id,
+      () => this.configureRuntimeSerialized(id, input, knownModel),
+    ))
+  }
+
+  private async configureRuntimeSerialized(
+    id: string,
+    input: ConfigureRuntimeInput,
+    knownModel: string | undefined,
+  ): Promise<SessionDetail> {
+    let stored = await this.store.readAfterWrites(id)
+    this.assertTerminalQueueSettled(id)
+    this.queuedDispatches.assertAvailable(id)
+    this.assertNotRetained(id, 'changing its runtime')
+    stored = await this.assertStillIdleForRelaunch(id, () => new RuntimeConfigurationError(
+      'Runtime settings can only change while the session is idle',
+      409,
+    ))
+    if (this.externalSessionIds.has(id) && knownModel !== undefined && stored.runtime?.model !== knownModel) {
+      throw lifecycleRefusal(
+        'The session had new activity meanwhile, so nothing was changed. Try again.',
+        'terminal-log-changed',
       )
     }
     const model = this.runtimeModels.get(input.model)
@@ -4267,6 +4863,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const mode = input.mode || agentMode(stored.runtime?.mode) || 'interactive'
     const configuration: ConfigureRuntimeInput = { ...input, mode }
     const limits = this.modelPromptLimits.get(input.model)
+    // Right before the relaunch: what Copilot logs from here on is this.
+    const configuredAt = new Date().toISOString()
     const persistRuntime = async (appliedMode: AgentMode | undefined) => {
       const updated = await this.store.update(id, (session) => {
         session.runtime = {
@@ -4275,11 +4873,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           reasoningEffort: input.reasoningEffort,
           contextTier: input.contextTier,
           mode: appliedMode || agentMode(session.runtime?.mode),
-          contextTokenLimit:
-            input.contextTier === 'long_context'
-              ? limits?.long || limits?.maximum
-              : limits?.default || limits?.maximum,
+          contextTokenLimit: limits && windowOf(limits, input.contextTier),
           contextEstimated: true,
+          configuredAt,
         }
       })
       this.publish(updated)
@@ -4290,7 +4886,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (!this.terminalController.configure) {
         throw new Error('Terminal runtime configuration is not available')
       }
-      if (!(await this.terminalController.configure(id, stored.cwd, configuration))) {
+      if (!(await this.terminalController.configure(
+        id,
+        stored.cwd,
+        configuration,
+        relaunchRuntime(stored.runtime),
+      ))) {
         throw new Error('External terminal is no longer available')
       }
       // Reconfiguring relaunched its Copilot process from the app.
@@ -4499,6 +5100,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (
       stored.status === 'idle' ||
       !this.externalSessionIds.has(stored.id) ||
+      // A delivery in progress is ahead of what the log says.
+      this.store.queueDispatchAt(stored.id) ||
       this.activePrompts.has(stored.id) ||
       stored.pendingPermission ||
       stored.pendingUserInput
@@ -4547,25 +5150,115 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   async restartSession(id: string): Promise<SessionDetail> {
     this.queuedDispatches.assertAvailable(id)
-    return this.publicSession(await this.serializeLifecycle(id, () => this.restartSerialized(id)))
+    return this.publicSession(await this.withTerminalQueueHeld(id, () =>
+      this.serializeLifecycle(id, () => this.restartSerialized(id))))
   }
 
-  private async restartSerialized(id: string): Promise<SessionDetail> {
-    const stored = await this.store.readAfterWrites(id)
-    this.assertTerminalQueueSettled(id)
-    this.queuedDispatches.assertAvailable(id)
-    // Restart attaches a provider owner; a retained record would be live yet
-    // hidden or read-only. Reopen is the one path that clears retention.
-    this.assertNotRetained(id, 'restarting it')
+  /**
+   * Restart, Clear and a settings change on a terminal session act on what its
+   * log says now: a turn logged but not yet taken in makes it busy, and a
+   * `/model` that has finished is in the runtime it relaunches. The queue
+   * waits meanwhile, so taking the log in delivers nothing; it goes on after.
+   */
+  private async withTerminalQueueHeld<T>(
+    id: string,
+    operation: () => Promise<T>,
+    // Recover is for a session in trouble, an unreadable log included.
+    readsBlind = false,
+  ): Promise<T> {
+    if (!this.externalSessionIds.has(id)) return operation()
+    this.heldTerminalQueues.set(id, (this.heldTerminalQueues.get(id) ?? 0) + 1)
+    try {
+      try {
+        await this.syncSessionTranscript(id)
+      } catch (error) {
+        if (!readsBlind) {
+          throw lifecycleRefusal(
+            'The session log could not be read, so nothing was changed. Try again.',
+            'terminal-log-unavailable',
+            503,
+            error,
+          )
+        }
+        this.publishError(id, error)
+      }
+      return await operation()
+    } finally {
+      const held = (this.heldTerminalQueues.get(id) ?? 1) - 1
+      if (held > 0) {
+        this.heldTerminalQueues.set(id, held)
+      } else {
+        this.heldTerminalQueues.delete(id)
+        if (this.externalSessionIds.has(id) && this.store.get(id)?.queuedPrompts?.length) this.wakeTerminalQueue(id)
+      }
+    }
+  }
+
+  /**
+   * A relaunch acts on the session as taken in: it is idle, and for a
+   * terminal its log hasn't changed since (a turn logged while this waited, or
+   * a take-in that returned early). Without a log only a session with no
+   * conversation yet passes, or, for Restart, one whose delivery never got a
+   * log (a failed message or a pending handoff), which it recovers. Returns
+   * the session as read for the check.
+   */
+  private async assertStillIdleForRelaunch(
+    id: string,
+    notIdle: () => Error,
+    // Restart waits for a recovery seed's delivery, and recovers a delivery
+    // that never got a log.
+    restart = false,
+  ): Promise<SessionDetail> {
+    const external = this.externalSessionIds.has(id)
+    let version: string | undefined
+    try {
+      version = external ? await this.sessionEventVersion(id) : undefined
+    } catch (error) {
+      throw lifecycleRefusal(
+        'The session log could not be read, so nothing was changed. Try again.',
+        'terminal-log-unavailable',
+        503,
+        error,
+      )
+    }
+    // Read after the version, with no await after it: a send that started
+    // meanwhile counts.
+    const stored = this.store.get(id)
+    if (!stored) throw new Error(`Session ${id} does not exist`)
     if (
       stored.status === 'running' ||
       stored.status === 'waiting' ||
       this.drainingSessions.has(id) ||
       this.dispatchingSessions.has(id) ||
-      this.store.recoverySeed(id)?.state === 'dispatching'
+      (restart && this.store.recoverySeed(id)?.state === 'dispatching')
     ) {
-      throw lifecycleRefusal('Session can only restart while idle', 'restart.not-idle')
+      throw notIdle()
     }
+    if (
+      external && (
+        version === undefined
+          ? stored.messages.some(({ role }) => role !== 'notice') &&
+            !(restart && (stored.failedPrompt || this.store.terminalHandoff(id)))
+          : version !== this.eventLogVersions.get(id)
+      )
+    ) {
+      throw lifecycleRefusal(
+        'The session had new activity meanwhile, so nothing was changed. Try again.',
+        'terminal-log-changed',
+      )
+    }
+    return stored
+  }
+
+  private async restartSerialized(id: string): Promise<SessionDetail> {
+    await this.store.readAfterWrites(id)
+    this.assertTerminalQueueSettled(id)
+    this.queuedDispatches.assertAvailable(id)
+    // Restart attaches a provider owner; a retained record would be live yet
+    // hidden or read-only. Reopen is the one path that clears retention.
+    this.assertNotRetained(id, 'restarting it')
+    const stored = await this.assertStillIdleForRelaunch(id, () =>
+      lifecycleRefusal('Session can only restart while idle', 'restart.not-idle'), true)
     const pendingHandoff = this.store.terminalHandoff(id)
     let terminalRestarted = false
     if (this.externalSessionIds.has(id)) {
@@ -4573,7 +5266,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       try {
         terminalRestarted =
           Boolean(this.terminalController.restart) &&
-          await this.terminalController.restart!(id, stored.cwd)
+          await this.terminalController.restart!(id, stored.cwd, relaunchRuntime(stored.runtime))
       } catch (error) {
         restartError = error
       }
@@ -4775,6 +5468,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   async clearConversation(id: string): Promise<SessionDetail> {
     this.queuedDispatches.assertAvailable(id)
     this.assertRecoverySeedReplacementAvailable(id)
+    const queuedAtClick = new Set(this.store.get(id)?.queuedPrompts?.map((prompt) => prompt.id))
+    return this.withTerminalQueueHeld(id, () => this.clearHeld(id, queuedAtClick))
+  }
+
+  private async clearHeld(id: string, queuedAtClick: ReadonlySet<string>): Promise<SessionDetail> {
     const observed = this.store.observeTranscript(id)
     try {
       return this.publicSession(await this.admissions.exclusive(id, (ownership) =>
@@ -4787,7 +5485,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             isCurrent: () => ownership.isCurrent() &&
               !this.activePrompts.has(id) && !this.drainingSessions.has(id) &&
               !(this.dispatchingSessions.get(id) || 0),
-          })
+          }, undefined, queuedAtClick)
         }),
       ))
     } finally {
@@ -4801,6 +5499,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<SessionDetail> {
     this.queuedDispatches.assertAvailable(id)
     this.assertRecoverySeedReplacementAvailable(id)
+    return this.withTerminalQueueHeld(id, () => this.recoverHeld(id, reason), true)
+  }
+
+  private async recoverHeld(id: string, reason: SessionRecoveryReason): Promise<SessionDetail> {
     const observed = this.store.observeTranscript(id)
     let recovered: SessionDetail
     try {
@@ -4834,8 +5536,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     id: string,
     observed: TranscriptObservation,
     recoveryReason?: SessionRecoveryReason,
+    queuedAtClick?: ReadonlySet<string>,
   ): Promise<SessionDetail> {
-    const stored = await this.store.readAfterWrites(id)
+    let stored = await this.store.readAfterWrites(id)
     // Clearing builds a live replacement; from a retained record it would be
     // live yet hidden behind the archive or interruption.
     this.assertNotRetained(id, recoveryReason ? 'recovering its conversation' : 'clearing it')
@@ -4853,13 +5556,24 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         'Wait for queued or running background tasks to finish before recovering the conversation',
       ), { statusCode: 409 })
     }
+    if (!recoveryReason) {
+      stored = await this.assertStillIdleForRelaunch(id, () =>
+        Object.assign(new Error('Conversation can only be cleared while the session is idle'), { statusCode: 409 }))
+      // Taking in the log, or the wait for these locks, can accept a message; Clear would drop it.
+      if (stored.queuedPrompts?.some((prompt) => !queuedAtClick?.has(prompt.id))) {
+        throw Object.assign(new Error('A message was queued meanwhile; nothing was cleared'), { statusCode: 409 })
+      }
+    }
     if (
-      stored.status === 'running' ||
-      stored.status === 'waiting' ||
+      (recoveryReason && (
+        stored.status === 'running' ||
+        stored.status === 'waiting' ||
+        this.drainingSessions.has(id) ||
+        (this.dispatchingSessions.get(id) || 0) > 0
+      )) ||
       ((stored.pendingPermission || stored.pendingUserInput) &&
         !(recoveryReason && stalePending)) ||
-      this.drainingSessions.has(id) || this.activePrompts.has(id) ||
-      (this.dispatchingSessions.get(id) || 0) > 0 ||
+      this.activePrompts.has(id) ||
       !this.store.isCurrentTranscript(id, observed)
     ) {
       throw Object.assign(new Error(
@@ -4884,19 +5598,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             : []),
         ])
       : undefined
-    const runtime: ConfigureRuntimeInput | undefined =
-      stored.runtime?.model &&
-      (stored.runtime.contextTier === 'default' ||
-        stored.runtime.contextTier === 'long_context')
-        ? {
-            model: stored.runtime.model,
-            ...(isRuntimeReasoningEffort(stored.runtime.reasoningEffort)
-              ? { reasoningEffort: stored.runtime.reasoningEffort }
-              : {}),
-            contextTier: stored.runtime.contextTier,
-            mode: agentMode(stored.runtime.mode) || 'interactive',
-          }
-        : undefined
+    const runtime = relaunchRuntime(stored.runtime)
     const replacementId = randomUUID()
     this.deletedSessionIds.add(id)
     this.deletedSessionIds.add(replacementId)
@@ -4939,6 +5641,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         cleanupErrors.push(error)
       }
       committed = true
+      this.terminalSteers.delete(id)
     }
     try {
       if (terminalBacked) {
@@ -4970,6 +5673,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
       } else {
         original = this.sessions.get(id)
+        // The SDK takes a model and tier together, or neither.
+        const full = runtime?.model && runtime.contextTier
+          ? { model: runtime.model, contextTier: runtime.contextTier, reasoningEffort: runtime.reasoningEffort ?? undefined, mode: runtime.mode ?? undefined }
+          : undefined
         try {
           fresh = await this.client.createSession({
             ...COPILOT_SDK_SESSION_DISCOVERY,
@@ -4977,8 +5684,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             sessionId: replacementId,
             workingDirectory: stored.cwd,
             streaming: true,
-            model: runtime?.model,
-            contextTier: runtime?.contextTier,
+            model: full?.model,
+            contextTier: full?.contextTier,
             onPermissionRequest: stored.runtime?.allowAllPermissions
               ? async () => ({ kind: this.stopped ? 'user-not-available' : 'approve-once' })
               : (request, invocation) =>
@@ -4995,12 +5702,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.installSdkOwner(fresh, replacementId)
           this.hydratedSessions.add(replacementId)
         }
-        if (fresh && runtime) {
+        if (fresh && full) {
           await fresh.rpc.model
             .switchTo({
-              modelId: runtime.model,
-              reasoningEffort: runtime.reasoningEffort,
-              contextTier: runtime.contextTier,
+              modelId: full.model,
+              reasoningEffort: full.reasoningEffort,
+              contextTier: full.contextTier,
             })
             .catch((error: unknown) =>
               this.publishError(replacementId, error),
@@ -5008,8 +5715,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
         // A session can keep a mode without a model, and a fresh one always
         // starts Interactive.
-        const storedMode = runtime?.mode || agentMode(stored.runtime?.mode)
-        if (fresh && (runtime || (storedMode && storedMode !== 'interactive'))) {
+        const storedMode = full?.mode || agentMode(stored.runtime?.mode)
+        if (fresh && (full || (storedMode && storedMode !== 'interactive'))) {
           await fresh.rpc.mode
             .set({ mode: storedMode || 'interactive' })
             .catch((error: unknown) =>
@@ -5035,9 +5742,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       this.eventLogFingerprints.delete(id)
       this.eventLogVersions.delete(id)
+      this.takenInWithoutCatalog.delete(id)
       this.transcriptChangesTakenAt.delete(id)
       this.transcriptTakeInCosts.delete(id)
       this.awaitedTranscriptEchoes.delete(id)
+      this.terminalHandoffRechecks.delete(id)
+      this.terminalDropsSeen.delete(id)
+      this.terminalHandoffQuiet.delete(id)
       this.workspaceVersions.delete(id)
       this.backgroundTaskSyncs.delete(id)
       this.backgroundTaskTracker.remove(id)
@@ -5216,10 +5927,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       model: modelId,
       ...(effort ? { reasoningEffort: effort } : {}),
       contextTier: tier,
-      contextTokenLimit:
-        tier === 'long_context'
-          ? limits?.long || limits?.maximum
-          : limits?.default || limits?.maximum,
+      contextTokenLimit: limits && windowOf(limits, tier),
       contextEstimated: true,
     }
   }
@@ -5253,6 +5961,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           if (!existing?.promptReceipts?.some((receipt) => receipt.deliveryId === deliveryId)) {
             if (this.stopped || this.deletingSessions.has(sessionId)) throw queueConflict('The session service is stopping.')
             this.assertSendNotHeld(sessionId)
+            this.assertFitsTerminal(sessionId, rawContent.trim())
           }
           const accepted = await this.store.acceptIdentifiedPrompt(sessionId, deliveryId, rawContent, enqueue)
           this.admissions.markCommitted(sessionId)
@@ -5285,13 +5994,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     releaseTerminalImmediate?: () => void,
   ): Promise<SessionDetail> {
     const content = rawContent.trim()
-    if (this.stopped) throw queueConflict('The session service is stopping.')
+    if (this.stopped) throw Object.assign(queueConflict('The session service is stopping.'), { uncertainDelivery: false })
     if (this.store.get(sessionId)?.queuedDispatch && (!enqueue || acknowledgedFailure)) {
       this.queuedDispatches.assertAvailable(sessionId)
     }
     if (!content) {
-      throw new Error('Message cannot be empty')
+      throw Object.assign(new Error('Message cannot be empty'), { uncertainDelivery: false })
     }
+    this.assertFitsTerminal(sessionId, content)
     if (replaceTerminalDraft && enqueue) {
       throw Object.assign(
         new Error('Terminal draft replacement is only available for immediate sends.'),
@@ -5331,6 +6041,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         // unclassified it was reported as a generic server error,
         // which says nothing about what to do next.
         statusCode: 409,
+        uncertainDelivery: false,
       })
     }
     const claim = await this.claimFailure(sessionId, content, acknowledgedFailure)
@@ -5385,12 +6096,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         { sessionId, failedAt: stored.failedAt, accepted: false },
       )
     }
-    if (acknowledged !== undefined && stored?.failedAt !== acknowledged) {
+    // A name this message had before a resend renamed it: the same message,
+    // sent again meanwhile, answered with its current name and never sent.
+    const renamed = acknowledged !== undefined && stored?.failedAt !== acknowledged &&
+      stored?.replaces?.includes(acknowledged) === true
+    if (acknowledged !== undefined && stored?.failedAt !== acknowledged && !renamed) {
       throw Object.assign(
         new Error(
           'That recovery decision has already been used. Review the current recovered prompt before sending it again.',
         ),
-        { statusCode: 409 },
+        // Refused before anything was handed over: a definite no.
+        { statusCode: 409, uncertainDelivery: false },
+      )
+    }
+    if (renamed) {
+      // Nothing is written for an old name: the current one decides, as any
+      // Send that carries it.
+      throw new SubmissionError(
+        "This message was sent again meanwhile. Nothing was sent now: check the conversation, then send it again only if it's needed.",
+        409, { sessionId, failedAt: stored.failedAt, accepted: false }, { uncertainDelivery: true },
       )
     }
     if (!stored) {
@@ -5426,7 +6150,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.claimedFailures.has(key)) {
       throw Object.assign(
         new Error('That recovery decision is still being dispatched.'),
-        { statusCode: 409 },
+        { statusCode: 409, uncertainDelivery: false },
       )
     }
     // Distinct from timestamp-based queue failures, including in the same
@@ -5439,6 +6163,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.claimedFailures.delete(key)
       this.claimedFailures.delete(replacementKey)
       this.recoveryClaims.delete(failedAt)
+      // Hidden while it was out; a refused resend has to show again.
+      const current = this.store.get(this.recoverySessionId(sessionId))
+      if (current) {
+        try {
+          this.publish(current)
+        } catch {
+          // The caller's own error says what happened to the resend.
+        }
+      }
     }
     const claim: RecoveryResendClaim = { failedAt, accepted: false, release }
     let claimed: SessionDetail
@@ -5473,7 +6206,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
     }
     if (acknowledged !== undefined && this.claimedFailures.has(`${sessionId}:${acknowledged}`)) {
-      throw Object.assign(new Error('That recovery decision is still being dispatched.'), { statusCode: 409 })
+      throw Object.assign(new Error('That recovery decision is still being dispatched.'), {
+        statusCode: 409, uncertainDelivery: false,
+      })
     }
   }
 
@@ -5483,11 +6218,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): void {
     const attempt = this.store.recoveryResend(sessionId)
     if (!attempt || attempt.accepted || acknowledged !== undefined) return
+    // Checked before anything of this message is claimed or written: a
+    // definite no. Its receipt names the open attempt, which the browser
+    // binds the words to unless a queue waits behind that failure.
     throw new SubmissionError(
       'A recovery attempt is still awaiting a durable delivery receipt. Resolve it before sending other work.',
       409,
       { sessionId, failedAt: attempt.failedAt, accepted: false },
-      { uncertainDelivery: true },
+      { uncertainDelivery: false },
     )
   }
 
@@ -5942,7 +6680,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       terminalBacked &&
       !enqueue &&
       !answerDelivery &&
-      current.queuedPrompts?.length &&
+      queueWaitsForSend(current) &&
       !terminalWorking &&
       (answers === undefined || current.failedPrompt?.failedAt !== answers)
     ) {
@@ -5956,7 +6694,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (
       enqueue &&
       startupLocked &&
-      (terminalWorking || this.terminalAdmissionDispatched.has(sessionId)) &&
+      // Only a startup message's handoff settles or expires on its own; a
+      // command leaves none, and nothing resets `running` without a log.
+      this.terminalAdmissionDispatched.has(sessionId) &&
+      this.store.terminalHandoff(sessionId) &&
       this.store.get(sessionId)?.status === 'idle'
     ) {
       const running = await this.store.update(sessionId, (session) => {
@@ -5972,26 +6713,27 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       return this.enqueueTerminalPrompt(sessionId, content, false, answers, delivery)
     }
+    // Running with no log for anything but a message the hub sent, a Queue goes
+    // to Copilot's own queue as on main (#1169): nothing would reset that `running` for the hub's.
+    const nativeEnqueue = enqueue && !startupReady && terminalBacked &&
+      (await this.behindUnloggedCommand(sessionId))
     if (
       enqueue &&
       !startupReady &&
       terminalBacked &&
-      (await this.shouldEnqueueTerminalPrompt(sessionId))
+      !nativeEnqueue &&
+      (await this.shouldEnqueueTerminalMessage(sessionId, terminalWorking))
     ) {
       return this.enqueueTerminalPrompt(sessionId, content, false, answers, delivery)
     }
-    const nativeEnqueue = this.shouldUseNativeTerminalQueue(
-      sessionId,
-      enqueue && !startupReady,
-    )
     const dispatchedAt = new Date().toISOString()
     const steer =
       terminalBacked && !answerDelivery && !nativeEnqueue && terminalWorking
     if (
       steer &&
-      current.queuedPrompts?.length &&
+      queueWaitsForSend(current) &&
       (answers === undefined || current.failedPrompt?.failedAt !== answers) &&
-      (await this.shouldEnqueueTerminalPrompt(sessionId))
+      (await this.shouldEnqueueTerminalMessage(sessionId))
     ) {
       if (
         replaceTerminalDraft &&
@@ -6020,6 +6762,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const confirm = terminalBacked ? () => this.assertSendNotHeld(sessionId) : undefined
     confirm?.()
     let workingAtSubmit = steer && !besideBackgroundShells
+    const handoffId = randomUUID()
+    const remember = workingAtSubmit ? await this.steerMemory(sessionId, handoffId, content) : undefined
     const sendOptions: TerminalSendOptions | undefined = answerDelivery
       ? { idleOnly: true }
       : steer
@@ -6028,7 +6772,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             ...(replaceTerminalDraft ? { replaceExistingInput: true } : {}),
             ...(besideBackgroundShells
               ? { backgroundShellsOnly: { eventLog: () => this.readBackgroundShellsEvidence(sessionId) } }
-              : { onSubmitted: (working) => { if (working !== undefined) workingAtSubmit = working } }),
+              : { onSubmitted: (working) => { remember?.(working); if (working !== undefined) workingAtSubmit = working } }),
           }
         : replaceTerminalDraft
           ? { replaceExistingInput: true }
@@ -6050,8 +6794,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         !replaceTerminalDraft &&
         !delivery?.accepted &&
         isTerminalNotReadyRefusal(error) &&
-        this.canQueueRefusedSteer(sessionId) &&
-        (await this.shouldEnqueueTerminalPrompt(sessionId))
+        this.canQueueRefusedSteer(sessionId)
       ) {
         console.warn('A steer found the terminal not ready, so it waits for the composer')
         const priorityRecovery =
@@ -6095,7 +6838,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const preceding = workingAtSubmit ? this.store.terminalHandoff(sessionId) : undefined
       const handoff = !answerDelivery
         ? {
-            id: randomUUID(), dispatchedAt, content, handedAt: new Date().toISOString(), workingAtSubmit,
+            id: handoffId, dispatchedAt, content, handedAt: new Date().toISOString(), workingAtSubmit,
             precedingDispatchAt: preceding?.precedingDispatchAt ?? preceding?.dispatchedAt,
           }
         : undefined
@@ -6309,13 +7052,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           ) {
             Reflect.set(error, 'uncertainDelivery', true)
           }
-          const failed = await this.store.failSdkFollowUp(
-            sessionId,
-            assistantId,
-            error instanceof Error ? error.message : String(error),
-            content,
-          )
-          this.publish(failed)
+          // Recording the failure never replaces the send's own uncertain error (#1083).
+          try {
+            this.publish(await this.store.failSdkFollowUp(
+              sessionId,
+              assistantId,
+              error instanceof Error ? error.message : String(error),
+              content,
+            ))
+          } catch (writeError) {
+            console.error('Recording the lost SDK follow-up receipt failed', writeError)
+          }
         }
       } finally {
         releasePending()
@@ -6489,6 +7236,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async sendTerminalInput(
     sessionId: string,
     content: string,
+    // Copilot's own queue (Ctrl+Q): queued slash commands, and a message in an unlogged session running for another reason (#1169).
     enqueue: boolean,
     options?: TerminalSendOptions,
   ): Promise<boolean> {
@@ -6545,6 +7293,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const content = await this.normalizeQueuedContent(sessionId, rawContent)
     return this.admissions.run(sessionId, () => this.serializeQueue(sessionId, async () => {
       this.queuedDispatches.assertAvailable(sessionId)
+      // Right before the write, where a move to tmux that began meanwhile shows.
+      this.assertFitsTerminal(sessionId, content)
       const { session, prompt } = await this.store.updateQueuedPrompt(
         sessionId, promptId, content,
       )
@@ -6553,6 +7303,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.publish(session)
       return { session: this.publicSession(session), prompt }
     }))
+  }
+
+  // Refused on the way in, so an oversized message never waits in the queue.
+  // `liveOwner` is a tmux owner the caller already found.
+  private assertFitsTerminal(sessionId: string, content: string, liveOwner = false): void {
+    if (this.typesIntoTerminal(sessionId, liveOwner)) assertTerminalMessageFits(content)
+  }
+
+  // Whether text for this session is typed into tmux: a live owner, or a
+  // session stored as tmux, owned by the CLI, or moving there, even while
+  // its owner is briefly not found.
+  private typesIntoTerminal(sessionId: string, liveOwner = false): boolean {
+    return liveOwner ||
+      this.store.backend(sessionId) === 'terminal' ||
+      this.externalSessionIds.has(sessionId) ||
+      this.movingSdkToTerminal.has(sessionId)
   }
 
   private validateQueuedContent(
@@ -6586,9 +7352,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // invalid command goes back to the head of the queue after every failed
       // drain, and nothing behind it ever moves again. Better to refuse a
       // rewrite now, which the reader can repeat, than to wedge the queue.
-      const known = await this.knownQueueCommand(sessionId, name).catch(
-        () => undefined,
-      )
+      // A lookup that failed is not a catalog without the command.
+      const known = await this.knownQueueCommand(sessionId, name).catch((): never => {
+        throw Object.assign(
+          new Error("This session's commands could not be checked, so nothing was changed. Try again."),
+          { statusCode: 409, uncertainDelivery: false },
+        )
+      })
       if (!known) {
         throw Object.assign(
           new Error(`This session has no /${name}`),
@@ -6611,11 +7381,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   async reorderQueuedPrompts(
     sessionId: string,
     order: string[],
+    release?: string,
   ): Promise<SessionDetail> {
     this.assertNotRetained(sessionId, 'changing its queue')
     return this.admissions.run(sessionId, () => this.serializeQueue(sessionId, async () => {
       this.queuedDispatches.assertAvailable(sessionId)
-      const session = await this.store.reorderQueuedPrompts(sessionId, order)
+      const session = await this.store.reorderQueuedPrompts(sessionId, order, release,
+        this.store.backend(sessionId) === 'terminal' || this.externalSessionIds.has(sessionId))
       this.resumeQueueAfterMutation(sessionId, session)
       this.publish(session)
       return this.publicSession(session)
@@ -6659,6 +7431,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ...(steer ? { steer: true } : {}),
     }
     return this.serializeQueue(sessionId, async () => {
+      // Right before the write, where a move to tmux that began meanwhile shows.
+      this.assertFitsTerminal(sessionId, content)
       // One write when this is the answer to a failure. Queued first and the
       // marker let go of afterwards, a crash in between leaves both on disk,
       // and after a restart the reader is handed the text again while the
@@ -6670,7 +7444,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             answers,
             priority,
           )
-        : await this.store.enqueuePrompt(sessionId, prompt, false, folderTrust)
+        : await this.store.enqueuePrompt(sessionId, prompt, priority, folderTrust)
       if (delivery) delivery.accepted = true
       this.admissions.markCommitted(sessionId)
       if (!folderTrust) {
@@ -6693,6 +7467,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     priority = false,
     folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
+    assertTerminalMessageFits(content)
     const wasIdle = this.store.get(sessionId)?.status === 'idle'
     // Every caller found the owner live, but only discovery grants it
     // recovery (see liveTerminalAdmissions). Recorded before the write so a
@@ -6757,6 +7532,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     )
   }
 
+  /** Queued slash commands only, as on main; messages use shouldEnqueueTerminalMessage. */
   private async shouldEnqueueTerminalPrompt(
     sessionId: string,
   ): Promise<boolean> {
@@ -6767,6 +7543,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       status === 'running' ||
       status === 'waiting' ||
       this.drainingSessions.has(sessionId)
+    // A Stop holds the queue: a queued command joins it, in an errored session too.
+    if (stored && queueStoppedAt(stored)) return true
     if (!eligible) {
       return false
     }
@@ -6777,6 +7555,50 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return true
     }
     return Boolean(await this.sessionEventVersion(sessionId))
+  }
+
+  /**
+   * Whether a Queue joins the hub's queue rather than going out now. A busy
+   * session holds it there, log or no log: the drain waits for a free prompt
+   * and Stop never touches it. Any other non-idle status (`error`) sends at
+   * once, as the drain takes only an idle session. Only an idle, free prompt
+   * asks the log, since a session without one is sent to directly.
+   */
+  private async shouldEnqueueTerminalMessage(
+    sessionId: string,
+    terminalWorking = false,
+  ): Promise<boolean> {
+    const stored = this.store.get(sessionId)
+    const status = stored?.status
+    if (
+      status === 'running' ||
+      status === 'waiting' ||
+      this.drainingSessions.has(sessionId)
+    ) {
+      return true
+    }
+    // A Stop holds the queue: a Queue joins it, in an errored session too.
+    if (stored && queueStoppedAt(stored)) return true
+    if (status !== 'idle') return false
+    // Anything already waiting goes first. Sending straight out past a queue
+    // that a failed drain left behind would put this message in front of one
+    // written before it.
+    if (terminalWorking || this.terminalAdmissionDispatched.has(sessionId) || stored?.queuedPrompts?.length) return true
+    return Boolean(await this.sessionEventVersion(sessionId))
+  }
+
+  /**
+   * Running with no log, no handoff and nothing queued: for anything but a
+   * message the hub sent, such as a slash command or a folder-trust card
+   * answered in the terminal. Nothing resets that `running` for the hub's
+   * queue, so a message queued here takes main's path, Copilot's own queue.
+   */
+  private async behindUnloggedCommand(sessionId: string): Promise<boolean> {
+    const stored = this.store.get(sessionId)
+    return stored?.status === 'running' &&
+      !this.store.terminalHandoff(sessionId) &&
+      !stored.queuedPrompts?.length &&
+      !(await this.sessionEventVersion(sessionId))
   }
 
   private shouldUseNativeTerminalQueue(
@@ -6810,6 +7632,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const delivered = await this.store.markTerminalPromptDispatched(
       sessionId, dispatch.dispatchedAt, 'Sent to terminal', dispatch.handoff,
     )
+    // A recheck set for the handoff this one replaced must not delay its first look.
+    if (dispatch.handoff) this.terminalHandoffRechecks.delete(sessionId)
     if (this.pendingTerminalPromptDispatches.get(sessionId) === dispatch) {
       this.pendingTerminalPromptDispatches.delete(sessionId)
     }
@@ -7284,6 +8108,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return cleared
   }
 
+  /**
+   * Skip it on a held queue (#1052): drops the failure `failedAt` names and
+   * lets the queue behind it go on. Refused while that failure is being sent
+   * again, from here or another window.
+   */
+  async skipFailedPrompt(sessionId: string, failedAt: string): Promise<SessionDetail> {
+    if (this.recoveryClaims.has(failedAt)) {
+      throw Object.assign(new Error('That message is being sent again. Wait for the answer.'), { statusCode: 409 })
+    }
+    const terminal = this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal'
+    const skipped = await this.store.skipFailedPrompt(sessionId, failedAt, !terminal && this.activePrompts.has(sessionId))
+    this.publish(skipped)
+    if (skipped.queuedPrompts?.length) {
+      if (terminal) this.wakeTerminalQueue(sessionId)
+      else this.wakeSdkQueue(sessionId)
+    }
+    return this.publicSession(skipped)
+  }
+
   async executeCommand(
     sessionId: string,
     rawCommand: string,
@@ -7404,8 +8247,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!command.startsWith('/')) {
       throw new Error('Slash command must start with /')
     }
-    const body = command.slice(1)
-    const name = body.split(/\s+/, 1)[0]
+    const { name, argument } = slashCommandParts(command)
     if (!name) {
       throw new Error('Slash command name is required')
     }
@@ -7435,8 +8277,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // Kept exactly as it was written. Splitting on whitespace and rejoining
     // with single spaces rewrote the argument, and `/cwd` carries a directory
     // that was validated before it got here: a folder whose name holds two
-    // spaces became a different folder, or none at all.
-    const argument = body.slice(name.length).replace(/^\s/, '')
+    // spaces became a different folder, or none at all (slashCommandParts).
     // A command reaches the same runtime as a message and takes just as long
     // to get there, so it holds the session for the whole of it.
     const releaseDispatch = this.holdDispatch(sessionId)
@@ -7601,9 +8442,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (fromQueue && !commandInfo) {
       throw queueConflict(`This session has no /${name}. The queued message was not sent.`)
     }
-    const canonicalCommand = `/${canonicalName}${
-      argument ? ` ${argument}` : ''
-    }`
+    const canonicalCommand = typedSlashCommand(canonicalName, argument)
+    this.assertFitsTerminal(sessionId, canonicalCommand)
     const stored = await this.store.readAfterWrites(sessionId)
     this.assertTerminalQueueSettled(sessionId)
     if (!catalog.session) this.assertStartupDispatchSettled(sessionId, enqueue)
@@ -7638,7 +8478,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (
       !catalog.session &&
       enqueue &&
-      (await this.shouldEnqueueTerminalPrompt(sessionId))
+      // A model switch always waits its turn in the hub's queue, whatever
+      // the session's status: it never passes a message queued before it.
+      (isModelSwitchCommand(canonicalCommand) ||
+        (await this.shouldEnqueueTerminalPrompt(sessionId)))
     ) {
       return this.enqueueTerminalPrompt(
         sessionId,
@@ -7694,7 +8537,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         throw new Error(`/${name} must be queued while the agent is running`)
       }
     }
-    if (!fromQueue && !catalog.session && !enqueue && now.queuedPrompts?.length &&
+    if (!fromQueue && !catalog.session && !enqueue && queueWaitsForSend(now) &&
         (answers === undefined || now.failedPrompt?.failedAt !== answers)) {
       throw Object.assign(new Error(
         'Older prompts are waiting in the queue. Wait for them to finish, or use Queue to add this command after them.',
@@ -7913,6 +8756,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     command: string,
     before: string | undefined,
     requireObservation = false,
+    startsNoTurn = false,
   ): Promise<{ notice: string; startedTurn: boolean; overlayOpen: boolean; responseObserved: boolean }> {
     if (before === undefined || !this.terminalController.capture) {
       if (requireObservation) {
@@ -7942,8 +8786,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
       }
       // The command started a turn, so anything appearing now is the agent
-      // writing rather than the command answering.
-      if (isTerminalAgentWorking(after)) {
+      // writing rather than the command answering. For a command that starts
+      // none, the shells' wait is no turn, and its response is read as at an
+      // idle prompt.
+      if (isTerminalAgentWorking(after) &&
+          !(startsNoTurn && terminalWorkIsOnlyBackgroundShells(after))) {
         return { notice: command, startedTurn: true, overlayOpen: false, responseObserved: false }
       }
       const output = terminalCommandOutput(before, after, command)
@@ -7975,12 +8822,54 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return permission && isEventBackedTerminalPermission(permission) ? permission : undefined
   }
 
-  async cancel(sessionId: string): Promise<void> {
+  /** Stops the turn; asked to hold, a terminal's Stop holds the queue (#1170). */
+  async cancel(sessionId: string, { hold = false }: CancelOptions = {}): Promise<void> {
+    await this.runStop(sessionId, hold, async () => (await this.stopTurn(sessionId)) === true)
+  }
+
+  /**
+   * Runs a Stop. Asked to hold, a Stop that went through marks the queue, and
+   * the drain types nothing while it is being decided; failing to hold, it
+   * still stops (#1170).
+   */
+  private async runStop(sessionId: string, hold: boolean, stop: () => Promise<boolean>): Promise<void> {
+    const shown = this.terminalEventCard(sessionId)?.requestId
+    // Only an answer this Stop registered counts as its own.
+    const earlier = this.answeredTerminalPermissions.get(sessionId)
+    let through = false
+    if (hold) this.stopping.set(sessionId, (this.stopping.get(sessionId) ?? 0) + 1)
+    try {
+      through = await stop()
+    } catch (error) {
+      // The card's key went out; only its confirmation is missing.
+      const reply = this.answeredTerminalPermissions.get(sessionId)
+      through = shown !== undefined && reply !== undefined && reply !== earlier &&
+        reply.requestId === shown && reply.eventBackedStop === true
+      throw error
+    } finally {
+      if (through) {
+        void this.tellDroppedSteers(sessionId).catch(() => undefined)
+        if (hold) {
+          await this.store.holdQueueAtStop(sessionId)
+            .then((held) => { if (held) this.publish(held) })
+            .catch((error: unknown) => console.warn('Stop could not hold the queue:', error))
+        }
+      }
+      if (hold) {
+        const left = (this.stopping.get(sessionId) ?? 1) - 1
+        if (left > 0) this.stopping.set(sessionId, left)
+        else this.stopping.delete(sessionId)
+      }
+    }
+  }
+
+  /** Stops the turn; true when a terminal's Stop went through. */
+  private async stopTurn(sessionId: string): Promise<true | void> {
     const pendingPlan = this.store.inspect(sessionId, ({ pendingUserInput }) =>
       pendingUserInput?.requestId.startsWith(TERMINAL_PLAN_REQUEST_PREFIX) ? pendingUserInput.requestId : undefined)
     if (pendingPlan) {
       await this.replyTerminalPlan(sessionId, pendingPlan, { action: 'cancel', answer: '', wasFreeform: false })
-      return
+      return true
     }
     const hadPlan = this.planApprovals.has(sessionId)
     if (hadPlan) void this.planApprovals.cancel(sessionId)
@@ -7988,7 +8877,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (permission) {
       if (permission.answerInTerminal) throw queueConflict('This permission must be answered in the Copilot terminal.')
       await this.replyPermissionInternal(sessionId, permission.requestId, 'terminal:stop', true)
-      return
+      return true
     }
     if (this.externalSessionIds.has(sessionId) &&
         (await this.terminalApprovalRequests(sessionId).catch(() => [])).some((request) => !request.completed)) {
@@ -7999,7 +8888,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         turnOpen: () => this.terminalTurnOpen(sessionId),
       })
     ) {
-      return
+      return true
     }
 
     const session = this.sessions.get(sessionId)
@@ -8031,6 +8920,60 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (pendingFollowUp) pendingFollowUp.stopped = true
     this.sdkFollowUpTrackers.get(sessionId)?.settleWhenIdle()
     await session.abort()
+  }
+
+  /** Remembers a steer once its Enter found the turn running (#1164). In memory only. */
+  private async steerMemory(sessionId: string, id: string, content: string) {
+    const keyAfter = /^\s*[/!]/u.test(content) ? undefined
+      : (await this.sessionEventReader(sessionId).catch(() => undefined))?.at(-1)?.id
+    return (working?: boolean) => {
+      if (working !== true || !keyAfter) return
+      this.terminalSteers.set(sessionId,
+        [...(this.terminalSteers.get(sessionId) ?? []), { id, content, keyAfter }].slice(-10))
+    }
+  }
+
+  /**
+   * After the app's Stop: tells of the steers Copilot never took in, by place
+   * in the log, not by text (#1164): a stop after its key and no user message
+   * of any kind. One it took in always has one after its key, whatever its form.
+   * Best effort, and every doubt is silent.
+   */
+  private async tellDroppedSteers(sessionId: string): Promise<void> {
+    if (!this.terminalSteers.has(sessionId)) return
+    const observed = this.store.observeTranscript(sessionId)
+    await new Promise((resolve) => setTimeout(resolve, TERMINAL_DROP_SETTLE_MS).unref())
+    const events = await this.sessionEventReader(sessionId)
+    const projection = this.eventProjection(sessionId, events)
+    const handoff = this.store.terminalHandoff(sessionId)
+    const dropped = (this.terminalSteers.get(sessionId) ?? []).filter((steer) => {
+      const place = projection.placeOf(steer.keyAfter, events)
+      if (place === undefined) return false
+      // Any user message after its key, hidden, a continuation or an agent's,
+      // may be the steer in some form, even after the stop. While it still owns
+      // its handoff and the log shows no start, the handoff's own notice follows.
+      return projection.marksAfter(place).some((mark) => mark.kind === 'stop') &&
+        !events.slice(place + 1).some((event) => event.type === 'user.message') &&
+        (handoff?.id !== steer.id || handoffStarted(projection, handoff, events))
+    })
+    if (!dropped.length) return
+    const updated = await this.store.updateTranscriptIfCurrent(sessionId, observed, (session) => {
+      const createdAt = new Date().toISOString()
+      let changed = false
+      for (const steer of dropped) {
+        const id = `${terminalHandoffNoticePrefix}${steer.id}`
+        const content = `Stopped before Copilot took this message in, so it was not sent. Its text:\n\n${steer.content}`
+        // A later message's handoff may have said "start not confirmed" under this ID; this is surer.
+        const told = session.messages.find((message) => message.id === id)
+        if (told?.content === content) continue
+        if (told) told.content = content
+        else session.messages.push({ id, role: 'notice', createdAt, content })
+        changed = true
+      }
+      if (changed) session.updatedAt = createdAt
+      return changed
+    })
+    if (updated) this.publish(updated)
   }
 
   async reconcileLaunch(launchId: string) {
@@ -8361,6 +9304,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.liveTerminalAdmissions.delete(sessionId)
       this.eventLogVersions.delete(sessionId)
       this.eventLogFingerprints.delete(sessionId)
+      this.takenInWithoutCatalog.delete(sessionId)
       this.forgetEventLog(sessionId)
       this.emit('event', { type: 'session.removed', sessionId, closed: true })
       return closed
@@ -8448,8 +9392,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.clearTerminalQueueRetry(sessionId)
     this.forgetTerminalQueueWait(sessionId)
     this.startupTerminalQueues.delete(sessionId)
+    this.queuesAtRest.delete(sessionId)
     this.workspaceVersions.delete(sessionId)
     this.transcriptTakeInCosts.delete(sessionId)
+    this.terminalHandoffRechecks.delete(sessionId)
+    this.terminalDropsSeen.delete(sessionId)
+    this.terminalSteers.delete(sessionId)
+    this.terminalHandoffQuiet.delete(sessionId)
     this.backgroundTaskSyncs.delete(sessionId)
     this.backgroundTaskTracker.remove(sessionId)
     this.liveActivityEvents.delete(sessionId)
@@ -8761,12 +9710,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return completion
   }
 
+  /** A card's Stop asked to hold is a Stop that holds the queue; any other card keeps main's reply (#1170). */
   async replyPermission(
     sessionId: string,
     requestId: string,
     optionId: string,
+    { hold = false }: CancelOptions = {},
   ): Promise<SessionDetail> {
     const reply = () => this.replyPermissionInternal(sessionId, requestId, optionId)
+    if (hold && optionId === 'terminal:stop' && this.terminalEventCard(sessionId)?.requestId === requestId) {
+      let updated!: SessionDetail
+      await this.runStop(sessionId, true, async () => { updated = await reply(); return true })
+      return this.publicSession(this.store.get(sessionId) ?? updated)
+    }
     const folderTrust = this.store.inspect(sessionId, ({ pendingPermission }) =>
       pendingPermission?.requestId === requestId && isTerminalFolderTrustPermission(pendingPermission),
     )
@@ -9125,6 +10081,40 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return this.settleSdkReply(sessionId, requestId, choice)
   }
 
+  /**
+   * Types an answer whose question card is already cleared, so the card can no
+   * longer hold it (#1083). A definite refusal that no receipt marks accepted
+   * queues it first, behind a failed queue head. Send and queue share one
+   * admission, and the queue wakes only once the answer is in it. A send that
+   * may have been typed is reported as it is, so the answer is never both sent
+   * and queued. If the queue refuses it too, the send's refusal is reported as
+   * definite, so the answer can be retried.
+   */
+  private async sendClearedAnswer(sessionId: string, content: string): Promise<SessionDetail> {
+    let queued: SessionDetail | undefined
+    try {
+      return await this.admissions.run(sessionId, async () => {
+        try {
+          return this.publicSession(await this.sendAdmittedMessage(sessionId, content, false))
+        } catch (error) {
+          if (deliveryUncertaintyFromError(error) !== false || submissionReceiptFromError(error)?.accepted) throw error
+          const boundary: DeliveryBoundary = { accepted: false }
+          try {
+            queued = await this.enqueuePrompt(sessionId, content.trim(), false, undefined, boundary, false, true)
+          } catch {
+            if (!boundary.accepted) throw Object.assign(error as Error, { uncertainDelivery: false })
+            // Queued, but publishing it failed: a retry must not queue it again.
+            queued = await this.store.readAfterWrites(sessionId)
+          }
+          return this.publicSession(queued)
+        }
+      })
+    } finally {
+      if (queued) this.resumeQueueAfterMutation(sessionId, queued)
+      this.wakeDeferredQueue(sessionId)
+    }
+  }
+
   private async continueTerminalFormReply(
     sessionId: string, requestId: string, input: UserInputReplyInput,
   ): Promise<SessionDetail> {
@@ -9173,7 +10163,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.publish(cleared)
     let sent: SessionDetail
     try {
-      sent = await this.sendMessage(sessionId, receipt.content, false)
+      sent = await this.sendClearedAnswer(sessionId, receipt.content)
     } catch (error) {
       if (error instanceof SubmissionError && error.submission?.accepted) {
         receipt.sendError = error
@@ -9304,7 +10294,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // readiness, and lock refusals all happen before anything is typed.
       if (!receipt.delivered && !isUncertainDelivery(error)) {
         forget()
-        if (terminalRefused(error)) throw terminalAnswerRefused(error)
+        if (terminalRefused(error) && !terminalRefusedText(error)) throw terminalAnswerRefused(error)
         if (error && typeof error === 'object' && deliveryUncertaintyFromError(error) === undefined) {
           Reflect.set(error, 'uncertainDelivery', false)
         }
@@ -9588,6 +10578,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
       }
       this.queuedDispatches.assertAvailable(sessionId)
+      // The answer is typed only after the question is dismissed, so its
+      // length is checked first, trimmed as delivery types it; a refusal
+      // afterwards would lose the card. A tmux session whose owner is briefly
+      // not found is still checked: the send below would refuse it.
+      this.assertFitsTerminal(
+        sessionId,
+        (request.form ? persistedFormAnswer(request, input.values || {}) : answer).trim(),
+        terminalBacked,
+      )
       if (terminalBacked && request.form) {
         return this.dismissTerminalFormForContinuation(sessionId, request, input, formDeadline)
       }
@@ -9605,12 +10604,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         sessionId, 'pendingUserInput', requestId, { status: 'idle' },
       )
       this.publish(cleared)
-      return this.sendMessage(
+      return this.sendClearedAnswer(
         sessionId,
         request.form
           ? persistedFormAnswer(request, input.values || {})
           : answer,
-        false,
       )
     } else {
       if (!this.terminalController.replyUserInput) {
@@ -10119,6 +11117,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return 'existing'
     }
     // Configuration and eligibility may have changed while ownership was read.
+    await this.settleOwnerlessHandoff(id)
     const session = await this.store.readAfterWrites(id)
     if (this.stopped) return 'deferred'
     if (!this.store.shouldRecoverTerminalSession(id)) return 'skipped'
@@ -10282,7 +11281,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         ...this.launchingTerminalSessionIds,
       ],
     )
-    if (!socketFailure) await this.clearUpdateNoticeForExited(previouslyExternal, isCurrent)
+    if (!socketFailure) {
+      await this.clearUpdateNoticeForExited(previouslyExternal, isCurrent)
+      // Before syncOpen marks them interrupted, also on the first pass after a hub restart.
+      for (const { id } of storedBeforeDiscovery) {
+        if (!isCurrent()) return false
+        if (this.externalSessionIds.has(id) || this.isTerminalRecoveryPending(id)) continue
+        await this.settleOwnerlessHandoff(id)
+      }
+    }
     if (!isCurrent()) return false
     const indexedSessions = sessions.flatMap((session) => {
       if (excluded(session.sessionId)) {
@@ -10487,6 +11494,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private async syncTranscripts(passStartedAt?: number): Promise<void> {
     if (this.stopped) return
+    for (const id of this.queuesAtRest.keys()) if (!this.externalSessionIds.has(id)) this.queuesAtRest.delete(id)
     const sessionIds = new Set([
       ...this.externalSessionIds,
       ...this.sessions.keys(),
@@ -10553,16 +11561,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * Whether a session's changes were taken in too recently to take in again
-   * at `at`, unless a message just handed to it is still to be logged.
+   * at `at`, unless a message just handed to it is still to be logged. Either
+   * way round, so a clock stepped back holds nothing for longer.
    */
   private transcriptPaced(sessionId: string, at: number): boolean {
     const handedAt = this.awaitedTranscriptEchoes.get(sessionId)
     if (handedAt !== undefined) {
-      if (at - handedAt <= TRANSCRIPT_ECHO_WAIT_MS) return false
+      if (Math.abs(at - handedAt) <= TRANSCRIPT_ECHO_WAIT_MS) return false
       this.awaitedTranscriptEchoes.delete(sessionId)
     }
     const takenAt = this.transcriptChangesTakenAt.get(sessionId)
-    return takenAt !== undefined && at - takenAt < this.transcriptPace(sessionId)
+    return takenAt !== undefined && Math.abs(at - takenAt) < this.transcriptPace(sessionId)
   }
 
   /** How long after taking a session's changes in it waits to take more. */
@@ -10592,16 +11601,23 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       return running.then(again, again)
     }
-    const sync = this.syncTranscriptFor(sessionId, pacedAt).finally(() => {
-      if (this.transcriptSessionSyncs.get(sessionId) === sync) {
-        this.transcriptSessionSyncs.delete(sessionId)
-      }
-    })
+    // The at-rest check reads the status this pass took in, never one it is
+    // about to change; a failed take-in skips it.
+    const sync = this.syncTranscriptFor(sessionId, pacedAt)
+      .then(() => this.drainQueueAtRest(sessionId))
+      .finally(() => {
+        if (this.transcriptSessionSyncs.get(sessionId) === sync) {
+          this.transcriptSessionSyncs.delete(sessionId)
+        }
+      })
     this.transcriptSessionSyncs.set(sessionId, sync)
     return sync
   }
 
   private async syncTranscriptFor(sessionId: string, pacedAt?: number): Promise<void> {
+    if (this.modelPromptLimits.size > 0 && this.takenInWithoutCatalog.has(sessionId)) {
+      await this.refreshRuntimeWithCatalog(sessionId, pacedAt)
+    }
     if (this.isTerminalRecoveryPending(sessionId)) return
     const pendingHandoff = this.pendingTerminalPromptDispatches.get(sessionId)
     if (pendingHandoff) {
@@ -10642,9 +11658,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     if (!version || this.eventLogVersions.get(sessionId) === version) {
       const handoff = this.store.terminalHandoff(sessionId)
-      if (handoff && this.terminalHandoffStartExpired(handoff)) {
-        const projection = this.eventProjection(sessionId, await this.sessionEventReader(sessionId))
-        if (await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection)) return
+      const recheck = this.terminalHandoffRechecks.get(sessionId)
+      // A recheck set for later, in monotonic time, is honoured before the log is read again.
+      const due = handoff && (recheck === undefined || performance.now() >= recheck)
+      if (handoff && due) {
+        const readAt = performance.now()
+        const events = await this.sessionEventReader(sessionId)
+        const projection = this.eventProjection(sessionId, events)
+        if (await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events, { readAt, version })) return
       }
       await this.recoverHiddenUserInput(sessionId)
       return
@@ -10666,6 +11687,28 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
+  /**
+   * Gives a terminal log taken in without the model catalog what the catalog
+   * says, such as the tier a /model gives. Only the runtime changes; the note
+   * stays until a read and write succeed. A failure throws in a direct sync,
+   * so Restart, Clear and Configure refuse instead of relaunching blind.
+   */
+  private async refreshRuntimeWithCatalog(sessionId: string, pacedAt?: number): Promise<void> {
+    try {
+      const runtimeFromLog = this.eventProjection(sessionId, await this.sessionEventReader(sessionId)).runtime()
+      const updated = await this.store.updateIf(sessionId, (session) => {
+        const next = runtimeFromLog(terminalLogBase(session.runtime), this.modelPromptLimits)
+        if (isDeepStrictEqual(next, session.runtime)) return false
+        session.runtime = next
+        return true
+      })
+      this.takenInWithoutCatalog.delete(sessionId)
+      if (updated) this.publish(updated)
+    } catch (error) {
+      if (pacedAt === undefined) throw error
+    }
+  }
+
   /** Reads, projects, installs and publishes a session's changed event log. */
   private async takeInTranscript(
     sessionId: string,
@@ -10673,6 +11716,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     version: string,
     takeIn: { endedAt?: number },
   ): Promise<void> {
+    const readAt = performance.now()
     const events = await this.sessionEventReader(sessionId)
     const handedAt = this.awaitedTranscriptEchoes.get(sessionId)
     if (handedAt !== undefined && events.some((event) =>
@@ -10684,6 +11728,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const projection = this.externalSessionIds.has(sessionId)
       ? this.eventProjection(sessionId, events)
       : undefined
+    if (projection && this.modelPromptLimits.size === 0) this.takenInWithoutCatalog.add(sessionId)
     const metadataStart = projection?.metadataStart ?? this.forkMetadataStart(sessionId, events)
     const metadata = !projection && metadataStart ? events.slice(metadataStart) : events
     if (projection) {
@@ -10694,10 +11739,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
     }
     const queueDispatchAt = this.store.queueDispatchAt(sessionId)
-    const handoff = projection && this.store.terminalHandoff(sessionId)
+    // Nothing is confirmed, cleared or expired while a delivery is unsettled,
+    // and such a pass caches nothing, so the next one reads the log again.
+    const unsettled = Boolean(this.store.terminalQueueDispatch(sessionId))
+    const handoff = projection && !unsettled ? this.store.terminalHandoff(sessionId) : undefined
     const fingerprint = `${events.length}:${events.at(-1)?.id || ''}`
     if (this.eventLogFingerprints.get(sessionId) === fingerprint) {
-      if (projection && handoff) await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection)
+      // Nothing new in it: what was taken in stands for this version too.
+      if (!unsettled) this.eventLogVersions.set(sessionId, version)
+      if (projection && handoff) await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events, { readAt, version })
       await this.recoverHiddenUserInput(sessionId, events)
       return
     }
@@ -10714,10 +11764,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         Date.parse(lastEventTimestamp) < Date.parse(watermark))
     ) {
       // The watermark protects the live transcript, not the fact that a turn started.
-      if (handoff && projection?.foregroundTurnRecordedSince(Date.parse(handoff.dispatchedAt))) {
-        await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed)
-      }
-      this.eventLogVersions.set(sessionId, version)
+      if (handoff && projection) await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events, { readAt, version })
+      if (!unsettled) this.eventLogVersions.set(sessionId, version)
       await this.recoverHiddenUserInput(sessionId, events)
       return
     }
@@ -10739,18 +11787,20 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ? projection.contextChanged()
       : contextChangedInEvents(metadata)
     const dispatchTime = queueDispatchAt ? Date.parse(queueDispatchAt) : NaN
-    const completion = queueDispatchAt && (projection
+    const tracked = handoff && handoff.dispatchedAt === queueDispatchAt ? handoff : undefined
+    // A queue delivery's dispatch ends only in settleTerminalHandoff.
+    const completion = queueDispatchAt && tracked?.submitKey === undefined && (projection
       ? projection.foregroundCompletedSince(dispatchTime)
       : foregroundCompletedSince(metadata, dispatchTime))
     const recordedTurn = projection?.foregroundTurnRecordedSince(dispatchTime)
-    const expired = projection && handoff
-      ? await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection) : undefined
-    let status = expired?.status ?? loggedStatus
-    let foregroundTurnActive = expired?.foregroundTurnActive ?? loggedForeground
+    const settled = projection && handoff
+      ? await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events, { readAt, version }) : undefined
+    let status = settled?.status ?? loggedStatus
+    let foregroundTurnActive = settled?.foregroundTurnActive ?? loggedForeground
     if (queueDispatchAt && this.store.queueDispatchAt(sessionId) === queueDispatchAt) {
       // An idle or interrupt row by itself is not evidence that a tracked
       // handoff began. Keep the text until it starts or the deadline expires.
-      if (completion && (!projection || recordedTurn ||
+      if (!unsettled && completion && (!projection || recordedTurn ||
           !this.store.hasTrackedTerminalHandoff(sessionId, queueDispatchAt))) {
         await this.store.clearQueueDispatch(sessionId, queueDispatchAt)
         status = loggedStatus
@@ -10784,7 +11834,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ].sort((left, right) => left.createdAt.localeCompare(right.createdAt)),
       status,
       activity,
-      (session) => runtimeFromLog(session.runtime, this.modelPromptLimits),
+      (session) => runtimeFromLog(
+        external ? terminalLogBase(session.runtime) : session.runtime,
+        this.modelPromptLimits,
+      ),
       (session) => projection
         ? loggedCwd || session.cwd
         : workingDirectoryFromEvents(metadata, session.cwd),
@@ -10800,8 +11853,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       foregroundTurnActive,
     )
     if (!updated || !this.store.isCurrentTranscript(sessionId, observed)) return
-    this.eventLogFingerprints.set(sessionId, fingerprint)
-    this.eventLogVersions.set(sessionId, version)
+    if (!unsettled) {
+      this.eventLogFingerprints.set(sessionId, fingerprint)
+      this.eventLogVersions.set(sessionId, version)
+    }
     if (this.liveTranscriptWatermarks.get(sessionId) === watermark) {
       this.liveTranscriptWatermarks.delete(sessionId)
     }
@@ -10826,29 +11881,235 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
-  private terminalHandoffStartExpired(handoff: TerminalHandoff): boolean {
-    return Date.now() >= Date.parse(handoff.handedAt) + TERMINAL_HANDOFF_START_TIMEOUT_MS
+  /**
+   * What the log shows Copilot holding a queue delivery for: a root turn that
+   * is open or waits on a card, or, for a Ctrl+Q one, live background agents,
+   * or, with its turn over, only attached shells (#1127). Never the aggregate
+   * status, which reads running for an agent idled without completing.
+   */
+  private terminalHandoffHeldBy(
+    handoff: TerminalHandoff,
+    projection: SessionEventProjection,
+    events: readonly SessionEvent[],
+  ): 'turn' | 'agents' | 'shells' | undefined {
+    if (handoff.submitKey === undefined) return undefined
+    if (projection.status() === 'waiting' || foregroundTurnOpen(events, projection.metadataStart)) return 'turn'
+    if (handoff.submitKey !== 'queue') return undefined
+    const work = attachedWork(projection)
+    return !work.turnOver ? 'agents' : work.shellsRunning ? 'shells' : undefined
   }
 
-  private async reconcileTerminalHandoff(
+  /** Records whether Copilot holds this handoff for its shells alone, and publishes a change. */
+  private showTerminalHandoffShellHold(sessionId: string, handoffId: string, shells: boolean): void {
+    const quiet = this.terminalHandoffQuiet.get(sessionId)
+    const current = quiet?.id === handoffId ? quiet : undefined
+    if ((current?.shells === true) === shells) return
+    this.terminalHandoffQuiet.set(sessionId, current
+      ? { ...current, shells }
+      : { id: handoffId, since: performance.now(), held: true, paneHeld: false, shells })
+    const session = this.store.get(sessionId)
+    if (session) this.publish(session)
+  }
+
+  /**
+   * The one place a handoff's outcome is recorded, for every path that reads
+   * the log (changed, unchanged, under the watermark, after a restart). A
+   * queue delivery ends with its handoff and dispatch together: finished, the
+   * session is what the log says and the queue goes on; dropped or expired, as
+   * `expireTerminalHandoff` says. A restart ends the turn it started, and sets
+   * the session idle and wakes its queue itself.
+   *
+   * A recheck is dropped only once what it waited for is written: a write
+   * that fails keeps one due a poll later, so even an unchanged log is read
+   * again.
+   */
+  private async settleTerminalHandoff(
     sessionId: string,
     observed: TranscriptObservation,
     handoff: TerminalHandoff,
     projection: SessionEventProjection,
+    events: readonly SessionEvent[],
+    // `readAt`: when the read of `events` began, in monotonic time; `version`: the log's version it read.
+    // `ownerGone`: its terminal is gone, and the log as it stands decides.
+    options: { ownerGone?: boolean; readAt?: number; version?: string } = {},
   ): Promise<SessionDetail | undefined> {
-    if (projection.foregroundTurnRecordedSince(Date.parse(handoff.dispatchedAt))) {
-      await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed)
+    if (this.store.terminalQueueDispatch(sessionId)) return
+    try {
+      return await this.settleTerminalHandoffOnce(sessionId, observed, handoff, projection, events, options)
+    } catch (error) {
+      this.terminalHandoffRechecks.set(sessionId, performance.now() + TRANSCRIPT_POLL_MS)
+      throw error
+    }
+  }
+
+  private async settleTerminalHandoffOnce(
+    sessionId: string,
+    observed: TranscriptObservation,
+    handoff: TerminalHandoff,
+    projection: SessionEventProjection,
+    events: readonly SessionEvent[],
+    { ownerGone = false, readAt = performance.now(), version }: {
+      ownerGone?: boolean; readAt?: number; version?: string
+    },
+  ): Promise<SessionDetail | undefined> {
+    const settled = (detail?: SessionDetail) => {
+      this.terminalHandoffRechecks.delete(sessionId)
+      this.terminalDropsSeen.delete(sessionId)
+      this.terminalHandoffQuiet.delete(sessionId)
+      return detail
+    }
+    if (handoffStarted(projection, handoff, events)) {
+      this.showTerminalHandoffShellHold(sessionId, handoff.id, false)
+      if (handoff.submitKey === undefined) {
+        await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed)
+        return settled()
+      }
+      // A queue delivery's handoff lasts until the turn its message started
+      // ends. Its start is kept, as the log's window can move past its message.
+      if (!ownerGone && !handoffFinished(projection, handoff, events)) {
+        const outcome = deliveryOutcome(projection, handoff, events)
+        if (handoff.startedEventId === undefined && outcome?.kind === 'started' && outcome.id) {
+          await this.store.confirmTerminalHandoffStart(sessionId, handoff.id, outcome.id)
+        }
+        // An unchanged log is read again a start timeout later; a changed one at once.
+        this.terminalHandoffRechecks.set(sessionId, performance.now() + TERMINAL_HANDOFF_START_TIMEOUT_MS)
+        return
+      }
+      const finished = await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed, {
+        endDispatch: true,
+        logged: {
+          status: projection.status(), foregroundTurnActive: foregroundTurnOpen(events, projection.metadataStart),
+        },
+      })
+      settled()
+      if (finished) {
+        this.publish(finished)
+        if (!ownerGone) this.wakeTerminalQueue(sessionId)
+      }
+      return finished
+    }
+    const outcome = deliveryOutcome(projection, handoff, events)
+    const heldBy = this.terminalHandoffHeldBy(handoff, projection, events)
+    // A question or permission open in the log holds it, not the shells; this
+    // publish can run before the sync has stored that input on the session.
+    this.showTerminalHandoffShellHold(sessionId, handoff.id, !ownerGone && outcome?.kind !== 'dropped' &&
+      handoff.startedEventId === undefined && heldBy === 'shells' &&
+      projection.pendingUserInput() === undefined && projection.terminalPermissionRequestIds().length === 0)
+    if (ownerGone) {
+      // Its process and queue went with the terminal: nothing can start it
+      // now. Not sent only if the log shows a stop or the process ending after
+      // its key; otherwise its delivery is uncertain.
+      const dropped = outcome?.kind === 'dropped'
+        ? { status: projection.status(), foregroundTurnActive: foregroundTurnOpen(events, projection.metadataStart) }
+        : undefined
+      const expired = settled(await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { ownerGone: true, dropped }))
+      if (expired) this.publish(expired)
+      return expired
+    }
+    if (outcome?.kind === 'dropped' && !outcome.ended) {
+      // An abort, or a resume of the process typed into, decides only on a
+      // read begun the settle wait, in monotonic time, after it was first
+      // read; the wall clock can step. The process ending decides at once: no
+      // message of ours can follow it.
+      const key = `${handoff.id}\n${outcome.id ?? outcome.index}`
+      const seen = this.terminalDropsSeen.get(sessionId)
+      const firstReadAt = seen?.key === key ? seen.at : performance.now()
+      if (seen?.key !== key) this.terminalDropsSeen.set(sessionId, { key, at: firstReadAt })
+      const left = firstReadAt + TERMINAL_DROP_SETTLE_MS - readAt
+      if (left > 0) {
+        // Undecided: the next pass reads the log again then.
+        this.terminalHandoffRechecks.set(sessionId, performance.now() + left)
+        return
+      }
+    }
+    if (outcome?.kind !== 'dropped') {
+      // It expires once nothing was seen holding it for a start timeout of
+      // monotonic time: from the first look, from the last pass that saw the
+      // log or the pane hold it, or from the first pass or look that saw
+      // that hold gone. An unchanged log is read again when that is due.
+      const now = performance.now()
+      const same = this.terminalHandoffQuiet.get(sessionId)
+      const quiet = same?.id === handoff.id ? same : undefined
+      const held = heldBy !== undefined
+      const since = !quiet || held || quiet.held ? now : quiet.since
+      this.terminalHandoffQuiet.set(sessionId, {
+        id: handoff.id, since, held, paneHeld: !held && quiet?.paneHeld === true, shells: quiet?.shells,
+      })
+      if (now < since + TERMINAL_HANDOFF_START_TIMEOUT_MS) {
+        this.terminalHandoffRechecks.set(sessionId, since + TERMINAL_HANDOFF_START_TIMEOUT_MS)
+        return
+      }
+    }
+    if (handoff.submitKey === 'queue' && outcome?.kind !== 'dropped') {
+      // Copilot can hold a Ctrl+Q delivery behind work the log no longer
+      // shows, as a background task whose start left its window. Before it
+      // expires, the pane is looked at, at most once a start timeout.
+      const recheck = this.terminalHandoffRechecks.get(sessionId)
+      if (recheck !== undefined && performance.now() < recheck) return
+      const pane = await this.terminalController.capture?.(sessionId).catch(() => undefined)
+      const paneHeld = pane !== undefined && terminalHoldsQueuedText(pane)
+      // Only a pane read with a live prompt and no held work expires it: one
+      // that can't be read, or a blank repaint, says nothing. The first such
+      // look after one that saw work held only starts the timeout again.
+      const restarted = this.terminalHandoffQuiet.get(sessionId)?.paneHeld === true
+      if (paneHeld || (pane !== undefined && restarted && terminalInputReady(pane, true))) {
+        this.terminalHandoffQuiet.set(sessionId, { id: handoff.id, since: performance.now(), held: false, paneHeld, shells: false })
+      }
+      if (pane === undefined || paneHeld || restarted || !terminalInputReady(pane, true)) {
+        this.terminalHandoffRechecks.set(sessionId, performance.now() + TERMINAL_HANDOFF_START_TIMEOUT_MS)
+        return
+      }
+    }
+    // A log changed since `events` were read can hold its message: the next
+    // pass reads it before anything expires.
+    if ((await this.sessionEventVersion(sessionId)) !== version) {
+      this.terminalHandoffRechecks.set(sessionId, performance.now())
       return
     }
-    if (!this.terminalHandoffStartExpired(handoff)) return
     // A busy-pane handoff may have joined an earlier real turn. Only
     // post-handoff evidence, not an old running log, can keep it active.
     const keepForeground = handoff.workingAtSubmit === true && projection.status() === 'running' &&
       (handoff.precedingDispatchAt === undefined ||
         projection.foregroundTurnRecordedSince(Date.parse(handoff.precedingDispatchAt)))
-    const expired = await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { keepForeground })
+    // Dropped: the session is what the log says now.
+    const dropped = outcome?.kind === 'dropped'
+      ? { status: projection.status(), foregroundTurnActive: foregroundTurnOpen(events, projection.metadataStart) }
+      : undefined
+    const expired = settled(await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { keepForeground, dropped }))
     if (expired) this.publish(expired)
+    // Copilot dropped it with the turn it waited behind: nothing holds the queue.
+    if (expired && dropped) this.wakeTerminalQueue(sessionId)
     return expired
+  }
+
+  /**
+   * Settles a delivery whose key was pressed and whose terminal a fresh look
+   * finds gone, before the session is marked interrupted, which nothing
+   * settles afterwards. A log that can't be read leaves it uncertain.
+   */
+  private async settleOwnerlessHandoff(sessionId: string): Promise<void> {
+    const handoff = this.store.terminalHandoff(sessionId)
+    if (handoff?.submitKey === undefined) return
+    if (await this.terminalController.has(sessionId).catch(() => true)) return
+    const observed = this.store.observeTranscript(sessionId)
+    let events: SessionEvent[]
+    try {
+      events = await this.sessionEventReader(sessionId)
+    } catch {
+      this.terminalHandoffRechecks.delete(sessionId)
+      this.terminalDropsSeen.delete(sessionId)
+      this.terminalHandoffQuiet.delete(sessionId)
+      // Its start was seen: it ran, whatever ended it.
+      const settled = handoff.startedEventId !== undefined
+        ? this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed, { endDispatch: true })
+        : this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { ownerGone: true })
+      const detail = await settled.catch((error: unknown) => this.publishError(sessionId, error))
+      if (detail) this.publish(detail)
+      return
+    }
+    await this.settleTerminalHandoff(sessionId, observed, handoff, this.eventProjection(sessionId, events), events, {
+      ownerGone: true,
+    }).catch((error: unknown) => this.publishError(sessionId, error))
   }
 
   /**
@@ -11630,7 +12891,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): SessionEventProjection {
     const cached = this.eventProjections.get(sessionId)
     this.eventProjections.delete(sessionId)
-    const projection = cached?.continues(events) ? cached : new SessionEventProjection(this.forkMetadataStart(sessionId, events))
+    const projection = cached?.continues(events)
+      ? cached
+      : new SessionEventProjection(this.forkMetadataStart(sessionId, events), cached)
     projection.takeIn(events)
     // Not kept for a session on its way out, which nothing would forget again.
     if (this.deletedSessionIds.has(sessionId)) return projection
@@ -12392,7 +13655,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private wakeDeferredQueue(sessionId: string): void {
     const session = this.store.get(sessionId)
-    if (this.stopped || !session) return
+    // Until discovery says who owns the session, the SDK must not claim its queue.
+    if (this.stopped || !session || this.isTerminalRecoveryPending(sessionId)) return
     if (this.externalSessionIds.has(sessionId) && session.status === 'idle' &&
         this.terminalDrainRequested.has(sessionId)) {
       this.wakeTerminalQueue(sessionId)
@@ -12581,7 +13845,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     this.drainingSessions.add(sessionId)
     const releaseDispatch = this.holdDispatch(sessionId)
-    // A refused confirmation must not start a new automatic drain.
+    // A refused confirmation must not start a new automatic drain, and a
+    // refused terminal Send now does not wake the queue itself either: the
+    // original keeps its place and goes in its turn.
     let resumeQueue = target.expectedContent === undefined
     try {
       return await this.serializeQueue(sessionId, async () => {
@@ -12605,20 +13871,30 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         assertSessionNotRetained(stored, 'dispatching its queue')
         assertIdle(stored)
         let commandRefusal: unknown
+        // What a terminal types, checked in full before the claim.
+        let typed: string | undefined
         const result = await this.queuedDispatches.run(
           sessionId,
           target,
           async (queuedContent, command) => {
             terminal ||= await this.terminalController.has(sessionId)
-            return this.validateQueuedContent(queuedContent, command)
+            const content = this.validateQueuedContent(queuedContent, command)
+            // Written out and counted as it will be typed, before the queue
+            // item is claimed; a catalog that cannot answer refuses it here.
+            if (terminal) {
+              const expanded = command ? await this.normalizeQueuedContent(sessionId, content, true) : content
+              assertTerminalMessageFits(expanded)
+              typed = expanded
+            }
+            return content
           },
           async (prompt, delivery) => {
-            const content = prompt.command
+            const content = typed ?? (prompt.command
               ? await this.normalizeQueuedContent(sessionId, prompt.content, true).catch((error: unknown) => {
                 if (!delivery.closed && !delivery.timedOut) commandRefusal = error
                 throw error
               })
-              : prompt.content
+              : prompt.content)
             if (delivery.closed || delivery.timedOut) {
               throw queueConflict('The dispatch attempt ended before delivery.')
             }
@@ -12627,6 +13903,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             assertIdle(this.queuedDispatches.view(current))
             if (terminal) {
               await this.dispatchTargetedTerminalPrompt(sessionId, { ...prompt, content }, delivery)
+                .catch((error: unknown) => {
+                  if (terminalRefusedText(error)) commandRefusal = error
+                  throw error
+                })
             } else if (prompt.command) {
               await this.runCommand(
                 sessionId, content, false, undefined, true, delivery,
@@ -12638,10 +13918,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             }
           },
           assertIdle,
-        )
+        ).catch((error: unknown) => {
+          // Refused before the claim: nothing changed.
+          if (terminal) resumeQueue = false
+          throw error
+        })
         if (!result) throw queueConflict('The named queued prompt was not dispatched.')
         resumeQueue = true
         if (result.outcome === 'refused' && result.restored && commandRefusal !== undefined) {
+          // Refused by tmux; restored in place.
+          if (terminal) resumeQueue = false
           throw commandRefusal
         }
         if (result.outcome !== 'sent') {
@@ -12667,7 +13953,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private async drainTerminalQueue(sessionId: string, withinAdmission = false): Promise<void> {
-    if (this.stopped || this.deletingSessions.has(sessionId)) return
+    // Released by withTerminalQueueHeld, which wakes the queue then.
+    if (this.stopped || this.deletingSessions.has(sessionId) || this.heldTerminalQueues.has(sessionId)) return
     if (this.isTerminalRecoveryPending(sessionId)) {
       this.retryTerminalQueueClaim(sessionId, true)
       return
@@ -12742,6 +14029,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       if (next.folderTrustRequestId) {
         this.clearTerminalQueueRetry(sessionId)
+        return false
+      }
+      // A Stop holds it, unpolled, until the reader lets it go (#1170).
+      if (next.stoppedAt) {
+        this.clearTerminalQueueRetry(sessionId)
+        this.forgetTerminalQueueWait(sessionId)
+        this.startupTerminalQueues.delete(sessionId)
         return false
       }
       if (startup && !this.hasStartupQueueLifecycle(sessionId, stored)) {
@@ -12825,10 +14119,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // row is cut to fit, often to a few letters or its spinner, and cannot
       // tell that wait from other work: the event log decides, finding the
       // turn over, a shell running and no background agent, and the pane only
-      // has to agree. A prompt already waiting for the composer goes in too.
-      // The pane, which costs less to read than the log, is asked first.
+      // has to agree. A prompt already waiting for the composer goes in too,
+      // and so does `/model <id>`, which switches in place and leaves the
+      // shells running; any other command waits for them to end. The pane,
+      // which costs less to read than the log, is asked first.
+      const modelSwitch = next.command === true && isModelSwitchCommand(next.content)
       let besideBackgroundShells = false
-      if (!midTurnSteer && !next.command && stored.status === 'idle' &&
+      if (!midTurnSteer && (!next.command || modelSwitch) && stored.status === 'idle' &&
           before !== undefined && !terminalInputReady(before) &&
           terminalMayBeWaitingForBackgroundShells(before)) {
         const log = await this.readBackgroundShellsEvidence(sessionId)
@@ -12863,7 +14160,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       try {
         claimed = await this.store.claimTerminalQueuedPrompt(sessionId, next, isCurrent, startup, midTurnSteer)
       } catch (error) {
-        if (!isRetainedRefusal(error)) throw error
+        // A Stop that landed after the checks above holds the queue: nothing was claimed.
+        const held = error instanceof Error && Reflect.get(error, 'statusCode') === 409 &&
+          this.store.inspect(sessionId, (session) => session.queuedPrompts?.[0]?.stoppedAt)
+        if (!isRetainedRefusal(error) && !held) throw error
+        if (held) this.forgetTerminalQueueWait(sessionId)
         this.clearTerminalQueueRetry(sessionId)
         this.startupTerminalQueues.delete(sessionId)
         return false
@@ -12881,10 +14182,38 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       let failureReason: string | undefined
       let failureMessage: string | undefined
       let quiet = false
+      let submitKey: SubmitKey | undefined
+      let keyAfter: string | undefined
+      // Only the queue's own messages choose their key from the last reading.
+      const delivery = next.command ? undefined : {
+        // The last reading before the key reads the log too: every event
+        // logged after its last one came after that reading. Unset when the
+        // log can't be read.
+        queueDelivery: {
+          shellEvidence: () => this.readBackgroundShellsEvidence(sessionId, (events) => {
+            keyAfter = events === undefined ? undefined : events.length === 0 ? '' : events.at(-1)?.id || undefined
+          }),
+        },
+        onSubmitted: (_working: boolean | undefined, key: SubmitKey) => {
+          submitKey = key
+        },
+      }
+      // Under the send lock, right before the paste: while a Stop is being
+      // decided, or once it holds the claimed message, nothing is typed and
+      // the message goes back to the head (#1170).
+      const confirm = () => {
+        if (this.stopping.has(sessionId) ||
+            this.store.inspect(sessionId, (session) => session.terminalQueueDispatch?.prompt.stoppedAt)) {
+          throw Object.assign(new Error('A Stop is holding the queue; nothing was sent.'), {
+            statusCode: 409, uncertainDelivery: false, reasonCode: 'terminal-not-ready.queue',
+          })
+        }
+      }
       try {
         const handedAt = Date.now()
+        const remember = midTurnSteer ? await this.steerMemory(sessionId, next.id, next.content) : undefined
         const sent = midTurnSteer
-          ? await this.terminalController.send(sessionId, next.content, false, { allowDuringAgentExecution: true })
+          ? await this.terminalController.send(sessionId, next.content, false, { allowDuringAgentExecution: true, confirm, onSubmitted: remember })
           : besideBackgroundShells
             // Typed in as a steer is, but only while the pane and the event
             // log still agree under the send lock, before the paste and again
@@ -12892,10 +14221,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             ? await this.terminalController.send(sessionId, next.content, false, {
                 allowDuringAgentExecution: true,
                 backgroundShellsOnly: { eventLog: () => this.readBackgroundShellsEvidence(sessionId) },
+                ...delivery,
+                confirm,
               })
             : this.terminalController.sendWhenIdle
-              ? await this.terminalController.sendWhenIdle(sessionId, next.content)
-              : await this.terminalController.send(sessionId, next.content, false)
+              ? await this.terminalController.sendWhenIdle(sessionId, next.content, { ...delivery, confirm })
+              : await this.terminalController.send(sessionId, next.content, false, { confirm })
         if (!sent) {
           throw new Error('External terminal is no longer available')
         }
@@ -12905,7 +14236,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         outcome = next.command
           ? { kind: 'feedback', command: next.content, before, handedAt: confirmedAt }
           // A steer joins the turn already running rather than starting one.
-          : { kind: 'accepted', startedTurn: !midTurnSteer, handedAt: confirmedAt }
+          : { kind: 'accepted', startedTurn: !midTurnSteer, handedAt: confirmedAt, ...(submitKey ? { submitKey, ...(keyAfter !== undefined ? { keyAfter } : {}) } : {}) }
       } catch (error) {
         const uncertain = isUncertainDelivery(error)
         quiet = !uncertain && isTerminalNotReadyRefusal(error)
@@ -12939,15 +14270,26 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         retryAt: 0,
         retryDelay: 750,
         ...(quiet ? { quiet } : {}),
+        ...(modelSwitch ? { startsNoTurn: true as const } : {}),
       })
       return await this.settleTerminalQueue(sessionId)
     })
   }
 
   /** What a session's event log says of the work its finished turn left. */
-  private async readBackgroundShellsEvidence(sessionId: string): Promise<BackgroundShellsEvidence> {
+  private async readBackgroundShellsEvidence(
+    sessionId: string,
+    onRead?: (events: SessionEvent[] | undefined) => void,
+  ): Promise<BackgroundShellsEvidence> {
+    let events: SessionEvent[]
     try {
-      const events = await this.sessionEventReader(sessionId)
+      events = await this.sessionEventReader(sessionId)
+    } catch {
+      onRead?.(undefined)
+      return { turnOver: false, shellsRunning: false }
+    }
+    onRead?.(events)
+    try {
       if (this.externalSessionIds.has(sessionId)) {
         const projection = this.eventProjection(sessionId, events)
         return backgroundShellsEvidence(projection.tasks(Infinity), projection.status())
@@ -13026,7 +14368,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     composer = false,
   ): boolean {
     const session = this.store.get(sessionId)
-    if (!session?.queuedPrompts?.length || this.stopped || this.deletingSessions.has(sessionId) ||
+    if (!session?.queuedPrompts?.length || session.queuedPrompts[0]!.stoppedAt || this.stopped || this.deletingSessions.has(sessionId) ||
         (this.startupTerminalQueues.has(sessionId) && !this.hasStartupQueueLifecycle(sessionId, session)) ||
         (session.failedPrompt && !this.awaitingAcceptedStartupRecovery(sessionId, session))) {
       this.clearTerminalQueueRetry(sessionId)
@@ -13267,14 +14609,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     allowRecoveryPending = false,
   ): void {
     if (this.stopped) {
-      throw new Error('The session service is stopping')
+      throw Object.assign(new Error('The session service is stopping'), { uncertainDelivery: false })
     }
     if (!allowRecoveryPending) this.assertTerminalRecoverySettled(sessionId)
     if (this.store.terminalQueueDispatch(sessionId) ||
         this.pendingTerminalPromptDispatches.has(sessionId)) {
       throw Object.assign(
         new Error('A queued prompt is still awaiting durable delivery confirmation. Wait before sending more work.'),
-        { statusCode: 409 },
+        { statusCode: 409, uncertainDelivery: false },
       )
     }
   }
@@ -13328,7 +14670,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     try {
       if (pending.outcome.kind === 'feedback') {
         const feedback = await this.terminalCommandFeedback(
-          sessionId, pending.outcome.command, pending.outcome.before, true,
+          sessionId, pending.outcome.command, pending.outcome.before, true, pending.startsNoTurn,
         )
         if (this.stopped) return false
         pending.outcome = {
@@ -13340,6 +14682,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         pending.retryAt > 0 &&
         pending.outcome.kind === 'accepted' &&
         !pending.outcome.startedTurn &&
+        !pending.startsNoTurn &&
         this.terminalController.capture
       ) {
         const pane = await this.terminalController.capture(sessionId)
@@ -13759,12 +15102,24 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       : session.queueState
         ? { ...session, queueState: undefined }
         : session
+    const quiet = this.terminalHandoffQuiet.get(session.id)
+    const handoff = quiet?.shells ? this.store.terminalHandoff(session.id) : undefined
+    // A question or permission still open is what the session waits on,
+    // whatever the log's status says once the turn is over.
+    if (
+      handoff !== undefined && handoff.id === quiet?.id && handoff.startedEventId === undefined &&
+      !session.pendingUserInput && !session.pendingPermission
+    ) {
+      session = { ...session, deliveryHeldBy: 'background-commands' }
+    }
     const failed = session.failedPrompt
     if (!failed) return session
     const current = this.store.failedPrompt(session.id)
     const receipt = this.store.recoveryResend(session.id)
     const obsolete = !current || current.failedAt !== failed.failedAt || current.content !== failed.content
-    const accepted = this.recoveryClaims.get(failed.failedAt)?.accepted ||
+    // A resend still out is hidden too: shown under its new token, the line
+    // would flip to a different failure mid-send and lose its button.
+    const accepted = this.recoveryClaims.has(failed.failedAt) ||
       (receipt && receipt.failedAt === failed.failedAt && receipt.accepted)
     return obsolete
       ? { ...session, failedPrompt: undefined }

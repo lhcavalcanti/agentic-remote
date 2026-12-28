@@ -30,7 +30,7 @@ import {
   TmuxTerminalSessionController,
 } from './terminal-session.js'
 import { fixtureReceiptWriter, readyComposer } from './terminal-test-fixtures.js'
-import { createIsolatedTmuxRoot, eventually, stopIsolatedTmuxServer, waitForProcessCommand } from './tmux-test-helpers.js'
+import { createIsolatedTmuxRoot, eventually, receiptWithSubmits, stopIsolatedTmuxServer, waitForProcessCommand } from './tmux-test-helpers.js'
 
 const exec = promisify(execFile)
 
@@ -521,11 +521,11 @@ describe('send matrix with the app’s real send options', () => {
     }
 
     expect(session.activity).toBe(expected.activity)
-    await eventually(fixture.receipt, (receipt) => receipt.submits.length > 0)
+    await receiptWithSubmits(fixture.receipt, 1)
     await settle()
     expect(await fixture.receipt()).toEqual({
       pastes: [message],
-      submits: [{ key: 'enter', text: message }],
+      submits: [{ key: action === 'Queue' ? 'queue' : 'enter', text: message }],
       clears: expected.clears,
       keys: '',
       draft: '',
@@ -604,7 +604,7 @@ describe('send matrix with the app’s real send options', () => {
     const fixture = await terminal('background', 'running', '')
     const session = await sendLikeTheApp(fixture, 'running', false)
     expect(session.queuedPrompts ?? []).toEqual([])
-    const receipt = await eventually(fixture.receipt, (value) => Boolean(value?.submits.length))
+    const receipt = await receiptWithSubmits(fixture.receipt, 1)
     expect(receipt).toEqual({
       pastes: [message], submits: [{ key: 'enter', text: message }], clears: 0, keys: '', draft: '',
     })
@@ -621,7 +621,7 @@ describe('send matrix with the app’s real send options', () => {
     const session = await sendLikeTheApp(fixture, 'idle', true)
     expect(session.activity).toBe('Sent queued prompt')
     expect(session.queuedPrompts ?? []).toEqual([])
-    await eventually(fixture.receipt, (value) => Boolean(value?.submits.length))
+    await receiptWithSubmits(fixture.receipt, 1)
     await settle()
     expect(await fixture.receipt()).toEqual({
       pastes: [message], submits: [{ key: 'enter', text: message }], clears: 0, keys: '', draft: '',
@@ -674,16 +674,13 @@ describe('send matrix with the app’s real send options', () => {
       await new Promise((resolve) => setTimeout(resolve, retryAt - Date.now()))
     }
     await fixture.service['drainTerminalQueue'](fixture.id)
-    const drained = await eventually(
-      fixture.receipt,
-      (receipt) => receipt.submits.length === 1,
-    )
+    const drained = await receiptWithSubmits(fixture.receipt, 1)
 
     expect(drained.submits).toHaveLength(1)
     expect(fixture.store.get(fixture.id)?.queuedPrompts ?? []).toEqual([])
     expect(await fixture.receipt()).toEqual({
       pastes: [message],
-      submits: [{ key: 'enter', text: message }],
+      submits: [{ key: 'queue', text: message }],
       clears: 0,
       keys: '',
       draft: '',

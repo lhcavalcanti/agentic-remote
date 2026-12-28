@@ -5419,15 +5419,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     noticeToast,
   ].filter(Boolean).join(' ')
   const shownNoticesBefore = useRef('')
-  // A notice that arrives goes to the row's top, so a row scrolled down to a
-  // later one shows it; one that goes leaves the row where it is, and so does
-  // focus in the row, which stays in sight.
+  // A notice that arrives takes the row to its top, so a row scrolled down to
+  // a later one shows it, unless the focus is in the row: then that stays in
+  // sight, though the new notice pushes it down. One that goes moves nothing.
   useLayoutEffect(() => {
     const before = shownNoticesBefore.current.split(' ')
     shownNoticesBefore.current = shownNotices
     const bar = bottomNoticesRef.current
-    if (bar && !bar.contains(document.activeElement)
-      && shownNotices.split(' ').some((notice) => notice && !before.includes(notice))) bar.scrollTop = 0
+    if (!bar || !shownNotices.split(' ').some((notice) => notice && !before.includes(notice))) return
+    const focused = document.activeElement
+    if (focused && bar.contains(focused)) focused.scrollIntoView?.({ block: 'nearest' })
+    else bar.scrollTop = 0
   }, [shownNotices])
   const [bottomNoticeHeight, setBottomNoticeHeight] = useState(0)
   useLayoutEffect(() => {

@@ -29,7 +29,7 @@ struct MessageText: View {
             } else if markdown && (!long || expanded) {
                 richText
             } else if let fragment {
-                TranscriptText(fragment: fragment, text: AttributedString(long && !expanded ? TranscriptRowSource.preview(text, lines: 12) : text),
+                TranscriptText(fragment: fragment, text: AttributedString(long && !expanded ? TranscriptRowSource.prompt(text) : text),
                                size: density.size(14))
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -124,7 +124,7 @@ struct ActivityFold: View {
                         else { Image(systemName: "terminal").accessibilityHidden(true) }
                         let color = row.failed > 0 ? p.danger : p.strongText
                         if let fragment {
-                            TranscriptText(fragment: fragment.nested(.summary), text: AttributedString(TranscriptRowSource.preview(row.summary, lines: 1)),
+                            TranscriptText(fragment: fragment.nested(.summary), text: AttributedString(TranscriptRowSource.label(row.summary, lines: 1)),
                                            size: density.size(12.5), color: color, height: density.size(16), tap: { expanded.toggle() })
                                 .help(row.summary)
                         } else {
@@ -139,11 +139,13 @@ struct ActivityFold: View {
                     if let running = row.running {
                         if let fragment {
                             TranscriptText(fragment: fragment.nested(.summary).forActivity(running),
-                                           text: AttributedString(TranscriptRowSource.preview(running.content, lines: 1)),
+                                           text: AttributedString(TranscriptRowSource.label(running.content, lines: 1)),
                                            size: density.size(11), path: [1], color: p.strongText,
                                            height: density.size(14), tap: { expanded.toggle() })
+                                .help(running.content)
                         } else {
                             Text(verbatim: running.content).font(.caption).foregroundStyle(p.strongText).lineLimit(1)
+                                .help(running.content)
                         }
                     }
                 }
@@ -212,7 +214,7 @@ struct ActivityRow: View {
                 Image(systemName: message.role == "notice" ? "info.circle" : "terminal")
                     .accessibilityHidden(true)
                 if let fragment {
-                    TranscriptText(fragment: fragment.forActivity(message), text: AttributedString(TranscriptRowSource.preview(message.content, lines: 2)),
+                    TranscriptText(fragment: fragment.forActivity(message), text: AttributedString(TranscriptRowSource.label(message.content, lines: 2)),
                                    size: density.size(12.5), color: p.strongText, height: density.size(16), tap: { expanded.toggle() })
                         .help(message.content)
                 } else {

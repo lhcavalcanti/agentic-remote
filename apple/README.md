@@ -142,7 +142,8 @@ or a table being rewritten) disappears at the next update, within about
 750 ms; select again once it settles. Selections in rows above it survive.
 A collapsed prompt shows, selects and copies its first 12 lines (at most
 1,200 characters, ending in "…"), and a tool label its first line or two
-(100 characters a line), wrapping instead of being cut at the window edge;
+(each cut at 100 characters with "…"), wrapping instead of being cut at the
+window edge, with the full text in its tooltip;
 **Copy message** keeps the original Markdown and all lines.
 **Copy conversation** uses the active session's loaded turns in order,
 not the viewport. With partial history, use **Copy loaded messages only**

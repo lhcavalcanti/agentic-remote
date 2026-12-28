@@ -98,17 +98,38 @@ package struct TranscriptRowSource: Hashable, Sendable {
     /// Which of its parts are expanded. A disclosure can change what's shown without changing a field.
     var disclosure: Set<TranscriptCall> { Set(presentation.filter(\.value.expanded).keys) }
 
-    /// What a collapsed prompt or a tool label shows, whatever the width: its first `lines` lines,
-    /// at most 100 characters a line, and "…" when anything was cut.
-    package static func preview(_ text: String, lines: Int) -> String {
+    /// What a collapsed prompt shows, whatever the width: its first 12 lines, at most 1,200 characters,
+    /// and "…" when anything was cut.
+    package static func prompt(_ text: String) -> String {
         var end = text.endIndex
         var breaks = 0
         for index in text.indices where text[index].isNewline {
             breaks += 1
-            if breaks == lines { end = index; break }
+            if breaks == 12 { end = index; break }
         }
-        let shown = text[..<end].prefix(100 * lines)
+        let shown = text[..<end].prefix(1_200)
         return shown.endIndex == text.endIndex ? text : shown + "…"
+    }
+
+    /// What a tool label shows, whatever the width: its first `lines` lines, each cut at 100 characters,
+    /// and "…" where anything was cut.
+    package static func label(_ text: String, lines: Int) -> String {
+        var out = "", line = 1, width = 0
+        for character in text {
+            if character.isNewline {
+                guard line < lines else { return out.hasSuffix("…") ? out : out + "…" }
+                line += 1
+                width = 0
+                out.append(character)
+            } else if width < 100 {
+                out.append(character)
+                width += 1
+            } else if width == 100 {
+                out += "…"
+                width += 1
+            }
+        }
+        return out
     }
 
     func fields(_ parse: (String) -> ReadingDocument) -> [TranscriptField] {
@@ -129,7 +150,7 @@ package struct TranscriptRowSource: Hashable, Sendable {
         }
         func activity(_ call: Call, _ slot: TranscriptCall) {
             guard !call.generated else { return }
-            add(first, slot, [0], Self.preview(call.content, lines: 2), "\n\n")
+            add(first, slot, [0], Self.label(call.content, lines: 2), "\n\n")
             let shown = presentation[slot] ?? TranscriptPresentation()
             guard shown.expanded else { return }
             if let result = call.result, shown.details?.result == nil { code(first, slot, 1, result, "Result") }
@@ -142,8 +163,8 @@ package struct TranscriptRowSource: Hashable, Sendable {
 
         guard let message else {
             if let parent { activity(parent, .primary) }
-            add(first, .summary, [0], Self.preview(summary, lines: 1), "\n\n")
-            if let running, !running.generated { add(first, .summary, [1], Self.preview(running.content, lines: 1), "\n") }
+            add(first, .summary, [0], Self.label(summary, lines: 1), "\n\n")
+            if let running, !running.generated { add(first, .summary, [1], Self.label(running.content, lines: 1), "\n") }
             if presentation[.summary]?.expanded == true {
                 for call in calls { activity(call, .member(call.id)) }
             }
@@ -159,7 +180,7 @@ package struct TranscriptRowSource: Hashable, Sendable {
             let long = text.prefix(2_001).count > 2_000 || text.prefix(2_000).count(where: \.isNewline) >= 30
             let expanded = presentation[.primary]?.expanded == true
             if (!long || expanded) && LocalDocument.wholeMessage(text) != nil { break }
-            add(first, .primary, [0], long && !expanded ? Self.preview(text, lines: 12) : text, "\n")
+            add(first, .primary, [0], long && !expanded ? Self.prompt(text) : text, "\n")
         default:
             byline(name)
             guard LocalDocument.wholeMessage(message.content) == nil else { break }
@@ -210,17 +231,30 @@ package final class TranscriptLive {
 /// A selection: two endpoints and a frozen snapshot of every row between them (rules 1 and 3).
 package struct TranscriptExcerpt {
     private struct Point: Equatable { var key: TranscriptKey; var offset: Int }
-    private struct Frozen { var source: TranscriptRowSource; let fields: [TranscriptField] }
+    private typealias Spot = (row: Int, field: Int, offset: Int)
+    /// A frozen row. Its fields are a pure function of its source, so they're derived on first use
+    /// from the immutable transcript it was frozen from: Select All never parses rows nobody reads.
+    private final class Frozen {
+        let source: TranscriptRowSource
+        private let live: TranscriptLive
+        private let row: Int
+        lazy var fields = live.fields(row)
+        lazy var order = Dictionary(fields.enumerated().map { ($1.key, $0) }) { first, _ in first }
+        init(_ live: TranscriptLive, _ row: Int) {
+            source = live.rows[row]
+            self.live = live
+            self.row = row
+        }
+    }
     private var anchor, end: Point
     private var rows: [Frozen]
-    private var flat = [TranscriptField]()
-    private var order = [TranscriptKey: Int]()
+    private var position = [String: Int]()
 
     package init?(at key: TranscriptKey, offset: Int, text: String, in live: TranscriptLive) {
         guard let row = live.row(key.block.message) else { return nil }
         anchor = Point(key: key, offset: offset)
         end = anchor
-        rows = [Frozen(source: live.rows[row], fields: live.fields(row))]
+        rows = [Frozen(live, row)]
         index()
         guard field(key)?.text == text else { return nil }
     }
@@ -239,8 +273,8 @@ package struct TranscriptExcerpt {
         guard let from = live.row(anchor.key.block.message), let to = live.row(key.block.message) else { return false }
         var next = self
         next.rows = (min(from, to)...max(from, to)).map { row in
-            if let frozen = rows.first(where: { $0.source == live.rows[row] }) { return frozen }
-            return Frozen(source: live.rows[row], fields: live.fields(row))
+            if let kept = position[live.rows[row].id].map({ rows[$0] }), kept.source == live.rows[row] { return kept }
+            return Frozen(live, row)
         }
         next.end = Point(key: key, offset: offset)
         next.index()
@@ -254,12 +288,12 @@ package struct TranscriptExcerpt {
         guard let start = live.row(rows[0].source.id), start + rows.count <= live.rows.count else { return false }
         for (offset, frozen) in rows.enumerated() {
             let row = start + offset
-            guard live.rows[row].id == frozen.source.id else { return false }
-            if live.rows[row] != frozen.source {
-                let source = live.rows[row]
+            let source = live.rows[row]
+            guard source.id == frozen.source.id else { return false }
+            if source != frozen.source {
                 guard source.grouping == frozen.source.grouping, source.disclosure == frozen.source.disclosure,
                       live.fields(row) == frozen.fields else { return false }
-                rows[offset].source = live.rows[row]
+                rows[offset] = Frozen(live, row)
             }
         }
         return true
@@ -267,45 +301,64 @@ package struct TranscriptExcerpt {
 
     /// Rule 4: the range a view highlights, only when its text is the frozen text.
     package func range(for key: TranscriptKey, text: String) -> NSRange? {
-        guard let index = order[key], flat[index].text == text else { return nil }
+        guard let at = locate(key), rows[at.row].fields[at.field].text == text else { return nil }
         let (first, last) = bounds
-        guard index >= first.index, index <= last.index else { return nil }
+        guard (at.row, at.field) >= (first.row, first.field), (at.row, at.field) <= (last.row, last.field) else { return nil }
         let length = (text as NSString).length
-        let lower = index == first.index ? min(first.offset, length) : 0
-        let upper = index == last.index ? min(last.offset, length) : length
+        let lower = (at.row, at.field) == (first.row, first.field) ? min(first.offset, length) : 0
+        let upper = (at.row, at.field) == (last.row, last.field) ? min(last.offset, length) : length
         return NSRange(location: lower, length: max(0, upper - lower))
     }
 
-    package var isEmpty: Bool { bounds.0 == bounds.1 }
+    package var isEmpty: Bool {
+        let (first, last) = bounds
+        return (first.row, first.field, first.offset) == (last.row, last.field, last.offset)
+    }
 
     package var text: String {
         let (first, last) = bounds
         var out = ""
-        for index in first.index...last.index {
-            let field = flat[index]
-            let string = field.text as NSString
-            let lower = index == first.index ? min(first.offset, string.length) : 0
-            let upper = index == last.index ? min(last.offset, string.length) : string.length
-            if index > first.index {
-                var separator = field.separator
-                if out.hasSuffix("\n") && separator.hasPrefix("\n") && !field.line { separator.removeFirst() }
-                out += separator
+        var started = false
+        for row in first.row...last.row {
+            let fields = rows[row].fields
+            let from = row == first.row ? first.field : 0
+            let to = row == last.row ? last.field : fields.count - 1
+            guard from <= to else { continue }
+            for index in from...to {
+                let field = fields[index]
+                let string = field.text as NSString
+                let lower = (row, index) == (first.row, first.field) ? min(first.offset, string.length) : 0
+                let upper = (row, index) == (last.row, last.field) ? min(last.offset, string.length) : string.length
+                if started {
+                    var separator = field.separator
+                    if out.hasSuffix("\n") && separator.hasPrefix("\n") && !field.line { separator.removeFirst() }
+                    out += separator
+                }
+                started = true
+                out += string.substring(with: NSRange(location: lower, length: max(0, upper - lower)))
             }
-            out += string.substring(with: NSRange(location: lower, length: max(0, upper - lower)))
         }
         return out
     }
 
-    private var bounds: ((index: Int, offset: Int), (index: Int, offset: Int)) {
-        let a = (index: order[anchor.key] ?? 0, offset: max(0, anchor.offset))
-        let b = (index: order[end.key] ?? 0, offset: max(0, end.offset))
-        return (a.index, a.offset) <= (b.index, b.offset) ? (a, b) : (b, a)
+    private var bounds: (Spot, Spot) {
+        let a = spot(anchor), b = spot(end)
+        return (a.row, a.field, a.offset) <= (b.row, b.field, b.offset) ? (a, b) : (b, a)
     }
 
-    private func field(_ key: TranscriptKey) -> TranscriptField? { order[key].map { flat[$0] } }
+    private func spot(_ point: Point) -> Spot {
+        let at = locate(point.key) ?? (0, 0)
+        return (at.row, at.field, max(0, point.offset))
+    }
+
+    private func locate(_ key: TranscriptKey) -> (row: Int, field: Int)? {
+        guard let row = position[key.block.message], let field = rows[row].order[key] else { return nil }
+        return (row, field)
+    }
+
+    private func field(_ key: TranscriptKey) -> TranscriptField? { locate(key).map { rows[$0.row].fields[$0.field] } }
 
     private mutating func index() {
-        flat = rows.flatMap(\.fields)
-        order = Dictionary(flat.enumerated().map { ($1.key, $0) }) { first, _ in first }
+        position = Dictionary(rows.enumerated().map { ($1.source.id, $0) }) { first, _ in first }
     }
 }

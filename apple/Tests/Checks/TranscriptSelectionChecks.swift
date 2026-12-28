@@ -138,10 +138,14 @@ func transcriptSelectionChecks() throws {
     let labels = try live([turn("tool:long", "activity", command, ["activityKind": "tool"]), turn("u", "user", "Next"),
                            turn("tool:r1", "activity", "Read · A", ["activityKind": "tool"]),
                            turn("tool:r2", "activity", command, ["activityKind": "tool", "activityStatus": "running"])])
-    try check(TranscriptExcerpt(at: key("tool:long"), offset: 0, text: String(command.prefix(200)) + "…", in: labels) != nil &&
+    try check(TranscriptExcerpt(at: key("tool:long"), offset: 0, text: String(command.prefix(100)) + "…", in: labels) != nil &&
               TranscriptExcerpt(at: key("tool:r1", 0, [1], call: .summary), offset: 0, text: String(command.prefix(100)) + "…",
                                 in: labels) != nil,
               "a tool label freezes the preview it shows, not a tail hidden by the window edge")
+    let twoLines = "Bash · " + String(repeating: "x", count: 150) + "\nsecond line"
+    try check(TranscriptExcerpt(at: key("tool:two"), offset: 0, text: String(twoLines.prefix(100)) + "…\nsecond line",
+                                in: try live([turn("tool:two", "activity", twoLines, ["activityKind": "tool"])])) != nil,
+              "a long first label line doesn't push the second line out")
     let toolSlot = TranscriptSlot(block: .init(message: "tool:route", block: 0), call: .primary)
     let label = (key("tool:route"), 0, "Read · Route notes")
     let bare = try base(["tool:route": ["activityResult": NSNull()]])
@@ -156,6 +160,13 @@ func transcriptSelectionChecks() throws {
               "Select All highlights a whole frozen field")
     try check(everything.survive(try live(base() + [turn("m4", "user", "New turn")])), "Select All ignores a new row after it")
     try check(!everything.survive(try live(base(["m3": ["content": "Changed."]]))), "Select All clears when a selected reply changes")
+    var parsed = 0
+    let replies = TranscriptLive(try messages((0..<50).map { turn("r\($0)", "assistant", "Reply \($0).") }), name: "Copilot",
+                                 stamp: { _ in nil }, presentation: [:]) { parsed += 1; return ReadingDocument(markdown: $0, mode: .conversation) }
+    let whole = try TranscriptExcerpt.all(in: replies).unwrap()
+    try check(parsed <= 2, "Select All parses only its first and last replies, not all \(parsed)")
+    try check(whole.range(for: key("r25"), text: "Reply 25.") == NSRange(location: 0, length: 9) && parsed <= 3,
+              "highlighting a mounted reply parses only that reply: \(parsed)")
 
     let fold = try live([turn("tool:a", "activity", "Read · A", ["activityKind": "tool"]),
                          turn("tool:b", "activity", "Read · B", ["activityKind": "tool", "activityStatus": "running"])],

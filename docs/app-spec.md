@@ -2431,9 +2431,11 @@ nothing. A Stop pressed just as the
 turn ended still holds, so the next message does not start by itself. The
 drain MUST NOT deliver a held head, nor poll it. A Send
 meanwhile goes out at once and the held messages stay; a Queue joins the held
-FIFO, in an errored session too, and so does a queued slash command; what must still be queued, a steer or a Send that waits for the turn or
+FIFO, in an errored session too, and so does a queued slash command; what must still be queued, a steer or a message's Send that waits for the turn or
 for unheld work ahead of it, or a model switch, goes in before the held
-messages, not held, so the held messages run on the new model too. A held
+messages, not held, so the held messages run on the new model too. While a
+turn runs, the page sends a slash command as a Queue, as before, so it joins
+the held messages too, except a model switch; its own Send now runs it. A held
 message's own Send now sends only that message. The composer MUST say
 "1 message waiting since you pressed Stop." or "N messages waiting since you
 pressed Stop.", counting the messages that Stop holds, with **Send it** or

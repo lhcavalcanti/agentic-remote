@@ -16665,6 +16665,26 @@ describe('AgentService deletion', () => {
           .toEqual([[prompt, expect.any(String)], ['Queued in error', expect.any(String)], ['/usage', expect.any(String)]])
       })
 
+      // While a turn runs the page sends a slash command as a Queue, so it joins the held messages.
+      it('runs a held slash command on its own Send now, and keeps the other held', async () => {
+        const { service, terminal, sessionId, endTurn, wait } = await queuedForPrompt(ready)
+        await service.cancel(sessionId, { hold: true })
+        await service.executeCommand(sessionId, '/usage', true)
+        await endTurn()
+        await wait(3_200)
+        expect(service.getSession(sessionId)?.queuedPrompts?.map(({ content, stoppedAt }) => [content, stoppedAt]))
+          .toEqual([[prompt, expect.any(String)], ['/usage', expect.any(String)]])
+        const command = service.getSession(sessionId)!.queuedPrompts![1]!
+
+        await expect(service.dispatchQueuedPrompt(sessionId, command.id, '/usage'))
+          .resolves.toMatchObject({ outcome: 'sent' })
+        await wait(3_200)
+
+        expect(terminal.send.mock.calls.map((call) => call.slice(0, 2))).toEqual([[sessionId, '/usage']])
+        expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
+        expect(service.getSession(sessionId)?.queuedPrompts).toEqual([expect.objectContaining(heldPrompt)])
+      })
+
       it('sends what it holds in an errored session, in order, once the reader lets it go', async () => {
         const { service, terminal, sessionId, endTurn, wait } = await heldInError()
         const [held] = service.getSession(sessionId)!.queuedPrompts!

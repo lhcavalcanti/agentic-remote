@@ -16407,15 +16407,41 @@ describe('AgentService deletion', () => {
         await endTurn()
         await wait(800)
 
-        const queued = await service.executeCommand(sessionId, '/model fixture-model', true)
-        expect(queued.queuedPrompts?.map(({ content, stoppedAt }) => [content, stoppedAt]))
-          .toEqual([['/model fixture-model', undefined], [prompt, expect.any(String)]])
+        await service.executeCommand(sessionId, '/model fixture-model', true)
         await wait(3_200)
 
+        expect(terminal.sendWhenIdle.mock.calls.map((call) => call.slice(0, 2))).toEqual([[sessionId, '/model fixture-model']])
         expect(service.getSession(sessionId)?.queuedPrompts).toEqual([expect.objectContaining(heldPrompt)])
-        await service.sendMessage(sessionId, 'Sent after the switch', false)
-        expect(terminal.send.mock.calls.map((call) => call.slice(0, 2))).toEqual([[sessionId, 'Sent after the switch']])
-        expect(service.getSession(sessionId)?.queuedPrompts).toEqual([expect.objectContaining(heldPrompt)])
+      })
+
+      // While the turn runs, what has to wait for it lines up before the held messages.
+      const lineUp = (service: AgentService, sessionId: string) =>
+        service.getSession(sessionId)?.queuedPrompts?.map(({ content, stoppedAt }) => [content, stoppedAt])
+
+      it('puts a model switch, then a steer that waits for it, before the held queue, unheld', async () => {
+        const { service, current, sessionId } = await queuedForPrompt(ready)
+        current.pane = busy
+        await service.store.holdQueueAtStop(sessionId)
+
+        await service.executeCommand(sessionId, '/model fixture-model', true)
+        await service.sendMessage(sessionId, 'Steered after Stop', false)
+
+        expect(lineUp(service, sessionId)).toEqual([
+          ['/model fixture-model', undefined], ['Steered after Stop', undefined], [prompt, expect.any(String)],
+        ])
+      })
+
+      it('puts two model switches in one turn before the held queue, in order, unheld', async () => {
+        const { service, current, sessionId } = await queuedForPrompt(ready)
+        current.pane = busy
+        await service.store.holdQueueAtStop(sessionId)
+
+        await service.executeCommand(sessionId, '/model fixture-model', true)
+        await service.executeCommand(sessionId, '/model other-model', true)
+
+        expect(lineUp(service, sessionId)).toEqual([
+          ['/model fixture-model', undefined], ['/model other-model', undefined], [prompt, expect.any(String)],
+        ])
       })
 
       it('drains as before after a Stop that does not ask to hold', async () => {

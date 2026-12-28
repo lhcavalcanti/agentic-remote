@@ -60,11 +60,11 @@ export function deliveryWait(session: HeldSession): string | undefined {
 }
 
 /**
- * A queue a Stop holds (#1170), from its head's mark, which the release names.
+ * A queue a Stop holds (#1170), from its first held message's mark, which the release names.
  * A held failure is answered first, so it is shown instead.
  */
 export function stoppedQueue(session: HeldSession) {
-  const stoppedAt = session.queuedPrompts?.[0]?.stoppedAt
+  const stoppedAt = session.queuedPrompts?.find((prompt) => prompt.stoppedAt)?.stoppedAt
   if (!stoppedAt || session.failedPrompt || session.interruption || session.archivedAt || session.closedAt ||
       queueHold(session)) return undefined
   const count = session.queuedPrompts!.filter((prompt) => prompt.stoppedAt === stoppedAt).length

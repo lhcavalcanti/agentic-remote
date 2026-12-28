@@ -32,6 +32,7 @@ import {
   launchIdentitySchema, promptAcceptanceReceiptSchema, terminationAcknowledgementSchema,
   type LaunchReconciliation, type PromptAcceptanceReceipt, type TerminationAcknowledgement,
 } from '../shared/launch-identity.js'
+import { isModelSwitchCommand } from '../shared/queued-commands.js'
 
 export interface DiscoveredSession {
   id: string
@@ -248,20 +249,25 @@ export function isRetainedRefusal(error: unknown): error is RetainedSessionError
 
 type QueueView = { queuedPrompts?: readonly QueuedPrompt[] }
 
-/** The Stop holding the queue (#1170): the mark on its head, if any. */
+/** The Stop holding the queue (#1170): the mark on its first held message. */
 export function queueStoppedAt(session: QueueView): string | undefined {
-  return session.queuedPrompts?.[0]?.stoppedAt
+  return session.queuedPrompts?.find((prompt) => prompt.stoppedAt)?.stoppedAt
 }
 
-/** Whether a Send has older work to wait for: a held queue lets it go first. */
+/** Whether a Send waits for older work: what is ahead of the messages a Stop holds. */
 export function queueWaitsForSend(session: QueueView): boolean {
-  return Boolean(session.queuedPrompts?.length) && !queueStoppedAt(session)
+  const head = session.queuedPrompts?.[0]
+  return Boolean(head && !head.stoppedAt)
 }
 
-/** A later Queue joins the Stop holding the queue; its marks are all one. */
-function joinQueueStop(prompt: QueuedPrompt, queue: readonly QueuedPrompt[]): QueuedPrompt {
-  const stoppedAt = queue.find((entry) => entry.stoppedAt)?.stoppedAt
-  return stoppedAt ? { ...prompt, stoppedAt } : prompt
+/** While a Stop holds the queue (#1170), what goes first enters before what it holds, unheld; a Queue joins it. */
+function withQueued(queue: readonly QueuedPrompt[], prompt: QueuedPrompt,
+  first = prompt.steer === true || (prompt.command === true && isModelSwitchCommand(prompt.content))): QueuedPrompt[] {
+  const held = queue.findIndex((entry) => entry.stoppedAt)
+  if (held === -1) return [...queue, prompt]
+  return first
+    ? [...queue.slice(0, held), prompt, ...queue.slice(held)]
+    : [...queue, { ...prompt, stoppedAt: queue[held]!.stoppedAt }]
 }
 
 export class SessionReplacementCleanupError extends Error {
@@ -2470,12 +2476,11 @@ export class SessionStore {
         session.activity = folderTrust.title
       }
       const queue = session.queuedPrompts || []
-      const marked = prepend ? prompt : joinQueueStop(prompt, queue)
-      const entry = folderTrust ? { ...marked, folderTrustRequestId: folderTrust.requestId } : marked
+      const entry = folderTrust ? { ...prompt, folderTrustRequestId: folderTrust.requestId } : prompt
       // A failed head keeps the queue shut, so a prompt meant to go first waits
       // directly behind it (#1083).
       const failedHead = session.queueState?.state === 'error' && session.queueState.promptId === queue[0]?.id
-      session.queuedPrompts = !prepend ? [...queue, entry] : failedHead ? [queue[0]!, entry, ...queue.slice(1)] : [entry, ...queue]
+      session.queuedPrompts = !prepend ? withQueued(queue, entry) : failedHead ? [queue[0]!, entry, ...queue.slice(1)] : [entry, ...queue]
       session.queuedCount = session.queuedPrompts.length
     })
   }
@@ -2535,11 +2540,7 @@ export class SessionStore {
         })
       }
       const prompt = { id: randomUUID(), content: content.trim(), createdAt: new Date().toISOString() }
-      const queue = session.queuedPrompts || []
-      // A Send goes ahead of the queue a Stop holds; a Queue joins it (#1170).
-      session.queuedPrompts = enqueue
-        ? [...queue, joinQueueStop(prompt, queue)]
-        : queueStoppedAt(session) ? [prompt, ...queue] : [...queue, prompt]
+      session.queuedPrompts = withQueued(session.queuedPrompts || [], prompt, !enqueue)
       session.queuedCount = session.queuedPrompts.length
       session.promptReceipts = [...(session.promptReceipts || []), {
         deliveryId, sessionId, acceptedAt: prompt.createdAt, state: 'queued', promptId: prompt.id,
@@ -3204,7 +3205,7 @@ export class SessionStore {
         next.push(prompt)
       }
       if (release !== undefined) {
-        for (const prompt of [...next, stored.terminalQueueDispatch?.prompt, stored.queuedDispatch?.original]) {
+        for (const prompt of [...next, stored.terminalQueueDispatch?.prompt]) {
           delete prompt?.stoppedAt
         }
       }
@@ -3270,7 +3271,7 @@ export class SessionStore {
         throw Object.assign(new Error('The queued prompt is still awaiting delivery confirmation'), { statusCode: 409 })
       }
       const queue = session.queuedPrompts || []
-      session.queuedPrompts = priority ? [prompt, ...queue] : [...queue, joinQueueStop(prompt, queue)]
+      session.queuedPrompts = priority ? [prompt, ...queue] : withQueued(queue, prompt)
       session.queuedCount = session.queuedPrompts.length
       if (
         !session.recoverySeed &&

@@ -164,10 +164,15 @@ export function DeliveryWaitLine({ reason, hidden, label = 'Message held', actio
   const root = useRef<HTMLDivElement>(null)
   const focusLost = useRef(action?.onFocusLost)
   focusLost.current = action?.onFocusLost
+  const actionable = Boolean(action)
   useLayoutEffect(() => {
     const line = root.current
-    return () => { if (line?.contains(document.activeElement)) focusLost.current?.() }
-  }, [])
+    const stopKeepingFocus = line && actionable ? keepStatusRowFocus(line) : undefined
+    return () => {
+      stopKeepingFocus?.()
+      if (line?.contains(document.activeElement)) focusLost.current?.()
+    }
+  }, [actionable])
   const [announcement, setAnnouncement] = useState('')
   useEffect(() => {
     const timer = window.setTimeout(() => setAnnouncement(reason), 100)
@@ -183,6 +188,9 @@ export function DeliveryWaitLine({ reason, hidden, label = 'Message held', actio
               aria-disabled={action.disabled || undefined}
               className="queued-edit-banner__save"
               onClick={() => { if (!action.disabled) action.onClick() }}
+              onKeyDown={(event) => {
+                if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+              }}
               type="button"
             >
               {action.text}

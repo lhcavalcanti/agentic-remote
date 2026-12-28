@@ -2526,6 +2526,25 @@ describe('SessionStore', () => {
       expect(queueWaitsForSend(store.get('stopped')!)).toBe(true)
     })
 
+    it('puts a steer, a model switch and an identified Send before the held messages, unmarked', async () => {
+      const { store } = await queued(['first'])
+      await store.update('stopped', (session) => { session.status = 'idle' })
+      await store.holdQueueAtStop('stopped')
+      const at = queueStoppedAt(store.get('stopped')!)
+
+      await store.enqueuePrompt('stopped', { id: 'model', content: '/model fixture-model', createdAt: '2026-07-22T00:00:02.000Z', command: true })
+      await store.enqueuePrompt('stopped', { id: 'steer', content: 'Synthetic steer', createdAt: '2026-07-22T00:00:03.000Z', steer: true })
+      await store.acceptIdentifiedPrompt('stopped', 'synthetic-send', 'Synthetic send', false)
+      await store.acceptIdentifiedPrompt('stopped', 'synthetic-queue', 'Synthetic queue', true)
+
+      expect(store.get('stopped')!.queuedPrompts!.map((prompt) => [prompt.content, prompt.stoppedAt])).toEqual([
+        ['/model fixture-model', undefined], ['Synthetic steer', undefined], ['Synthetic send', undefined],
+        ['Synthetic first', at], ['Synthetic queue', at],
+      ])
+      expect(queueStoppedAt(store.get('stopped')!)).toBe(at)
+      expect(queueWaitsForSend(store.get('stopped')!)).toBe(true)
+    })
+
     it('keeps its marks when the queue is reordered or its head deleted', async () => {
       const { store } = await queued(['first', 'second', 'third'])
       await store.holdQueueAtStop('stopped')

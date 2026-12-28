@@ -2387,8 +2387,9 @@ every waiting message, and one already claimed for delivery, with that Stop's
 time; a claimed message whose delivery is then refused comes back to the head
 still held. The drain MUST NOT deliver a held head, nor poll it. A Send
 meanwhile goes out at once and the held messages stay; a Queue joins the held
-FIFO; what must still be queued, a refused steer or a model switch, goes in at
-the head, not held, so the held messages run on the new model too. A held
+FIFO; what must still be queued, a steer or a Send that waits for the turn or
+for unheld work ahead of it, or a model switch, goes in before the held
+messages, not held, so the held messages run on the new model too. A held
 message's own Send now sends only that message. The composer MUST say
 "1 message is waiting since you pressed Stop." or "N messages are waiting since
 you pressed Stop.", counting the messages that Stop holds, with **Send it** or

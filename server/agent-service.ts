@@ -107,7 +107,6 @@ import { BackgroundTaskTracker, backgroundTaskNotFound, backgroundTaskSnapshot, 
 import {
   assertSessionNotRetained,
   isRetainedRefusal,
-  queueStoppedAt,
   queueWaitsForSend,
   SessionReplacementCleanupError,
   SessionStore,
@@ -6787,11 +6786,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         this.canQueueRefusedSteer(sessionId)
       ) {
         console.warn('A steer found the terminal not ready, so it waits for the composer')
-        // It goes ahead of a queue a Stop holds, unheld (#1170).
         const priorityRecovery =
-          (answers !== undefined &&
-            this.store.get(sessionId)?.failedPrompt?.failedAt === answers) ||
-          Boolean(this.store.inspect(sessionId, queueStoppedAt))
+          answers !== undefined &&
+          this.store.get(sessionId)?.failedPrompt?.failedAt === answers
         return this.enqueueTerminalPrompt(
           sessionId,
           content,
@@ -8476,9 +8473,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         true,
         answers,
         delivery,
-        false,
-        // Goes ahead of a queue a Stop holds, so what it holds runs on the new model (#1170).
-        isModelSwitchCommand(canonicalCommand) && Boolean(this.store.inspect(sessionId, queueStoppedAt)),
       )
     }
     const nativeEnqueue =
@@ -8817,9 +8811,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // to, it still stops (#1170).
     const hold = async () => {
       if (!options.hold) return
-      const held = await this.store.holdQueueAtStop(sessionId)
+      await this.store.holdQueueAtStop(sessionId)
+        .then((held) => { if (held) this.publish(held) })
         .catch((error: unknown) => console.warn('Stop could not hold the queue:', error))
-      if (held) this.publish(held)
     }
     const pendingPlan = this.store.inspect(sessionId, ({ pendingUserInput }) =>
       pendingUserInput?.requestId.startsWith(TERMINAL_PLAN_REQUEST_PREFIX) ? pendingUserInput.requestId : undefined)
@@ -14060,7 +14054,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       } catch (error) {
         // A Stop that landed after the checks above holds the queue: nothing was claimed.
         const held = error instanceof Error && Reflect.get(error, 'statusCode') === 409 &&
-          this.store.inspect(sessionId, queueStoppedAt)
+          this.store.inspect(sessionId, (session) => session.queuedPrompts?.[0]?.stoppedAt)
         if (!isRetainedRefusal(error) && !held) throw error
         if (held) this.forgetTerminalQueueWait(sessionId)
         this.clearTerminalQueueRetry(sessionId)
@@ -14255,7 +14249,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     composer = false,
   ): boolean {
     const session = this.store.get(sessionId)
-    if (!session?.queuedPrompts?.length || queueStoppedAt(session) || this.stopped || this.deletingSessions.has(sessionId) ||
+    if (!session?.queuedPrompts?.length || session.queuedPrompts[0]!.stoppedAt || this.stopped || this.deletingSessions.has(sessionId) ||
         (this.startupTerminalQueues.has(sessionId) && !this.hasStartupQueueLifecycle(sessionId, session)) ||
         (session.failedPrompt && !this.awaitingAcceptedStartupRecovery(sessionId, session))) {
       this.clearTerminalQueueRetry(sessionId)

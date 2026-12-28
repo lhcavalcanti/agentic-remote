@@ -23467,6 +23467,7 @@ describe('App', () => {
       new Error('The gateway could not reach Agentic Remote (502). Check the hub service and tunnel, then retry.'),
       { hubReadUnavailable: true },
     ))
+    const listing = vi.mocked(listSessionListing).getMockImplementation()!
     vi.mocked(listSessionListing).mockRejectedValue(gateway())
     vi.mocked(getPushSettings).mockRejectedValue(gateway())
     const { unmount } = render(<App />)
@@ -23483,6 +23484,21 @@ describe('App', () => {
       expect(screen.queryByText(/The gateway could not reach/)).not.toBeInTheDocument()
     } finally {
       unmount()
+    }
+
+    // A load banner in its own words (a 403) hid nothing: its Retry leaves the other read's warning.
+    vi.mocked(listSessionListing).mockImplementation(listing).mockRejectedValueOnce(new Error('Forbidden'))
+    vi.mocked(getPushSettings).mockResolvedValue({ mutedSessions: [] }).mockRejectedValueOnce(gateway())
+    const forbidden = render(<App />)
+    try {
+      const retryLoad = await screen.findByRole('button', { name: 'Retry loading sessions' })
+      expect(retryLoad.closest('[role="alert"]')).toHaveTextContent('Forbidden')
+      await screen.findAllByText(/The gateway could not reach/)
+      fireEvent.click(retryLoad)
+      expect(await screen.findByLabelText('Message')).toBeInTheDocument()
+      expect(screen.getAllByText(/The gateway could not reach/).length).toBeGreaterThan(0)
+    } finally {
+      forbidden.unmount()
     }
   })
 

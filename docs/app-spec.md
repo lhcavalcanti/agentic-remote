@@ -369,8 +369,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   **Retry** would. The notice goes when the socket opens or receives. A red
   banner that only said the hub wasn't answering goes when the socket is back
   after a loss, and with the first load's banner that was hiding it (a retry,
-  or a list that loads); a list that loads while no such banner is up leaves
-  it, since other reads may still get no answer. The
+  or a list that loads); a list that loads while no such banner is up, or
+  while the banner gave its own words (a 403, the hub's own 500), leaves it,
+  since other reads may still get no answer. The
   client records the words of every read (GET) the hub never answered, in the
   one place every request fails; sends are never recorded. While the notice,
   the sign-in notice or the first load's banner names the cause, a red banner

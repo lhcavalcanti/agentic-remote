@@ -59,6 +59,20 @@ export function deliveryWait(session: HeldSession): string | undefined {
   return 'Copilot is holding the last message sent from the queue until its background commands end.'
 }
 
+/**
+ * A queue a Stop holds (#1170), from its first held message's mark, which the release names.
+ * A held failure is answered first, so it is shown instead.
+ */
+export function stoppedQueue(session: HeldSession) {
+  const stoppedAt = session.queuedPrompts?.find((prompt) => prompt.stoppedAt)?.stoppedAt
+  if (!stoppedAt || session.failedPrompt || session.interruption || session.archivedAt || session.closedAt ||
+      queueHold(session)) return undefined
+  const count = session.queuedPrompts!.filter((prompt) => prompt.stoppedAt === stoppedAt).length
+  return count === 1
+    ? { stoppedAt, message: '1 message waiting since you pressed Stop.', action: 'Send it' }
+    : { stoppedAt, message: `${count} messages waiting since you pressed Stop.`, action: 'Send them' }
+}
+
 const quoteLength = 30
 const attachmentLine = /^Attached file: `[^`\n]*`[ \t]*$/gm
 const pasteLabel = /\[Paste #\d+ - \d+ lines\]/g

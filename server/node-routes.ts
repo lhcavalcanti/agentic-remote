@@ -115,7 +115,10 @@ const discardQueuedDispatchSchema = z.object({
 
 const reorderQueueSchema = z.object({
   order: z.array(z.string().min(1)),
+  release: z.string().min(1).max(64).optional(),
 })
+
+const cancelSessionSchema = z.object({ hold: z.boolean().optional() })
 
 const sendMessageSchema = z.object({
   deliveryId: launchIdentitySchema.optional(),
@@ -130,6 +133,7 @@ const sendMessageSchema = z.object({
 
 const permissionReplySchema = z.object({
   optionId: z.string().trim().min(1).max(500),
+  hold: z.boolean().optional(),
 })
 
 const executeCommandSchema = z.object({
@@ -972,6 +976,7 @@ export async function registerNodeRoutes(
           return service.reorderQueuedPrompts(
             request.params.sessionId,
             input.order,
+            input.release,
           )
         },
       )
@@ -1030,7 +1035,8 @@ export async function registerNodeRoutes(
       node.post<{ Params: { sessionId: string } }>(
         '/sessions/:sessionId/cancel',
         async (request, reply) => {
-          await service.cancel(request.params.sessionId)
+          const { hold } = cancelSessionSchema.parse(request.body ?? {})
+          await service.cancel(request.params.sessionId, ...(hold ? [{ hold }] : []))
           return reply.code(202).send({ ok: true })
         },
       )
@@ -1140,6 +1146,7 @@ export async function registerNodeRoutes(
               request.params.sessionId,
               request.params.requestId,
               input.optionId,
+              ...(input.hold ? [{ hold: true }] : []),
             ),
           }
         },

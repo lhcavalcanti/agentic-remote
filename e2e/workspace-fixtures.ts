@@ -2259,15 +2259,27 @@ export async function setupWorkspaceFixture(
         return
       }
       if (method === 'PUT' && action === '/queue') {
-        const { order } = request.postDataJSON() as { order?: unknown }
+        const { order, release } = request.postDataJSON() as { order?: unknown; release?: unknown }
         const prompts = session.queuedPrompts ?? []
+        if (release !== undefined) {
+          // As the hub does (#1170): a release ignores the order and lets go of the Stop's marks.
+          if (prompts.find((prompt) => prompt.stoppedAt)?.stoppedAt !== release) {
+            await reject(route, 'Unexpected fixture queue release')
+            return
+          }
+          session.queuedPrompts = prompts.map(({ stoppedAt: _released, ...rest }) => rest)
+          session.queueState = undefined
+          commitSession()
+          await respond({ session })
+          return
+        }
         if (!Array.isArray(order) || order.length !== prompts.length ||
           new Set(order).size !== prompts.length ||
           order.some((id) => !prompts.some((prompt) => prompt.id === id))) {
           await reject(route, 'Unexpected fixture queue order')
           return
         }
-        session.queuedPrompts = order.map((id) => prompts.find((prompt) => prompt.id === id)!)
+        session.queuedPrompts = order.map((id) => prompts.find((entry) => entry.id === id)!)
         commitSession()
         await respond({ session })
         return
@@ -2303,7 +2315,29 @@ export async function setupWorkspaceFixture(
         await respond({ session, prompt })
         return
       }
+      // As the hub does (#1170): a Stop that asks marks what is waiting.
+      const holdQueue = () => {
+        if (!session.queuedPrompts?.length) return
+        const stoppedAt = options.realClock ? new Date().toISOString() : FIXTURE_NOW
+        session.queuedPrompts = session.queuedPrompts.map((prompt) => ({ ...prompt, stoppedAt }))
+      }
+      const permission = action.match(/^\/permissions\/([^/]+)$/)
+      if (method === 'POST' && permission && session.pendingPermission?.requestId === decodeURIComponent(permission[1]!)) {
+        const input = (request.postDataJSON() ?? {}) as { optionId?: unknown; hold?: unknown }
+        // A card read only from the pane keeps main's reply and holds nothing.
+        if (input.optionId === 'terminal:stop' && input.hold === true && session.pendingPermission.kind !== 'terminal') {
+          holdQueue()
+          session.status = 'idle'
+          session.activity = undefined
+        }
+        session.pendingPermission = undefined
+        commitSession()
+        await respond({ session })
+        return
+      }
       if (method === 'POST' && action === '/cancel') {
+        const input = (request.postDataJSON() ?? {}) as { hold?: unknown }
+        if (input.hold === true) holdQueue()
         session.status = 'idle'
         session.activity = undefined
         commitSession()

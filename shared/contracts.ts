@@ -264,6 +264,9 @@ export interface QueuedPrompt {
   // A steer the busy terminal could not take yet. It is typed into the
   // running turn as soon as the composer is back, rather than after the turn.
   steer?: boolean
+  // When the reader pressed Stop with this waiting. Nothing drains it until
+  // they let that Stop's queue go (#1170).
+  stoppedAt?: string
 }
 
 export interface QueuedPromptDispatch {
@@ -947,6 +950,8 @@ export interface RemovedQueuedPrompt {
 
 export interface PermissionReplyInput {
   optionId: string
+  /** A card's Stop asks to hold the queue (#1170); an older hub or node drops it. */
+  hold?: boolean
 }
 
 export interface UserInputReplyInput {

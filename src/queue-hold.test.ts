@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ManagedSession } from '../shared/contracts'
-import { deliveryWait, queueHold, queueHoldConsequences, queueHoldQuote, queueHoldReason } from './queue-hold'
+import { deliveryWait, queueHold, queueHoldConsequences, queueHoldQuote, queueHoldReason, stoppedQueue } from './queue-hold'
 
 const queued = (count: number) => Array.from({ length: count }, (_, index) => ({
   id: `queued-${index}`, content: `Synthetic queued ${index}`, createdAt: '2026-09-05T00:00:00Z',
@@ -116,5 +116,38 @@ describe('a delivery Copilot holds for its background commands (#1127)', () => {
     ['a held queue, which needs an answer first', held()],
   ])('is not shown with %s', (_, overrides) => {
     expect(deliveryWait(waiting(overrides))).toBeUndefined()
+  })
+})
+
+describe('a queue a Stop holds (#1170)', () => {
+  const at = '2026-09-05T00:00:01.000Z'
+  const stopped = (marks: (string | undefined)[], overrides: Partial<ManagedSession> = {}) => ({
+    queuedPrompts: marks.map((stoppedAt, index) => ({ ...queued(marks.length)[index]!, ...(stoppedAt ? { stoppedAt } : {}) })),
+    ...overrides,
+  })
+
+  it('counts the messages that Stop holds, and says so', () => {
+    expect(stoppedQueue(stopped([at, at]))).toEqual({
+      stoppedAt: at, message: '2 messages waiting since you pressed Stop.', action: 'Send them',
+    })
+    expect(stoppedQueue(stopped([at, undefined]))).toEqual({
+      stoppedAt: at, message: '1 message waiting since you pressed Stop.', action: 'Send it',
+    })
+  })
+
+  it.each<[string, Partial<ManagedSession>]>([
+    ['a failure, whose hold needs an answer first', held()],
+    ['an interruption', { interruption: { detectedAt: '2026-09-05T00:00:00Z', previousStatus: 'running' } }],
+    ['a closed session', { closedAt: '2026-09-05T00:00:00Z' }],
+  ])('is not shown with %s', (_, overrides) => {
+    expect(stoppedQueue(stopped([at], { ...overrides, queuedPrompts: stopped([at]).queuedPrompts }))).toBeUndefined()
+  })
+
+  it('counts only the held messages behind what goes first, and is not shown with none held', () => {
+    expect(stoppedQueue(stopped([undefined, at]))).toEqual({
+      stoppedAt: at, message: '1 message waiting since you pressed Stop.', action: 'Send it',
+    })
+    expect(stoppedQueue(stopped([undefined, undefined]))).toBeUndefined()
+    expect(stoppedQueue({})).toBeUndefined()
   })
 })

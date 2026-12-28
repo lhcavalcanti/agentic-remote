@@ -62,7 +62,7 @@ import { updateComputerForLaunchIdentity, withSessionCreateBoundary } from './la
 import { activityDetailsUnavailable, updateComputerForActivityDetails } from './activity-details.js'
 import { updateComputerForScheduleWorktrees, type ScheduleWorktreeInput } from '../shared/schedule-worktrees.js'
 import type { ScheduleWorktreeService } from './schedule-worktrees.js'
-import { deleteRetainedSession, type SessionService } from './session-service.js'
+import { deleteRetainedSession, type CancelOptions, type SessionService } from './session-service.js'
 import { steerOnOwner } from './steering.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { listedBackgroundTask, readBackgroundTaskFrom } from './background-task-tracker.js'
@@ -1278,14 +1278,16 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     computerId: string,
     sessionId: string,
     order: string[],
+    release?: string,
   ): Promise<ManagedSession> {
     const computer = this.requireComputer(computerId)
     const session =
       computerId === this.identity.info.id
-        ? await this.localService.reorderQueuedPrompts(sessionId, order)
+        ? await this.localService.reorderQueuedPrompts(sessionId, order, release)
         : await this.requireClient(computerId).reorderQueuedPrompts(
             sessionId,
             order,
+            release,
           )
     return managedSession(session, computer)
   }
@@ -1430,13 +1432,13 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     return managedSession(session, computer)
   }
 
-  async cancel(computerId: string, sessionId: string): Promise<void> {
+  async cancel(computerId: string, sessionId: string, options?: CancelOptions): Promise<void> {
     if (computerId === this.identity.info.id) {
-      await this.localService.cancel(sessionId)
+      await this.localService.cancel(sessionId, ...(options ? [options] : []))
       return
     }
 
-    await this.requireClient(computerId).cancel(sessionId)
+    await this.requireClient(computerId).cancel(sessionId, ...(options ? [options] : []))
   }
 
   async reconcileLaunch(computerId: string, launchId: string) {
@@ -1673,6 +1675,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
             sessionId,
             requestId,
             input.optionId,
+            ...(input.hold ? [{ hold: true }] : []),
           )
         : await this.requireClient(computerId).replyPermission(
             sessionId,

@@ -142,9 +142,11 @@ export interface SessionService {
     promptId: string,
     content: string,
   ): Promise<RemovedQueuedPrompt>
+  /** `release` lets go of the queue the Stop at that time holds (#1170). */
   reorderQueuedPrompts(
     sessionId: string,
     order: string[],
+    release?: string,
   ): Promise<SessionDetail>
   /** Present only where a provider reports supportsSkipFailedPrompt. */
   skipFailedPrompt?(sessionId: string, failedAt: string): Promise<SessionDetail>
@@ -178,7 +180,8 @@ export interface SessionService {
     acknowledgesFailure?: string,
     replaceTerminalDraft?: boolean,
   ): Promise<SessionDetail>
-  cancel(sessionId: string): Promise<void>
+  /** `hold` keeps what is waiting until the reader lets it go (#1170). */
+  cancel(sessionId: string, options?: CancelOptions): Promise<void>
   /** Durable authority, including deleted sessions and pruned receipt details. */
   deliveryIdentity?(deliveryId: string): { sessionId?: string; historyComplete: boolean }
   reconcileLaunch?(launchId: string): Promise<LaunchReconciliation | undefined>
@@ -213,6 +216,7 @@ export interface SessionService {
     sessionId: string,
     requestId: string,
     optionId: string,
+    options?: CancelOptions,
   ): Promise<SessionDetail>
   on(event: 'event', listener: (event: ServerEvent) => void): unknown
   off(event: 'event', listener: (event: ServerEvent) => void): unknown
@@ -255,3 +259,12 @@ export interface SessionService {
   ): Promise<WorkspaceSearchResponse>
 }
 import type { ForkSessionInput } from '../shared/session-fork.js'
+
+/**
+ * A Stop's options (#1170): `hold` keeps what is waiting until the reader
+ * lets it go, for the composer's Stop and a permission card's. An older node
+ * ignores it.
+ */
+export interface CancelOptions {
+  hold?: boolean
+}

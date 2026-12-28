@@ -5,7 +5,7 @@ import { ComposerActions } from './ComposerActions'
 import { HeldMessageList } from './HeldMessageList'
 import { QueuedPromptList } from './QueuedPromptList'
 import { DeliveryWaitLine, QueueHoldLine } from './QueueHoldLine'
-import { deliveryWait, queueHold, queueHoldQuote } from '../queue-hold'
+import { deliveryWait, queueHold, queueHoldQuote, stoppedQueue } from '../queue-hold'
 import { sessionKey } from '../session-presentation'
 import { SlashCommandMenu } from './SlashCommandMenu'
 import type { ComposerProps } from './types'
@@ -43,6 +43,7 @@ export function Composer(props: ComposerProps) {
     onDiscardUnconfirmed,
     onResolveQueueHold,
     onQueueHoldFocusLost,
+    onReleaseQueueStop,
     queueHoldSkip,
     queueHoldInBox,
     queuedDispatching,
@@ -105,6 +106,7 @@ export function Composer(props: ComposerProps) {
             : null
   const hold = queueHold(selected)
   const wait = deliveryWait(selected)
+  const stopped = onReleaseQueueStop ? stoppedQueue(selected) : undefined
   return (
     <footer className="composer-area">
       {/* Outside the context's scroll, so no strip or list can push it out of sight. */}
@@ -121,6 +123,19 @@ export function Composer(props: ComposerProps) {
           onResolve={(action) => onResolveQueueHold(action, hold.acknowledges)}
           quote={queueHoldQuote(selected)}
           skipAvailable={Boolean(queueHoldSkip)}
+        />
+      ) : stopped ? (
+        <DeliveryWaitLine
+          action={{
+            text: stopped.action,
+            disabled: sending || selectedRetained || Boolean(queuedDispatching),
+            onClick: () => onReleaseQueueStop?.(stopped.stoppedAt),
+            onFocusLost: onQueueHoldFocusLost,
+          }}
+          hidden={holdLineHidden}
+          key={`${sessionKey(selected)}\n${stopped.stoppedAt}`}
+          label="Queue held since Stop"
+          reason={stopped.message}
         />
       ) : wait ? <DeliveryWaitLine hidden={holdLineHidden} key={sessionKey(selected)} reason={wait} /> : null}
       <div className="composer-context">

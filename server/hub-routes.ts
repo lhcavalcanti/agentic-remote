@@ -161,6 +161,7 @@ const sendMessageSchema = z.object({
 
 const permissionReplySchema = z.object({
   optionId: z.string().trim().min(1).max(500),
+  hold: z.boolean().optional(),
 })
 
 const discardQueuedDispatchSchema = z.object({
@@ -169,7 +170,10 @@ const discardQueuedDispatchSchema = z.object({
 
 const reorderQueueSchema = z.object({
   order: z.array(z.string().min(1)),
+  release: z.string().min(1).max(64).optional(),
 })
+
+const cancelSessionSchema = z.object({ hold: z.boolean().optional() })
 
 const executeCommandSchema = z.object({
   acknowledgesFailure: z.string().max(64).optional(),
@@ -1321,6 +1325,7 @@ export async function registerHubRoutes(
           pairedComputer(request),
           request.params.sessionId,
           input.order,
+          input.release,
         ),
       }
     },
@@ -1393,7 +1398,8 @@ export async function registerHubRoutes(
   app.post<{ Params: SessionParams }>(
     '/api/computers/:computerId/sessions/:sessionId/cancel',
     async (request, reply) => {
-      await manager.cancel(pairedComputer(request), request.params.sessionId)
+      const { hold } = cancelSessionSchema.parse(request.body ?? {})
+      await manager.cancel(pairedComputer(request), request.params.sessionId, ...(hold ? [{ hold }] : []))
       return reply.code(202).send({ ok: true })
     },
   )

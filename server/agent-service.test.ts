@@ -16629,6 +16629,75 @@ describe('AgentService deletion', () => {
         expect(service.getSession(sessionId)?.queueState).toBeUndefined()
         expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
       })
+
+      // Without a hold, a Queue in an errored session goes straight out, as on main.
+      const heldInError = async () => {
+        const fixture = await queuedForPrompt(ready)
+        await fixture.service.cancel(fixture.sessionId, { hold: true })
+        await fixture.endTurn()
+        await fixture.wait(800)
+        await fixture.service.store.updateStatus(fixture.sessionId, 'error')
+        await fixture.service.sendMessage(fixture.sessionId, 'Queued in error', true)
+        await fixture.wait(3_200)
+        return fixture
+      }
+
+      it('lets a Queue in an errored session join the held messages, and types nothing', async () => {
+        const { service, terminal, sessionId } = await heldInError()
+
+        expect(terminal.send).not.toHaveBeenCalled()
+        expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
+        expect(service.getSession(sessionId)?.status).toBe('error')
+        expect(service.getSession(sessionId)?.queuedPrompts?.map(({ content, stoppedAt }) => [content, stoppedAt]))
+          .toEqual([[prompt, expect.any(String)], ['Queued in error', expect.any(String)]])
+      })
+
+      it('sends what it holds in an errored session, in order, once the reader lets it go', async () => {
+        const { service, terminal, sessionId, endTurn, wait } = await heldInError()
+        const [held] = service.getSession(sessionId)!.queuedPrompts!
+
+        await service.reorderQueuedPrompts(sessionId, service.getSession(sessionId)!.queuedPrompts!.map(({ id }) => id), held!.stoppedAt)
+        await drained(service, terminal, wait)
+        expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
+        await endTurn()
+        for (let rounds = 0; rounds < 40 && terminal.sendWhenIdle.mock.calls.length < 2; rounds += 1) {
+          await Promise.all([...service['terminalQueueWakeups'].values()])
+          await wait(100)
+        }
+
+        expect(terminal.sendWhenIdle.mock.calls).toEqual([
+          [sessionId, prompt, queueDeliveryOptions],
+          [sessionId, 'Queued in error', queueDeliveryOptions],
+        ])
+        expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
+      })
+
+      it('sends what a Stop held, in order, after the turn it stopped logged an error', async () => {
+        const { service, terminal, sessionId, log, endTurn, wait } = await queuedForPrompt(ready)
+        await service.sendMessage(sessionId, 'Second synthetic message', true)
+        await service.cancel(sessionId, { hold: true })
+        log('session.error', { errorType: 'synthetic', message: 'Synthetic failure.' })
+        await wait(800)
+        expect(service.getSession(sessionId)?.status).toBe('error')
+        const queue = service.getSession(sessionId)!.queuedPrompts!
+
+        await service.reorderQueuedPrompts(sessionId, queue.map(({ id }) => id), queue[0]!.stoppedAt)
+        await drained(service, terminal, wait)
+        // The log has nothing new: a later pass leaves the release's reset alone.
+        await wait(800)
+        expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
+        await endTurn()
+        for (let rounds = 0; rounds < 40 && terminal.sendWhenIdle.mock.calls.length < 2; rounds += 1) {
+          await Promise.all([...service['terminalQueueWakeups'].values()])
+          await wait(100)
+        }
+
+        expect(terminal.sendWhenIdle.mock.calls).toEqual([
+          [sessionId, prompt, queueDeliveryOptions],
+          [sessionId, 'Second synthetic message', queueDeliveryOptions],
+        ])
+        expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
+      })
     })
 
     // A message typed with Enter while a turn runs (#1164). The app's own Stop

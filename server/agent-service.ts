@@ -108,6 +108,7 @@ import { BackgroundTaskTracker, backgroundTaskNotFound, backgroundTaskSnapshot, 
 import {
   assertSessionNotRetained,
   isRetainedRefusal,
+  queueStoppedAt,
   queueWaitsForSend,
   SessionReplacementCleanupError,
   SessionStore,
@@ -7385,7 +7386,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.assertNotRetained(sessionId, 'changing its queue')
     return this.admissions.run(sessionId, () => this.serializeQueue(sessionId, async () => {
       this.queuedDispatches.assertAvailable(sessionId)
-      const session = await this.store.reorderQueuedPrompts(sessionId, order, release)
+      const session = await this.store.reorderQueuedPrompts(sessionId, order, release,
+        this.store.backend(sessionId) === 'terminal' || this.externalSessionIds.has(sessionId))
       this.resumeQueueAfterMutation(sessionId, session)
       this.publish(session)
       return this.publicSession(session)
@@ -7573,6 +7575,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       return true
     }
+    // A Stop holds the queue: a Queue joins it, in an errored session too.
+    if (stored && queueStoppedAt(stored)) return true
     if (status !== 'idle') return false
     // Anything already waiting goes first. Sending straight out past a queue
     // that a failed drain left behind would put this message in front of one

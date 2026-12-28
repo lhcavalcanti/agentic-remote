@@ -2431,7 +2431,7 @@ nothing. A Stop pressed just as the
 turn ended still holds, so the next message does not start by itself. The
 drain MUST NOT deliver a held head, nor poll it. A Send
 meanwhile goes out at once and the held messages stay; a Queue joins the held
-FIFO; what must still be queued, a steer or a Send that waits for the turn or
+FIFO, in an errored session too; what must still be queued, a steer or a Send that waits for the turn or
 for unheld work ahead of it, or a model switch, goes in before the held
 messages, not held, so the held messages run on the new model too. A held
 message's own Send now sends only that message. The composer MUST say
@@ -2440,7 +2440,8 @@ pressed Stop.", counting the messages that Stop holds, with **Send it** or
 **Send them**, also while background commands run. That button sends the
 queue's reorder with `release` naming that Stop; the hub then ignores the
 order, lets go of that Stop's marks, and clears a refusal of the head, so the
-FIFO drains and tries it again; a `release` naming an older Stop is refused. A
+FIFO drains and tries it again; a `release` naming an older Stop is refused.
+Sending them works in an errored session too. A
 held failure's line is shown instead while there is one. A held steer at the
 head does not make the queue read **Steering when ready**. As on main, a touch
 composer offers no Queue at idle. Best effort: a hub restart while the Stop is

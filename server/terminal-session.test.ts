@@ -803,7 +803,8 @@ describe('TmuxTerminalSessionController', () => {
     await working
 
     expect(performance.now() - started).toBeGreaterThanOrEqual(250)
-    expect(JSON.parse(await readFile(output, 'utf8')).keys).toBe('\u0003')
+    const receipt = await eventually(() => readFile(output, 'utf8'), (text) => JSON.parse(text).keys === '\u0003')
+    expect(JSON.parse(receipt).keys).toBe('\u0003')
   }, 15_000)
 
   // Right after Enter the pane can be mid-redraw: neither idle nor working.
@@ -820,7 +821,29 @@ describe('TmuxTerminalSessionController', () => {
     await expect(controller.cancel(sessionId)).resolves.toBe(true)
     await working
 
-    expect(JSON.parse(await readFile(output, 'utf8')).keys).toBe('\u0003')
+    const receipt = await eventually(() => readFile(output, 'utf8'), (text) => JSON.parse(text).keys === '\u0003')
+    expect(JSON.parse(receipt).keys).toBe('\u0003')
+  }, 15_000)
+
+  it('presses nothing for a turn shown after its terminal was replaced during the wait', async () => {
+    const { controller, sessionId, output, show } = await justSubmitted()
+    await show(readyComposer())
+    const inspectable = controller as unknown as {
+      owner(id: string, target?: string, fresh?: boolean): Promise<{ pid: number; rootPid: number } | undefined>
+    }
+    const original = inspectable.owner.bind(controller)
+    // Only the fresh look a key depends on sees the new process.
+    vi.spyOn(inspectable, 'owner').mockImplementation(async (id, target, fresh) => {
+      const found = await original(id, target, fresh)
+      return found && fresh ? { ...found, pid: found.pid + 100_000, rootPid: found.rootPid + 100_000 } : found
+    })
+    const working = new Promise((resolve) => setTimeout(resolve, 300)).then(() => show(interruptOffered))
+
+    await expect(controller.cancel(sessionId)).resolves.toBe(false)
+    await working
+    await new Promise((resolve) => setTimeout(resolve, 1_800))
+
+    expect(JSON.parse(await readFile(output, 'utf8')).keys).toBe('')
   }, 15_000)
 
   it('presses nothing when a just-submitted turn does not show within 1.5 s', async () => {

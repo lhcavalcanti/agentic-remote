@@ -2326,10 +2326,11 @@ export class TmuxTerminalSessionController
     options: TerminalCancelOptions = {},
   ): Promise<boolean> {
     return this.serialize(sessionId, async () => {
-      const target = await this.boundTarget(sessionId)
-      if (!target) {
+      const owner = await this.boundOwner(sessionId)
+      if (!owner) {
         return false
       }
+      const target = owner.target
       const submitted = this.submittedAt.get(sessionId)
       const waitUntil = submitted !== undefined && performance.now() - submitted < SUBMITTED_RECENTLY_MS
         ? performance.now() + SUBMITTED_TURN_WAIT_MS
@@ -2370,6 +2371,7 @@ export class TmuxTerminalSessionController
         ) {
           // A message just submitted: its turn may not show yet.
           await new Promise((resolve) => setTimeout(resolve, SUBMITTED_TURN_POLL_MS))
+          if (!(await this.sameOwner(sessionId, owner))) return false
           continue
         }
         return true

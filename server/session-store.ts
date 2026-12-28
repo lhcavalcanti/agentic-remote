@@ -3177,6 +3177,7 @@ export class SessionStore {
     sessionId: string,
     order: string[],
     release?: string,
+    terminal = false,
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (stored) => {
       assertSessionNotRetained(stored, 'changing its queue')
@@ -3188,6 +3189,11 @@ export class SessionStore {
           delete prompt?.stoppedAt
         }
         stored.queueState = undefined
+        // A terminal's drain takes only an idle session; the reader asked for these to go.
+        if (terminal && stored.status === 'error') {
+          stored.status = 'idle'
+          stored.activity = undefined
+        }
         return
       }
       const queue = stored.queuedPrompts || []

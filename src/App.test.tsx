@@ -16818,6 +16818,28 @@ describe('App', () => {
     expect(screen.getByText('Recovering')).toBeInTheDocument()
   })
 
+  it('says a stopped session’s words once, in its line, not again as the timeline’s activity', async () => {
+    const stopped = {
+      ...session,
+      status: 'error' as const,
+      activity: 'The node restarted while this turn ran.',
+      interruption: { detectedAt: '2026-10-24T00:00:00Z', previousStatus: 'running' as const },
+      restartRecovery: {
+        state: 'interrupted' as const,
+        detectedAt: '2026-10-24T00:00:00Z',
+        message: 'The node restarted while this turn ran.',
+      },
+    }
+    vi.mocked(listSessions).mockResolvedValue([stopped])
+    vi.mocked(getSession).mockResolvedValue(stopped)
+    render(<App />)
+
+    expect((await screen.findByRole('button', { name: 'Reopen session' })).closest('.session-line'))
+      .toHaveTextContent('The node restarted while this turn ran.')
+    expect(screen.getAllByText('The node restarted while this turn ran.')).toHaveLength(1)
+    expect(document.querySelector('.activity-line')).toBeNull()
+  })
+
   it('refreshes recovered SDK state on reconnect and visibility without issuing resume requests', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     const recovering: ManagedSession = {
@@ -22172,6 +22194,45 @@ describe('App', () => {
     await waitFor(() =>
       expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' }),
     )
+  })
+
+  it('leaves a reader scrolled up where they are when an already expired request arrives', async () => {
+    render(<App />)
+    await screen.findAllByText('Project chat')
+    await waitFor(() =>
+      expect(getSession).toHaveBeenCalledWith('computer-1', 'session-1'),
+    )
+    const timeline = document.querySelector<HTMLElement>('.timeline')!
+    Object.defineProperties(timeline, {
+      clientHeight: { configurable: true, value: 500 },
+      scrollHeight: { configurable: true, value: 1_000 },
+      scrollTop: { configurable: true, value: 100, writable: true },
+    })
+    fireEvent.scroll(timeline)
+    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
+    scrollIntoView.mockClear()
+
+    act(() => {
+      MockWebSocket.instances[0]?.onmessage?.({
+        data: JSON.stringify({
+          type: 'session.upserted',
+          session: {
+            ...session,
+            provider: 'claude',
+            pendingPermission: {
+              requestId: 'expired-permission',
+              title: 'Run the deployment command?',
+              stale: true,
+              options: [{ optionId: 'allow', name: 'Allow', kind: 'allow' }],
+            },
+          },
+        }),
+      } as MessageEvent)
+    })
+
+    expect(await screen.findByText(/^Previous request expired: Run the deployment command\?/)).toBeInTheDocument()
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+    expect(scrollIntoView).not.toHaveBeenCalledWith({ block: 'end' })
   })
 
   it('preserves a scrolled-up timeline through complete and streaming messages', async () => {
@@ -37073,7 +37134,7 @@ describe('App', () => {
     it.each([
       ['archived', { archivedAt: '2026-07-22T00:02:00.000Z' }, 'This session is archived.'],
       ['interrupted', { interruption: { detectedAt: '2026-07-22T00:02:00.000Z', previousStatus: 'idle' as const } }, 'This session was interrupted.'],
-    ])('disables Try again with the menu’s reason once the parent is %s', async (_state, change, reason) => {
+    ])('gives the failed fork’s line way to the stopped one once the parent is %s, the menu saying why', async (state, change, reason) => {
       const fork = slowFork()
       render(<App />)
       await screen.findByText('Hello agent')
@@ -37081,10 +37142,10 @@ describe('App', () => {
       await fork.fail(new SubmissionError('The parent folder is busy.', 409))
       emit({ type: 'session.upserted', session: { ...session, ...change } })
 
-      const tryAgain = await within(forkStatus()!).findByRole('button', { name: 'Try again' })
-      await waitFor(() => expect(tryAgain).toHaveAttribute('aria-disabled', 'true'))
-      expect(tryAgain).toHaveAccessibleDescription(reason)
-      expect(forkStatus()).toHaveTextContent(reason)
+      await waitFor(() => expect(within(forkStatus()!).getByRole('button', { name: 'Reopen session' })).toBeInTheDocument())
+      expect(document.querySelectorAll('.session-line')).toHaveLength(1)
+      expect(forkStatus()).toHaveTextContent(state === 'archived' ? /^Session archived\./ : /^Session interrupted\./)
+      expect(within(forkStatus()!).queryByRole('button', { name: 'Try again' })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
       const forkAction = screen.getByRole('button', { name: /^Fork session/ })
       expect(forkAction).toBeDisabled()

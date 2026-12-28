@@ -6832,9 +6832,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     [selected?.messages, selected?.carriedMessages],
   )
   const hasRunningTool = currentTool?.activityStatus === 'running'
+  // A question or permission still waiting for an answer; an expired one is
+  // only said in the session's line, so it brings nothing into view.
   const pendingActionId =
-    selected?.pendingPermission?.requestId ||
-    selected?.pendingUserInput?.requestId
+    (selected?.pendingPermission?.stale ? undefined : selected?.pendingPermission?.requestId) ||
+    (selected?.pendingUserInput?.stale ? undefined : selected?.pendingUserInput?.requestId)
   const selectedComputerId = selected?.computerId
   const selectedSessionId = selected?.id
   const selectedComputerOnline = computers.some(
@@ -6951,10 +6953,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         && (selected.interruption || selected.archivedAt) ? 'stopped'
         : selectedHasStaleInteraction && !selectedShowsRecovery ? 'expired'
           : selectedForking ? 'forking' : selectedForkOutcome ? 'fork-outcome' : undefined
-  // A request the session can no longer answer; the stopped line names it too,
-  // since the store marks it stale in the same write that stops the session.
-  const selectedExpiredRequest = selectedHasStaleInteraction && !selectedShowsRecovery
+  // A request the session can no longer answer; the stopped line always names
+  // it, since the store marks it stale in the same write that stops the session.
+  const selectedExpiredRequest = selectedHasStaleInteraction
     ? selected?.pendingPermission?.title || selected?.pendingUserInput?.question : undefined
+  // The recovering or stopped line's own words. The hub mirrors them into the
+  // session's activity, which the timeline then leaves out.
+  const sessionLineText = !selected ? undefined
+    : sessionLine === 'recovering'
+      ? selected.restartRecovery?.message || 'Recovering the SDK session. Queued work will wait until recovery finishes.'
+      : sessionLine === 'stopped' ? selected.restartRecovery?.message || retainedSessionNotice(selected) : undefined
   const selectedCanRecover =
     selectedShowsRecovery &&
     selectedComputerOnline &&
@@ -17856,6 +17864,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             )
           ) : null}
           {selected?.activity &&
+          selected.activity !== sessionLineText &&
           !selected.pendingPermission &&
           !selected.pendingUserInput &&
           !hasRunningTool ? (
@@ -17920,13 +17929,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             notice={!selected ? null : sessionLine === 'recovering' ? (
               <div className="error-banner error-banner--recovery session-line" key={sessionLine} ref={fillStatusRow} role="status">
                 <span className="session-line__text">
-                  {selected.restartRecovery?.message || 'Recovering the SDK session. Queued work will wait until recovery finishes.'}
+                  {sessionLineText}
                 </span>
               </div>
             ) : sessionLine === 'stopped' ? (
               <div className="error-banner session-line session-line--stopped" key={sessionLine} ref={fillStatusRow} role="status">
                 <span className="session-line__text">
-                  {selected.restartRecovery?.message || retainedSessionNotice(selected)}
+                  {sessionLineText}
                   {selectedExpiredRequest ? ` Previous request expired: ${selectedExpiredRequest}.` : null}
                 </span>
                 <span className="session-line__actions">

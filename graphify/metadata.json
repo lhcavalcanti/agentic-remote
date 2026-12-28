@@ -2247,8 +2247,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "4ca8f44020d12cfea20d52e13110d752510f3758fce18a64e306f9dca3d509bd",
-    "src/App.tsx": "7b4aa68426ae97839928fa9120d766c113888650ee94f0ab5609e804e0a24e3e",
+    "src/App.test.tsx": "9275bab1bc7f6f852e6de85a07371f9ff37c292f6d22ab1b17f4d8229e7e1887",
+    "src/App.tsx": "81557923921197c0ceda3eb22728d0e4c60cbc646b0faa28f454c1899654ea5e",
     "src/ConnectionNotice.tsx": "0cff470a4b325fb02f813597b1ec2f046d8afe56fbf26e63825e9075f5d073b1",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -3037,16 +3037,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "4558973f57b3d08f63a16d0c7726debdbdcfb5ef9892ab5a8e9574ff778471f4",
+    "GRAPH_REPORT.md": "71fe56a3373c46fc6772222a1e77b4bd12846ffa58f8d462a1947184ce25f0da",
     "communities.json": "88534972e7724c7967a9f8b7795a8c7d7f0403aa2ff04880db6b62ef8172ac1d",
-    "graph.html": "4eb4febf1e34bc53b3c3a4a2e23196e00601bd19465dfafb88cb0508f37583a2",
-    "graph.json": "87604f2432b18af031fd1e842f6eb7ca8dfb4a412f05fa91bda7a019862390d3"
+    "graph.html": "5a970feed1caa983fb8c17a0f73b90a6fac524c5ee5a3054b6a836bf954fba23",
+    "graph.json": "4ffe6170f45bd32ffab77dd7a400fd6e200e20ecff0f5f83c93e9bba8d4a8848"
   },
   "schema_version": 1,
-  "source_commit": "48f7b2e886128fd6a404e33aab72b91d3abf24be",
-  "source_fingerprint": "7d824fe935f07450be9c8e0351d1ee0891cdfd37adecdf5b4e8833995f314443",
+  "source_commit": "51c549b1c04f5de749bea3ab82aa6a758114f4ab",
+  "source_fingerprint": "f8f13fc6ab1480ecc8e194cedb71eb0d524ab816e78c30a4c225f682d42c1c54",
   "working_tree_changes": [
-    "docs/app-spec.md",
     "src/App.test.tsx",
     "src/App.tsx"
   ]

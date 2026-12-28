@@ -6524,7 +6524,7 @@ button {
 }
 
 .update-toast--error .update-toast__icon {
-  color: rgb(239 129 111);
+  color: var(--danger);
 }
 
 /* A dialog the notices wait behind reports in their look: classic App

@@ -377,8 +377,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   client records the words of every read (GET) the hub never answered, in the
   one place every request fails; sends are never recorded. While the notice,
   the sign-in notice or the first load's banner names the cause, a text is
-  hidden only when it repeats the row: the expired sign-in's own words, or
-  such no-answer words; any other refusal, such as a 403 or the hub's own
+  hidden only when it repeats the row: the expired sign-in's own words, the
+  first load's banner's own words, or such no-answer words; any other refusal, such as a 403 or the hub's own
   500, says why everywhere. The app's error, a failed start, the session
   list's freshness line (signed out, it shows only with such a reason of its
   own; its own reason comes before the lost socket's "reconnecting to the
@@ -4029,10 +4029,10 @@ Priority order:
   closes. An expired sign-in waits there too: its notice is announced at once,
   and drafts stay. The one exception: while the bar holds an error (a failed
   request, the first load's failure, a failed session start) and the visible
-  height is at least 360 px (the header, a one-line message box and a notice
-  row), the whole bar shows above the keyboard, capped as usual, so Send's
-  failure is in sight at once. A phone on its side is below that: there the
-  error waits and is announced.
+  height is at least 420 px (the header, the status line, a one-line message
+  box and a notice row), the whole bar shows above the keyboard, capped as usual, so Send's
+  failure is in sight at once. A shorter window, a phone on its side among
+  them, is below that: there the error waits and is announced.
 - In a short window with the keyboard closed, at every width, the bar MUST
   leave a one-line message box with nothing above it (no fork strip or held
   queue's line) and Send in sight as long as the window also fits one notice

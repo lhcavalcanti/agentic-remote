@@ -4840,6 +4840,19 @@ describe('App', () => {
 
     expect(screen.queryByText('Not connected')).not.toBeInTheDocument()
     expect(screen.queryAllByRole('alert')).toHaveLength(0)
+
+    // A notice naming the hub's absence doesn't stand for this refusal, so it still says why.
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.mocked(probeHubConnection).mockResolvedValueOnce({ kind: 'hub-not-answering' })
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_100) })
+      expect(screen.getByRole('group', { name: 'Connection' })).toBeInTheDocument()
+      expect(freshness()).toHaveTextContent('Data may be stale: Dreamer is unavailable. Try refreshing later.')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('marks data stale without reporting a session failure when the selected detail refresh fails', async () => {
@@ -4942,6 +4955,18 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'Could not load the session root' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
     expect(screen.queryByText(/sign-in has expired/)).not.toBeInTheDocument()
+  })
+
+  it("says the saved Knowledge root's own refusal beside the sign-in notice", async () => {
+    vi.mocked(getSessionKnowledgeRoot).mockImplementation(async () => {
+      setHubSignInExpired(true)
+      throw Object.assign(new Error('This session may not read that folder.'), { statusCode: 403 })
+    })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Session knowledge' }))
+
+    expect(await screen.findByText('This session may not read that folder.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
   })
 
   it('keeps the sign-in notice outside every pane that can hide the conversation', async () => {
@@ -17368,6 +17393,58 @@ describe('App', () => {
     expect(screen.queryByText('Folder is not available')).not.toBeInTheDocument()
   })
 
+  it('knows a failed start by its ID, so a second one in the same words is still said', async () => {
+    let failFirst!: (error: Error) => void
+    let failSecond!: (error: Error) => void
+    vi.mocked(createSession)
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { failFirst = reject }))
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { failSecond = reject }))
+    render(<App />)
+    await screen.findAllByText('Project chat')
+    const start = async (provider: string, label: string) => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0])
+      fireEvent.change(screen.getByLabelText('Agent provider'), { target: { value: provider } })
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Create session' })).toBeEnabled())
+      fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
+      await screen.findByRole('status', { name: label })
+    }
+    await start('copilot', 'Creating GitHub Copilot session on development in ~')
+    await start('claude', 'Creating Claude Agent session on development in ~')
+    const inRow = () => [...document.querySelectorAll('.bottom-notices')]
+      .some((row) => row.textContent?.includes('Folder is not available'))
+
+    await act(async () => {
+      failFirst(new Error('Folder is not available'))
+      await Promise.resolve()
+    })
+    // The second start is on screen, so the row says the first one's failure.
+    await waitFor(() => expect(inRow()).toBe(true))
+    // Its own view says it, and the row no longer does.
+    fireEvent.click(screen.getByRole('button', { name: 'Could not create GitHub Copilot session on development in ~' }))
+    await waitFor(() => expect(inRow()).toBe(false))
+    expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent('Folder is not available')
+
+    await waitFor(() => expect(createSession).toHaveBeenCalledTimes(2))
+    await act(async () => {
+      failSecond(new Error('Folder is not available'))
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(inRow()).toBe(true))
+  })
+
+  it('says a failed start in the row while expanded Knowledge covers its view', async () => {
+    localStorage.setItem('agentic-remote:knowledge-mode', JSON.stringify('expanded'))
+    vi.mocked(createSession).mockRejectedValueOnce(new Error('Folder is not available'))
+    render(<App />)
+    await screen.findAllByText('Project chat')
+    fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
+    // The covered view stays mounted with its own copy; the row says it once.
+    await waitFor(() => expect(document.querySelector('.bottom-notices')).not.toBeNull())
+    expect(within(document.querySelector<HTMLElement>('.bottom-notices')!).getByRole('alert'))
+      .toHaveTextContent('Folder is not available')
+  })
+
   it('shows a failed creation inside a reopened new-session sheet', async () => {
     let failCreation: ((error: Error) => void) | undefined
     vi.mocked(createSession).mockReturnValueOnce(
@@ -18877,11 +18954,61 @@ describe('App', () => {
     vi.mocked(listComputers).mockResolvedValue([taskComputer])
     vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'View background tasks for Project chat' }))
+    await screen.findByRole('textbox', { name: 'Message' })
+    await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled())
+    // No task is running, so there is no count in the list to open it from.
+    fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
     const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
     vi.mocked(listBackgroundTasks).mockRejectedValueOnce(new Error('The tasks could not be read.'))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Refresh background tasks' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('The tasks could not be read.')
+    // It is the dialog's own, so closing it leaves nothing behind in the row.
+    expect(screen.queryByRole('button', { name: 'Dismiss error' })).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Background tasks · Project chat' })).toBeNull())
+    expect(screen.queryByText('The tasks could not be read.')).toBeNull()
+  })
+
+  it('still runs the dialog load queued behind a background read that fails', async () => {
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    let failFirst!: (error: Error) => void
+    vi.mocked(listBackgroundTasks)
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { failFirst = reject }))
+      .mockResolvedValue({
+        tasks: [{
+          id: 'task-1', type: 'agent', status: 'running', description: 'Review the implementation',
+          startedAt: '2026-08-31T18:00:00.000Z', canCancel: false,
+        }],
+        runningCount: 1, supported: true,
+      })
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalledTimes(1))
+    fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
+    await act(async () => failFirst(new Error('The tasks could not be read.')))
+
+    await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalledTimes(2))
+    expect(await within(dialog).findByText('Review the implementation')).toBeInTheDocument()
+  })
+
+  it('leaves the sign-in sentence to the notice the Background tasks dialog carries', async () => {
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled())
+    // No task is running, so there is no count in the list to open it from.
+    fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
+    vi.mocked(listBackgroundTasks).mockImplementationOnce(async () => {
+      setHubSignInExpired(true)
+      throw new HubSignInExpiredError()
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Refresh background tasks' }))
+    expect(await within(dialog).findByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+    await act(async () => undefined)
+    expect(within(dialog).queryByText(/sign-in has expired/)).toBeNull()
   })
 
   it('includes native summary controls in modal Tab and Shift+Tab wrapping', async () => {
@@ -23552,6 +23679,37 @@ describe('App', () => {
     } finally {
       unmount()
       vi.useRealTimers()
+    }
+  })
+
+  it('does not keep the resume loop\'s "reconnecting to the hub" beside a connection notice that comes up during it', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
+    const { unmount } = render(<App />)
+    await screen.findAllByText('Project chat')
+    act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+    await act(async () => undefined)
+    const freshness = () => screen.getByRole('status', { name: 'Session data freshness' })
+    const listing = vi.mocked(listSessionListing).getMockImplementation()
+    const probe = vi.mocked(probeHubConnection).getMockImplementation()
+    vi.mocked(listSessionListing).mockRejectedValue(new TypeError('Failed to fetch'))
+    fireEvent(document, new Event('visibilitychange'))
+    await waitFor(() => expect(freshness()).toHaveTextContent('Data may be stale: reconnecting to the hub'))
+    vi.mocked(probeHubConnection).mockResolvedValue({ kind: 'hub-not-answering' })
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_100) })
+      expect(screen.getByRole('group', { name: 'Connection' })).toHaveTextContent("The hub isn't answering. It may be restarting.")
+      expect(freshness()).toHaveTextContent(/^Data may be stale$/)
+    } finally {
+      unmount()
+      vi.useRealTimers()
+      vi.mocked(listSessionListing).mockImplementation(listing!)
+      vi.mocked(probeHubConnection).mockImplementation(probe!)
     }
   })
 
@@ -28765,17 +28923,17 @@ describe('App', () => {
       expect(screen.getByRole('heading', { name: 'Workspace guide' })).toBeVisible()
     })
 
-    it('leaves the cause to the sign-in notice and says its own error once the notice is gone', async () => {
+    it('says only what failed when the folder repeats the sign-in notice, and its own refusal in full', async () => {
       render(<App />)
       await openNote()
-      vi.mocked(listKnowledgeEntries).mockRejectedValue(new Error('Folder listing failed'))
       act(() => setHubSignInExpired(true))
+      vi.mocked(listKnowledgeEntries).mockRejectedValue(new HubSignInExpiredError())
       fireEvent.click(screen.getByRole('button', { name: 'Refresh current folder' }))
       expect(await screen.findByText("Couldn't load this folder.")).toBeInTheDocument()
-      expect(screen.queryByText('Folder listing failed')).toBeNull()
-      expect(screen.getByRole('button', { name: 'Retry loading root folder' })).toBeInTheDocument()
+      expect(screen.queryByText(/sign-in has expired/)).toBeNull()
 
-      act(() => setHubSignInExpired(false))
+      vi.mocked(listKnowledgeEntries).mockRejectedValue(new Error('Folder listing failed'))
+      fireEvent.click(screen.getByRole('button', { name: 'Retry loading root folder' }))
       expect(await screen.findByText('Folder listing failed')).toBeInTheDocument()
       expect(screen.queryByText("Couldn't load this folder.")).toBeNull()
     })

@@ -4828,7 +4828,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // id while it starts, then under its own key until each has been handed over.
   const [heldQueues, setHeldQueues] = useState<HeldQueues>({})
   const heldQueuesRef = useRef(heldQueues)
-  const [sessionCreationError, setSessionCreationError] = useState<string>()
+  // The last failed start, by its ID; where it is drawn decides whether it shows.
+  const [sessionCreationError, setSessionCreationError] = useState<{ id: string, message: string }>()
+  const clearSessionCreationError = (id: string) =>
+    setSessionCreationError((current) => current?.id === id ? undefined : current)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
   const settingsOpener = useRef<HTMLElement | (() => HTMLElement | null) | null>(null)
@@ -4982,6 +4985,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [settingsSection, setSettingsSection] = useState<string>()
   const [statuslineOpen, setStatuslineOpen] = useState(false)
   const [backgroundTasksOpen, setBackgroundTasksOpen] = useState(false)
+  // The dialog says its own failures; the app's error row is behind it.
+  const [backgroundTasksError, setBackgroundTasksError] = useState<string>()
   const [loadingBackgroundTasks, setLoadingBackgroundTasks] = useState(false)
   const [cancellingBackgroundTask, setCancellingBackgroundTask] =
     useState<{ ownerKey: string; taskId: string }>()
@@ -5391,39 +5396,47 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const shownConnectionNotice = signInExpired ? undefined : connectionNotice
   // The notice names the cause; a load banner that got no answer then waits.
   const loadNoAnswer = sessionLoadError !== undefined && isNoAnswerText(sessionLoadError)
-  const loadErrorShown = sessionLoadError && !signInExpired && !(shownConnectionNotice && loadNoAnswer)
+  // It is a cause of its own, so it asks the row's question without itself.
+  const loadErrorShown = sessionLoadError && !(signInExpired && sessionLoadError === HUB_SIGN_IN_EXPIRED_MESSAGE)
+    && !(shownConnectionNotice && loadNoAnswer)
     ? sessionLoadError : undefined
   // A notice or the load banner already names the cause; a failed read then says only what failed.
   const connectionCauseShown = Boolean(signInExpired || shownConnectionNotice || loadNoAnswer)
-  const errorShown = error && !signInExpired && !(connectionCauseShown && isNoAnswerText(error)) ? error : undefined
-  // A failed start that its own view or the new-session dialog doesn't already explain.
-  const creationErrorShown = sessionCreationError && !signInExpired && !newSessionOpen
-    && sessionCreationError !== selectedStart?.failure
-    ? sessionCreationError
+  // A text is hidden only when it repeats the row: an expired sign-in, or a read
+  // the hub never answered while the row names why. Any other refusal says why.
+  const repeatsNotice = (text: string) => (signInExpired && text === HUB_SIGN_IN_EXPIRED_MESSAGE)
+    || (connectionCauseShown && (isNoAnswerText(text) || text === HUB_RECONNECTING_MESSAGE))
+  const errorShown = error && !repeatsNotice(error) ? error : undefined
+  // A failed start, unless the new-session dialog or that start's own view on screen says it.
+  const creationErrorShown = sessionCreationError && !newSessionOpen
+    && !(selectedKey === sessionCreationError.id && workspaceMode !== 'expanded')
+    && !repeatsNotice(sessionCreationError.message)
+    ? sessionCreationError.message
     : undefined
   // With the phone keyboard open the bar waits, unless it holds an error and
   // the visible height still fits it under the message box.
   const errorsAboveKeyboard = keyboardOpen && viewportHeight >= KEYBOARD_ERROR_MIN_HEIGHT
     && Boolean(loadErrorShown || errorShown || creationErrorShown)
+  // An error's token carries its text, so one that replaces another arrives too.
   const shownNotices = [
     signInExpired && 'sign-in',
     shownConnectionNotice && 'connection',
-    loadErrorShown && 'load-error',
-    errorShown && 'error',
-    creationErrorShown && 'creation-error',
+    loadErrorShown && `load-error ${loadErrorShown}`,
+    errorShown && `error ${errorShown}`,
+    creationErrorShown && `creation-error ${creationErrorShown}`,
     refusedCategoryMove && !signInExpired && 'refused-move',
     noticeToast,
-  ].filter(Boolean).join(' ')
+  ].filter(Boolean).join('\n')
   const bottomNotices = shownNotices !== ''
   const shownNoticesBefore = useRef('')
   // A notice that arrives takes the row to its top, so a row scrolled down to
   // a later one shows it, unless the focus is in the row: then that stays in
   // sight, though the new notice pushes it down. One that goes moves nothing.
   useLayoutEffect(() => {
-    const before = shownNoticesBefore.current.split(' ')
+    const before = shownNoticesBefore.current.split('\n')
     shownNoticesBefore.current = shownNotices
     const bar = bottomNoticesRef.current
-    if (!bar || !shownNotices.split(' ').some((notice) => notice && !before.includes(notice))) return
+    if (!bar || !shownNotices.split('\n').some((notice) => notice && !before.includes(notice))) return
     const focused = document.activeElement
     if (focused && bar.contains(focused)) focused.scrollIntoView?.({ block: 'nearest' })
     else bar.scrollTop = 0
@@ -7057,7 +7070,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           failure = caught
           // While the page recovers from a return, unreachability is retried, not shown.
           if (request.reportFailure && !(resumeRecoveringRef.current && isHubUnreachable(caught))) {
-            setError(caught instanceof Error ? caught.message : String(caught))
+            // Into the dialog while it is open, and to the app once it is closed.
+            const message = caught instanceof Error ? caught.message : String(caught)
+            if (backgroundTasksOpenRef.current) setBackgroundTasksError(message)
+            else setError(message)
           }
         } finally {
           backgroundTaskRequestsRef.current.delete(key)
@@ -12806,8 +12822,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!selected || !selectedSupportsBackgroundTasks) {
       return
     }
+    setBackgroundTasksError(undefined)
     setBackgroundTasksOpen(true)
-    void loadBackgroundTasks(selected, true)
+    refreshBackgroundTasks(selected)
+  }
+
+  // A failure goes into the dialog while it is open, and to the app once it is closed.
+  function backgroundTasksFailed(caught: unknown) {
+    const message = caught instanceof Error ? caught.message : String(caught)
+    if (backgroundTasksOpenRef.current) setBackgroundTasksError(message)
+    else setError(message)
+  }
+
+  function refreshBackgroundTasks(session: ManagedSession) {
+    setBackgroundTasksError(undefined)
+    // The read says its own failure, and still runs a refresh queued behind it.
+    void loadBackgroundTasks(session, true).catch(() => undefined)
   }
 
   // Reaching the panel from the sidebar count keeps it available by touch,
@@ -12815,8 +12845,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // line happens to be configured to show.
   function openTasksForSession(session: ManagedSession) {
     selectSession(session)
+    setBackgroundTasksError(undefined)
     setBackgroundTasksOpen(true)
-    void loadBackgroundTasks(session, true)
+    refreshBackgroundTasks(session)
   }
 
   /**
@@ -12852,7 +12883,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const target = selected
     const ownerKey = sessionKey(target)
     setCancellingBackgroundTask({ ownerKey, taskId })
-    setError(undefined)
+    setBackgroundTasksError(undefined)
     const startedAtSequence = eventSequenceRef.current
     try {
       const snapshot = await cancelBackgroundTask(
@@ -12864,7 +12895,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         applyBackgroundTaskSnapshot(target, snapshot, startedAtSequence)
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      backgroundTasksFailed(caught)
     } finally {
       setCancellingBackgroundTask((current) =>
         current?.ownerKey === ownerKey && current.taskId === taskId
@@ -12949,7 +12980,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const start = pendingSessionCreationsRef.current.find((entry) => entry.id === id)
     if (!start) return
     // Its own view says why it did not start.
-    if (start.failure) setSessionCreationError(undefined)
+    clearSessionCreationError(id)
     openPendingSession(id)
   }
 
@@ -13062,10 +13093,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         pending.id === id ? { ...pending, failure: message, pairingRetired } : pending,
       ),
     )
-    // Its own view says why; anywhere else the bottom notices row says it.
-    if (selectedKeyStateRef.current !== id || newSessionOpenRef.current) {
-      setSessionCreationError(message)
-    }
+    setSessionCreationError({ id, message })
   }
 
   function retireSessionCreation(id: string) {
@@ -13089,7 +13117,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           : pending,
       ),
     )
-    setSessionCreationError(undefined)
+    clearSessionCreationError(id)
     void sendSessionCreation(id)
   }
 
@@ -13108,7 +13136,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return remaining
     })
     forgetKnowledgeSession(id)
-    setSessionCreationError(undefined)
+    clearSessionCreationError(id)
     if (selectedKeyStateRef.current !== id) return
     // What was open before it, or what that has become since.
     const previous = entry.previousKey && followReplacementsRef.current(entry.previousKey)
@@ -16986,11 +17014,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 }}
                 onShowHiddenChange={changeShowHiddenSessions}
                 onRefresh={refreshAuthoritative}
-                // The list follows the event socket too, also when it was already stale.
-                // The connection notice already says the hub is away.
-                refreshMessage={hubSocketLost && !signInExpired
-                  ? shownConnectionNotice ? undefined : HUB_RECONNECTING_MESSAGE
-                  : refreshMessage}
+                // The list follows the event socket too, also when it was already stale;
+                // with a notice up, the read's own error, unless it repeats the notice.
+                refreshMessage={hubSocketLost && !connectionCauseShown ? HUB_RECONNECTING_MESSAGE
+                  : refreshMessage && !repeatsNotice(refreshMessage) ? refreshMessage : undefined}
                 refreshState={hubSocketLost && !signInExpired && refreshState !== 'refreshing' ? 'stale' : refreshState}
                 signInExpired={signInExpired}
                 loadingError={sessionLoadError}
@@ -17142,7 +17169,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                             ? row.message || 'Loading...'
                             : row.variant === 'empty'
                               ? 'Empty folder'
-                              : connectionCauseShown
+                              : row.message && repeatsNotice(row.message)
                                 ? "Couldn't load this folder."
                                 : row.message}</span>
                           {row.variant === 'error' ? (
@@ -18218,8 +18245,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                     ? 'Could not load the session root'
                     : 'Give this session a place to read'}</h3>
                 {/* A notice already says why the hub didn't answer; the heading says what failed. */}
-                {sessionKnowledgeRoot.error && !sessionRootUnavailable && (signInExpired
-                  || (connectionCauseShown && isNoAnswerText(sessionKnowledgeRoot.error))) ? null : (
+                {sessionKnowledgeRoot.error && !sessionRootUnavailable && repeatsNotice(sessionKnowledgeRoot.error) ? null : (
                   <p>{sessionRootUnavailable
                     ? 'The folder is no longer available in this library. Choose another root or retry without replacing its saved reference.'
                     : sessionKnowledgeRoot.error || 'Use the current working folder or choose a folder already in Knowledge.'}</p>
@@ -18424,7 +18450,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ) : null}
       <NewSessionDialog
         computers={computers}
-        creationError={newSessionOpen ? sessionCreationError : undefined}
+        creationError={newSessionOpen ? sessionCreationError?.message : undefined}
         defaultComputerId={defaultComputerId}
         defaultRuntimes={defaultRuntimes}
         defaultSessionFolders={defaultSessionFolders}
@@ -18463,12 +18489,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               ? cancellingBackgroundTask.taskId
               : undefined
           }
-          error={errorShown}
+          // The dialog carries the sign-in notice itself; anything else is said here, the bar being behind it.
+          error={backgroundTasksError && !(signInExpired && backgroundTasksError === HUB_SIGN_IN_EXPIRED_MESSAGE)
+            ? backgroundTasksError : undefined}
           loading={loadingBackgroundTasks}
           onAskToStop={askToStopBackgroundTask}
           onCancel={(taskId) => void cancelSelectedBackgroundTask(taskId)}
           onClose={() => setBackgroundTasksOpen(false)}
-          onRefresh={() => void loadBackgroundTasks(selected, true)}
+          onRefresh={() => refreshBackgroundTasks(selected)}
           open={backgroundTasksOpen}
           ownerKey={sessionKey(selected)}
           readTask={(taskId) => readBackgroundTask(selected.computerId, selected.id, taskId)}
@@ -18725,7 +18753,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         />
       ) : null}
       <ManagerAssistant
-        causeShown={connectionCauseShown}
+        repeatsNotice={repeatsNotice}
         connectionEpoch={0}
         scheduleProposalEpoch={scheduleProposalEpoch}
         controlRef={oracleControlRef}

@@ -1073,9 +1073,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 356,
+  "communities": 355,
   "community_algorithm": "louvain-seed-42",
-  "edges": 46863,
+  "edges": 46864,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1326,7 +1326,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "e907059c2ddb99ac365729bdad220b7ef7b421c4d4944b1f9d7867213fce69ab",
+    "docs/app-spec.md": "64f2a60d06baac7afb067763cfecd4f7c6a7b23dca51cb92f70e94e032c57b66",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1395,7 +1395,7 @@
     "docs/usage.md": "57d4fb0a8fbd5e745f15b993a87cb173ec1d0ec293a5865265015670570af6af",
     "docs/voice.md": "5589a14d18ada080e92e03a47dce456dd0a414fc40cd63c2f4623ef9e2b41002",
     "e2e/audio-owners.pw.ts": "86075ee99e60a10e0317228cfaebbea2fc7548787c8001ef73d4677d2f3ed4a0",
-    "e2e/bottom-notices.pw.ts": "936a3524a8b2bc9fd6b0f881b60c1687184554e4b54fce3fbe02a85272236faa",
+    "e2e/bottom-notices.pw.ts": "62c570627a5a8c368c9eefadd3cdd7ecc44cfed81db737a48508eee810432977",
     "e2e/capture-screens.test.ts": "15e75b3264384f98f45141c65809c4875328c9465fda8a1d55f93f56fb4ea814",
     "e2e/capture-screens.ts": "f022397c69e26f53bea36023fefc6f4c1bc0b8794541cb72f0e79fc9bc15bf9a",
     "e2e/capture-workbench-review.ts": "6c840015a56518850f0c6dd3711a2248a3fb861bd4fb10fe47fa70b37a1ca5f1",
@@ -2247,8 +2247,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "b6999bc413087cf04d3bafa493204734ea497fa9f103b89da968b3cebae04f32",
-    "src/App.tsx": "111b888fb8ebf48791d133eb0026a90015c80412c2f39461f27eea4b1eb6bf06",
+    "src/App.test.tsx": "c7e1878d3b345ec9d1e921e71d83f002057b28af700fd3d415e84bf37fa3897e",
+    "src/App.tsx": "ef8d5b28cfa2734ab7f3ee451706949f6f7d1ba04cf69bfd8add2ac409933999",
     "src/ConnectionNotice.tsx": "0cff470a4b325fb02f813597b1ec2f046d8afe56fbf26e63825e9075f5d073b1",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2259,8 +2259,8 @@
     "src/KnowledgeRootChoices.tsx": "0eab2c54bd6a3187487a50e323204cae90c235469ae25e5bf7c61686c8a20852",
     "src/KnowledgeRootSelector.test.tsx": "817e7fdf9002ea5ed7c4869ef82a78627385729528699707daa79b0adf748f05",
     "src/KnowledgeRootSelector.tsx": "bf822308bd25c81dbfbc3de2ca99a95753c7bd8d360199bf9e00ad30225c76fc",
-    "src/ManagerAssistant.test.tsx": "0b9e212ab6213735d85fa006e083ee30a188257dcb014b22a8e95b67cee5ce6c",
-    "src/ManagerAssistant.tsx": "e1edb2027b3ff0765b4ff47aad390490a9b66bf1ac179711a0ca704535159131",
+    "src/ManagerAssistant.test.tsx": "47c255ec2484a88282cf5da6450e7988ac0c92e10b5ae2330bb728e1e83276f2",
+    "src/ManagerAssistant.tsx": "5a4419754692897956bf7db217bb3d903e7ef3a9d03c594ac3b0c9777f8b407d",
     "src/MarkdownCodeBlock.test.tsx": "f92210b2bad77a9df4da410e7b428737b033301ade52d5c08b610aafb2779885",
     "src/MarkdownCodeBlock.tsx": "d69989f2fb317145596010432b8ba5ae51e7733059d4e05e2c11625348fcdf7b",
     "src/MermaidDiagram.real.test.tsx": "ceb9a1f176b48b1c84b3cbf5174b16ac08dc833ce59b40613a380478588a2dcd",
@@ -2309,7 +2309,7 @@
     "src/activity-runs.test.ts": "60174e7a56d2ffc222e8b26f0e2307fb4725e47990d48daf519cbd9b0afbb49a",
     "src/activity-runs.ts": "4b71c6eabb13c07505aedc235f6825ac0a05130e272f2305d337ad9b4ec9be45",
     "src/api.test.ts": "ba217e55b5814d69e9fb0659cc34d1e87059aba44423092ff6c6e23e0566635a",
-    "src/api.ts": "b2a857b5001eb1c77adff2d7671422d4d6724104724cd5c84d9956dafe91800f",
+    "src/api.ts": "ab80f5b695fcf98417a7b315208abdd5a031cf542fca2fc7f5a282d080da37aa",
     "src/app-icon-design.ts": "5552b141efaf5d8ab5cd06efa5d6115d9b1c805c31864f629099c93f79a53891",
     "src/app-shortcuts.test.ts": "5232ca1642cc887529dd31285c70ea969b31be150254ce9d9c9dc8fa00179754",
     "src/app-shortcuts.ts": "16310013be084addbe7110a4cf62b20802a9304d3ecc79c8da4811ca0cf20c63",
@@ -2593,7 +2593,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 16161,
+  "nodes": 16163,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -3037,24 +3037,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c264c19d661f6926a9677885e924892ffbe668965d4a1e026288c0fd522bcf1b",
-    "communities.json": "9041c08f00fdbb39bc8274e7d7a633deaf130fa5aa0a3abdbe5038c81aa16e1c",
-    "graph.html": "0ea12ead2d6fc0547efd16da5fcb9964f59c339621f3ea2b1fc2c7c16eb2ce51",
-    "graph.json": "e65afacdf59cc7c97ecd0828062a5eab6250e24c05651e097c89cd746d0bba56"
+    "GRAPH_REPORT.md": "6e1e57d12c862470a3843772efa49a3ee6f58a1af0e1c3f6024417803be76bb0",
+    "communities.json": "f0f9c3c12385e10e1467353472ae2ccac46f321a8dc56f11711d46874a101380",
+    "graph.html": "e6118cd403c38477dfab61d3692d7d581a740a70e44608ac9c61099f8bdc30bb",
+    "graph.json": "364be7d173a9a14a7e419eefdc09fb05ab9574542f143d58c9c8f7e6bcc2abf7"
   },
   "schema_version": 1,
-  "source_commit": "6968e3e57413828b11de677fc3e5d38bc3f7f546",
-  "source_fingerprint": "120f3fff442e8ed45e5b98a5cfcfa12509ee2259942bd5295a3eec3bc8cc3065",
+  "source_commit": "198821a2c4ac7532dd985ef8aec1e200dc7eb7a2",
+  "source_fingerprint": "492bb692c7129220a7db04ab90b27d1792987fe0027a935e1d5f64a6f0af12f5",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "e2e/bottom-notices.pw.ts",
-    "e2e/session-categories.pw.ts",
     "src/App.test.tsx",
-    "src/App.tsx",
-    "src/ErrorNotice.tsx",
-    "src/ManagerAssistant.test.tsx",
-    "src/ManagerAssistant.tsx",
-    "src/features/background-tasks/BackgroundTasksDialog.tsx",
-    "src/index.css"
+    "src/App.tsx"
   ]
 }

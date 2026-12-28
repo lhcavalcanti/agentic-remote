@@ -162,7 +162,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                     return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
                 }
                 if scenario == "refused" || (["rotate", "transient", "not-sent", "reject-candidate", "held-rejection"].contains(scenario) && auth == "Bearer oauth:first") ||
-                    (scenario == "restore-events" && auth == "Bearer oauth:next") {
+                    (["restore-events", "held-restored"].contains(scenario) && auth == "Bearer oauth:next") {
                     return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
                 }
                 if scenario != "tunnel" {
@@ -254,7 +254,8 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
             precondition(fields["client_id"] == clientID && fields["client_secret"] == nil && fields["resource"] == hubURL)
             let renewal = clientID == "public" ? "renew+1" : "renew-\(clientID)"
             if fields["grant_type"] == "refresh_token" {
-                let rotatedRead = scenario.hasPrefix("read-") && Self.run.withLock({ $0.refreshes == 1 })
+                let rotatedRead = (scenario.hasPrefix("read-") || scenario == "held-restored") &&
+                    Self.run.withLock({ $0.refreshes == 1 })
                 let rotated = scenario == "restore-events" || scenario == "held-rotated" || rotatedRead
                 precondition(fields["refresh_token"] == (rotated ? "renew2" : renewal),
                              "refresh credential did not belong to the expected registration")
@@ -267,6 +268,13 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                     Self.heldRenewal.withLock { held in
                         precondition(held == nil)
                         held = { reply(#"{"access_token":"oauth:next","token_type":"Bearer","expires_in":900,"refresh_token":"renew2"}"#) }
+                    }
+                    return
+                }
+                if scenario == "held-restored" && rotatedRead {
+                    Self.heldRenewal.withLock { held in
+                        precondition(held == nil)
+                        held = { reply(#"{"access_token":"oauth:restored","token_type":"Bearer","expires_in":900,"refresh_token":"renew3"}"#) }
                     }
                     return
                 }
@@ -2249,25 +2257,36 @@ import SwiftUI
         issues.append("partial restore did not resume")
     }
     partial.forget(savedProfile.id)
-    // A rotated token counts only once it is saved; until then the reconnect stays incomplete.
+    // A rotated token counts only once it is saved; until then the reconnect stays
+    // incomplete, and the restored Hub keeps its grant instead of refreshing again.
+    func releaseUnsaved() async throws {
+        for _ in 0..<300 where AccessFixture.heldRenewal.withLock({ $0 == nil }) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        guard let release = AccessFixture.heldRenewal.withLock({ held in defer { held = nil }; return held })
+        else { throw HubError.stale }
+        vault.rejectSave = true
+        release()
+    }
+    func completeAfterSave(_ logins: NativeLogins, _ client: Hub, _ step: String) async {
+        let exchanged = AccessFixture.run.withLock { $0.refreshes }
+        do { _ = try await client.snapshot(); issues.append("unsaved \(step) completed the reconnect") }
+        catch HubError.offline {}
+        catch { issues.append("unsaved \(step) ended the reconnect: \(error)") }
+        vault.rejectSave = false
+        logins.retryStorage()
+        if (try? await client.snapshot().sessions.count) != 1 { issues.append("saved \(step) did not reconnect") }
+        if AccessFixture.run.withLock({ $0.refreshes }) != exchanged { issues.append("saved \(step) refreshed again") }
+        if !logins.hasLogin(savedProfile.id) { issues.append("unsaved \(step) erased login") }
+        client.close()
+    }
     _ = await login()
     let unsaved = NativeLogins(defaults: defaults, vault: vault)
     AccessFixture.run.withLock { $0 = .init(scenario: "held-renewal") }
     let rotating = Task { try await unsaved.restore(savedProfile, policy: .phone, transport: AccessFixture.self) }
-    for _ in 0..<300 where AccessFixture.heldRenewal.withLock({ $0 == nil }) {
-        try await Task.sleep(for: .milliseconds(5))
-    }
-    guard let release = AccessFixture.heldRenewal.withLock({ held in defer { held = nil }; return held })
-    else { throw HubError.stale }
-    vault.rejectSave = true
-    release()
-    do {
-        let early = try await rotating.value
-        early?.close()
-        issues.append("unsaved rotated token completed the reconnect")
-    } catch HubError.offline {}
-    vault.rejectSave = false
-    unsaved.retryStorage()
+    try await releaseUnsaved()
+    if let client = try? await rotating.value { await completeAfterSave(unsaved, client, "restore renewal") }
+    else { issues.append("unsaved restore renewal closed the reconnect") }
     AccessFixture.run.withLock { $0 = .init(scenario: "restore-events") }
     let relaunched = NativeLogins(defaults: defaults, vault: vault)
     if let saved = try? await relaunched.restore(savedProfile, policy: .phone, transport: AccessFixture.self) {
@@ -2277,6 +2296,21 @@ import SwiftUI
         issues.append("saved rotation required another sign-in")
     }
     relaunched.forget(savedProfile.id)
+    unsaved.forget(savedProfile.id)
+    _ = await login()
+    let firstRead = NativeLogins(defaults: defaults, vault: vault)
+    AccessFixture.run.withLock { $0 = .init(scenario: "held-restored") }
+    if let client = try await firstRead.restore(savedProfile, policy: .phone, transport: AccessFixture.self) {
+        let reading = Task { try await client.snapshot() }
+        try await releaseUnsaved()
+        do { _ = try await reading.value; issues.append("unsaved first-read renewal completed the reconnect") }
+        catch HubError.offline {}
+        catch { issues.append("unsaved first-read renewal ended the reconnect: \(error)") }
+        await completeAfterSave(firstRead, client, "first-read renewal")
+    } else {
+        issues.append("first-read renewal did not resume")
+    }
+    firstRead.forget(savedProfile.id)
     for action in [ProfileSession.Action.sample, .openWeb, .signIn] {
         let sessions = NativeLogins(defaults: defaults, vault: vault)
         let mac = ProfileSession(defaults: defaults, transport: AccessFixture.self, logins: sessions)

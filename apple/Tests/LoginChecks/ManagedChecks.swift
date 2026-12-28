@@ -28,6 +28,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         var registrations = 0, grants = 0, refreshes = 0, writes = 0
         var accessLists = 0, tunnelLists = 0
         var holdRead = false
+        var expired = false
         var held: (@Sendable () -> Void)?
         var effects = [String]()
     }
@@ -162,7 +163,12 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                     return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
                 }
                 if scenario == "refused" || (["rotate", "transient", "not-sent", "reject-candidate", "held-rejection"].contains(scenario) && auth == "Bearer oauth:first") ||
-                    (["restore-events", "held-restored"].contains(scenario) && auth == "Bearer oauth:next") {
+                    (scenario == "restore-events" && auth == "Bearer oauth:next") ||
+                    // The restored grant expires after its first roster, inside the first snapshot.
+                    (scenario == "held-restored" && auth == "Bearer oauth:next" && Self.run.withLock({ run in
+                        defer { if url.path == "/api/computers" { run.expired = true } }
+                        return run.expired || url.path != "/api/computers"
+                    })) {
                     return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
                 }
                 if scenario != "tunnel" {

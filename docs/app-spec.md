@@ -311,8 +311,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   25 seconds), it MUST also reconnect after 35 seconds with no event or
   transport keepalive; a socket whose hub never confirmed it keeps no
   silence deadline. Browser socket retries use jittered backoff capped at
-  10 seconds, so a restarting hub is found again promptly; while the
-  browser reports itself offline it waits for the network instead.
+  10 seconds, so a restarting hub is found again promptly, whatever the
+  browser reports about its network.
   Returning online or becoming visible MUST cancel backoff and reconnect
   immediately. Reconnect still refreshes authoritative
   state without sending work or discarding drafts.

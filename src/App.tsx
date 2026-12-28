@@ -9167,8 +9167,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const onSocketClosed = (current: WebSocket) => {
       if (!releaseSocket(current) || stopped) return
-      // Nothing can answer until the network is back, and `online` reconnects then.
-      if (!navigator.onLine) return
       // A WebSocket the gateway refused fails without saying why.
       void checkHubSignIn()
       const delay = hubEventReconnectDelay(reconnectDelay)

@@ -23302,7 +23302,7 @@ describe('App', () => {
     }
   })
 
-  it('retries a lost event socket at least every 10 seconds, and while offline waits for the network', async () => {
+  it('retries a lost event socket at least every 10 seconds, even while the browser says it is offline', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
     const { unmount } = render(<App />)
@@ -23317,12 +23317,16 @@ describe('App', () => {
         expect(MockWebSocket.instances).toHaveLength(before + 1)
       }
 
+      // The flag can be wrong, and the `online` event may never come.
       online.mockReturnValue(false)
-      const before = MockWebSocket.instances.length
+      let before = MockWebSocket.instances.length
       act(() => MockWebSocket.instances.at(-1)!.onclose?.())
-      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-      expect(MockWebSocket.instances).toHaveLength(before)
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+      expect(MockWebSocket.instances).toHaveLength(before + 1)
 
+      // When it does come, the page reconnects at once.
+      before = MockWebSocket.instances.length
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
       online.mockReturnValue(true)
       act(() => window.dispatchEvent(new Event('online')))
       expect(MockWebSocket.instances).toHaveLength(before + 1)

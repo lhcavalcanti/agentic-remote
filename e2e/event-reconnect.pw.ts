@@ -3,6 +3,17 @@ import { createWorkspaceFixtureState, setupWorkspaceFixture } from './workspace-
 
 test('replaces a silent event socket and reconnects promptly on network return', async ({ page, baseURL }) => {
   await page.clock.install()
+  // Counts event-socket messages the page has dispatched, before the app's own handler runs.
+  await page.addInitScript(() => {
+    const NativeWebSocket = window.WebSocket
+    const counted = Object.assign(window, { eventMessages: 0 })
+    window.WebSocket = class extends NativeWebSocket {
+      constructor(...args: ConstructorParameters<typeof WebSocket>) {
+        super(...args)
+        this.addEventListener('message', () => { counted.eventMessages += 1 })
+      }
+    }
+  })
   const state = createWorkspaceFixtureState()
   const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL!, knowledgeMode: 'hidden', state })
   await page.goto(fixture.url)
@@ -14,8 +25,11 @@ test('replaces a silent event socket and reconnects promptly on network return',
 
   await page.clock.fastForward(75_000)
   expect(state.eventSockets.has(initial)).toBe(true)
+  const received = await page.evaluate(() => (window as unknown as { eventMessages: number }).eventMessages)
   initial.send('{"type":"keepalive"}')
-  await page.evaluate(() => undefined)
+  // The silence deadline starts from the keepalive only once the page has taken it in.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { eventMessages: number }).eventMessages))
+    .toBe(received + 1)
   await page.clock.fastForward(30_000)
   expect(state.eventSockets.has(initial)).toBe(true)
   await page.clock.fastForward(6_000)

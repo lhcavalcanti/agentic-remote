@@ -5620,7 +5620,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const backgroundTaskRequestsRef = useRef(new Map<string, { work: Promise<void>; reportFailure: boolean; asked: boolean }>())
   // Set from the page returning until the hub answers; see the hub event effect.
   const resumeRecoveringRef = useRef(false)
-  const queuedBackgroundTaskRefreshesRef = useRef(new Set<string>())
+  // A refresh queued behind a running read, and whether the dialog asked for it.
+  const queuedBackgroundTaskRefreshesRef = useRef(new Map<string, boolean>())
   const backgroundTaskEventSequenceRef = useRef(new Map<string, number>())
   const sessionEventSequenceRef = useRef(new Map<string, number>())
 
@@ -7056,7 +7057,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const active = backgroundTaskRequestsRef.current.get(key)
       if (active) {
         if (force) {
-          queuedBackgroundTaskRefreshesRef.current.add(key)
+          const queuedRefreshes = queuedBackgroundTaskRefreshesRef.current
+          queuedRefreshes.set(key, (queuedRefreshes.get(key) ?? false) || asked)
         }
         active.reportFailure &&= reportFailure
         active.asked ||= asked
@@ -7101,9 +7103,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             setLoadingBackgroundTasks(false)
           }
         }
+        const queuedAsked = queuedBackgroundTaskRefreshesRef.current.get(key)
         const queued = queuedBackgroundTaskRefreshesRef.current.delete(key)
+        // The queued load asks as whoever queued it, not as the read it waited for.
         if (queued && (!failure || request.reportFailure || request.asked)) {
-          return loadBackgroundTasks(session, true, request.reportFailure, request.asked)
+          return loadBackgroundTasks(session, true, request.reportFailure, queuedAsked)
         }
         if (failure) throw failure
       }
@@ -16834,7 +16838,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     ])) {
       if (!keepSessionKey(key)) {
         backgroundTaskEventSequenceRef.current.set(key, removedAtSequence)
-        if (backgroundTaskRequestsRef.current.has(key)) queuedBackgroundTaskRefreshesRef.current.add(key)
+        const queuedRefreshes = queuedBackgroundTaskRefreshesRef.current
+        if (backgroundTaskRequestsRef.current.has(key)) queuedRefreshes.set(key, queuedRefreshes.get(key) ?? false)
       }
     }
     sessionsRef.current = sessionsRef.current.filter(keepSession)

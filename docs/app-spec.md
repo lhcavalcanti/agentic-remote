@@ -3964,7 +3964,8 @@ Priority order:
   for a failed Refresh or Stop (a failure that arrives once it is closed goes
   to the bar). Only a read the dialog asked for (opening it, Refresh) replaces
   its last failure and says its own, also while the page is recovering from a
-  return; any other read leaves that failure standing and reports as before.
+  return (a read queued behind another counts as whoever queued it); any
+  other read leaves that failure standing and reports as before.
   The failure belongs to its session: Back or Forward under the open dialog
   shows another session's tasks without it. A failed start is known by its session: the bar says it
   except while the new-session dialog is open or that start's own view is on

@@ -19141,6 +19141,45 @@ describe('App', () => {
     expect(within(dialog).getByRole('alert')).toHaveTextContent('The task could not be stopped.')
   })
 
+  it('keeps a failed Stop when a silent read queued behind the dialog’s Refresh runs', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    const running = {
+      tasks: [{
+        id: 'task-1', type: 'agent' as const, status: 'running' as const, description: 'Review the implementation',
+        startedAt: '2026-08-31T18:00:00.000Z', canCancel: true,
+      }],
+      runningCount: 1, supported: true,
+    }
+    vi.mocked(listBackgroundTasks).mockResolvedValue(running)
+    vi.mocked(cancelBackgroundTask).mockRejectedValueOnce(new Error('The task could not be stopped.'))
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
+    const stop = await within(dialog).findByRole('button', { name: 'Stop task: Review the implementation' })
+    let finishRefresh!: () => void
+    vi.mocked(listBackgroundTasks).mockImplementationOnce(() => new Promise((resolve) => { finishRefresh = () => resolve(running) }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Refresh background tasks' }))
+    await waitFor(() => expect(finishRefresh).toBeDefined())
+    // Returning to the page queues its silent read behind the Refresh still running.
+    const listings = vi.mocked(listSessionListing).mock.calls.length
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    await waitFor(() => expect(vi.mocked(listSessionListing).mock.calls.length).toBeGreaterThan(listings))
+    // Its listings answer at once; give it the turns to reach the tasks read.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    fireEvent.click(stop)
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The task could not be stopped.')
+    const reads = vi.mocked(listBackgroundTasks).mock.calls.length
+
+    await act(async () => finishRefresh())
+    await waitFor(() => expect(vi.mocked(listBackgroundTasks).mock.calls.length).toBeGreaterThan(reads))
+    await act(async () => undefined)
+    // The queued read is the page's, not the dialog's, so the Stop's failure stands.
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('The task could not be stopped.')
+  })
+
   it('says a failed refresh in the Background tasks dialog only for its own session, when Back switches under it', async () => {
     vi.mocked(listComputers).mockResolvedValue([taskComputer])
     vi.mocked(listSessions).mockResolvedValue([session, secondSession])

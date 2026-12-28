@@ -6677,7 +6677,7 @@ test.describe('browser interaction contracts', () => {
 
     const stopped = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname === `${sessionPath}/cancel`)
     await page.getByRole('button', { name: 'Stop response', exact: true }).click()
-    expect((await stopped).postDataJSON()).toEqual({})
+    expect((await stopped).postDataJSON()).toEqual({ hold: true })
     await expect(page.getByRole('button', { name: 'Stop response', exact: true })).toBeHidden()
     expect(session.status).toBe('idle')
     expect(session.queuedPrompts).toHaveLength(2)

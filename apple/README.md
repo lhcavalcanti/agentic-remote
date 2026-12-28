@@ -140,8 +140,9 @@ A selection is a snapshot of the rows between its two ends:
 So a selection inside a reply that is still streaming (or a running fold,
 or a table being rewritten) disappears at the next update, within about
 750 ms; select again once it settles. Selections in rows above it survive.
-**Copy message** keeps the original Markdown and all lines of a collapsed
-prompt. **Copy conversation** uses the active session's loaded turns in order,
+A collapsed prompt shows, selects and copies its first 12 lines (at most
+1,200 characters); **Copy message** keeps the original Markdown and all lines.
+**Copy conversation** uses the active session's loaded turns in order,
 not the viewport. With partial history, use **Copy loaded messages only**
 or **Load earlier messages** first. **Command-A** in the transcript selects
 the loaded messages (matching messages during search). Right-click the

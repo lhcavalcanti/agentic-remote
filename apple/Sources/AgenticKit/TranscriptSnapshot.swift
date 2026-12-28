@@ -93,6 +93,15 @@ package struct TranscriptRowSource: Hashable, Sendable {
         self.presentation = presentation
     }
 
+    /// Which messages the row shows, in order. Rule 2 treats a regrouped row as changed.
+    var grouping: [String?] { [message?.id, parent?.id, running?.id] + calls.map(\.id) }
+
+    /// A collapsed prompt shows exactly this, whatever the width: its first 12 lines, at most 1,200 characters.
+    package static func preview(_ text: String) -> String {
+        String(text.split(separator: "\n", maxSplits: 12, omittingEmptySubsequences: false).prefix(12)
+            .joined(separator: "\n").prefix(1_200))
+    }
+
     func fields(_ parse: (String) -> ReadingDocument) -> [TranscriptField] {
         var out = [TranscriptField]()
         let first = TranscriptBlockID(message: id, block: 0)
@@ -141,7 +150,7 @@ package struct TranscriptRowSource: Hashable, Sendable {
             let long = text.prefix(2_001).count > 2_000 || text.prefix(2_000).count(where: \.isNewline) >= 30
             let expanded = presentation[.primary]?.expanded == true
             if (!long || expanded) && LocalDocument.wholeMessage(text) != nil { break }
-            add(first, .primary, [0], long && !expanded ? String(text.prefix(4_096)) : text, "\n")
+            add(first, .primary, [0], long && !expanded ? Self.preview(text) : text, "\n")
         default:
             byline(name)
             guard LocalDocument.wholeMessage(message.content) == nil else { break }
@@ -229,7 +238,7 @@ package struct TranscriptExcerpt {
             let row = start + offset
             guard live.rows[row].id == frozen.source.id else { return false }
             if live.rows[row] != frozen.source {
-                guard live.fields(row) == frozen.fields else { return false }
+                guard live.rows[row].grouping == frozen.source.grouping, live.fields(row) == frozen.fields else { return false }
                 rows[offset].source = live.rows[row]
             }
         }

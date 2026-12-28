@@ -29,9 +29,8 @@ struct MessageText: View {
             } else if markdown && (!long || expanded) {
                 richText
             } else if let fragment {
-                TranscriptText(fragment: fragment, text: AttributedString(long && !expanded ? String(text.prefix(4096)) : text),
-                               size: density.size(14),
-                               lines: long && !expanded ? 12 : 0)
+                TranscriptText(fragment: fragment, text: AttributedString(long && !expanded ? TranscriptRowSource.preview(text) : text),
+                               size: density.size(14))
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(verbatim: text).textSelection(.enabled)

@@ -105,12 +105,24 @@ func transcriptSelectionChecks() throws {
     try check(TranscriptExcerpt(at: key("control"), offset: 0, text: "Generated context", in: history) == nil &&
               TranscriptExcerpt(at: key("control", 0, [-2]), offset: 0, text: "You", in: history) == nil,
               "app-generated rows are not selectable")
-    let prompt = try select(history, (key("old"), 0, String(("First line\n" + String(repeating: "earlier\n", count: 340)).prefix(4096))),
-                            (key("diff", 1, [0, 102]), 9, "+extra 99"))
-    try check(prompt.text.hasPrefix("First line\nearlier\n") && !prompt.text.contains("Generated context") &&
+    let preview = "First line\n" + Array(repeating: "earlier", count: 11).joined(separator: "\n")
+    let prompt = try select(history, (key("old"), 0, preview), (key("diff", 1, [0, 102]), 9, "+extra 99"))
+    try check(prompt.text.hasPrefix(preview + "\n\nCopilot\n") && !prompt.text.contains("Generated context") &&
               prompt.text.hasSuffix("earlier\n\nCopilot\n4:20 PM\n@@ -1 +1 @@\n-old\n+new\n" +
                                     (0..<100).map { "+extra \($0)" }.joined(separator: "\n")),
               "a Shift-click across an unmounted diff copies every line: \(prompt.text.suffix(80).debugDescription)")
+    let wide = try live([turn("wide", "user", String(repeating: "a", count: 2_500))])
+    try check(TranscriptExcerpt(at: key("wide"), offset: 0, text: String(repeating: "a", count: 1_200), in: wide) != nil,
+              "a collapsed prompt freezes the preview it shows, at most 1,200 characters")
+
+    let reads = [turn("tool:a", "activity", "Read · A", ["activityKind": "tool"]),
+                turn("tool:b", "activity", "Read · B", ["activityKind": "tool"])]
+    var folded = try select(try live(reads), (key("tool:a", call: .summary), 0, "Read 2 files"),
+                           (key("tool:a", call: .summary), 4, "Read 2 files"))
+    try check(folded.survive(try live(reads.map { $0.merging(["deliveryState": "sent"]) { $1 } })),
+              "a same-value revision keeps a collapsed fold selected")
+    try check(!folded.survive(try live([reads[0], turn("tool:c", "activity", "Read · C", ["activityKind": "tool"])])),
+              "replacing a collapsed fold's calls under the same label clears the selection")
 
     let fold = try live([turn("tool:a", "activity", "Read · A", ["activityKind": "tool"]),
                          turn("tool:b", "activity", "Read · B", ["activityKind": "tool", "activityStatus": "running"])],

@@ -230,6 +230,8 @@ extension ConnectedSweep {
         require(board.string(forType: .string) == earlier, "collapsed message lost content")
         drag(locate("-old", 1), locate("+new", 3))
         require(copy("diff") == "old\n+ne", "diff range included line numbers")
+        drag(locate("Generated context", 2), locate("-old", 3))
+        require(copy("rejected drag") == "old\n+ne", "a drag from an unselectable row moved the selection")
         desk.space.chatCovered = true
         let covered = board.changeCount
         responder.copy(nil)

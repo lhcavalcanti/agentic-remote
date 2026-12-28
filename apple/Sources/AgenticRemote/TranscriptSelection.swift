@@ -259,13 +259,15 @@ final class TranscriptSelection: NSView {
         view.highlight(excerpt?.range(for: view.key, text: view.string).map { NSIntersectionRange($0, visible) })
     }
 
-    func begin(_ view: TranscriptTextView, offset: Int, clicks: Int, extending: Bool) {
-        guard view.participates, session != nil, window?.makeFirstResponder(self) == true else { return }
+    /// Returns whether a selection started or extended, so a rejected press never drags the old one.
+    @discardableResult
+    func begin(_ view: TranscriptTextView, offset: Int, clicks: Int, extending: Bool) -> Bool {
+        guard view.participates, session != nil, window?.makeFirstResponder(self) == true else { return false }
         // Move SwiftUI focus too, before the composer's deferred resignation can clear it.
         focus?.wrappedValue = .transcript
         if extending, excerpt != nil {
             extend(to: view, offset: offset)
-            return
+            return true
         }
         clear()
         startingScroll = view.enclosingScrollView
@@ -277,6 +279,7 @@ final class TranscriptSelection: NSView {
         // A recycled or stale view whose text isn't the live field can't start a selection.
         excerpt = TranscriptExcerpt(at: view.key, offset: range.location, text: view.string, in: live)
         if range.length > 0 { extend(to: view, offset: NSMaxRange(range)) }
+        return excerpt != nil
     }
 
     func drag(_ event: NSEvent, within scroll: NSScrollView? = nil) {
@@ -484,6 +487,7 @@ final class TranscriptTextView: NSTextView {
     var open: ((URL) -> Void)?
     private var highlightRange: NSRange?
     private var origin: NSPoint?
+    private var tracking = false
 
     override var acceptsFirstResponder: Bool { false }
 
@@ -532,23 +536,25 @@ final class TranscriptTextView: NSTextView {
         selection?.stopScrolling()
         origin = event.locationInWindow
         let extend = event.modifierFlags.contains(.shift)
+        tracking = false
         if event.clickCount > 1 || extend {
             origin = nil
-            selection?.begin(self, offset: offset(event.locationInWindow), clicks: event.clickCount, extending: extend)
+            tracking = selection?.begin(self, offset: offset(event.locationInWindow), clicks: event.clickCount, extending: extend) == true
         }
     }
     override func mouseDragged(with event: NSEvent) {
         if let origin {
             let point = event.locationInWindow
             guard hypot(point.x - origin.x, point.y - origin.y) >= 3 else { return }
-            selection?.begin(self, offset: offset(origin), clicks: 1, extending: false)
+            tracking = selection?.begin(self, offset: offset(origin), clicks: 1, extending: false) == true
             self.origin = nil
         }
+        guard tracking else { return }
         selection?.track(event, in: enclosingScrollView)
     }
     override func mouseUp(with event: NSEvent) {
         selection?.stopScrolling()
-        defer { origin = nil }
+        defer { origin = nil; tracking = false }
         guard let origin, event.clickCount == 1, !event.modifierFlags.contains(.shift) else { return }
         if let tap { tap(); return }
         if let index = character(at: origin),

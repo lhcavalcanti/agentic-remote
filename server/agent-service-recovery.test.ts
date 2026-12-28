@@ -1631,6 +1631,7 @@ describe('Closed terminal activation', () => {
       'pending',
       'first',
       false,
+      { confirm: expect.any(Function) },
     )
     expect(reopened).toMatchObject({
       id: 'pending',
@@ -1908,6 +1909,7 @@ describe('Closed terminal activation', () => {
         'pending',
         `after ${status}`,
         false,
+        { confirm: expect.any(Function) },
       )
     },
   )
@@ -1948,6 +1950,7 @@ describe('Closed terminal activation', () => {
       'pending',
       'after stale history',
       false,
+      { confirm: expect.any(Function) },
     )
   })
 
@@ -2031,6 +2034,7 @@ describe('Closed terminal activation', () => {
       'pending',
       'deliver after retry',
       false,
+      { confirm: expect.any(Function) },
     )
   })
 })
@@ -2086,7 +2090,7 @@ describe('PR167 reviewed-parent composition', () => {
       await f.drainNow('replacement')
       expect(f.terminal.send.mock.calls).toEqual([
         ['replacement', 'Deferred terminal seed', false],
-        ['replacement', 'Preserved FIFO', false],
+        ['replacement', 'Preserved FIFO', false, { confirm: expect.any(Function) }],
       ])
     },
   )
@@ -2116,6 +2120,7 @@ describe('PR167 reviewed-parent composition', () => {
       'pending',
       'Persisted native work',
       false,
+      { confirm: expect.any(Function) },
     )
     expect(f.client.resumeSession).not.toHaveBeenCalled()
   })
@@ -2146,6 +2151,7 @@ describe('PR167 reviewed-parent composition', () => {
       'pending',
       'Wait for a positive owner',
       false,
+      { confirm: expect.any(Function) },
     )
   })
 
@@ -2169,7 +2175,7 @@ describe('PR167 reviewed-parent composition', () => {
 
     await f.service.refreshDiscovery()
     await f.drainNow()
-    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'Deliver after recovery settles', false)
+    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'Deliver after recovery settles', false, { confirm: expect.any(Function) })
     expect(f.store.get('pending')?.queuedCount).toBe(0)
     await f.service.refreshDiscovery()
     await f.drainNow()
@@ -2189,7 +2195,7 @@ describe('PR167 reviewed-parent composition', () => {
     await f.service.refreshDiscovery()
     await f.drainNow('healthy')
 
-    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('healthy', 'Healthy queued work', false)
+    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('healthy', 'Healthy queued work', false, { confirm: expect.any(Function) })
     expect(f.store.get('pending')).toMatchObject({ isOpen: true, queuedCount: 1 })
     expect(f.store.shouldRecoverTerminalSession('pending')).toBe(true)
     await expect(f.service.activateSession('healthy')).resolves.toMatchObject({ isOpen: true })
@@ -2222,7 +2228,7 @@ describe('PR167 reviewed-parent composition', () => {
     f.terminal.capture.mockResolvedValue(emptyComposer)
     await f.service.refreshDiscovery()
     await f.drainNow()
-    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'Retain through failed Clear', false)
+    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'Retain through failed Clear', false, { confirm: expect.any(Function) })
   })
 
   it('does not turn dropped uncertain startup demand into permission to create a missing owner', async () => {
@@ -2311,7 +2317,7 @@ describe('PR167 reviewed-parent composition', () => {
     f.ownership.owners.add('pending')
     await f.service.refreshDiscovery()
     await f.drainNow()
-    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'FIFO behind accepted recovery', false)
+    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'FIFO behind accepted recovery', false, { confirm: expect.any(Function) })
     expect(f.terminal.create).not.toHaveBeenCalled()
   })
 })
@@ -2405,6 +2411,7 @@ describe('Deferred terminal ownership recovery', () => {
       'pending',
       'Durable pending work',
       false,
+      { confirm: expect.any(Function) },
     )
     await restarted.refreshDiscovery()
     await expect(restarted.activateSession('pending')).resolves.toMatchObject({ isOpen: true })
@@ -3195,7 +3202,7 @@ describe('Session retention safety', () => {
 
     await f.service.activateSession('pending')
     await f.drainNow()
-    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'first', false)
+    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'first', false, { confirm: expect.any(Function) })
     expect(f.store.get('pending')?.queuedPrompts).toEqual([prompt('second')])
   })
 
@@ -3231,7 +3238,7 @@ describe('Session retention safety', () => {
 
     await f.service.activateSession('pending')
     await f.drainNow()
-    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'first', false)
+    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'first', false, { confirm: expect.any(Function) })
     expect(f.store.get('pending')?.queuedPrompts).toEqual([prompt('second')])
   })
 
@@ -3305,7 +3312,7 @@ describe('A steer persisted across a restart', () => {
     await f.drainNow()
 
     expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith(
-      'pending', 'Steer after restart', false, { allowDuringAgentExecution: true },
+      'pending', 'Steer after restart', false, { allowDuringAgentExecution: true, confirm: expect.any(Function) },
     )
     expect(f.store.get('pending')).toMatchObject({ status: 'running', queuedCount: 0 })
     expect(f.store.get('pending')?.failedPrompt).toBeUndefined()
@@ -3404,6 +3411,6 @@ describe('A queue left at rest after a logged shutdown (#1130)', () => {
     expect(f.service.getSession('pending')?.interruption).toBeDefined()
     await f.service.activateSession('pending')
 
-    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'left', false)
+    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'left', false, { confirm: expect.any(Function) })
   })
 })

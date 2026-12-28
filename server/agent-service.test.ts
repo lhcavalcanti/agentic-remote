@@ -11057,7 +11057,7 @@ describe('AgentService deletion', () => {
     }
 
     const steerSend = (sessionId: string, content: string) =>
-      [sessionId, content, false, { allowDuringAgentExecution: true }]
+      [sessionId, content, false, { allowDuringAgentExecution: true, confirm: expect.any(Function) }]
 
     // A runnable steer re-arms its look in 250 ms; anything else waits 750 ms
     // or for the watcher. Tests read the delay of the retry timer the service
@@ -11451,7 +11451,7 @@ describe('AgentService deletion', () => {
             sessionId,
             action === 'edit' ? 'Edited steer' : 'Retained steer',
             false,
-            { allowDuringAgentExecution: true },
+            { allowDuringAgentExecution: true, confirm: expect.any(Function) },
           ), delivered)
         } finally {
           await service.stop()
@@ -11683,7 +11683,7 @@ describe('AgentService deletion', () => {
             sessionId,
             'Retained across restart',
             false,
-            { allowDuringAgentExecution: true },
+            { allowDuringAgentExecution: true, confirm: expect.any(Function) },
           ),
           delivered,
         )
@@ -13008,6 +13008,7 @@ describe('AgentService deletion', () => {
       client.session.sessionId,
       'first terminal prompt',
       false,
+      { confirm: expect.any(Function) },
     )
     expect(service.store.get(client.session.sessionId)).toMatchObject({
       status: 'running',
@@ -13058,6 +13059,7 @@ describe('AgentService deletion', () => {
       client.session.sessionId,
       '/usage',
       false,
+      { confirm: expect.any(Function) },
     )
     // A command answers in the pane rather than starting a turn, so draining
     // it reports what it printed and leaves the session idle.
@@ -13113,7 +13115,7 @@ describe('AgentService deletion', () => {
       for (let attempt = 0; attempt < 50 && !terminal.send.mock.calls.length; attempt += 1) {
         await new Promise((resolve) => setTimeout(resolve, 20))
       }
-      expect(terminal.send).toHaveBeenCalledWith(sessionId, 'next terminal prompt', false)
+      expect(terminal.send).toHaveBeenCalledWith(sessionId, 'next terminal prompt', false, { confirm: expect.any(Function) })
     } finally {
       await service.stop()
       vi.useRealTimers()
@@ -13206,6 +13208,7 @@ describe('AgentService deletion', () => {
       client.session.sessionId,
       'queued during stale idle',
       false,
+      { confirm: expect.any(Function) },
     )
     expect(service.store.get(client.session.sessionId)).toMatchObject({
       status: 'running',
@@ -13887,6 +13890,7 @@ describe('AgentService deletion', () => {
       {
         allowDuringAgentExecution: true,
         backgroundShellsOnly: { eventLog: expect.any(Function) },
+        confirm: expect.any(Function),
       },
     ]
     it('types a queued /model with one model in beside the shells as soon as the turn ends', async () => {
@@ -18276,8 +18280,7 @@ describe('AgentService deletion', () => {
           sessionId,
           arrival === 'empty' ? 'New startup prompt' : 'Older queued prompt',
           false,
-          // Only a direct send re-checks the queue hold just before typing.
-          ...(arrival === 'empty' ? [{ confirm: expect.any(Function) }] : []),
+          { confirm: expect.any(Function) },
         )
         expect(((await persisted()).queuedPrompts ?? []).map((prompt: { content: string }) => prompt.content))
           .toEqual(arrival === 'empty' ? [] : ['New startup prompt'])
@@ -18340,7 +18343,7 @@ describe('AgentService deletion', () => {
         } else {
           const queued = (await persisted()).queuedPrompts.map((prompt: { content: string }) => prompt.content)
           if (startup) {
-            expect(terminal.send).toHaveBeenCalledExactlyOnceWith(sessionId, olderPrompt.content, false)
+            expect(terminal.send).toHaveBeenCalledExactlyOnceWith(sessionId, olderPrompt.content, false, { confirm: expect.any(Function) })
             expect(queued).toEqual([submitted])
           } else {
             expect(terminal.send).not.toHaveBeenCalled()

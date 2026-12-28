@@ -8835,10 +8835,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   async cancel(sessionId: string, options: { hold?: boolean } = {}): Promise<void> {
-    if (options.hold) await this.holdQueueAtStop(sessionId)
+    // Held right before the stop acts, never ahead of a refusal.
+    const hold = async () => { if (options.hold) await this.holdQueueAtStop(sessionId) }
     const pendingPlan = this.store.inspect(sessionId, ({ pendingUserInput }) =>
       pendingUserInput?.requestId.startsWith(TERMINAL_PLAN_REQUEST_PREFIX) ? pendingUserInput.requestId : undefined)
     if (pendingPlan) {
+      await hold()
       await this.replyTerminalPlan(sessionId, pendingPlan, { action: 'cancel', answer: '', wasFreeform: false })
       return
     }
@@ -8847,6 +8849,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const permission = this.terminalEventCard(sessionId)
     if (permission) {
       if (permission.answerInTerminal) throw queueConflict('This permission must be answered in the Copilot terminal.')
+      await hold()
       await this.replyPermissionInternal(sessionId, permission.requestId, 'terminal:stop', true)
       return
     }
@@ -8854,6 +8857,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         (await this.terminalApprovalRequests(sessionId).catch(() => [])).some((request) => !request.completed)) {
       throw queueConflict('This permission must be answered in the Copilot terminal until the browser can verify it.')
     }
+    await hold()
     if (
       await this.terminalController.cancel(sessionId, {
         turnOpen: () => this.terminalTurnOpen(sessionId),

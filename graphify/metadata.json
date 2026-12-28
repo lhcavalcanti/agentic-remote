@@ -1072,9 +1072,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 366,
+  "communities": 368,
   "community_algorithm": "louvain-seed-42",
-  "edges": 46850,
+  "edges": 46852,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1325,7 +1325,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "e22789f65a13c541966a54d3a745f8f45e0c91a44679ab1524f4dba1db76f97e",
+    "docs/app-spec.md": "ce68ecb8cb0403d7f68535146371cbb0398b2d3ffc7c1221717c1b49fda97a8b",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -2123,8 +2123,8 @@
     "server/terminal-question.test.ts": "e4bf8e38b3659a4688d772e0f83170c10c057acb9a5a5a1feb1a07a4c7ebf49a",
     "server/terminal-queue-delivery.test.ts": "135b2fad6419ae1c8399cc437d9ee304808370940840f7d351eb4ec008c2e54e",
     "server/terminal-send-uncertainty.test.ts": "d77710dc918ad312a3d507435a6c5e31bdddc2d60f405860cd261aee93719d78",
-    "server/terminal-session.test.ts": "7f0b2dfba33906c12a3e6d08a44cf7fc74e8f5896703c8b1ce7bbc2837c2e913",
-    "server/terminal-session.ts": "7f61093cd579e2e084c7e94084f05bd0d5a23c9195018a4c038a3297ae4463bc",
+    "server/terminal-session.test.ts": "43a5ce7e9e3334a8d6e75528103237ca4e5ddfce59246f4050233c2e68b99cf1",
+    "server/terminal-session.ts": "bda8f1e8d0849e1fa9851a1583a0478d48fd2616f5744470414f1aac56eea7ba",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "a7b4a9f85293e3340bdbae8c4d7ca4bcb2688a2b765889580d6a5ef4ceaaafd2",
     "server/terminal-test-fixtures.ts": "4cdf35b6a303104cbec608edebb9fa8fcbdc912dbb1bfb5ab1a5cd3038402576",
@@ -2133,7 +2133,7 @@
     "server/tmux-errors.ts": "355e3b3918a38742b2dfcd3700043b47a8ae75a3d9ce42d6a79489a22411e572",
     "server/tmux-fixture-root.test.ts": "52921a40b8187b0264eb3aa446a7fb681cd8c5dfb038fab2465060729fd44f3c",
     "server/tmux-fixture-watchdog.ts": "50513930f5e5e3daa4da38389788f24476102fa1a1a8d4938e3de69e33edfa4b",
-    "server/tmux-socket-routing.test.ts": "3a1c8eecbc52b38c3be010eecd10be4bbe33d69f060b1d354157a55d4f87c8b1",
+    "server/tmux-socket-routing.test.ts": "5d41da1165f04eae5be42a1ddbe8b7a2934d0324106430783b93bba95b9f2181",
     "server/tmux-socket-routing.ts": "c08a2185ae4dd53c549c28ab7fe5800426cff446ddfa99c54cbef3e55b50dd6f",
     "server/tmux-test-helpers.integration.test.ts": "c2bb283282aee66997c19a82f8e5d96d2a7714e6fa991e3373edfbada183361c",
     "server/tmux-test-helpers.test.ts": "ba5fe30b76211ca42c002740552cc79efa73a627cdc0d1269f132af1ed532cf7",
@@ -2591,7 +2591,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 16158,
+  "nodes": 16159,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -3035,13 +3035,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "beada9a4ec788a72de0674397e3a5947e7eb663261d0635a8eed4004c828b19a",
-    "communities.json": "4277d2482c7e1539cbe829664feec9d5ce2254c1e2e63ac9eb7e2c076bb140c4",
-    "graph.html": "df1233698fa6c1241639e36d5313f44256d461a0e6865364837a95ebbd348b77",
-    "graph.json": "34659a095ed96ab200c392da5eaa28f308397a6fc511ae00af6b476a081a9a8c"
+    "GRAPH_REPORT.md": "66d214a7c2af9f7d73735248eba2d2cb0e263f16c82e0a49a2670353a7561318",
+    "communities.json": "052d4eb60b357c4b3e2b00c8c546236fe2d0da0b3c9cc269cc8f9c02638abe50",
+    "graph.html": "79c9b460327c66a4874d69580c807942792efb9ae39988e76fa1a022ac432bba",
+    "graph.json": "faa86abbaa3b967b93d2ffa920e6523b8c07e8d0cb1824c51293c006bf6866fa"
   },
   "schema_version": 1,
-  "source_commit": "3c257b5569a8ec0de16685d14366a481f87b35b4",
-  "source_fingerprint": "5a179d478f914bb042561cb3863be59b0367c63d32da4c284b6668f092873285",
+  "source_commit": "8490e4efba04f2e965fcac3fef74681edd2b7807",
+  "source_fingerprint": "1eb9b92d514eea27e7f983deac5734ce2bab1c2e32ededf5f5e932e60694cc26",
   "working_tree_changes": []
 }

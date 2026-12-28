@@ -5598,7 +5598,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.deletedSessionIds.add(id)
     this.deletedSessionIds.add(replacementId)
     this.forgetEventLog(id)
-    this.terminalSteers.delete(id)
     this.discoveryGeneration += 1
     this.pendingSessionMetadata.set(replacementId, [])
     let fresh: CopilotSessionLike | undefined
@@ -5637,6 +5636,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         cleanupErrors.push(error)
       }
       committed = true
+      this.terminalSteers.delete(id)
     }
     try {
       if (terminalBacked) {

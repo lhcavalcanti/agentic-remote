@@ -16417,6 +16417,17 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([])
       })
 
+      it('keeps its notice the only one under the steer\'s ID when a later message is sent', async () => {
+        const { service, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, steer)
+        stop(log, Date.now())
+        await stopped(service, sessionId)
+
+        await service.sendMessage(sessionId, 'A later message')
+
+        expect(notices(service, sessionId)).toEqual([dropped(steer)])
+      })
+
       it('does not remember a steer whose text the transcript would hide', async () => {
         const { service, sessionId, log } = await steering()
         const hidden = '<skill-context>Synthetic context</skill-context>'

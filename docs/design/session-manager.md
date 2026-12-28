@@ -538,8 +538,11 @@ browser requirements, topology, and licences.
 - Structured-memory tests cover privacy rejection, exact scope isolation,
   ranking and prompt caps, supersession/tombstones, restart and corruption
   recovery, atomic failures, import/export, concurrent writes, and tool/API
-  authorization. Performance gates enforce retrieval plus prompt assembly at
-  p95 <=10 ms for 1,000 records and <=25 ms for 10,000 records.
+  authorization. Retrieval plus prompt assembly targets a p95 of <=10 ms for
+  1,000 records and <=25 ms for 10,000 records on the development host. The
+  test gate doesn't measure those times, which vary with load: it fails when
+  either search costs more than its limit relative to a calibration loop run
+  beside it.
 - UI tests: bubble, panel, sending while busy, retry, and session links.
 - Live check on the development hub: ask the manager to start a disposable
   session, confirm it appears with its badge, ask what it did, close it, and

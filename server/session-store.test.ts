@@ -3,9 +3,11 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest'
-import { SessionStore } from './session-store.js'
+import { queueStoppedAt, queueWaitsForSend, SessionStore } from './session-store.js'
 import type { ChatMessage } from '../shared/contracts.js'
+import { skippedMessageNotice } from '../shared/skipped-message.js'
 import { filterSentMessages } from '../src/composer/composer-state.js'
+import { queueHold } from '../src/queue-hold.js'
 
 const temporaryDirectories: string[] = []
 
@@ -1729,6 +1731,24 @@ describe('SessionStore', () => {
     expect(updated!.revision).toBeGreaterThan(before?.revision || 0)
   })
 
+  it('quotes no notice for a replaced handoff whose start was already seen', async () => {
+    const { store } = await createStore()
+    await store.create({
+      id: 'session-1', cwd: '/tmp/project', title: 'Project',
+      updatedAt: '2026-07-22T00:00:00.000Z', status: 'idle', messages: [],
+    })
+    const handoff = (id: string, at: string) => ({
+      id, dispatchedAt: at, content: `Synthetic ${id}`, handedAt: at, submitKey: 'queue' as const, keyAfter: '',
+    })
+    await store.markTerminalPromptDispatched('session-1', '2026-07-22T00:00:01.000Z', 'Sent', handoff('delivered', '2026-07-22T00:00:01.000Z'))
+    await store.confirmTerminalHandoffStart('session-1', 'delivered', 'user.message-1')
+
+    await store.markTerminalPromptDispatched('session-1', '2026-07-22T00:00:02.000Z', 'Sent', handoff('direct', '2026-07-22T00:00:02.000Z'))
+
+    expect(store.get('session-1')?.messages.filter((message) => message.role === 'notice')).toEqual([])
+    expect(store.terminalHandoff('session-1')).toMatchObject({ id: 'direct' })
+  })
+
   it('does not clear a newer terminal dispatch with an older completion', async () => {
     const { store } = await createStore()
     await store.create({
@@ -2266,6 +2286,113 @@ describe('SessionStore', () => {
     expect(store.get('session-clear')?.failedPrompt?.content).toBe('Deploy it')
   })
 
+  describe('Skip it on a held queue (#1052)', () => {
+    async function held(uncertain = false) {
+      const { store } = await createStore()
+      await store.create({
+        id: 'held', cwd: '/tmp/project', title: 'Project',
+        updatedAt: '2026-07-22T00:00:00.000Z', status: 'idle', messages: [],
+      })
+      for (const id of ['failed', 'behind']) {
+        await store.enqueuePrompt('held', { id, content: `${id} text`, createdAt: '2026-07-22T00:00:01.000Z' })
+      }
+      await store.setFailedPrompt('held', 'failed', 'Ship ``` it', uncertain)
+      return { store, failedAt: store.get('held')!.failedPrompt!.failedAt }
+    }
+
+    it('drops the failure it names, quotes its text, and leaves the queue behind it', async () => {
+      const { store, failedAt } = await held()
+      const skipped = await store.skipFailedPrompt('held', failedAt)
+      expect(skipped.failedPrompt).toBeUndefined()
+      expect(skipped.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['behind'])
+      const notice = skipped.messages.at(-1)!
+      expect(notice.role).toBe('notice')
+      expect(notice.content).toBe(
+        'You skipped a message that was not sent. Its text, in case you need it:\n\n````text\nShip ``` it\n````',
+      )
+      // A provider transcript replacing the conversation keeps the notice.
+      await store.replaceMessages('held', [])
+      expect(store.get('held')?.messages.map((message) => message.id)).toEqual([notice.id])
+    })
+
+    it('quotes a text with more backtick runs than a call takes arguments', () => {
+      const text = 'a`'.repeat(200_000)
+      expect(skippedMessageNotice(text, false).endsWith(`\n${text}\n\`\`\``)).toBe(true)
+    })
+
+    it('says a skipped message may already have arrived when its delivery was unconfirmed', async () => {
+      const { store, failedAt } = await held(true)
+      const skipped = await store.skipFailedPrompt('held', failedAt)
+      expect(skipped.messages.at(-1)?.content).toMatch(/^You skipped a message that may already have arrived\./)
+    })
+
+    it('refuses a failure somebody has already answered, and changes nothing', async () => {
+      const { store, failedAt } = await held()
+      await expect(store.skipFailedPrompt('held', 'another failure')).rejects.toMatchObject({ statusCode: 409 })
+      await store.clearFailedPrompt('held')
+      await expect(store.skipFailedPrompt('held', failedAt)).rejects.toMatchObject({ statusCode: 409 })
+      expect(store.get('held')?.messages).toEqual([])
+      expect(store.get('held')?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['behind'])
+    })
+
+    it('settles an error status so the queue can drain, and keeps a running turn running', async () => {
+      for (const running of [false, true]) {
+        const { store, failedAt } = await held()
+        await store.update('held', (session) => { session.status = 'error' })
+        expect((await store.skipFailedPrompt('held', failedAt, running)).status).toBe(running ? 'running' : 'idle')
+      }
+    })
+
+    it.each(['interrupted', 'archived', 'closed'] as const)('refuses on a retained record (%s)', async (state) => {
+      const { store, failedAt } = await held()
+      if (state === 'interrupted') await store.markInterrupted('held', 'terminal-stopped')
+      else await store.update('held', (session) => {
+        if (state === 'archived') session.archivedAt = '2026-07-26T00:00:00.000Z'
+        else session.closedAt = '2026-07-26T00:00:00.000Z'
+      })
+      await expect(store.skipFailedPrompt('held', failedAt)).rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(/Reopen/) })
+      expect(store['state'].sessions.held?.failedPrompt?.failedAt).toBe(failedAt)
+    })
+
+    // The hub's list and the client's (src/queue-hold.ts) are the same: the
+    // line never offers a Skip the hub refuses as still delivering.
+    it.each([
+      ['a recovery brief', () => ({ recoverySeed: { prompt: 'Brief', state: 'pending' } })],
+      ['a claimed terminal head', (startedAt: string, prompt: object) => ({ terminalQueueDispatch: { id: 'claim', startedAt, prompt } })],
+      ['an SDK admission', (startedAt: string, prompt: object) => ({ sdkQueueAdmission: { assistantId: 'a', userId: 'u', startedAt, prompt } })],
+      ['a dispatch intent', (startedAt: string) => ({
+        queuedDispatch: { promptId: 'behind', attemptId: 'attempt', state: 'uncertain', content: 'behind text', startedAt },
+      })],
+    ] as const)('refuses while %s is still settling, and the client shows no hold', async (_, delivering) => {
+      const { store, failedAt } = await held()
+      expect(queueHold(store.get('held')!)).toMatchObject({ acknowledges: failedAt })
+      const prompt = store.get('held')!.queuedPrompts![0]
+      // Started after the failure, so the projection keeps it and the client's list decides.
+      await store.update('held', (session) => { Object.assign(session, delivering('2026-07-22T00:00:09.000Z', prompt)) })
+      expect(store.get('held')!.failedPrompt?.failedAt).toBe(failedAt)
+      expect(queueHold(store.get('held')!)).toBeUndefined()
+      await expect(store.skipFailedPrompt('held', failedAt)).rejects.toMatchObject({ statusCode: 409 })
+      expect(store['state'].sessions.held?.failedPrompt?.failedAt).toBe(failedAt)
+    })
+
+    it('refuses while the queue head it names is still being delivered, as clearing it is', async () => {
+      const { store } = await createStore()
+      await store.create({
+        id: 'delivering', cwd: '/tmp/project', title: 'Project',
+        updatedAt: '2026-07-22T00:00:00.000Z', status: 'idle', messages: [],
+      })
+      for (const id of ['head', 'behind']) {
+        await store.enqueuePrompt('delivering', { id, content: `${id} text`, createdAt: '2026-07-22T00:00:01.000Z' })
+      }
+      const { dispatch } = await store.claimTerminalQueuedPrompt(
+        'delivering', store.get('delivering')!.queuedPrompts![0], () => true,
+      )
+      await expect(store.skipFailedPrompt('delivering', dispatch.startedAt)).rejects.toMatchObject({ statusCode: 409 })
+      expect(store['state'].sessions.delivering?.failedPrompt?.failedAt).toBe(dispatch.startedAt)
+      expect(store.get('delivering')?.messages).toEqual([])
+    })
+  })
+
   it('persists every mutation in a burst that shares one write', async () => {
     const { directory, store } = await createStore()
     await store.create({
@@ -2319,6 +2446,152 @@ describe('SessionStore', () => {
     await store.flush()
     expect(store.get('session-late')?.title).toBe('Project')
     expect(existsSync(directory)).toBe(false)
+  })
+
+  // Stop holds the hub's queue until the reader lets it go (#1170).
+  describe('a queue Stop holds', () => {
+    const queued = async (ids = ['first', 'second']) => {
+      const { directory, store } = await createStore()
+      await store.create({
+        id: 'stopped', cwd: directory, title: 'Stopped', status: 'running',
+        updatedAt: '2026-07-22T00:00:00.000Z', messages: [],
+      })
+      for (const id of ids) {
+        await store.enqueuePrompt('stopped', { id, content: `Synthetic ${id}`, createdAt: '2026-07-22T00:00:01.000Z' })
+      }
+      return { directory, store }
+    }
+    const marks = (store: SessionStore) => store.get('stopped')!.queuedPrompts!.map((prompt) => prompt.stoppedAt)
+
+    it('marks every waiting message, and a Send no longer waits behind them', async () => {
+      const { store } = await queued()
+      expect(queueWaitsForSend(store.get('stopped')!)).toBe(true)
+
+      const held = await store.holdQueueAtStop('stopped')
+
+      const at = held?.queuedPrompts?.[0]?.stoppedAt
+      expect(at).toEqual(expect.any(String))
+      expect(marks(store)).toEqual([at, at])
+      expect(queueStoppedAt(store.get('stopped')!)).toBe(at)
+      expect(queueWaitsForSend(store.get('stopped')!)).toBe(false)
+    })
+
+    it('writes nothing when nothing is waiting or claimed', async () => {
+      const { store } = await queued([])
+      const revision = store.get('stopped')!.revision
+
+      await expect(store.holdQueueAtStop('stopped')).resolves.toBeUndefined()
+
+      expect(store.get('stopped')!.revision).toBe(revision)
+      expect(store.get('stopped')!.queuedPrompts ?? []).toEqual([])
+    })
+
+    it('marks a head already claimed, so a refused delivery puts it back held', async () => {
+      const { store } = await queued(['head'])
+      await store.update('stopped', (session) => { session.status = 'idle' })
+      const { dispatch } = await store.claimTerminalQueuedPrompt('stopped', store.get('stopped')!.queuedPrompts![0], () => true)
+      expect(store.get('stopped')!.queuedPrompts).toEqual([])
+
+      const held = await store.holdQueueAtStop('stopped')
+      expect(held).toBeDefined()
+      await store.settleTerminalQueuedPrompt('stopped', dispatch.id, { kind: 'failed', uncertain: false })
+
+      const at = store['state'].sessions.stopped!.terminalQueueDispatch
+      expect(at).toBeUndefined()
+      expect(store.get('stopped')!.queuedPrompts).toEqual([expect.objectContaining({ id: 'head', stoppedAt: expect.any(String) })])
+      expect(queueWaitsForSend(store.get('stopped')!)).toBe(false)
+    })
+
+    it('refuses to claim a held head, as when Stop lands between the check and the claim', async () => {
+      const { store } = await queued(['head'])
+      await store.update('stopped', (session) => { session.status = 'idle' })
+      const head = store.get('stopped')!.queuedPrompts![0]
+      await store.holdQueueAtStop('stopped')
+
+      await expect(store.claimTerminalQueuedPrompt('stopped', head, () => true)).rejects.toMatchObject({ statusCode: 409 })
+      expect(store.get('stopped')!.queuedPrompts).toEqual([expect.objectContaining({ id: 'head' })])
+    })
+
+    it('holds a later Queue too, while what must go first goes in at the head, unmarked', async () => {
+      const { store } = await queued(['first'])
+      await store.holdQueueAtStop('stopped')
+      const at = queueStoppedAt(store.get('stopped')!)
+
+      await store.enqueuePrompt('stopped', { id: 'later', content: 'Synthetic later', createdAt: '2026-07-22T00:00:02.000Z' })
+      expect(marks(store)).toEqual([at, at])
+
+      await store.enqueuePrompt('stopped', { id: 'steer', content: 'Synthetic steer', createdAt: '2026-07-22T00:00:03.000Z', steer: true }, true)
+      expect(store.get('stopped')!.queuedPrompts!.map((prompt) => [prompt.id, prompt.stoppedAt]))
+        .toEqual([['steer', undefined], ['first', at], ['later', at]])
+      expect(queueWaitsForSend(store.get('stopped')!)).toBe(true)
+    })
+
+    it('puts a steer, a model switch and an identified Send before the held messages, unmarked', async () => {
+      const { store } = await queued(['first'])
+      await store.update('stopped', (session) => { session.status = 'idle' })
+      await store.holdQueueAtStop('stopped')
+      const at = queueStoppedAt(store.get('stopped')!)
+
+      await store.enqueuePrompt('stopped', { id: 'model', content: '/model fixture-model', createdAt: '2026-07-22T00:00:02.000Z', command: true })
+      await store.enqueuePrompt('stopped', { id: 'steer', content: 'Synthetic steer', createdAt: '2026-07-22T00:00:03.000Z', steer: true })
+      await store.acceptIdentifiedPrompt('stopped', 'synthetic-send', 'Synthetic send', false)
+      await store.acceptIdentifiedPrompt('stopped', 'synthetic-queue', 'Synthetic queue', true)
+
+      expect(store.get('stopped')!.queuedPrompts!.map((prompt) => [prompt.content, prompt.stoppedAt])).toEqual([
+        ['/model fixture-model', undefined], ['Synthetic steer', undefined], ['Synthetic send', undefined],
+        ['Synthetic first', at], ['Synthetic queue', at],
+      ])
+      expect(queueStoppedAt(store.get('stopped')!)).toBe(at)
+      expect(queueWaitsForSend(store.get('stopped')!)).toBe(true)
+    })
+
+    it('keeps its marks when the queue is reordered or its head deleted', async () => {
+      const { store } = await queued(['first', 'second', 'third'])
+      await store.holdQueueAtStop('stopped')
+      const at = queueStoppedAt(store.get('stopped')!)
+
+      await store.reorderQueuedPrompts('stopped', ['third', 'first', 'second'])
+      expect(queueStoppedAt(store.get('stopped')!)).toBe(at)
+      await store.removeQueuedPrompt('stopped', 'third')
+      expect(queueStoppedAt(store.get('stopped')!)).toBe(at)
+      expect(marks(store)).toEqual([at, at])
+    })
+
+    it('lets go of the marks through a reorder naming its Stop, and refuses an older Stop', async () => {
+      const { store } = await queued()
+      await store.holdQueueAtStop('stopped')
+      const older = queueStoppedAt(store.get('stopped')!)!
+      await new Promise((resolve) => setTimeout(resolve, 2))
+      await store.holdQueueAtStop('stopped')
+      const latest = queueStoppedAt(store.get('stopped')!)!
+      expect(latest).not.toBe(older)
+
+      await expect(store.reorderQueuedPrompts('stopped', ['first', 'second'], older)).rejects.toMatchObject({ statusCode: 409 })
+      expect(marks(store)).toEqual([latest, latest])
+
+      await store.reorderQueuedPrompts('stopped', ['first', 'second'], latest)
+      expect(marks(store)).toEqual([undefined, undefined])
+      expect(queueWaitsForSend(store.get('stopped')!)).toBe(true)
+    })
+
+    it('survives a release that does not know the mark, which saves the session as it is', async () => {
+      const { directory, store } = await queued(['first'])
+      await store.holdQueueAtStop('stopped')
+      const at = queueStoppedAt(store.get('stopped')!)
+      await store.close()
+      const filename = path.join(directory, 'state.json')
+      const saved = JSON.parse(await readFile(filename, 'utf8'))
+      expect(saved.sessions.stopped.queuedPrompts[0].stoppedAt).toBe(at)
+      // 3.19.x renames the session and writes it back with the field it ignores.
+      saved.sessions.stopped.title = 'Renamed by an older release'
+      await writeFile(filename, JSON.stringify(saved))
+
+      const reopened = new SessionStore(directory)
+      await reopened.initialize()
+      expect(reopened.get('stopped')?.title).toBe('Renamed by an older release')
+      expect(queueStoppedAt(reopened.get('stopped')!)).toBe(at)
+      await reopened.close()
+    })
   })
 })
 

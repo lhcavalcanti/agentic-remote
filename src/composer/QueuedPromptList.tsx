@@ -2,8 +2,12 @@ import { closestCenter, DndContext } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, Pencil, X } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import type { QueuedPrompt } from '../../shared/contracts'
 import type { ComposerProps } from './types'
+
+const pressed = (target: EventTarget | null) =>
+  (target as Element | null)?.closest?.('[data-press]')?.getAttribute('data-press') ?? undefined
 
 /** One waiting message, draggable so the queue can be put in order. */
 function SortableQueuedPrompt({
@@ -65,6 +69,7 @@ function SortableQueuedPrompt({
       <button
         aria-label={`Edit queued prompt ${index + 1}`}
         className={`icon-button${editing ? ' icon-button--active' : ''}`}
+        data-press={`edit:${prompt.id}`}
         disabled={busy || retained}
         onClick={onEdit}
         title={retainedTitle}
@@ -75,6 +80,7 @@ function SortableQueuedPrompt({
       <button
         aria-label={`Remove queued prompt ${index + 1}`}
         className="icon-button icon-button--danger"
+        data-press={`remove:${prompt.id}`}
         disabled={busy || retained}
         onClick={onRemove}
         title={retainedTitle}
@@ -102,6 +108,17 @@ export function QueuedPromptList({
   'sending' | 'editingQueuedPromptId' | 'sensors' | 'onQueueDragEnd' |
   'onEditQueuedPrompt' | 'onRemoveQueuedPrompt'
 >) {
+  // On touch the click goes to whatever is under the finger when it lifts, and
+  // the list can move meanwhile (#1081). A pointer's click acts only on the
+  // control its press began on; a second finger makes the press ambiguous.
+  const press = useRef('')
+  useEffect(() => {
+    const down = (event: globalThis.PointerEvent) => {
+      press.current = event.isPrimary ? pressed(event.target) ?? '' : ''
+    }
+    window.addEventListener('pointerdown', down, true)
+    return () => window.removeEventListener('pointerdown', down, true)
+  }, [])
   return (
     <section
       aria-description={
@@ -117,6 +134,15 @@ export function QueuedPromptList({
           : selectedQueueHeadIsSteering ? 'Steering prompts' : 'Queued prompts'
       }
       className="queued-prompts"
+      onClickCapture={(event) => {
+        // A keyboard's or screen reader's click: Firefox gives the latter detail 1 but source 0.
+        const virtual = event.detail === 0 || (event.nativeEvent as { mozInputSource?: number }).mozInputSource === 0
+        const control = pressed(event.target)
+        if (control !== undefined && !virtual && press.current !== control) {
+          event.preventDefault()
+          event.stopPropagation()
+        }
+      }}
     >
       <header>
         <strong>

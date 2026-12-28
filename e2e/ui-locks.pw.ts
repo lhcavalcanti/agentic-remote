@@ -33,6 +33,7 @@ import {
 import { scheduleSchema, scheduleRunSchema } from '../shared/schedules'
 import { accentSettings } from '../shared/settings-profile'
 import { PWA_UPDATE_EVENT } from '../src/pwa'
+import { settledLayout } from './settled-layout'
 
 test.use(uiContextOptions)
 
@@ -1223,6 +1224,7 @@ test.describe('v2-composer at 320px', () => {
     try {
       for (const viewportWidth of [497, 547, 577]) {
         await page.setViewportSize({ width: viewportWidth, height: 640 })
+        await settledLayout(page)
         const stop = page.getByRole('button', { name: 'Stop response', exact: true })
         const composer = (await page.locator('.composer').boundingBox())!
         const button = (await stop.boundingBox())!
@@ -1263,6 +1265,7 @@ test.describe('v2-composer at 320px', () => {
       const panel = page.locator('.composer > .recording-panel')
       for (const width of [320, 390]) {
         await page.setViewportSize({ width, height: 640 })
+        await settledLayout(page)
         for (const name of ['Cancel', 'Stop & transcribe']) {
           const button = panel.getByRole('button', { name, exact: true })
           await expect(button).toBeVisible()
@@ -1855,6 +1858,7 @@ for (const viewport of uiViewports) {
           await page.setViewportSize(viewport.viewport)
           const label = model.getByText('Copilot', { exact: true })
           await expect(label).toBeVisible()
+          await settledLayout(page)
           expect(await label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
           await page.setViewportSize({ width: 320, height: 844 })
         }
@@ -2572,16 +2576,10 @@ test.describe('v2-dialogs modal refinements on touch', () => {
   for (const [name, title] of [
     ['notification-panel', 'Notifications'],
     ['host-monitor', 'Host monitor'],
-    ['v2-dialogs-new-session', 'Move to category'],
   ] as const) {
     test(`${title} gives touch controls a 44px target`, async ({ page, baseURL }) => {
       const fixture = await createUIScenes(baseURL, { uiV2: true }).find((scene) => scene.name === name)!.setup(page)
       try {
-        if (name === 'v2-dialogs-new-session') {
-          await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
-          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
-          await page.getByRole('button', { name: /^Move to category/ }).click()
-        }
         const dialog = page.getByRole('dialog', { name: title, exact: true })
         if (name === 'notification-panel') {
           const group = dialog.getByText(/^Session notifications \(/)
@@ -2798,7 +2796,12 @@ test.describe('v2-shell desktop rail', () => {
       const computers = rail.getByRole('button', { name: 'Manage computers' })
       const oracle = rail.getByRole('button', { name: 'Oracle' })
       await expect(oracle).toBeVisible()
-      expect((await computers.boundingBox())!.y).toBeLessThan((await oracle.boundingBox())!.y)
+      // Oracle sits right after Sessions at the top (#1032); Manage computers stays at the bottom.
+      const sessionsBox = (await railSessions.boundingBox())!
+      const oracleBox = (await oracle.boundingBox())!
+      expect(oracleBox.y).toBeGreaterThan(sessionsBox.y)
+      expect(oracleBox.y - sessionsBox.y).toBeLessThan(sessionsBox.height * 2)
+      expect(oracleBox.y).toBeLessThan((await computers.boundingBox())!.y)
       await computers.evaluate((button) => button.addEventListener('mousedown', (event) => event.preventDefault(), { once: true }))
       await computers.click()
       const computersSettings = page.getByRole('main', { name: 'App settings', exact: true })
@@ -3256,6 +3259,7 @@ test.describe('v2-shell phone geometry', () => {
       await page.addStyleTag({ content: '.app-shell { --app-safe-area-bottom: 26px; }' })
       const bar = page.locator('.v2-phone-nav')
       await expect(bar).toBeVisible()
+      await settledLayout(page)
       await expectTouchTargets(await bar.getByRole('button').all(), { width: 44, height: 44 })
       await assertNoHorizontalOverflow(page)
       const barBox = (await bar.boundingBox())!
@@ -3389,6 +3393,7 @@ test.describe('speech-to-text models on a phone', () => {
       for (const width of [390, 320]) {
         await page.setViewportSize({ width, height: 844 })
         await expect(async () => { await assertNoHorizontalOverflow(page) }).toPass({ timeout: 5000 })
+        await settledLayout(page)
         for (const target of await speech.locator('button, summary').all()) {
           expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(40)
         }
@@ -4821,6 +4826,7 @@ test.describe('v2-sessions coarse targets', () => {
         const header = page.locator('.conversation-header')
         const permission = header.getByText('Permission', { exact: true })
         await expect(permission).toBeVisible()
+        await settledLayout(page)
         const stateBox = (await permission.boundingBox())!
         const titleBox = (await header.getByText('Plan the knowledge workspace', { exact: true }).boundingBox())!
         const providerBox = (await header.locator('.conversation-header__provider').boundingBox())!
@@ -4959,6 +4965,33 @@ for (const viewport of [uiViewports[0], phone]) {
       }
     })
 
+    test('puts a dot only on unread rows', async ({ page, baseURL }) => {
+      const fixture = await openScene(page, baseURL, 'v2-sessions-list')
+      try {
+        const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+        await expect(list.locator('.session-item--unread')).toHaveCount(1)
+        const rows = await list.locator('.session-item').evaluateAll((items) => items.map((item) => {
+          const shown = (selector: string) => [...item.querySelectorAll(selector)]
+            .filter((dot) => dot.getBoundingClientRect().width > 0).length
+          return {
+            name: item.querySelector('strong')?.textContent ?? '',
+            state: item.querySelector('.session-state')?.className ?? '',
+            unread: item.classList.contains('session-item--unread'),
+            statusDots: shown('.status-dot'),
+            unreadDots: shown('.session-item__unread-dot'),
+          }
+        }))
+        // Idle, working and waiting rows are all read in this scene.
+        expect(new Set(rows.filter((row) => !row.unread).map((row) => row.state)).size).toBeGreaterThanOrEqual(3)
+        for (const row of rows) {
+          expect(row.statusDots, `${row.name} (${row.state})`).toBe(0)
+          expect(row.unreadDots, `${row.name} (${row.state})`).toBe(row.unread ? 1 : 0)
+        }
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
     test('aligns title and state above muted metadata and time in a compact row', async ({ page, baseURL }) => {
       const fixture = await openScene(page, baseURL, 'v2-sessions-list')
       try {
@@ -4976,14 +5009,11 @@ for (const viewport of [uiViewports[0], phone]) {
         await expect(row.getByText('Tasks', { exact: true })).toHaveCount(0)
         await expect(row.locator('.session-item__where')).toContainText('Copilot · tmux · ~/workspace-checks')
         const stateBox = (await state.boundingBox())!
-        const dot = state.locator('.status-dot')
-        await expect(dot).toBeVisible()
-        const dotBox = (await dot.boundingBox())!
+        // A read row carries no dot; its state is the label.
+        await expect(state.locator('.status-dot')).toBeHidden()
         const providerBox = (await provider.boundingBox())!
         const timeBox = (await time.boundingBox())!
         const titleBox = (await row.getByText('Check handbook links', { exact: true }).boundingBox())!
-        expect(dotBox.x + dotBox.width).toBeLessThanOrEqual(titleBox.x)
-        expect(Math.abs(dotBox.y + dotBox.height / 2 - titleBox.y - titleBox.height / 2)).toBeLessThanOrEqual(2)
         expect(Math.abs(stateBox.y + stateBox.height / 2 - titleBox.y - titleBox.height / 2)).toBeLessThanOrEqual(2)
         expect(Math.abs(providerBox.y + providerBox.height / 2 - timeBox.y - timeBox.height / 2)).toBeLessThanOrEqual(2)
         expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(providerBox.y)
@@ -5043,7 +5073,7 @@ for (const viewport of [uiViewports[0], phone]) {
           expect(rowActions.x).toBeGreaterThanOrEqual(bounds.x)
           expect(rowActions.x + rowActions.width).toBeLessThanOrEqual(bounds.x + bounds.width)
           expect(rowActions.y).toBeGreaterThan(center.y)
-          await expectTouchTargets([close], { width: 32, height: 32 })
+          await expectTouchTargets([close], { width: 24, height: 24 })
           await page.mouse.click(center.x, center.y)
           await expect(open).toHaveAttribute('aria-current', 'page')
           // Simulate a classic scrollbar without the page's reduced-motion rule
@@ -5106,7 +5136,8 @@ for (const viewport of [uiViewports[0], phone]) {
           expect(controls.y).toBeGreaterThanOrEqual(timeBox.y + timeBox.height)
           await expectRowActionPlacement(row)
           await expectCenteredSessionText(row, 'scheduled row on hover')
-          await expectTouchTargets([close], { width: minimum, height: minimum })
+          // A mouse gets the overlay's 24px actions beside the 32px run link.
+          await expectTouchTargets([close], { width: 24, height: 24 })
           expect((await close.boundingBox())!.y).toBeGreaterThanOrEqual(title.y + title.height)
           await expect(row).toHaveScreenshot('desktop-v2-sessions-scheduled-row-actions.png', lockedScreenshot)
           await page.mouse.move(0, 0)
@@ -5205,6 +5236,9 @@ test.describe('v2-sessions narrow desktop', () => {
               await expect(row.locator('.session-state')).toHaveText(failed ? 'Recovery failed' : 'Idle')
               await expect(row.locator('time')).toHaveText('11:58 AM')
               await expect(run).toHaveCount(scheduled ? 1 : 0)
+              // A mouse reaches all four actions in the overlay that held three.
+              await expect(actions.getByRole('button')).toHaveCount(4)
+              await expect(actions.getByRole('button').last()).toHaveAccessibleName(`Fork ${session.title}`)
               for (const interaction of ['rest', 'hover', 'focus'] as const) {
                 const scene = `${sidebarWidth}px ${direction}, level ${level}, ${interaction}`
                 await page.mouse.move(0, 0)
@@ -5279,6 +5313,19 @@ test.describe('v2-sessions narrow desktop', () => {
                   expect.soft(geometry.covered, `${scene}: covered labels`).toBe(false)
                   expect.soft(geometry.overlapsTime, `${scene}: time placement`).toBe(!scheduled)
                   expect.soft(geometry.controlsInside, `${scene}: actions inside the row`).toBe(true)
+                  // WCAG 2.5.8: 24px targets side by side, each taking the pointer across the
+                  // 24px circle centred on it (rounded corners lie outside). Probes stay 1px off
+                  // a shared edge, where Chromium may round a point onto the neighbour.
+                  const targets = await actions.getByRole('button').evaluateAll((elements) => elements.map((element) => {
+                    const box = element.getBoundingClientRect()
+                    const misses = Array.from({ length: 8 }, (_, step) => step * Math.PI / 4).filter((angle) => !element.contains(
+                      document.elementFromPoint(box.x + 12 + 11 * Math.cos(angle), box.y + 12 + 11 * Math.sin(angle))))
+                    return { left: box.left, right: box.right, size: `${box.width}x${box.height}`, misses: misses.length }
+                  }).sort((first, second) => first.left - second.left))
+                  expect.soft(targets.map(({ size }) => size), `${scene}: target sizes`).toEqual(Array(4).fill('24x24'))
+                  expect.soft(targets.map(({ misses }) => misses), `${scene}: points missing each target`).toEqual([0, 0, 0, 0])
+                  expect.soft(targets.slice(1).map(({ left }, index) => Math.abs(left - targets[index]!.right)),
+                    `${scene}: adjacent targets`).toEqual([0, 0, 0])
                 }
                 if (scheduled) expect.soft(geometry.runClear, `${scene}: separate Run band`).toBe(true)
                 await expectCenteredSessionText(row, scene)
@@ -5512,7 +5559,7 @@ test.describe('v2-sessions narrow desktop', () => {
       const box = (await row.boundingBox())!
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
       await expectRowActionPlacement(row)
-      await expectTouchTargets([close, hide, unread], { width: 32, height: 32 })
+      await expectTouchTargets([close, hide, unread], { width: 24, height: 24 })
       await expect(row).toHaveScreenshot('desktop-v2-sessions-row-actions.png', lockedScreenshot)
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
       await expect(page.locator('.conversation-header')).toContainText('Review session recovery')
@@ -5637,6 +5684,18 @@ for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
           await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
           const dot = list.locator('.computer-session-group__state--online .status-dot').first()
           expect(await dot.evaluate(paintedContrast, 'backgroundColor' as const), accent).toBeGreaterThanOrEqual(3)
+        }
+        // A selected session that failed keeps its Error label readable on the selected tint.
+        const selectedIndex = fixture.state.sessions.findIndex((entry) => entry.id === SELECTED_SESSION_ID)
+        const selected = fixture.state.sessions[selectedIndex]!
+        const failedSelected = { ...selected, status: 'error' as const, revision: (selected.revision ?? 0) + 1 }
+        fixture.state.sessions[selectedIndex] = failedSelected
+        fixture.emit({ type: 'session.upserted', session: failedSelected })
+        const selectedError = activeRow.getByText('Error', { exact: true })
+        await expect(selectedError).toBeVisible()
+        for (const accent of accentSettings) {
+          await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+          expect(await selectedError.evaluate(paintedContrast), `${name} ${accent}: selected Error`).toBeGreaterThanOrEqual(4.5)
         }
         const selectedTint = await activeRow.evaluate((row) => getComputedStyle(row).backgroundColor)
         const actions = activeRow.locator('.session-item__controls')
@@ -6003,6 +6062,31 @@ for (const viewport of [uiViewports[0], phone]) {
         await expect(page.locator('.composer-area')).toHaveScreenshot(`${viewport.name}-composer-recording.png`, lockedScreenshot)
       } finally { fixture.assertHealthy() }
     })
+
+    // The strip takes over the buttons' element, so a transition, even a
+    // reduced-motion one, would keep their margin in the frame of the swap (#986).
+    test('has its inset in the frame it replaces the buttons', async ({ page, baseURL }) => {
+      type Probe = Window & { stripInset?: Promise<number> }
+      await mockMicrophone(page)
+      const fixture = await openScene(page, baseURL, 'conversation')
+      try {
+        await page.locator('.composer').evaluate((composer) => {
+          (window as Probe).stripInset = new Promise((resolve) => {
+            // A mutation callback runs before the browser draws the next frame.
+            const observer = new MutationObserver(() => {
+              const strip = composer.querySelector(':scope > .recording-panel')
+              if (!strip) return
+              observer.disconnect()
+              resolve(strip.getBoundingClientRect().left - composer.getBoundingClientRect().left
+                - parseFloat(getComputedStyle(composer).borderLeftWidth))
+            })
+            observer.observe(composer, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+          })
+        })
+        await page.getByRole('button', { name: 'Start microphone recording', exact: true }).click()
+        expect(await page.evaluate(() => (window as Probe).stripInset!)).toBeGreaterThanOrEqual(5.5)
+      } finally { fixture.assertHealthy() }
+    })
   })
 
   test.describe(`session rows ${viewport.name}`, () => {
@@ -6233,7 +6317,7 @@ test.describe('phone sheets and reading', () => {
       const fixture = await openScene(page, baseURL, 'runtime-dialog')
       try {
         const apply = page.getByRole('dialog', { name: 'Model and context' })
-          .getByRole('button', { name: 'Apply runtime settings', exact: true })
+          .getByRole('button', { name: 'Apply', exact: true })
         await apply.scrollIntoViewIfNeeded()
         const below = await apply.evaluate((button) => window.innerHeight - button.getBoundingClientRect().bottom)
         expect(below).toBeGreaterThanOrEqual(Math.max(12, bottom) - 0.5)
@@ -6474,6 +6558,7 @@ test.describe('browser interaction contracts', () => {
     await page.setViewportSize({ width: 960, height: 900 })
     const actions = page.getByRole('group', { name: 'Session actions', exact: true })
     await expect(actions.getByRole('button', { name: 'Close session', exact: true })).toBeVisible()
+    await settledLayout(page)
     // A long description must not shrink its icon and pull the label out of line.
     const squeezed = await actions.locator('.session-action > svg').evaluateAll((icons) => icons
       .map((icon) => ({
@@ -6592,10 +6677,54 @@ test.describe('browser interaction contracts', () => {
 
     const stopped = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname === `${sessionPath}/cancel`)
     await page.getByRole('button', { name: 'Stop response', exact: true }).click()
-    expect((await stopped).postDataJSON()).toEqual({})
+    expect((await stopped).postDataJSON()).toEqual({ hold: true })
     await expect(page.getByRole('button', { name: 'Stop response', exact: true })).toBeHidden()
     expect(session.status).toBe('idle')
     expect(session.queuedPrompts).toHaveLength(2)
+  })
+
+  test.describe('queued list on touch', () => {
+    test.use({ viewport: uiViewports[2].viewport, isMobile: true, hasTouch: true })
+
+    // A touch's click goes to whatever is under the finger when it lifts (#1081).
+    test('removes nothing when the head leaves while a finger is on Remove', async ({ page, baseURL, context }) => {
+      const handle = await open(page, baseURL, 'conversation')
+      const session = handle.state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
+      for (const content of ['Check the notes.', 'Then check the links.', 'Then write it up.']) {
+        await page.evaluate(({ path, content }) => fetch(`${path}/messages`, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content, enqueue: true }),
+        }), { path: sessionPath, content })
+      }
+      const queue = page.getByRole('region', { name: 'Queued prompts' })
+      await expect(queue.locator('.queued-prompt')).toHaveCount(3)
+      const [, second, third] = session.queuedPrompts!
+      const remove = (index: number) => queue.getByRole('button', { name: `Remove queued prompt ${index}`, exact: true })
+      const centre = async (index: number) => {
+        const box = (await remove(index).boundingBox())!
+        return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
+      }
+      const finger = await context.newCDPSession(page)
+      const at = await centre(2)
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+      session.queuedPrompts = session.queuedPrompts!.slice(1)
+      session.queuedCount = 2
+      session.revision = (session.revision ?? 0) + 1
+      handle.emit({ type: 'session.upserted', session })
+      await expect(queue.locator('.queued-prompt')).toHaveCount(2)
+      // Message 3's Remove is under the finger now.
+      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label'), at))
+        .toBe('Remove queued prompt 2')
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+
+      // A tap that stays on its message still removes it, and is the only removal.
+      const next = await centre(1)
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [next] })
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await expect(queue.locator('.queued-prompt')).toHaveCount(1)
+      expect(handle.requests.filter((request) => request.method === 'DELETE').map((request) => request.path))
+        .toEqual([`${sessionPath}/queue/${second.id}`])
+      expect(session.queuedPrompts!.map((prompt) => prompt.id)).toEqual([third.id])
+    })
   })
 
   test('keeps identified prompt receipts idempotent and reconcilable in the shared fixture', async ({ page, baseURL }) => {
@@ -6732,9 +6861,9 @@ test.describe('browser interaction contracts', () => {
     await dialog.getByRole('combobox', { name: 'Reasoning effort', exact: true }).selectOption('high')
     await dialog.getByRole('combobox', { name: 'Agent mode', exact: true }).selectOption('interactive')
     const changed = page.waitForRequest((request) => request.method() === 'PATCH' && new URL(request.url()).pathname === `${sessionPath}/runtime`)
-    await dialog.getByRole('button', { name: 'Apply runtime settings', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
     expect((await changed).postDataJSON()).toEqual({
-      model: 'fixture-model', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive',
+      model: 'fixture-model', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive', baseModel: 'fixture-model',
     })
     await expect(dialog).toBeHidden()
     await expect(page.getByRole('button', { name: 'Configure model, effort, and context', exact: true })).toContainText('effort high')

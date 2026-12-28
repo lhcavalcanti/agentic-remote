@@ -4,8 +4,8 @@ import type {
   AgentProviderCapability,
   ComputerSummary,
   CreateSessionInput,
+  ManagedSession,
   RuntimeModelOption,
-  RuntimeOptions,
   RuntimeReasoningEffort,
 } from '../../shared/contracts'
 import type { DefaultRuntimeSelection } from './types'
@@ -16,6 +16,15 @@ export function agentModeName(mode: AgentMode, provider: AgentProvider): string 
     : mode === 'autopilot'
       ? provider === 'claude' ? 'Auto' : 'Autopilot'
       : 'Interactive'
+}
+
+/** Whether a model-only change goes in as a queued `/model <id>`, without a restart. */
+export function switchesModelInPlace(
+  session: Pick<ManagedSession, 'provider' | 'executionMode'> | undefined,
+  capability: Pick<AgentProviderCapability, 'supportsModelSwitchCommand'> | undefined,
+): boolean {
+  return session?.provider !== 'claude' && session?.executionMode === 'tmux' &&
+    capability?.supportsModelSwitchCommand === true
 }
 
 export function isRuntimeReasoningEffort(
@@ -45,23 +54,8 @@ export function computerProviders(
   )
 }
 
-export function compactTokens(value: number): string {
-  if (value < 1_000) {
-    return String(value)
-  }
-  if (value < 1_000_000) {
-    return `${(value / 1_000).toFixed(value < 10_000 ? 1 : 0)}k`
-  }
-  return `${(value / 1_000_000).toFixed(1)}m`
-}
-
-export function contextSizeLabel(
-  model: RuntimeOptions['models'][number],
-  tier: 'default' | 'long_context',
-): string {
-  const limit = model.contextTokenLimits?.[tier]
-  return limit ? `${compactTokens(limit)} tokens` : 'Automatic'
-}
+// Shared with the hub, whose refusals name a size as these menus do.
+export { compactTokens, contextSizeLabel } from '../../shared/context-size'
 
 export function normalizedRuntimeSelection(
   selection: DefaultRuntimeSelection,

@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm'
 import { PLAN_FEEDBACK_LIMIT } from '../../../shared/contracts'
 import type { PlanApproval, PlanApprovalAction, UserInputReplyInput } from '../../../shared/contracts'
 import { hasReviewablePlanMarkdown } from '../../../shared/plan-markdown'
+import { markdownLinks } from '../../external-link'
 import { promptImageText } from './prompt-markdown'
 import './plan-approval.css'
 
@@ -18,7 +19,7 @@ const actionLabels: Record<PlanApprovalAction, string> = {
 
 const PlanMarkdown = memo(function PlanMarkdown({ markdown }: { markdown: string }) {
   return (
-    <ReactMarkdown skipHtml disallowedElements={['img']} rehypePlugins={[promptImageText]} remarkPlugins={[remarkGfm]}>
+    <ReactMarkdown components={markdownLinks} skipHtml disallowedElements={['img']} rehypePlugins={[promptImageText]} remarkPlugins={[remarkGfm]}>
       {markdown}
     </ReactMarkdown>
   )

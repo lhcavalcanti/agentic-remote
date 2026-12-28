@@ -87,7 +87,8 @@ it('keeps v2 desktop actions and v2 phone feature entries independent of the leg
   expect(screen.getByRole('button', { name: 'Sessions' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
   expect(actions.onSettings).toHaveBeenCalledOnce()
-  expect(screen.getByRole('button', { name: 'Notifications' })).toBeTruthy()
+  // The v2 desktop rail places feature entries in its own ordered group (DesktopRail.test.tsx).
+  expect(screen.queryByRole('button', { name: 'Notifications' })).toBeNull()
   rerender(shell('v2-inline'))
   expect(screen.queryByRole('button', { name: 'Sessions' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'App settings' })).toBeNull()

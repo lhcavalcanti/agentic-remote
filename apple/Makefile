@@ -3,7 +3,7 @@ test:
 	swift build --product Checks
 	@checks="$$(swift build --show-bin-path)/Checks"; failed=0; \
 	"$$checks" --layout || failed=1; \
-	for fixture in fixture parity_fixture events_fixture local_speech_fixture hub_admin_fixture \
+	for fixture in fixture visit_fixture parity_fixture events_fixture local_speech_fixture hub_admin_fixture \
 			lifecycle_fixture reading_fixture knowledge_browser_fixture composer_extras_fixture computer_admin_fixture; do \
 		/usr/bin/python3 -B "Tests/$$fixture.py" "$$checks" || failed=1; \
 	done; exit "$$failed"

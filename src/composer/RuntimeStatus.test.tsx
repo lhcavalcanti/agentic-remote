@@ -57,6 +57,14 @@ describe('RuntimeStatus', () => {
     expect(screen.getByRole('button')).toHaveAttribute('title', expect.stringContaining('applies when idle'))
   })
 
+  // A computer that queues `/model` switches the model after the turn.
+  it('says the model changes after this turn where the computer can queue it', () => {
+    render(<RuntimeStatus session={{ ...session, status: 'running' }} modelSwitch compactTokens={String} onOpen={vi.fn()} />)
+    expect(screen.getByText('model after this turn, other changes when idle')).toBeVisible()
+    expect(screen.getByRole('button'))
+      .toHaveAccessibleDescription(/^Session setup · model after this turn, other changes when idle\./)
+  })
+
   it('carries the short model name and mode icon a narrow row shows instead', () => {
     const { container } = render(<RuntimeStatus
       session={{ ...session, runtime: { model: 'claude-opus-5.5', mode: 'autopilot' } }}

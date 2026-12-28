@@ -24,10 +24,11 @@ export interface SessionCategoriesState {
   sync: () => Promise<void>
   /**
    * Shows a change at once and sends it. A refused change puts back what the
-   * hub committed and reports `failure` with the reason; it resolves whether
-   * the hub committed it.
+   * hub committed and reports `failure` with the reason, to `report`, with
+   * what caused it, when the change comes with one, and otherwise to
+   * `onError`; it resolves whether the hub committed it.
    */
-  change: (change: SessionCategoryChange, failure: string) => Promise<boolean>
+  change: (change: SessionCategoryChange, failure: string, report?: FailureReport) => Promise<boolean>
   /** Chooses what a collapsed category keeps in sight, shown and sent as `change` is. */
   changeCollapsedShows: (collapsedShows: CollapsedCategoryShows, failure: string) => Promise<boolean>
 }
@@ -35,6 +36,15 @@ export interface SessionCategoriesState {
 const nothing: SessionCategoriesSnapshot = { revision: -1, categories: [] }
 
 type PendingChange = { change: SessionCategoryChange } | { collapsedShows: CollapsedCategoryShows }
+
+/** Where one change reports its refusal, with what caused it. */
+export type FailureReport = (message: string, cause?: unknown) => void
+
+/** Reports a refusal to the change's own report, or else to the hook's `onError`. */
+function reportFailure(onError: (message: string) => void, report: FailureReport | undefined, text: string, cause?: unknown) {
+  if (report) report(text, cause)
+  else onError(text)
+}
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -117,6 +127,7 @@ export function useSessionCategories({ onError, onCategoriesChange }: {
     entry: PendingChange,
     save: (revision: number) => Promise<SessionCategoriesSnapshot>,
     failure: string,
+    report?: FailureReport,
   ): Promise<boolean> => {
     pending.current = [...pending.current, entry]
     render()
@@ -134,7 +145,7 @@ export function useSessionCategories({ onError, onCategoriesChange }: {
         pending.current = []
         render()
         void sync()
-        onErrorRef.current(`${failure}: ${message(error)}`)
+        reportFailure(onErrorRef.current, report, `${failure}: ${message(error)}`, error)
         return false
       }
     })
@@ -143,21 +154,25 @@ export function useSessionCategories({ onError, onCategoriesChange }: {
   }, [apply, render, sync])
 
   /** Whether the hub keeps categories to change; says so when it does not. */
-  const kept = useCallback((failure: string) => {
+  const kept = useCallback((failure: string, report?: FailureReport) => {
     if (acknowledged.current.revision >= 0) return true
-    onErrorRef.current(`${failure}: This hub is not keeping categories`)
+    reportFailure(onErrorRef.current, report, `${failure}: This hub is not keeping categories`)
     return false
   }, [])
 
-  const change = useCallback((update: SessionCategoryChange, failure: string): Promise<boolean> => {
-    if (!kept(failure)) return Promise.resolve(false)
+  const change = useCallback((
+    update: SessionCategoryChange,
+    failure: string,
+    report?: FailureReport,
+  ): Promise<boolean> => {
+    if (!kept(failure, report)) return Promise.resolve(false)
     try {
       applySessionCategoryChange(shown.current, update)
     } catch (error) {
-      onErrorRef.current(`${failure}: ${message(error)}`)
+      reportFailure(onErrorRef.current, report, `${failure}: ${message(error)}`, error)
       return Promise.resolve(false)
     }
-    return send({ change: update }, (revision) => saveSessionCategoryChange(revision, update), failure)
+    return send({ change: update }, (revision) => saveSessionCategoryChange(revision, update), failure, report)
   }, [kept, send])
 
   const changeCollapsedShows = useCallback((shows: CollapsedCategoryShows, failure: string): Promise<boolean> => {

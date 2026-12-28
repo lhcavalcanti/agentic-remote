@@ -1,7 +1,14 @@
 import type { ChatMessage } from '../shared/contracts.js'
 
 const MAX_MESSAGE_CHARACTERS = 1_600
+// So three long opening messages leave room for the newest turns.
+const MAX_MESSAGE_BYTES = 3_000
 const MAX_CONTEXT_CHARACTERS = 8_000
+// A terminal session types the seed into Copilot, which takes 20,480 UTF-8
+// bytes (terminal-session.ts). Whitespace is collapsed to spaces, so there
+// are no tabs to count; this leaves room for the fixed text around the
+// messages, and a Chinese, Japanese or Korean history still fits.
+const MAX_CONTEXT_BYTES = 18_000
 
 export interface RecoveryBrief {
   prompt: string
@@ -16,6 +23,19 @@ interface BriefMessage {
   truncated: boolean
 }
 
+// Cut on a character boundary, with the ellipsis inside the budget.
+function withinBytes(text: string, maxBytes: number): string {
+  if (Buffer.byteLength(text) <= maxBytes) return text
+  let kept = ''
+  let used = Buffer.byteLength('…')
+  for (const character of text) {
+    used += Buffer.byteLength(character)
+    if (used > maxBytes) break
+    kept += character
+  }
+  return `${kept}…`
+}
+
 function briefMessage(message: ChatMessage, index: number): BriefMessage | undefined {
   if (
     message.role !== 'user' &&
@@ -24,9 +44,14 @@ function briefMessage(message: ChatMessage, index: number): BriefMessage | undef
   ) {
     return undefined
   }
-  const content = message.content.replace(/\s+/gu, ' ').trim()
-  if (!content) return undefined
-  const truncated = content.length > MAX_MESSAGE_CHARACTERS
+  const collapsed = message.content.replace(/\s+/gu, ' ').trim()
+  if (!collapsed) return undefined
+  // Not inside a surrogate pair, so an emoji is kept whole or left out.
+  const shortened = collapsed.length > MAX_MESSAGE_CHARACTERS
+    ? `${collapsed.slice(0, MAX_MESSAGE_CHARACTERS - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
+    : collapsed
+  const content = withinBytes(shortened, MAX_MESSAGE_BYTES)
+  const truncated = content !== collapsed
   return {
     index,
     label: message.role === 'user'
@@ -34,15 +59,17 @@ function briefMessage(message: ChatMessage, index: number): BriefMessage | undef
       : message.role === 'assistant'
         ? 'Assistant'
         : 'Notice',
-    content: truncated
-      ? `${content.slice(0, MAX_MESSAGE_CHARACTERS - 1)}…`
-      : content,
+    content,
     truncated,
   }
 }
 
 function formattedLength(message: BriefMessage): number {
   return message.label.length + message.content.length + 4
+}
+
+function formattedBytes(message: BriefMessage): number {
+  return message.label.length + Buffer.byteLength(message.content) + 4
 }
 
 export function buildRecoveryBrief(messages: ChatMessage[]): RecoveryBrief {
@@ -52,12 +79,15 @@ export function buildRecoveryBrief(messages: ChatMessage[]): RecoveryBrief {
   })
   const selected = new Map<number, BriefMessage>()
   let used = 0
+  let usedBytes = 0
   const include = (message: BriefMessage | undefined) => {
     if (!message || selected.has(message.index)) return
     const length = formattedLength(message)
-    if (used + length > MAX_CONTEXT_CHARACTERS) return
+    const bytes = formattedBytes(message)
+    if (used + length > MAX_CONTEXT_CHARACTERS || usedBytes + bytes > MAX_CONTEXT_BYTES) return
     selected.set(message.index, message)
     used += length
+    usedBytes += bytes
   }
 
   include(candidates[0])

@@ -1,7 +1,9 @@
 # Session retention
 
-Open **Session actions > Session retention** on a computer advertising retention
-support. Settings belong to that session on its owning computer, not the browser.
+Set retention through the API below, on a computer advertising retention
+support; the app has no retention control, so a session keeps the default until
+the API changes it. Settings belong to that session on its owning computer, not
+the browser.
 
 | Setting | Behavior |
 | --- | --- |

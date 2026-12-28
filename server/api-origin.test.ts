@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -30,7 +31,12 @@ beforeEach(async () => {
   vi.stubEnv('AGENTIC_REMOTE_FEATURE_SCHEDULER', 'on')
   directory = await mkdtemp(path.join(process.cwd(), '.agentic-origin-review-'))
   // Services are never started; no provider process or inference is needed.
-  runtime = await buildApp({
+  runtime = await buildApp(hubOptions(directory))
+  vi.spyOn(runtime.service, 'sendMessage').mockResolvedValue(session)
+})
+
+function hubOptions(directory: string): Parameters<typeof buildApp>[0] {
+  return {
     dataDirectory: directory,
     logger: false,
     skillSettings: new SkillSettingsService({
@@ -47,9 +53,8 @@ beforeEach(async () => {
       stop: async () => undefined,
       transcribe: vi.fn(),
     },
-  })
-  vi.spyOn(runtime.service, 'sendMessage').mockResolvedValue(session)
-})
+  }
+}
 
 afterEach(async () => {
   await runtime?.app.close()
@@ -70,6 +75,35 @@ describe('canonical API origin enforcement', () => {
     expect(result.headers['cache-control']).toContain('no-store')
     expect(result.headers.location).toBeUndefined()
   })
+  it('records a phone approval the origin policy refuses, before refusing it', async () => {
+    const lines: string[] = []
+    const key = () => generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+    const issuer = key()
+    const device = key().publicKey.export({ format: 'jwk' })
+    const point = Buffer.concat([Buffer.of(4), Buffer.from(device.x!, 'base64url'), Buffer.from(device.y!, 'base64url')])
+    const hub = await buildApp({
+      ...hubOptions(path.join(directory, 'phone')),
+      logger: { level: 'info', stream: { write: (line: string) => { lines.push(line) } } },
+      phoneLogin: {
+        origin: 'https://synthetic.usw2.devtunnels.ms', issuerKey: issuer.privateKey,
+        deviceKey: point.toString('base64url'), prepare: vi.fn(() => ({ issue: async () => 'synthetic.grant.only' })),
+      },
+    })
+    try {
+      const refused = await hub.app.inject({
+        method: 'POST', url: '/api/phone-login/approve',
+        headers: { ...untrusted[1], 'content-type': 'application/x-www-form-urlencoded' },
+        payload: 'approval=synthetic-refused-approval',
+      })
+      expect(refused.statusCode).toBe(403)
+      const events = lines.map((line) => JSON.parse(line)).filter((entry) => entry.event === 'phone-login.approval')
+      expect(events).toMatchObject([{ stage: 'received' }, { stage: 'response', status: 403 }])
+      expect(lines.join('')).not.toContain('synthetic-refused-approval')
+    } finally {
+      await hub.app.close()
+    }
+  })
+
   it('identifies a hub-generated read failure without changing the response body', async () => {
     vi.spyOn(runtime.manager!, 'listSessionsWithAuthority').mockRejectedValue(
       Object.assign(new Error('The paired computer is unavailable.'), { statusCode: 503 }),

@@ -58,6 +58,12 @@ package final class WebWorkspace: NSObject, WKNavigationDelegate, WKUIDelegate {
         view.load(URLRequest(url: isLogin ? health : home, cachePolicy: .reloadIgnoringLocalCacheData))
     }
 
+    func suspendMedia() {
+        view.pauseAllMediaPlayback(completionHandler: nil)
+        view.setMicrophoneCaptureState(.none, completionHandler: nil)
+        view.setCameraCaptureState(.none, completionHandler: nil)
+    }
+
     package func close() {
         guard !closed else { return }
         closed = true

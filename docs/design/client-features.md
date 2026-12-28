@@ -4,6 +4,8 @@ The client feature registry describes a label, lucide icon, optional ordered rai
 
 `desktopRail` is a default-off Interface preview. Above 960 px it adds a compact rail beside the unchanged session navigation; narrower layouts place the same footer entries, as a row of icons ending with App settings, at the bottom of the drawer. Existing shortcuts and session ownership do not change. The Oracle button opens the existing Oracle panel and appears only while the panel's authoritative availability signal is true; disabling Oracle leaves no dead rail control. Feature entries appear only when their views are implemented and their effective previews are on: Notifications (with its unread badge), Host monitor and Scheduler each register their rail entry together with their view, so a preview never shows an entry that opens an unfinished placeholder.
 
+With UI v2 above 960 px, `DesktopRail` places these feature entries in its top group, ordered with Sessions, Oracle, Knowledge and Recently closed by the synced `railOrder` setting (`shared/rail-order.ts`, Interface › Rail order); only Manage computers and App settings stay in its footer. The classic rail and the drawer footer keep the registry order.
+
 Oracle docking and width budgets include the 64 px rail. If the conversation cannot keep its 360 px minimum, Oracle temporarily overlays without changing the saved docking preference.
 
 DOM order follows the layout: desktop rail before session navigation, drawer footer after it. Closed drawer entries are inert and removed from the accessibility tree. Closing a feature view on a phone restores the drawer before focus returns to its opener.

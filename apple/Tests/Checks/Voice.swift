@@ -1,5 +1,6 @@
 import AgenticKit
 import Foundation
+import HubWeb
 
 @MainActor private final class Input: LocalSpeechSource {
     let english = Locale(identifier: "en-US")
@@ -72,6 +73,22 @@ import Foundation
 
 @MainActor
 func checkLocalSpeech() async throws {
+    let profiles = ProfileSession(defaults: nil)
+    let original = profiles.space
+    let owner = try original.selection.unwrap()
+    let mic = Input()
+    original.prepareVoice(owner, selection: nil, source: mic)
+    let capture = try original.voice.unwrap()
+    await capture.operation?.value
+    capture.start()
+    await capture.operation?.value
+    try check(mic.active, "synthetic capture did not begin")
+    try profiles.apply(.pick(profiles.items[1].id), from: profiles.ticket)
+    try check(!mic.active && original.voice == nil && !original.voiceAvailable, "profile switch left capture active")
+    mic.report?(.text("late", final: true))
+    try profiles.apply(.pick(profiles.items[0].id), from: profiles.ticket)
+    try check(profiles.space === original && original.draft(owner).isEmpty && original.voiceAvailable,
+              "late dictation resumed after a round trip")
     try await checkInterruptedStart()
     try await checkRecordingLimit()
     let space = Drafts()

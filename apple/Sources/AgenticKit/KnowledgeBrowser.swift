@@ -39,7 +39,8 @@ package final class KnowledgeBrowser {
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored private var reads = [String: Task<Void, Never>]()
     @ObservationIgnored private var searchTask: Task<Void, Never>?
-    @ObservationIgnored private var document: Task<Void, Never>?
+    @ObservationIgnored private var document: (task: Task<Void, Never>, request: DocumentRequest)?
+    @ObservationIgnored private var parked = [UUID: DocumentRequest]()
     @ObservationIgnored private var episode = UUID()
 
     package init(bookmarks: KnowledgeBookmarks = .init()) { self.bookmarks = bookmarks }
@@ -140,6 +141,13 @@ package final class KnowledgeBrowser {
     }
 
     package func reset() {
+        // Keep only the requested location. A parked response must never supply
+        // preview bytes to a different visit, even after a quick round trip.
+        if let space, space.readingVisit == nil, let profile = context?.profile ?? catalog?.profile,
+           let request = document?.request, request.intent != .refresh,
+           request.selectionVisit == space.selectionVisit, request.scope.current(space) {
+            parked[profile] = request
+        }
         clearScope()
         context = nil
         catalog = nil
@@ -155,6 +163,7 @@ package final class KnowledgeBrowser {
 
     package func forget(profile: UUID, defaults: UserDefaults?) {
         reset()
+        parked[profile] = nil
         guard let defaults else { return }
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("Knowledge.1.\(profile).") {
             defaults.removeObject(forKey: key)
@@ -206,9 +215,9 @@ package final class KnowledgeBrowser {
             self.visible = visible
             if preferWorkspace, scope?.knowledge != false { await choose(knowledge: false); return }
             if reopening && openingSelection { openingSelection = false; return }
-            if visible, !loading, (reopening || reconnected), let path = selectedPath {
-                let refresh = start(position.place, .refresh)
-                if reopening { await expand(KnowledgeTree.parent(path)) }
+            if visible, !loading, reopening || reconnected {
+                let refresh = resumeOrRefresh()
+                if reopening, let path = selectedPath { await expand(KnowledgeTree.parent(path)) }
                 await refresh?.value
             }
             return
@@ -297,7 +306,7 @@ package final class KnowledgeBrowser {
         }
         save()
         let current = episode
-        let restore = visible && note.path != nil ? start(note, .refresh) : nil
+        let restore = visible ? resumeOrRefresh() : nil
         await load(".")
         await restoreBranches(under: ".", episode: current)
         await restore?.value
@@ -388,7 +397,7 @@ package final class KnowledgeBrowser {
     }
 
     private func cancelDocument() {
-        document?.cancel()
+        document?.task.cancel()
         document = nil
         loading = false
         issue = nil
@@ -426,6 +435,29 @@ package final class KnowledgeBrowser {
 
     private enum Intent { case open, back, refresh }
 
+    private struct DocumentRequest {
+        let scope: ReadingScope
+        let selectionVisit: UUID
+        let place: ReadingPlace
+        let intent: Intent
+
+        @MainActor func matches(_ next: ReadingScope) -> Bool {
+            // Catalog choices get a fresh identity on each activation.
+            if case .catalog(let old) = scope.owner, case .catalog(let new) = next.owner {
+                return old.key == new.key && old.root == new.root
+            }
+            return scope == next
+        }
+    }
+
+    private func resumeOrRefresh() -> Task<Void, Never>? {
+        if let profile = context?.profile ?? catalog?.profile, let request = parked.removeValue(forKey: profile),
+           let space, request.selectionVisit == space.selectionVisit, let scope, request.matches(scope) {
+            return start(request.place, request.intent)
+        }
+        return start(position.place, .refresh)
+    }
+
     private func start(_ place: ReadingPlace, _ intent: Intent) -> Task<Void, Never>? {
         guard let scope, let space, let path = place.path else { return nil }
         cancelDocument()
@@ -439,13 +471,16 @@ package final class KnowledgeBrowser {
             return nil
         }
         guard scope.current(space) else { issue = "Reconnect before opening another file."; return nil }
+        if let profile = context?.profile ?? catalog?.profile { parked[profile] = nil }
         loading = true
+        // Read Later retires the selection even if the hub refuses it and the scope stays identical.
+        let visit = space.selectionVisit
         let task = Task { [weak self] in
-            let next = await scope.read(space, path: path)
+            let next = visit == space.selectionVisit ? await scope.read(space, path: path) : nil
             guard let self, !Task.isCancelled else { return }
             self.loading = false
             self.document = nil
-            guard scope.current(space) else { return }
+            guard visit == space.selectionVisit, scope.current(space) else { return }
             guard let next else { self.issue = "Couldn’t open \(path)."; return }
             self.edition = UUID()
             self.file = next
@@ -456,7 +491,7 @@ package final class KnowledgeBrowser {
             self.reveal = path
             await self.expand(KnowledgeTree.parent(path))
         }
-        document = task
+        document = (task, DocumentRequest(scope: scope, selectionVisit: visit, place: place, intent: intent))
         return task
     }
 

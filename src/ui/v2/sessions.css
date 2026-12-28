@@ -246,6 +246,12 @@
   color: color-mix(in srgb, var(--danger) 78%, var(--text));
 }
 
+/* On the selected tint Graphite's red falls below 4.5:1; some of the text
+   colour lifts it. Light keeps the rule above. */
+:root[data-ui="v2"] .session-list .session-item--active .session-state--error {
+  color: color-mix(in srgb, var(--danger) 78%, var(--text));
+}
+
 :root[data-ui="v2"] .conversation-header .session-state--tasks {
   color: var(--task);
 }
@@ -306,6 +312,11 @@
   gap: var(--space-1);
 }
 
+:root[data-ui="v2"] .session-item__pinned {
+  display: inline-flex;
+  color: var(--muted-strong);
+}
+
 :root[data-ui="v2"] .session-item__text--compact > .session-state {
   grid-area: 1 / -2;
   margin: 0;
@@ -322,12 +333,14 @@
   margin: 0;
 }
 
-:root[data-ui="v2"] .session-item__text--compact .session-state > :is(.status-dot, .session-creation-dots) {
+:root[data-ui="v2"] .session-item__text--compact .session-state > .session-creation-dots {
   position: absolute;
   inset-inline-start: 0;
 }
 
-:root[data-ui="v2"] .session-item--unread .session-item__text--compact .session-state > .status-dot {
+/* Apart from a starting session's progress dots, only an unread row puts a
+   dot in the gutter, as on the phone; a read row's state is its label. */
+:root[data-ui="v2"] .session-item__text--compact .session-state > .status-dot {
   display: none;
 }
 
@@ -575,7 +588,7 @@
   top: calc(100% + var(--space-1));
   right: max(var(--space-2), var(--app-safe-area-right));
   max-height: max(0px, calc(var(--visual-viewport-height, 100dvh) - 100% -
-    var(--space-1) - max(var(--space-2), var(--app-safe-area-bottom), var(--v2-phone-nav-inset, 0px))));
+    var(--space-1) - max(var(--space-2), var(--app-safe-area-bottom), calc(var(--v2-phone-nav-space, 0px) + var(--bottom-notices-height, 0px)))));
 }
 
 :root[data-ui="v2"] .conversation-header .session-actions__panel > .session-action {
@@ -605,9 +618,25 @@
     row-gap: var(--space-2);
   }
 
+  /* Four 24px targets take the width three 32px ones took, so Fork joins the
+     overlay without covering more of the row (WCAG 2.5.8's minimum). */
+  :root[data-ui="v2"] .session-list .session-item {
+    --v2-row-action: 24px;
+  }
+
+  :root[data-ui="v2"] .session-item > .session-item__controls > button {
+    width: var(--v2-row-action);
+    height: var(--v2-row-action);
+  }
+
   :root[data-ui="v2"] .session-item:is(:hover, :focus-within)
     .session-item__body:not(:has(> .session-origin-run-link)) .session-item__time {
-    min-inline-size: calc(3 * var(--target-min));
+    min-inline-size: calc(4 * var(--v2-row-action));
+  }
+
+  /* A pointer shows a held Fork's reason as its tooltip. */
+  :root[data-ui="v2"] .session-item__fork-reason {
+    display: none;
   }
 
   :root[data-ui="v2"] .session-item__details > .session-item__computer {
@@ -658,7 +687,7 @@
     :root[data-ui="v2"] .session-item:is(:hover, :focus-within)
       .session-item__body:not(:has(> .session-origin-run-link)) .session-item__time {
       display: grid;
-      min-block-size: var(--target-min);
+      min-block-size: var(--v2-row-action);
       align-items: center;
     }
 
@@ -714,10 +743,6 @@
 
     :root[data-ui="v2"] .session-item__text--compact:has(.session-fork-row-icon) > .session-item__unread-dot {
       margin-block-start: calc((var(--v2-row-title-height) - 7px) / 2);
-    }
-
-    :root[data-ui="v2"] .session-item__text--compact:has(.session-fork-row-icon) .session-state > .status-dot {
-      inset-block-start: calc((var(--v2-row-title-height) - 7px) / 2);
     }
 
     :root[data-ui="v2"] .session-item__text--compact:has(.session-item__computer) > strong {
@@ -878,7 +903,18 @@
     display: flex;
     grid-area: 2 / 1 / auto / -1;
     flex-direction: row;
+    flex-wrap: wrap;
     justify-content: flex-end;
+  }
+
+  :root[data-ui="v2"] .session-item__fork-reason {
+    flex: 1 1 100%;
+    min-inline-size: 0;
+    color: var(--muted-strong);
+    font-size: var(--font-size-xs);
+    text-align: end;
+    /* A computer's name can be one long word. */
+    overflow-wrap: anywhere;
   }
 
   :root[data-ui="v2"] .session-item[data-actions-open]:has(.session-origin-run-link) {
@@ -888,6 +924,11 @@
   :root[data-ui="v2"] .session-item__controls > button:not(:disabled) {
     opacity: 1;
   }
+}
+
+/* Only the icon dims, so a held Fork's focus ring keeps its contrast. */
+:root[data-ui="v2"] .session-item__controls > [aria-disabled="true"] svg {
+  opacity: 0.35;
 }
 
 @container conversation (max-width: 440px) {

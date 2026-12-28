@@ -93,6 +93,19 @@ describe('Session response causal ordering', () => {
       .toBeUndefined()
   })
 
+  it('keeps the newer Copilot wait over an older same-revision response, either way', () => {
+    const plain = rememberSessionResponse({ ...session }, currentSessionEventSequence())
+    let eventAt = nextSessionEventSequence()
+    expect(projectSessionResponse(plain, { ...session, deliveryHeldBy: 'background-commands' }, eventAt).deliveryHeldBy)
+      .toBe('background-commands')
+
+    const waiting = rememberSessionResponse(
+      { ...session, deliveryHeldBy: 'background-commands' as const }, currentSessionEventSequence(),
+    )
+    eventAt = nextSessionEventSequence()
+    expect(projectSessionResponse(waiting, { ...session }, eventAt).deliveryHeldBy).toBeUndefined()
+  })
+
   it('does not cross session or computer ownership', () => {
     const incoming = rememberSessionResponse({ ...session, failedPrompt: failure }, currentSessionEventSequence())
     const eventAt = nextSessionEventSequence()

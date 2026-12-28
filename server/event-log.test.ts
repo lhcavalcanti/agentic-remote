@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { filterSentMessages } from '../src/composer/composer-state.js'
 import { checkedMessagesFromHistory as messagesFromHistory } from './transcript-test-helpers.js'
 import {
+  contiguousLogStart,
+  findFirstSessionEvent,
   forgetSessionEvents,
   readSessionEvents,
   readSessionWorkspaceMetadata,
@@ -23,6 +25,45 @@ afterEach(async () => {
       rm(directory, { recursive: true, force: true }),
     ),
   )
+})
+
+describe('findFirstSessionEvent', () => {
+  it('finds the first matching event of a log longer than the window read', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
+    directories.push(directory)
+    vi.stubEnv('COPILOT_HOME', directory)
+    const sessionDirectory = path.join(directory, 'session-state', 'long-session')
+    await mkdir(sessionDirectory, { recursive: true })
+    const line = (event: object) => `${JSON.stringify(event)}\n`
+    const filler = 'x'.repeat(1024 * 1024)
+    await writeFile(path.join(sessionDirectory, 'events.jsonl'), [
+      line({ id: 's1', type: 'session.start', data: {} }),
+      line({ id: 'sub', type: 'user.message', data: { content: 'subagent', agentId: 'helper' } }),
+      line({ id: 'u1', type: 'user.message', data: { content: 'first' } }),
+      ...Array.from({ length: 18 }, (_, index) =>
+        line({ id: `m${index}`, type: 'assistant.message', data: { content: filler } })),
+      line({ id: 'u2', type: 'user.message', data: { content: 'later' } }),
+    ].join(''))
+    const prompt = (event: { type: string; data?: unknown }) => event.type === 'user.message' &&
+      !(event.data as { agentId?: string }).agentId
+
+    expect((await readSessionEvents('long-session')).some((event) => event.id === 'u1')).toBe(false)
+    await expect(findFirstSessionEvent('long-session', prompt)).resolves.toMatchObject({ id: 'u1' })
+    await expect(findFirstSessionEvent('long-session', (event) => event.type === 'abort')).resolves.toBeUndefined()
+    await expect(findFirstSessionEvent('missing-session', prompt)).resolves.toBeUndefined()
+
+    // An aborted scan stops reading at once.
+    const scan = new AbortController()
+    let read = 0
+    await expect(findFirstSessionEvent('long-session', () => {
+      read += 1
+      scan.abort()
+      return false
+    }, scan.signal)).rejects.toMatchObject({ name: 'AbortError' })
+    expect(read).toBe(1)
+    await expect(findFirstSessionEvent('long-session', prompt, AbortSignal.abort()))
+      .rejects.toMatchObject({ name: 'AbortError' })
+  })
 })
 
 describe('readSessionEvents', () => {
@@ -119,6 +160,9 @@ describe('readSessionEvents', () => {
     expect(events.some(({ id }) => id === 'foreground-start')).toBe(true)
     expect(events.some(({ id }) => id === 'background-idle')).toBe(false)
     expect(events.at(-1)?.id).toBe('message-19')
+    // The reader says where the contiguous tail begins, after what it carried.
+    expect(events[0]?.id).toBe('foreground-start')
+    expect(contiguousLogStart(events)).toBe(1)
   })
 
   it('drops lifecycle state from before the latest session reset', async () => {

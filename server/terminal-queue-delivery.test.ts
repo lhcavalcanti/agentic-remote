@@ -78,6 +78,7 @@ describe('Idle-only native queue delivery', () => {
   it.each([
     ['work', 'before paste', 'sendWhenIdle'],
     ['work', 'after paste', 'sendWhenIdle'],
+    ['work', 'before paste', 'queued sendWhenIdle'],
     // A retained form answer is held to the same idle-only admission.
     ['work', 'before paste', 'send idleOnly'],
     ['work', 'after paste', 'send idleOnly'],
@@ -85,12 +86,49 @@ describe('Idle-only native queue delivery', () => {
     // shells, and background agents hold it however idle their prompt looks.
     ['work', 'before paste', 'send backgroundShellsOnly'],
     ['work', 'after paste', 'send backgroundShellsOnly'],
+    ['work', 'before paste', 'queued send backgroundShellsOnly'],
     ['a wait for background agents', 'before paste', 'send backgroundShellsOnly'],
     ['a wait for background agents', 'after paste', 'send backgroundShellsOnly'],
     ['cut-short work', 'after paste', 'send backgroundShellsOnly'],
     ['a cut-short wait for background agents', 'after paste', 'send backgroundShellsOnly'],
     ['cut-short work after the last shell', 'after paste', 'send backgroundShellsOnly'],
   ] as const)('does not steer %s that starts %s via %s', async (busy, timing, via) => {
+    const copilot = await startCopilot(busy, timing)
+    await expect(copilot.send(via)).rejects.toMatchObject({
+      statusCode: 409,
+      ...(timing === 'after paste'
+        ? { uncertainDelivery: true }
+        : { uncertainDelivery: false, reasonCode: 'terminal-not-ready.queue' }),
+    })
+    expect(await copilot.received()).toEqual({
+      pastes: timing === 'after paste' ? ['Keep this queued work'] : [],
+      submits: 0,
+    })
+    if (timing === 'after paste') expect(await copilot.capture()).toContain('Keep this queued work')
+  }, 15_000)
+
+  // The queue's own messages are submitted with Ctrl+Q at an idle prompt,
+  // and once a turn has started it waits in Copilot's own queue for it, so a
+  // turn that starts after the paste no longer leaves the message in the
+  // prompt. The key is chosen from the last reading, so one admitted beside
+  // shells gets it too once the pane no longer shows only shells running.
+  it.each([
+    ['work', 'queued sendWhenIdle'],
+    ['cut-short work', 'queued sendWhenIdle'],
+    ['work', 'queued send backgroundShellsOnly'],
+    ['a wait for background agents', 'queued send backgroundShellsOnly'],
+    ['cut-short work', 'queued send backgroundShellsOnly'],
+    ['a cut-short wait for background agents', 'queued send backgroundShellsOnly'],
+    ['cut-short work after the last shell', 'queued send backgroundShellsOnly'],
+  ] as const)('queues behind %s that starts after the paste with one Ctrl+Q via %s', async (busy, via) => {
+    const copilot = await startCopilot(busy, 'after paste')
+    await expect(copilot.send(via)).resolves.toBe(true)
+    // The fake records a key only once it has read it.
+    await expect(eventually(() => copilot.received(), (receipt) => receipt.submits >= 1))
+      .resolves.toEqual({ pastes: ['Keep this queued work'], submits: 1, keys: '\x11' })
+  }, 15_000)
+
+  async function startCopilot(busy: keyof typeof busyFooters, timing: 'before paste' | 'after paste') {
     const directory = await mkdtemp(path.join(tmpdir(), 'native-queue-admission-'))
     directories.push(directory)
     const id = randomUUID()
@@ -130,8 +168,10 @@ process.stdin.on('data', (data) => {
     save()
     draw(pasted, true)
   }
-  if (pasted !== undefined && /[\\r\\x11]/.test(input)) {
-    state.submits += 1
+  if (pasted !== undefined && input) {
+    // Every key after the paste, so one that clears the prompt shows too.
+    state.keys = (state.keys ?? '') + input
+    if (/[\\r\\x11]/.test(input)) state.submits += 1
     input = ''
     save()
   }
@@ -149,28 +189,24 @@ draw('', ${timing === 'before paste'})
     await eventually(() => controller.capture(id), (pane) => Boolean(pane?.includes('\u2579')))
     const eventLog = async () =>
       JSON.parse(await readFile(receipt, 'utf8')).pastes.length ? busyFooters[busy].logged : lagging
-    const sending = via === 'sendWhenIdle'
-      ? controller.sendWhenIdle(id, 'Keep this queued work')
-      : controller.send(id, 'Keep this queued work', false, via === 'send idleOnly'
-        ? { idleOnly: true }
-        : { allowDuringAgentExecution: true, backgroundShellsOnly: { eventLog } })
-    await expect(sending).rejects.toMatchObject({
-      statusCode: 409,
-      ...(timing === 'after paste'
-        ? { uncertainDelivery: true }
-        : {
-            uncertainDelivery: false,
-            reasonCode: 'terminal-not-ready.queue',
-          }),
-    })
-    expect(JSON.parse(await readFile(receipt, 'utf8'))).toEqual({
-      pastes: timing === 'after paste' ? ['Keep this queued work'] : [],
-      submits: 0,
-    })
-    if (timing === 'after paste') {
-      expect(await controller.capture(id)).toContain('Keep this queued work')
+    const queueDelivery = { shellEvidence: eventLog }
+    const sends = {
+      sendWhenIdle: () => controller.sendWhenIdle(id, 'Keep this queued work'),
+      'queued sendWhenIdle': () => controller.sendWhenIdle(id, 'Keep this queued work', { queueDelivery }),
+      'send idleOnly': () => controller.send(id, 'Keep this queued work', false, { idleOnly: true }),
+      'send backgroundShellsOnly': () => controller.send(id, 'Keep this queued work', false, {
+        allowDuringAgentExecution: true, backgroundShellsOnly: { eventLog },
+      }),
+      'queued send backgroundShellsOnly': () => controller.send(id, 'Keep this queued work', false, {
+        allowDuringAgentExecution: true, backgroundShellsOnly: { eventLog }, queueDelivery,
+      }),
     }
-  }, 15_000)
+    return {
+      send: (via: keyof typeof sends) => sends[via](),
+      received: async () => JSON.parse(await readFile(receipt, 'utf8')),
+      capture: () => controller.capture(id),
+    }
+  }
 })
 
 describe('Queued delivery beside background shells', () => {
@@ -180,7 +216,7 @@ describe('Queued delivery beside background shells', () => {
   // F5 opens the `opened` screen, as a question opening at any moment would.
   // The event log keeps saying the turn is over and a shell runs, as it does
   // while it lags behind the pane.
-  type Screens = { start: string; pasted: string; submitted?: string; opened?: string }
+  type Screens = { start: string; pasted: string; submitted?: string; opened?: string; rows?: { shells: string; typing: string } }
   const fakeCopilot = (receipt: string, screens: Screens) => `
 import { writeFileSync, renameSync } from 'node:fs'
 const receipt = ${JSON.stringify(receipt)}
@@ -192,8 +228,8 @@ const save = () => {
 }
 const composer = (text, footer) =>
   ['\\u257b\\u2584\\u2584\\u2584\\u2584', '\\u2503 ' + text, '\\u2579\\u2580\\u2580\\u2580\\u2580', footer]
-const shells = ' \\u25cf Waiting for background shells ctrl+c interrupt'
-const typing = ' \\u25cf Waitin\\u2026 \\u00b7 136 B ctrl+c interrupt \\u00b7 ctrl+q enqueue'
+const shells = screens.rows?.shells ?? ' \\u25cf Waiting for background shells ctrl+c interrupt'
+const typing = screens.rows?.typing ?? ' \\u25cf Waitin\\u2026 \\u00b7 136 B ctrl+c interrupt \\u00b7 ctrl+q enqueue'
 const question = (answer) => [
   '\\u256d' + '\\u2500'.repeat(40) + '\\u256e',
   ...['Question', 'Describe your deployment plan.', '', '\\u276f ' + answer, '', 'enter to submit \\u00b7 esc to cancel']
@@ -216,10 +252,8 @@ process.stdin.setRawMode(true)
 process.stdout.write('\\x1b[?2004h')
 process.stdin.on('data', (data) => {
   input += data.toString()
-  if (screens.opened && input.includes('\\x1b[15~')) {
-    input = input.replace('\\x1b[15~', '')
-    draw(screens.opened)
-  }
+  const opens = screens.opened && input.includes('\\x1b[15~')
+  if (opens) input = input.replace('\\x1b[15~', '')
   for (let end = input.indexOf('\\x1b[201~'); end >= 0; end = input.indexOf('\\x1b[201~')) {
     const pasted = input.slice(input.indexOf('\\x1b[200~') + 6, end)
     input = input.slice(end + 6)
@@ -227,12 +261,16 @@ process.stdin.on('data', (data) => {
     save()
     draw(screens.pasted, pasted)
   }
-  if (state.pastes.length && /[\\r\\x11]/.test(input)) {
-    state.submits += 1
+  const keys = state.pastes.length ? input.match(/[\\r\\x11]/g) : null
+  if (keys) {
+    // Enter submits; Ctrl+Q only queues, which no test here expects.
+    for (const key of keys) key === '\\r' ? state.submits += 1 : state.queued = (state.queued ?? 0) + 1
     input = ''
     save()
     if (screens.submitted) draw(screens.submitted)
   }
+  // Last, so the screen it opens shows that all input before it is recorded.
+  if (opens) draw(screens.opened)
 })
 draw(screens.start)
 `
@@ -277,6 +315,11 @@ draw(screens.start)
         }
       },
       received: async () => JSON.parse(await readFile(receipt, 'utf8')),
+      // F5 opens the `opened` screen after every key sent before it was read.
+      drained: async () => {
+        await exec('tmux', ['send-keys', '-t', name, 'F5'])
+        await shows('Session history')
+      },
     }
   }
 
@@ -300,6 +343,29 @@ draw(screens.start)
     expect(await copilot.received()).toEqual({ pastes: ['First queued work'], submits: 1 })
   }, 15_000)
 
+  // Once the paste is in the prompt, Copilot 1.0.129 cuts its keyless row to
+  // make room for the queue key, down to that key alone. Withholding Enter then
+  // left the text unsent in the prompt, which held every later message.
+  it.each([
+    [
+      'its last cell',
+      ' ● Waiting for background… · 2m 50s · 5.3 KiB Claude Opus 5.5 · High · (71%)',
+      ' ● Waiting for… · 2m 50s · 5.3 Ki ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+    ],
+    [
+      'its whole status',
+      ' Autopilot · Allow All · ● Waiting for…  Claude Opus 5.6 · Extra High · 1M con…',
+      ' Autopilot · Allow All ·  ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M con…',
+    ],
+  ])('submits a queued prompt once when the paste cuts the wait row by %s', async (_, shells, typing) => {
+    const copilot = await startCopilot(
+      { start: 'shells', pasted: 'typing', opened: 'overlay', rows: { shells, typing } }, 'Waiting for',
+    )
+    await expect(copilot.send('Keep this queued work')).resolves.toBe(true)
+    await copilot.drained()
+    expect(await copilot.received()).toEqual({ pastes: ['Keep this queued work'], submits: 1 })
+  }, 15_000)
+
   // Enter would answer it with the queued text, and a freeform answer holding
   // that text no longer reads as a question at all.
   it('does not press Enter into a question opened after the paste', async () => {
@@ -319,6 +385,14 @@ draw(screens.start)
     await expect(copilot.send('Keep this queued work', copilot.questionOpensDuring(1)))
       .rejects.toMatchObject(quietRefusal)
     expect(await copilot.received()).toEqual({ pastes: [], submits: 0 })
+  }, 15_000)
+
+  // `/model <id>` switches in place, so it goes in beside the shells too.
+  it('submits a /model beside background shells with Enter', async () => {
+    const copilot = await startCopilot({ start: 'shells', pasted: 'typing', opened: 'overlay' }, 'shells')
+    await expect(copilot.send('/model gpt-6.2-sol')).resolves.toBe(true)
+    await copilot.drained()
+    expect(await copilot.received()).toEqual({ pastes: ['/model gpt-6.2-sol'], submits: 1 })
   }, 15_000)
 
   it('does not press Enter when a question opens while the event log is read after the paste', async () => {

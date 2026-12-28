@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   cancelBackgroundTask,
-  checkHubSignIn,
   createOracleVoiceTicket,
   createSession,
   dispatchQueuedPrompt,
@@ -10,6 +9,7 @@ import {
   fetchHubFeatureFlags,
   fetchLastOpenedSession,
   getOracleVoiceCapabilities,
+  probeHubConnection,
   importSettingsProfile,
   saveLastOpenedSession,
   saveSettingsChanges,
@@ -34,6 +34,7 @@ import {
   removeComputer,
   removeQueuedPrompt,
   fetchSessionCategories,
+  forkSession,
   saveSessionCategoryChange,
   removeManagerFile,
   readKnowledgeFile,
@@ -57,6 +58,7 @@ import {
   nextSessionEventSequence,
   sessionResponseStartedAt,
 } from './session-response-order'
+import { isNoAnswerMessage } from './connection-cause'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -268,6 +270,21 @@ describe('API request headers', () => {
       '/api/oracle-voice/tickets',
       expect.objectContaining({ method: 'POST', cache: 'no-store' }),
     )
+  })
+
+  it('takes a fork refusal as definite unless the hub says the fork may have been made', async () => {
+    const input = { title: 'Try a cache', workspace: 'same-folder' as const }
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Open a Copilot session before forking it.' }, { status: 409 })))
+    await expect(forkSession('computer', 'session', input)).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      error: 'Computer pairing changed while creating the session.', uncertainDelivery: true,
+    }, { status: 409 })))
+    await expect(forkSession('computer', 'session', input)).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: true })
+    // A body cut short may have said so.
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":"Computer pairing chan', { status: 409 })))
+    await expect(forkSession('computer', 'session', input)).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: true })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('upstream unavailable', { status: 502 })))
+    await expect(forkSession('computer', 'session', input)).rejects.toMatchObject({ statusCode: 502, uncertainDelivery: true })
   })
 
   it.each([502, 503, 504])('marks a gateway %i as retryable for hub reads only', async (status) => {
@@ -1253,15 +1270,51 @@ describe('Hub sign-in', () => {
     expect(hubSignInExpired()).toBe(false)
   })
 
-  it('checks the sign-in without failing on the answer', async () => {
+  it('probes why the event socket failed, through the sign-in check', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => gatewayChallenge()))
-    await expect(checkHubSignIn()).resolves.toBeUndefined()
+    // An expired sign-in goes to its own notice.
+    await expect(probeHubConnection()).resolves.toBeUndefined()
     expect(hubSignInExpired()).toBe(true)
 
-    // An unreachable hub says nothing about the sign-in either way.
+    const answers = async (response: Response) => {
+      vi.stubGlobal('fetch', vi.fn(async () => response))
+      return probeHubConnection()
+    }
+    expect(await answers(new Response('<html>Bad gateway</html>', { status: 503 }))).toEqual({ kind: 'hub-not-answering' })
+    expect(await answers(new Response('<html>1033</html>', { status: 530 }))).toEqual({ kind: 'cloudflare' })
+    expect(await answers(new Response('<html></html>', { status: 525 }))).toBeUndefined()
+    // The hub marks its own errors, such as a paired computer offline; a gateway's JSON 5xx is no answer.
+    expect(await answers(new Response('{"error":"Computer is offline"}', {
+      status: 503, headers: { 'x-agentic-remote-hub-error': '1' },
+    }))).toBe('answered')
+    expect(await answers(Response.json({ error: 'Bad gateway' }, { status: 502 }))).toEqual({ kind: 'hub-not-answering' })
+    expect(await answers(Response.json({ error: 'Not found' }, { status: 404 }))).toBe('answered')
+    expect(await answers(Response.json({ version: '1' }))).toBe('answered')
+
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
-    await expect(checkHubSignIn()).resolves.toBeUndefined()
-    expect(hubSignInExpired()).toBe(true)
+    vi.stubGlobal('navigator', { onLine: true })
+    await expect(probeHubConnection()).resolves.toEqual({ kind: 'unreachable' })
+    vi.stubGlobal('navigator', { onLine: false })
+    await expect(probeHubConnection()).resolves.toEqual({ kind: 'offline' })
+  })
+
+  it("records the words of a read the hub never answered, and never a send's or the hub's own", async () => {
+    vi.stubGlobal('navigator', { onLine: true })
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('A send went nowhere') }))
+    await expect(request('/api/things', { method: 'POST', body: '{}' })).rejects.toThrow('A send went nowhere')
+    expect(isNoAnswerMessage('A send went nowhere')).toBe(false)
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>Bad gateway</html>', { status: 502 })))
+    const gateway = await listComputers().then(() => new Error('answered'), (error: Error) => error)
+    expect(isNoAnswerMessage(gateway.message)).toBe(true)
+    expect(isNoAnswerMessage("The hub isn't answering. It may be restarting.")).toBe(true)
+
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Computer "Laptop" is offline' }, {
+      status: 503, headers: { 'x-agentic-remote-hub-error': '1' },
+    })))
+    const own = await listComputers().then(() => new Error('answered'), (error: Error) => error)
+    expect(own.message).toBe('Computer "Laptop" is offline')
+    expect(isNoAnswerMessage(own.message)).toBe(false)
   })
 })
 

@@ -4,6 +4,7 @@ import { ChevronDown, Shield } from 'lucide-react'
 import type { Root } from 'mdast'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { markdownLinks } from '../../external-link'
 import { remarkSafeBreaks } from '../../remark-safe-breaks'
 import { promptImageText } from './prompt-markdown'
 import { USER_INPUT_REPLY_BODY_LIMIT, USER_INPUT_TEXT_LIMIT } from '../../../shared/contracts'
@@ -564,6 +565,7 @@ const UserInputQuestion = memo(function UserInputQuestion({
   return (
     <div className="user-input-card__question markdown-body">
       <ReactMarkdown
+        components={markdownLinks}
         disallowedElements={blockImages ? ['img'] : undefined}
         rehypePlugins={blockImages ? [promptImageText] : undefined}
         remarkPlugins={[remarkGfm, remarkSafeBreaks, singleParagraphQuestionHeading]}

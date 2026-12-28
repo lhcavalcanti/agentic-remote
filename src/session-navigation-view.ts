@@ -86,6 +86,8 @@ export interface CategorizedSessions {
   selectedKey?: string
   /** A listed row a return to Sessions can reveal through a filter or collapsed category. */
   revealedKey?: string
+  /** A row just moved into a category by keyboard, kept in sight there like the open session. */
+  keptKey?: string
   /** What a collapsed category keeps in sight; the default when unset. */
   collapsedShows?: CollapsedCategoryShows
 }
@@ -204,6 +206,11 @@ const noUnreadSessions: ReadonlySet<string> = new Set()
 const noCategories: CategorizedSessions = { categories: [] }
 const expanded = { collapsed: false, more: 0, countsOnly: false, hidesSelected: false } as const
 
+/** Whether the session list shows `session` as an open row: its computer is listed and it isn't closed. */
+export function listsAsOpen(session: ManagedSession, computers: { has(id: string): boolean }): boolean {
+  return computers.has(session.computerId) && session.isOpen !== false
+}
+
 export function sessionNavigationView(
   computers: readonly ComputerSummary[],
   sessionsByComputer: ReadonlyMap<string, ManagedSession[]>,
@@ -242,7 +249,7 @@ export function sessionNavigationView(
   const categories = categorized.categories.flatMap(({ category, sessions }) => {
     const states = sessions.flatMap((session) => {
       const computer = online.get(session.computerId)
-      if (!computer || session.isOpen === false || inCategory.has(sessionKey(session))) return []
+      if (!computer || !listsAsOpen(session, online) || inCategory.has(sessionKey(session))) return []
       inCategory.add(sessionKey(session))
       return [{ ...classify(session, computer), computer }]
     })
@@ -266,8 +273,8 @@ export function sessionNavigationView(
       ...included.filter(({ state }) => state.needsAttention),
       ...shows === 'attention' ? [] : included.filter((entry) => entry.unread && !entry.state.needsAttention),
     ].slice(0, COLLAPSED_CATEGORY_ROWS).map(({ session }) => sessionKey(session)))
-    if (shows !== 'none' && included.some(({ session }) => sessionKey(session) === categorized.selectedKey)) {
-      kept.add(categorized.selectedKey!)
+    for (const key of [categorized.selectedKey, categorized.keptKey]) {
+      if (key && shows !== 'none' && included.some(({ session }) => sessionKey(session) === key)) kept.add(key)
     }
     if (categorized.revealedKey && included.some(({ revealed }) => revealed)) {
       kept.add(categorized.revealedKey)
@@ -284,7 +291,7 @@ export function sessionNavigationView(
     }]
   })
   const groups = computers.map((computer) => {
-    const open = (sessionsByComputer.get(computer.id) || []).filter((session) => session.isOpen !== false)
+    const open = (sessionsByComputer.get(computer.id) || []).filter((session) => listsAsOpen(session, online))
     const states = open.map((session) => classify(session, computer))
     const classified = states.filter(listed)
     counts.hidden += states.filter((entry) => entry.hidden).length

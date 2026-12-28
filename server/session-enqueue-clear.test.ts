@@ -148,6 +148,8 @@ async function fixture(provider: 'copilot' | 'claude' | 'native') {
     copilot['sessions'].delete(id)
     copilot['externalCommandCache'].set(directory, { commands: [], readAt: Date.now() })
     await store.setBackend(id, 'terminal')
+    // The poll has taken the log in, as it has before anyone clicks Clear.
+    await copilot.refreshTranscripts()
   }
   fixtures.push({ directory, service })
   return {

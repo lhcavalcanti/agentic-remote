@@ -10,7 +10,15 @@ export default defineConfig({
     {
       name: 'chromium',
       testMatch: ['**/*.pw.ts', '**/oracle-conversation.test.ts'],
-      use: { ...devices['Desktop Chrome'], hasTouch: true },
+      use: {
+        ...devices['Desktop Chrome'], hasTouch: true,
+        // Partial raster redraws only the invalidated part of a tile, so the
+        // pixels next to it keep whatever an earlier frame left there: a
+        // glyph's antialiased fringe after its line moves, or an icon edge.
+        // Which frames got rasterized depends on load, so screenshot locks
+        // drifted by a pixel (#968); whole tiles make them depend on the page.
+        launchOptions: { args: ['--disable-partial-raster'] },
+      },
     },
     {
       name: 'firefox',

@@ -76,38 +76,88 @@ extension ConnectedSweep {
         require(space.detail?.id == "s-4" && desk.profilePrompt == nil, "digit interrupted input composition")
         editor.unmarkText()
         editor.insertText("", replacementRange: .init(location: 0, length: editor.string.utf16.count))
-        await key(other + 1, [.command, .option])
-        require(desk.profilePrompt != nil && desk.profile.id == profiles[current].id, "profile shortcut bypassed draft confirmation")
-        await key(1)
-        require(space.detail?.id == "s-4" && space.draft(target) == draft, "pending profile prompt allowed navigation")
-        desk.profilePrompt = nil
-        guard let first = target.key else { exit(87) }
-        space.select(first)
-        await space.loadSelection()
-        require(space.draft(target) == draft, "cancelling a profile switch lost the parked message")
-        space.edit("", for: target)
-        require(space.openSide(target), "missing side draft fixture")
-        space.editSide("Wait for the weather report.", for: target)
-        space.closeSide(target)
-        await key(other + 1, [.command,.option])
-        require(desk.profilePrompt != nil && space.sideThread(target).draft == "Wait for the weather report.",
-                "switch did not protect the unsent side draft")
-        desk.profilePrompt = nil
-        space.openSide(target)
-        space.editSide("", for: target)
-        space.closeSide(target)
-        require(!space.hasUnresolvedWork, "fixture still has unresolved work")
         let ticket = desk.session.ticket
-        await key(9, [.command,.option])
-        require(desk.profile.id == profiles[current].id, "out-of-range profile slot")
-        await key(other + 1, [.command,.option])
-        require(desk.profile.id == profiles[other].id && space.selection == nil && space.address == nil &&
-                space.draft(target).isEmpty, "profile swap leaked state or connected automatically")
+        let selected = space.selection
+        await key(other + 1, [.command, .option])
+        require(desk.profilePrompt == nil && desk.profile.id == profiles[other].id && desk.space !== space &&
+                desk.space.address == nil && space.ready && !space.readerVisible && !space.oracleVisible,
+                "shortcut discarded the connection, prompted or automatically connected")
         await visit(window, "profile", 1440, 850, fixed: tabs)
         desk.chooseProfile(profiles[current].id, from: ticket)
         require(desk.profile.id == profiles[other].id, "stale profile button changed the selection")
+        desk.chooseProfile(profiles[current].id, from: desk.session.ticket)
+        await settle()
+        require(desk.space === space && desk.session.ticket != ticket && space.selection == selected &&
+                space.detail?.id == "s-4" && space.draft(target) == draft, "sidebar switch lost selection or draft")
+        desk.chooseProfile(profiles[other].id, from: ticket)
+        require(desk.space === space, "stale profile action survived a round trip")
+        guard let first = target.key else { exit(87) }
+        space.select(first)
+        await space.loadSelection()
+        require(space.openSide(target), "missing side draft fixture")
+        space.editSide("Wait for the weather report.", for: target)
+        await settle()
+        await key(9, [.command,.option])
+        require(desk.profile.id == profiles[current].id, "out-of-range profile slot")
+        desk.chooseProfile(profiles[other].id, from: desk.session.ticket)
+        await settle()
+        require(desk.profilePrompt == nil && desk.space !== space && !desk.space.hasUnfinishedSideQuestions,
+                "sidebar switch leaked a side question or prompted")
         await key(current + 1, [.command,.option])
-        require(desk.profile.id == profiles[current].id && space.address == nil, "profile order changed or reconnected")
+        require(desk.space === space && space.ready && space.selection == target && space.draft(target) == draft &&
+                space.sideThread(target).open && space.sideThread(target).draft == "Wait for the weather report.",
+                "shortcut lost the side thread or reconnected")
+        desk.request(.disconnect, from: desk.session.ticket)
+        require(desk.profilePrompt != nil, "disconnect bypassed draft confirmation")
+        await key(other + 1, [.command,.option])
+        require(desk.space === space, "shortcut escaped a real confirmation")
+        desk.profilePrompt = nil
+        space.closeSide(target)
+        desk.reveal(.session)
+        await settle()
+        guard let input = window.firstResponder as? NSTextView, let recalled = space.detail?.sent(matching: "").first else {
+            require(false, "missing recalled message or editor")
+            return
+        }
+        func type(_ code: UInt16, _ chars: String) {
+            checkIsolation("recall")
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) else { exit(89) }
+            input.keyDown(with: event)
+        }
+        type(126, "\u{f700}")
+        require(space.draft(target) == draft, "Up overwrote an existing unsent message")
+        input.insertText("", replacementRange: NSRange(location: 0, length: input.string.utf16.count))
+        type(126, "\u{f700}")
+        await waitFor("Up did not recall the message") { space.draft(target) == recalled.content }
+        type(36, "\r")
+        await waitFor("recalled send did not start") { space.sending(target) }
+        await key(other + 1, [.command, .option])
+        require(desk.space !== space && space.sending(target), "could not switch during the send")
+        if !desk.space.isSample { desk.request(.sample, from: desk.session.ticket) }
+        let second = desk.space
+        guard let secondTarget = second.selection else { require(false, "missing other editor"); return }
+        second.edit("Other unsent draft", for: secondTarget)
+        let roundTrip = ProcessInfo.processInfo.environment["SAMPLE_LIGHT"] == "1"
+        if roundTrip { await key(current + 1, [.command, .option]) }
+        require(space.sending(target) && (desk.space === space) == roundTrip, "send completed before switch")
+        await space.refresh() // The fixture refuses the outstanding send after this roster read.
+        await waitFor("recalled send did not finish") { !space.sending(target) }
+        require(space.failure(target) != nil && space.draft(target) == recalled.content &&
+                second.draft(secondTarget) == "Other unsent draft" && space.blocked(target) == roundTrip,
+                "hidden send failure lost the recalled draft or crossed profiles")
+        if !roundTrip { await key(current + 1, [.command, .option]) }
+        desk.reveal(.session)
+        await settle()
+        guard let next = window.firstResponder as? NSTextView else { require(false, "missing returned editor"); return }
+        next.insertText("Later manual edit", replacementRange: NSRange(location: 0, length: next.string.utf16.count))
+        await key(other + 1, [.command, .option])
+        await key(current + 1, [.command, .option])
+        require(space.draft(target) == "Later manual edit" && second.draft(secondTarget) == "Other unsent draft" &&
+                space.sideThread(target).draft == "Wait for the weather report." &&
+                (!roundTrip || (space.blocked(target) && space.failure(target) != nil && !space.canSend(target))),
+                "manual edit, side question or unconfirmed delivery warning lost")
         for index in 3...10 { desk.request(.add("Field notes \(index)"), from: desk.session.ticket) }
         await settle()
         await key(9, [.command,.option])

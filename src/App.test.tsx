@@ -397,6 +397,7 @@ vi.mock('./api', async (importOriginal) => ({
   sendMessage: vi.fn(),
   executeCommand: vi.fn(),
   skipFailedPrompt: vi.fn(),
+  releaseQueueStop: vi.fn(),
   getPushSettings: vi.fn(),
   getPushDevices: vi.fn(async () => []),
   getPushPublicKey: vi.fn(),
@@ -24671,7 +24672,7 @@ describe('App', () => {
         screen.queryByRole('button', { name: 'Stop response' }),
       ).not.toBeInTheDocument(),
     )
-    expect(cancelSession).toHaveBeenCalledWith(computer.id, session.id)
+    expect(cancelSession).toHaveBeenCalledWith(computer.id, session.id, { hold: true })
   })
 
   it('does not persist unchanged ordering on transcript updates', async () => {

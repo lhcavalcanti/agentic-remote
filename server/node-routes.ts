@@ -11,7 +11,8 @@ import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-id
 import { userInputReplySchema } from './user-input-reply.js'
 import { steerMessageSchema, steerOnOwner } from './steering.js'
 import {
-  CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, skipFailedPromptSchema, updateQueuedPromptSchema,
+  cancelSessionSchema, CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, releaseQueueStopSchema,
+  skipFailedPromptSchema, updateQueuedPromptSchema,
 } from './queued-prompt-input.js'
 import { HOST_TELEMETRY_CAPABILITY_VERSION } from '../shared/host-telemetry.js'
 import type { HostTelemetryService } from './host-telemetry/service.js'
@@ -965,6 +966,17 @@ export async function registerNodeRoutes(
         },
       )
 
+      node.post<{ Params: { sessionId: string } }>(
+        '/sessions/:sessionId/queue/release',
+        async (request) => {
+          const input = releaseQueueStopSchema.parse(request.body)
+          if (!service.releaseQueueStop) {
+            throw Object.assign(new Error('Update the owning runtime to send messages held since Stop.'), { statusCode: 409 })
+          }
+          return service.releaseQueueStop(request.params.sessionId, input.stoppedAt)
+        },
+      )
+
       node.put<{ Params: { sessionId: string } }>(
         '/sessions/:sessionId/queue',
         async (request) => {
@@ -1030,7 +1042,9 @@ export async function registerNodeRoutes(
       node.post<{ Params: { sessionId: string } }>(
         '/sessions/:sessionId/cancel',
         async (request, reply) => {
-          await service.cancel(request.params.sessionId)
+          const { hold } = cancelSessionSchema.parse(request.body ?? {})
+          if (hold) await service.cancel(request.params.sessionId, { hold })
+          else await service.cancel(request.params.sessionId)
           return reply.code(202).send({ ok: true })
         },
       )

@@ -829,6 +829,13 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     )
   }
 
+  async releaseQueueStop(sessionId: string, stoppedAt: string): Promise<SessionDetail> {
+    return this.request<SessionDetail>(
+      `/node-api/sessions/${encodeURIComponent(sessionId)}/queue/release`,
+      { method: 'POST', body: JSON.stringify({ stoppedAt }) },
+    )
+  }
+
   async runtimeOptions(sessionId: string): Promise<RuntimeOptions> {
     return this.request<RuntimeOptions>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/runtime`,
@@ -949,12 +956,12 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     return response.session
   }
 
-  async cancel(sessionId: string): Promise<void> {
+  async cancel(sessionId: string, options?: { hold?: boolean }): Promise<void> {
     await this.request(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/cancel`,
       {
         method: 'POST',
-        body: '{}',
+        body: options?.hold ? JSON.stringify({ hold: true }) : '{}',
       },
     )
   }

@@ -668,4 +668,50 @@ describe('Queued dispatch claims', () => {
       expect(store.get('session')?.failedPrompt).toEqual(marker)
     },
   )
+
+  // Stop holds the queue until the reader lets it go (#1170).
+  describe('a queue a Stop holds', () => {
+    const held = (store: SessionStore) =>
+      store.get('session')!.queuedPrompts!.map((entry) => [entry.id, Boolean(entry.stoppedAt)])
+
+    it('is not drained, even when Stop lands between the drain\'s check and its claim', async () => {
+      const { store } = await fixture()
+      const claims = new QueuedDispatches(store, () => {})
+      const dispatch = vi.fn(accept)
+
+      const result = await claims.run('session', undefined, async (content) => {
+        await store.holdQueueAtStop('session')
+        return content
+      }, dispatch, idle)
+
+      expect(result).toBeUndefined()
+      expect(dispatch).not.toHaveBeenCalled()
+      expect(held(store)).toEqual([['first', true], ['middle', true], ['last', true]])
+      expect(store.get('session')).toMatchObject({ queuedDispatch: undefined, failedPrompt: undefined })
+    })
+
+    it('puts a claimed head refused after Stop back at the head, still held', async () => {
+      const { store } = await fixture()
+      const claims = new QueuedDispatches(store, () => {})
+
+      const result = await claims.run('session', undefined, normalize, async () => {
+        await store.holdQueueAtStop('session')
+        throw new Error('Refused before provider invocation')
+      }, idle)
+
+      expect(result).toMatchObject({ outcome: 'refused', restored: true, promptId: 'first' })
+      expect(held(store)).toEqual([['first', true], ['middle', true], ['last', true]])
+      expect(await claims.run('session', undefined, normalize, vi.fn(accept), idle)).toBeUndefined()
+    })
+
+    it('still sends the one message Send now names, and holds the rest', async () => {
+      const { store } = await fixture()
+      await store.holdQueueAtStop('session')
+      const claims = new QueuedDispatches(store, () => {})
+
+      expect(await claims.run('session', target, normalize, accept, idle))
+        .toMatchObject({ outcome: 'sent', promptId: 'middle' })
+      expect(held(store)).toEqual([['first', true], ['last', true]])
+    })
+  })
 })

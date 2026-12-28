@@ -558,4 +558,42 @@ describe('hub routes', () => {
       await app.close()
     }
   })
+
+  // Stop holds the queue until the reader lets it go (#1170).
+  it('passes a Stop\'s hold on, and lets only the newest Stop\'s queue go', async () => {
+    const stoppedAt = '2026-09-03T00:00:00.000Z'
+    const cancel = vi.fn(async () => undefined)
+    const releaseQueueStop = vi.fn(async (_computerId: string, sessionId: string, at: string) => {
+      if (at !== stoppedAt) throw Object.assign(new Error('A newer Stop holds this queue.'), { statusCode: 409 })
+      return { id: sessionId, computerId: 'computer-1', queuedPrompts: [] }
+    })
+    const app = Fastify()
+    await registerHubRoutes(app, {
+      cancel, releaseQueueStop,
+      captureComputerRegistration: () => () => true,
+      on: () => undefined, off: () => undefined,
+    } as unknown as ComputerManager, {} as KnowledgeStore)
+    const path = '/api/computers/computer-1/sessions/session-1'
+    const headers = { host: 'localhost' }
+    try {
+      expect((await app.inject({ method: 'POST', url: `${path}/cancel`, headers, payload: { hold: true } })).statusCode)
+        .toBe(202)
+      expect((await app.inject({ method: 'POST', url: `${path}/cancel`, headers })).statusCode).toBe(202)
+      expect(cancel.mock.calls).toEqual([
+        ['computer-1', 'session-1', { hold: true }],
+        ['computer-1', 'session-1'],
+      ])
+
+      const released = await app.inject({ method: 'POST', url: `${path}/queue/release`, headers, payload: { stoppedAt } })
+      expect(released.statusCode).toBe(200)
+      expect(released.json()).toMatchObject({ session: { id: 'session-1', queuedPrompts: [] } })
+      expect(releaseQueueStop).toHaveBeenCalledWith('computer-1', 'session-1', stoppedAt)
+      const older = await app.inject({
+        method: 'POST', url: `${path}/queue/release`, headers, payload: { stoppedAt: '2026-09-02T00:00:00.000Z' },
+      })
+      expect(older.statusCode).toBe(409)
+    } finally {
+      await app.close()
+    }
+  })
 })

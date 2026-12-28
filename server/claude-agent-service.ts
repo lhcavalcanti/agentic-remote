@@ -57,8 +57,8 @@ import { retryPromptSettlement } from './prompt-settlement.js'
 import { SDK_PLAN_REQUEST_PREFIX, SdkPlanApprovals, verifiedPlanMarkdown } from './plan-approval.js'
 import { mcpUserInputFormFromSchema, validateUserInputForm } from './user-input-form.js'
 import {
-  assertSessionNotRetained, SessionReplacementCleanupError, SessionStore, StaleQueuedPromptReservationError,
-  type QueuedPromptReservation, type TranscriptObservation,
+  assertSessionNotRetained, queueStoppedAt, queueWaitsForSend, SessionReplacementCleanupError, SessionStore,
+  StaleQueuedPromptReservationError, type QueuedPromptReservation, type TranscriptObservation,
 } from './session-store.js'
 import { SessionAdmissions, type PendingQueueAdmission } from './session-admissions.js'
 import { LaunchCreations, awaitTermination, withSessionCreateBoundary } from './launch-identity.js'
@@ -1133,8 +1133,11 @@ export class ClaudeAgentService
       this.queuedDispatches.assertAvailable(sessionId)
     }
     // Anything already waiting goes first. A drain that failed puts the
-    // prompt back, and a message written after it must not overtake it.
-    if (!fromQueue && this.store.get(sessionId)?.queuedPrompts?.length) {
+    // prompt back, and a message written after it must not overtake it. A
+    // Send goes ahead of a queue a Stop holds; a Queue joins it (#1170).
+    const waiting = this.store.inspect(sessionId, (stored) =>
+      enqueue ? Boolean(stored.queuedPrompts?.length) : queueWaitsForSend(stored))
+    if (!fromQueue && waiting) {
       const queued = await this.store.enqueuePrompt(sessionId, {
         id: randomUUID(),
         content,
@@ -1419,7 +1422,16 @@ export class ClaudeAgentService
     throw new Error(`Claude Agent command ${command.split(/\s/, 1)[0]} is not available`)
   }
 
-  async cancel(sessionId: string): Promise<void> {
+  async cancel(sessionId: string, options: { hold?: boolean } = {}): Promise<void> {
+    // A Stop that asks holds what is waiting (#1170); failing to, it still stops.
+    if (options.hold) {
+      try {
+        const held = await this.store.holdQueueAtStop(sessionId)
+        if (held) this.publish(held)
+      } catch (error) {
+        console.warn('Stop could not hold the queue:', error)
+      }
+    }
     this.active.get(sessionId)?.abortController.abort()
   }
 
@@ -2684,6 +2696,14 @@ export class ClaudeAgentService
     return this.queuedDispatches.view(skipped)
   }
 
+  /** Lets go of the queue the Stop at `stoppedAt` holds, and drains it (#1170). */
+  async releaseQueueStop(sessionId: string, stoppedAt: string): Promise<SessionDetail> {
+    const released = await this.store.releaseQueueStop(sessionId, stoppedAt)
+    this.publish(released)
+    if (released.queuedPrompts?.length) this.wakeQueue(sessionId)
+    return this.queuedDispatches.view(released)
+  }
+
   private wakeQueue(sessionId: string): void {
     if (this.stopped || this.deletingSessions.has(sessionId) || this.store.get(sessionId)?.launchStopping) return
     this.drainRequested.add(sessionId)
@@ -2825,7 +2845,7 @@ export class ClaudeAgentService
     }
     // A retained queue waits, untouched, for Reopen.
     if (session.interruption || session.archivedAt || session.closedAt) return undefined
-    if (!session.queuedPrompts?.length) {
+    if (!session.queuedPrompts?.length || queueStoppedAt(session)) {
       return undefined
     }
     const assertIdle = (current: SessionDetail) => {

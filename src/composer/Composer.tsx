@@ -4,8 +4,8 @@ import { AttachmentStrip } from './AttachmentStrip'
 import { ComposerActions } from './ComposerActions'
 import { HeldMessageList } from './HeldMessageList'
 import { QueuedPromptList } from './QueuedPromptList'
-import { DeliveryWaitLine, QueueHoldLine } from './QueueHoldLine'
-import { deliveryWait, queueHold, queueHoldQuote } from '../queue-hold'
+import { DeliveryWaitLine, QueueHoldLine, StoppedQueueLine } from './QueueHoldLine'
+import { deliveryWait, queueHold, queueHoldQuote, stoppedQueue } from '../queue-hold'
 import { sessionKey } from '../session-presentation'
 import { SlashCommandMenu } from './SlashCommandMenu'
 import type { ComposerProps } from './types'
@@ -43,6 +43,7 @@ export function Composer(props: ComposerProps) {
     onDiscardUnconfirmed,
     onResolveQueueHold,
     onQueueHoldFocusLost,
+    onReleaseQueueStop,
     queueHoldSkip,
     queueHoldInBox,
     queuedDispatching,
@@ -105,6 +106,7 @@ export function Composer(props: ComposerProps) {
             : null
   const hold = queueHold(selected)
   const wait = deliveryWait(selected)
+  const stopped = onReleaseQueueStop ? stoppedQueue(selected) : undefined
   return (
     <footer className="composer-area">
       {/* Outside the context's scroll, so no strip or list can push it out of sight. */}
@@ -122,7 +124,17 @@ export function Composer(props: ComposerProps) {
           quote={queueHoldQuote(selected)}
           skipAvailable={Boolean(queueHoldSkip)}
         />
-      ) : wait ? <DeliveryWaitLine hidden={holdLineHidden} key={sessionKey(selected)} reason={wait} /> : null}
+      ) : wait ? <DeliveryWaitLine hidden={holdLineHidden} key={sessionKey(selected)} reason={wait} /> : stopped ? (
+        <StoppedQueueLine
+          action={stopped.action}
+          disabled={sending || selectedRetained || Boolean(queuedDispatching)}
+          hidden={holdLineHidden}
+          key={`${sessionKey(selected)}\n${stopped.stoppedAt}`}
+          message={stopped.message}
+          onFocusLost={onQueueHoldFocusLost}
+          onRelease={() => onReleaseQueueStop?.(stopped.stoppedAt)}
+        />
+      ) : null}
       <div className="composer-context">
         {notice}
         {selected.queuedDispatch || queuedEditUnconfirmed ? (

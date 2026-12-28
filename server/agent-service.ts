@@ -107,6 +107,8 @@ import { BackgroundTaskTracker, backgroundTaskNotFound, backgroundTaskSnapshot, 
 import {
   assertSessionNotRetained,
   isRetainedRefusal,
+  queueStoppedAt,
+  queueWaitsForSend,
   SessionReplacementCleanupError,
   SessionStore,
   StaleQueuedPromptReservationError,
@@ -3984,7 +3986,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const promptId = this.store.inspect(sessionId, (session) => {
       const head = session.queuedPrompts?.[0]
       return this.externalSessionIds.has(sessionId) && session.status === 'idle' && head &&
-        !head.folderTrustRequestId && !session.failedPrompt && !session.queuedDispatch &&
+        !head.folderTrustRequestId && !head.stoppedAt && !session.failedPrompt && !session.queuedDispatch &&
         !session.recoverySeed && !session.terminalQueueDispatch && session.queueState?.state !== 'error' &&
         !session.interruption && !session.archivedAt && !session.pendingPermission && !session.pendingUserInput
         ? head.id : undefined
@@ -6670,7 +6672,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       terminalBacked &&
       !enqueue &&
       !answerDelivery &&
-      current.queuedPrompts?.length &&
+      queueWaitsForSend(current) &&
       !terminalWorking &&
       (answers === undefined || current.failedPrompt?.failedAt !== answers)
     ) {
@@ -6721,7 +6723,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       terminalBacked && !answerDelivery && !nativeEnqueue && terminalWorking
     if (
       steer &&
-      current.queuedPrompts?.length &&
+      queueWaitsForSend(current) &&
       (answers === undefined || current.failedPrompt?.failedAt !== answers) &&
       (await this.shouldEnqueueTerminalMessage(sessionId))
     ) {
@@ -6785,9 +6787,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         this.canQueueRefusedSteer(sessionId)
       ) {
         console.warn('A steer found the terminal not ready, so it waits for the composer')
+        // It goes ahead of a queue a Stop holds, unheld (#1170).
         const priorityRecovery =
-          answers !== undefined &&
-          this.store.get(sessionId)?.failedPrompt?.failedAt === answers
+          (answers !== undefined &&
+            this.store.get(sessionId)?.failedPrompt?.failedAt === answers) ||
+          Boolean(this.store.inspect(sessionId, queueStoppedAt))
         return this.enqueueTerminalPrompt(
           sessionId,
           content,
@@ -6894,6 +6898,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         statusCode: 409,
         uncertainDelivery: false,
       })
+    }
+    // A Queue joins the queue a Stop holds; a Send goes ahead of it (#1170).
+    if (enqueue && this.store.inspect(sessionId, queueStoppedAt)) {
+      return this.enqueuePrompt(sessionId, content, false, answers, delivery)
     }
 
     return this.startMessage(sessionId, content, false, undefined, answers, delivery)
@@ -7677,7 +7685,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // Anything already waiting goes first. A drain that failed leaves the
     // prompt back on the queue, and a message written afterwards would
     // otherwise start straight away and run ahead of one written before it.
-    if (!fromQueue && this.store.get(sessionId)?.queuedPrompts?.length) {
+    if (!fromQueue && this.store.inspect(sessionId, queueWaitsForSend)) {
       const queued = await this.enqueuePrompt(sessionId, content, false, answers, delivery)
       // A drain that failed put its prompt back and left nothing running to
       // take it off again. Without this the queue stays where it is, and every
@@ -8109,6 +8117,28 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return this.publicSession(skipped)
   }
 
+  /** A Stop that asks holds what is waiting (#1170); failing to, it still stops. */
+  private async holdQueueAtStop(sessionId: string): Promise<void> {
+    try {
+      const held = await this.store.holdQueueAtStop(sessionId)
+      if (held) this.publish(held)
+    } catch (error) {
+      console.warn('Stop could not hold the queue:', error)
+    }
+  }
+
+  /** Lets go of the queue the Stop at `stoppedAt` holds, and drains it (#1170). */
+  async releaseQueueStop(sessionId: string, stoppedAt: string): Promise<SessionDetail> {
+    const released = await this.store.releaseQueueStop(sessionId, stoppedAt)
+    this.publish(released)
+    if (released.queuedPrompts?.length) {
+      if (this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal') {
+        this.wakeTerminalQueue(sessionId)
+      } else this.wakeSdkQueue(sessionId)
+    }
+    return this.publicSession(released)
+  }
+
   async executeCommand(
     sessionId: string,
     rawCommand: string,
@@ -8519,7 +8549,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         throw new Error(`/${name} must be queued while the agent is running`)
       }
     }
-    if (!fromQueue && !catalog.session && !enqueue && now.queuedPrompts?.length &&
+    if (!fromQueue && !catalog.session && !enqueue && queueWaitsForSend(now) &&
         (answers === undefined || now.failedPrompt?.failedAt !== answers)) {
       throw Object.assign(new Error(
         'Older prompts are waiting in the queue. Wait for them to finish, or use Queue to add this command after them.',
@@ -8804,7 +8834,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return permission && isEventBackedTerminalPermission(permission) ? permission : undefined
   }
 
-  async cancel(sessionId: string): Promise<void> {
+  async cancel(sessionId: string, options: { hold?: boolean } = {}): Promise<void> {
+    if (options.hold) await this.holdQueueAtStop(sessionId)
     const pendingPlan = this.store.inspect(sessionId, ({ pendingUserInput }) =>
       pendingUserInput?.requestId.startsWith(TERMINAL_PLAN_REQUEST_PREFIX) ? pendingUserInput.requestId : undefined)
     if (pendingPlan) {
@@ -13589,6 +13620,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.sdkDrainRequested.delete(sessionId)
     if (
       this.store.get(sessionId)?.failedPrompt ||
+      this.store.inspect(sessionId, queueStoppedAt) ||
       this.store.recoverySeed(sessionId) ||
       this.store.terminalQueueDispatch(sessionId)
     ) {
@@ -13909,6 +13941,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         this.clearTerminalQueueRetry(sessionId)
         return false
       }
+      // A Stop holds it, unpolled, until the reader lets it go (#1170).
+      if (next.stoppedAt) {
+        this.clearTerminalQueueRetry(sessionId)
+        this.forgetTerminalQueueWait(sessionId)
+        this.startupTerminalQueues.delete(sessionId)
+        return false
+      }
       if (startup && !this.hasStartupQueueLifecycle(sessionId, stored)) {
         this.startupTerminalQueues.delete(sessionId)
         this.clearTerminalQueueRetry(sessionId)
@@ -14031,7 +14070,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       try {
         claimed = await this.store.claimTerminalQueuedPrompt(sessionId, next, isCurrent, startup, midTurnSteer)
       } catch (error) {
-        if (!isRetainedRefusal(error)) throw error
+        // A Stop that landed after the checks above holds the queue: nothing was claimed.
+        const held = error instanceof Error && Reflect.get(error, 'statusCode') === 409 &&
+          this.store.inspect(sessionId, queueStoppedAt)
+        if (!isRetainedRefusal(error) && !held) throw error
+        if (held) this.forgetTerminalQueueWait(sessionId)
         this.clearTerminalQueueRetry(sessionId)
         this.startupTerminalQueues.delete(sessionId)
         return false
@@ -14224,7 +14267,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     composer = false,
   ): boolean {
     const session = this.store.get(sessionId)
-    if (!session?.queuedPrompts?.length || this.stopped || this.deletingSessions.has(sessionId) ||
+    if (!session?.queuedPrompts?.length || queueStoppedAt(session) || this.stopped || this.deletingSessions.has(sessionId) ||
         (this.startupTerminalQueues.has(sessionId) && !this.hasStartupQueueLifecycle(sessionId, session)) ||
         (session.failedPrompt && !this.awaitingAcceptedStartupRecovery(sessionId, session))) {
       this.clearTerminalQueueRetry(sessionId)

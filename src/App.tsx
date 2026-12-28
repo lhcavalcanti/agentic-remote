@@ -384,6 +384,7 @@ import {
   getTranscriptionOwner,
   uploadSessionFile,
   skipFailedPrompt,
+  releaseQueueStop,
 } from './api'
 import {
   HUB_SIGN_IN_EXPIRED_MESSAGE,
@@ -15000,6 +15001,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
+  // #1170: let go of the queue a Stop holds. The release names that Stop, so
+  // the hub refuses it once a later Stop holds the queue again.
+  async function releaseStoppedQueue(stoppedAt: string) {
+    const target = selected
+    if (!target || target.queuedPrompts?.[0]?.stoppedAt !== stoppedAt || selectedRetained || sending) return
+    const key = sessionKey(target)
+    setSending(true)
+    setError(undefined)
+    try {
+      const current = currentSessionResponse(await releaseQueueStop(target.computerId, target.id, stoppedAt))
+      if (stillListed(current)) setSessions((sessions) => upsertSession(sessions, current))
+    } catch (caught) {
+      if (selectedRef.current && sessionKey(selectedRef.current) === key) {
+        setError(caught instanceof Error ? caught.message : String(caught))
+      }
+    } finally {
+      setSending(false)
+    }
+  }
+
   // Focus the hold line no longer has, through an answer here or a change from
   // another window, goes where the fork strip sends it: to the message box on
   // a desktop with nothing to answer, otherwise to Session actions. Only while
@@ -15591,7 +15612,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setCancelling(true)
     setError(undefined)
     try {
-      await cancelSession(selected.computerId, selected.id)
+      // This page offers the held queue's line, so its Stop holds the queue (#1170).
+      await cancelSession(selected.computerId, selected.id, { hold: true })
       const updated = await getSession(selected.computerId, selected.id)
       setSessions((current) => upsertSession(current, updated))
     } catch (caught) {
@@ -17902,6 +17924,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             }}
             onResolveQueueHold={(action, failedAt) => void answerQueueHold(action, failedAt)}
             onQueueHoldFocusLost={refocusLostQueueHold}
+            onReleaseQueueStop={(stoppedAt) => void releaseStoppedQueue(stoppedAt)}
             queueHoldSkip={selectedProviderCapability?.supportsSkipFailedPrompt === true}
             queueHoldInBox={boxHoldsFailure(selected)}
             onSaveQueuedPromptEdit={() => void saveQueuedPromptEdit()}

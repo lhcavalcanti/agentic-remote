@@ -148,6 +148,8 @@ export interface SessionService {
   ): Promise<SessionDetail>
   /** Present only where a provider reports supportsSkipFailedPrompt. */
   skipFailedPrompt?(sessionId: string, failedAt: string): Promise<SessionDetail>
+  /** Lets go of the queue a Stop holds (#1170). */
+  releaseQueueStop?(sessionId: string, stoppedAt: string): Promise<SessionDetail>
   dispatchQueuedPrompt?(
     sessionId: string,
     promptId: string,
@@ -178,7 +180,8 @@ export interface SessionService {
     acknowledgesFailure?: string,
     replaceTerminalDraft?: boolean,
   ): Promise<SessionDetail>
-  cancel(sessionId: string): Promise<void>
+  /** `hold` keeps what is waiting until the reader lets it go (#1170). */
+  cancel(sessionId: string, options?: { hold?: boolean }): Promise<void>
   /** Durable authority, including deleted sessions and pruned receipt details. */
   deliveryIdentity?(deliveryId: string): { sessionId?: string; historyComplete: boolean }
   reconcileLaunch?(launchId: string): Promise<LaunchReconciliation | undefined>

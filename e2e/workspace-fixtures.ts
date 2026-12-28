@@ -2304,10 +2304,28 @@ export async function setupWorkspaceFixture(
         return
       }
       if (method === 'POST' && action === '/cancel') {
+        const input = (request.postDataJSON() ?? {}) as { hold?: unknown }
+        // As the hub does (#1170): a Stop that asks marks what is waiting.
+        if (input.hold === true && session.queuedPrompts?.length) {
+          const stoppedAt = options.realClock ? new Date().toISOString() : FIXTURE_NOW
+          session.queuedPrompts = session.queuedPrompts.map((prompt) => ({ ...prompt, stoppedAt }))
+        }
         session.status = 'idle'
         session.activity = undefined
         commitSession()
         await respond({ ok: true })
+        return
+      }
+      if (method === 'POST' && action === '/queue/release') {
+        const { stoppedAt } = request.postDataJSON() as { stoppedAt?: unknown }
+        if (typeof stoppedAt !== 'string' || session.queuedPrompts?.[0]?.stoppedAt !== stoppedAt) {
+          await reject(route, 'Unexpected fixture queue release')
+          return
+        }
+        session.queuedPrompts = (session.queuedPrompts ?? []).map(({ stoppedAt: mark, ...prompt }) =>
+          mark === stoppedAt ? prompt : { ...prompt, stoppedAt: mark })
+        commitSession()
+        await respond({ session })
         return
       }
       if (method === 'PATCH' && action === '/runtime') {

@@ -1327,11 +1327,25 @@ export async function executeCommand(
 export async function cancelSession(
   computerId: string,
   sessionId: string,
+  options?: { hold?: boolean },
 ): Promise<void> {
   await request<{ ok: true }>(`${sessionPath(computerId, sessionId)}/cancel`, {
     method: 'POST',
-    body: '{}',
+    body: options?.hold ? JSON.stringify({ hold: true }) : '{}',
   })
+}
+
+/** Lets go of the queue the Stop at `stoppedAt` holds (#1170). */
+export async function releaseQueueStop(
+  computerId: string,
+  sessionId: string,
+  stoppedAt: string,
+): Promise<ManagedSession> {
+  const response = await request<{ session: ManagedSession }>(
+    `${sessionPath(computerId, sessionId)}/queue/release`,
+    { method: 'POST', body: JSON.stringify({ stoppedAt }) },
+  )
+  return response.session
 }
 
 /** Answers a question from the session's conversation without prompting it. */

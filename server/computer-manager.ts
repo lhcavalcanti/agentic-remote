@@ -1274,6 +1274,18 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     return managedSession(await service.skipFailedPrompt(sessionId, failedAt), computer)
   }
 
+  /** Lets go of the queue a Stop holds (#1170). */
+  async releaseQueueStop(computerId: string, sessionId: string, stoppedAt: string): Promise<ManagedSession> {
+    const computer = this.requireComputer(computerId)
+    const service = computerId === this.identity.info.id
+      ? this.localService
+      : this.requireClient(computerId)
+    if (!service.releaseQueueStop) {
+      throw Object.assign(new Error('Update the owning runtime to send messages held since Stop.'), { statusCode: 409 })
+    }
+    return managedSession(await service.releaseQueueStop(sessionId, stoppedAt), computer)
+  }
+
   async reorderQueuedPrompts(
     computerId: string,
     sessionId: string,
@@ -1430,13 +1442,15 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     return managedSession(session, computer)
   }
 
-  async cancel(computerId: string, sessionId: string): Promise<void> {
+  async cancel(computerId: string, sessionId: string, options?: { hold?: boolean }): Promise<void> {
     if (computerId === this.identity.info.id) {
-      await this.localService.cancel(sessionId)
+      if (options?.hold) await this.localService.cancel(sessionId, options)
+      else await this.localService.cancel(sessionId)
       return
     }
 
-    await this.requireClient(computerId).cancel(sessionId)
+    if (options?.hold) await this.requireClient(computerId).cancel(sessionId, options)
+    else await this.requireClient(computerId).cancel(sessionId)
   }
 
   async reconcileLaunch(computerId: string, launchId: string) {

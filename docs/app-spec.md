@@ -2377,6 +2377,23 @@ hub sent, it goes into Copilot's own queue (#1169). A queued slash command in a 
 Copilot's own queue while a turn runs. Direct CLI-native queue entries are not
 required to be individually editable.
 
+A Stop holds the FIFO until the reader lets it go (#1170). This applies only to
+a Stop that asks for it (`hold`), which this page's Stop does; Oracle's Stop,
+an older page's Stop, and a Stop with nothing waiting or being delivered behave
+as before, and the last writes nothing. Such a Stop MUST mark every waiting
+message, and one already claimed for delivery, with that Stop's time; a claimed
+message whose delivery is then refused comes back to the head still held. The
+drain MUST NOT deliver a held head, nor poll it. A Send meanwhile goes out at
+once and the held messages stay; a Queue joins the held FIFO; what must still
+be queued, a refused steer or a failed message sent again, goes in at the head,
+not held. A held message's own Send now sends only that message. The composer
+MUST say "1 message is waiting since you pressed Stop." or "N messages are
+waiting since you pressed Stop.", counting the messages that Stop holds, with
+**Send it** or **Send them**, which lets go of that Stop's messages so the FIFO
+drains again; a button for an older Stop is refused. A held failure's line is
+shown instead while there is one. Edit, remove, reorder, Close, Delete, and
+Clear treat a held message as any other.
+
 The queue region MUST say **Steering when ready** only while a tmux session is
 running and its runnable head is a non-command steer. A head held behind
 recovery or an unsettled dispatch, including an accepted resend still awaiting

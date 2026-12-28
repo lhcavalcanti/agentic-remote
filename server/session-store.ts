@@ -246,6 +246,29 @@ export function isRetainedRefusal(error: unknown): error is RetainedSessionError
   return error instanceof RetainedSessionError
 }
 
+type QueueView = { queuedPrompts?: readonly QueuedPrompt[] }
+
+/** The Stop holding the queue (#1170): the mark on its head, if any. */
+export function queueStoppedAt(session: QueueView): string | undefined {
+  return session.queuedPrompts?.[0]?.stoppedAt
+}
+
+/** Whether a Send has older work to wait for: a held queue lets it go first. */
+export function queueWaitsForSend(session: QueueView): boolean {
+  return Boolean(session.queuedPrompts?.length) && !queueStoppedAt(session)
+}
+
+/** The newest Stop holding any waiting message, which a later Queue joins. */
+function newestQueueStop(queue: readonly QueuedPrompt[]): string | undefined {
+  return queue.reduce<string | undefined>((newest, { stoppedAt }) =>
+    stoppedAt && (!newest || stoppedAt > newest) ? stoppedAt : newest, undefined)
+}
+
+function joinQueueStop(prompt: QueuedPrompt, queue: readonly QueuedPrompt[]): QueuedPrompt {
+  const stoppedAt = newestQueueStop(queue)
+  return stoppedAt ? { ...prompt, stoppedAt } : prompt
+}
+
 export class SessionReplacementCleanupError extends Error {
   constructor(readonly replacement: SessionDetail, cause: unknown) {
     super('Conversation cleared, but previous uploads could not be removed.', { cause })
@@ -804,6 +827,7 @@ export class SessionStore {
   private readonly streamTargets = new WeakMap<ChatMessage[], Map<string, ChatMessage>>()
   private readonly retirementCache = new WeakMap<string[], ReadonlySet<string>>()
   private lastTerminalQueueDispatchAt = 0
+  private lastQueueStopAt = 0
   private lastSdkAdmissionAt = 0
   private readonly observationOwners = new Map<string, symbol>()
 
@@ -2452,7 +2476,8 @@ export class SessionStore {
         session.activity = folderTrust.title
       }
       const queue = session.queuedPrompts || []
-      const entry = folderTrust ? { ...prompt, folderTrustRequestId: folderTrust.requestId } : prompt
+      const marked = prepend ? prompt : joinQueueStop(prompt, queue)
+      const entry = folderTrust ? { ...marked, folderTrustRequestId: folderTrust.requestId } : marked
       // A failed head keeps the queue shut, so a prompt meant to go first waits
       // directly behind it (#1083).
       const failedHead = session.queueState?.state === 'error' && session.queueState.promptId === queue[0]?.id
@@ -2516,7 +2541,11 @@ export class SessionStore {
         })
       }
       const prompt = { id: randomUUID(), content: content.trim(), createdAt: new Date().toISOString() }
-      session.queuedPrompts = [...(session.queuedPrompts || []), prompt]
+      const queue = session.queuedPrompts || []
+      // A Send goes ahead of the queue a Stop holds; a Queue joins it (#1170).
+      session.queuedPrompts = enqueue
+        ? [...queue, joinQueueStop(prompt, queue)]
+        : queueStoppedAt(session) ? [prompt, ...queue] : [...queue, prompt]
       session.queuedCount = session.queuedPrompts.length
       session.promptReceipts = [...(session.promptReceipts || []), {
         deliveryId, sessionId, acceptedAt: prompt.createdAt, state: 'queued', promptId: prompt.id,
@@ -2590,7 +2619,7 @@ export class SessionStore {
         throw new Error(`Session ${sessionId} does not exist`)
       }
       const prompt = existing.queuedPrompts?.[0]
-      if (!prompt) return () => ({ session: this.requireSession(sessionId) })
+      if (!prompt || prompt.stoppedAt) return () => ({ session: this.requireSession(sessionId) })
       assertSessionNotRetained(existing, 'dispatching its queue')
       if (
         !isCurrent() || existing.launchStopping ||
@@ -2655,7 +2684,7 @@ export class SessionStore {
         const head = session.queuedPrompts?.[0]
         if (
           session.queuedPromptReservation?.id !== reservation.id ||
-          !head || head.id !== reservation.prompt.id ||
+          !head || head.stoppedAt || head.id !== reservation.prompt.id ||
           head.content !== reservation.prompt.content ||
           head.createdAt !== reservation.prompt.createdAt ||
           head.command !== reservation.prompt.command ||
@@ -2990,7 +3019,7 @@ export class SessionStore {
         stored.terminalQueueDispatch || stored.failedPrompt ||
         (stored.queueState?.state === 'error' && stored.queueState.promptId === head?.id) ||
         stored.recoverySeed ||
-        !head || head.folderTrustRequestId || head.id !== expected.id || head.content !== expected.content ||
+        !head || head.folderTrustRequestId || head.stoppedAt || head.id !== expected.id || head.content !== expected.content ||
         head.createdAt !== expected.createdAt || head.command !== expected.command ||
         head.steer !== expected.steer
       ) {
@@ -3237,7 +3266,7 @@ export class SessionStore {
         throw Object.assign(new Error('The queued prompt is still awaiting delivery confirmation'), { statusCode: 409 })
       }
       const queue = session.queuedPrompts || []
-      session.queuedPrompts = priority ? [prompt, ...queue] : [...queue, prompt]
+      session.queuedPrompts = priority ? [prompt, ...queue] : [...queue, joinQueueStop(prompt, queue)]
       session.queuedCount = session.queuedPrompts.length
       if (
         !session.recoverySeed &&
@@ -3345,7 +3374,10 @@ export class SessionStore {
       }
       // Consumption and retained work are one durable operation. A replay
       // cannot append another copy or clear a different recovery.
-      session.queuedPrompts = [...(session.queuedPrompts || []), prompt]
+      // A resend goes ahead of the queue a Stop holds, unheld (#1170).
+      session.queuedPrompts = queueStoppedAt(session)
+        ? [prompt, ...session.queuedPrompts!]
+        : [...(session.queuedPrompts || []), prompt]
       session.queuedCount = session.queuedPrompts.length
       session.lastClaimedRecovery = token
       session.failedPrompt = undefined
@@ -3400,6 +3432,41 @@ export class SessionStore {
         stored.activity = permissionActivity(stored.pendingPermission) || stored.pendingUserInput?.question
       }
       stored.updatedAt = createdAt
+    })
+  }
+
+  /**
+   * Stop with the queue held (#1170): every waiting message, and one already
+   * claimed, carries this Stop's time until the reader lets it go. A claimed
+   * one refused is put back as it was claimed, so it comes back held. With
+   * nothing waiting or claimed, nothing is written.
+   */
+  async holdQueueAtStop(sessionId: string): Promise<SessionDetail | undefined> {
+    this.lastQueueStopAt = Math.max(Date.now(), this.lastQueueStopAt + 1)
+    const stoppedAt = new Date(this.lastQueueStopAt).toISOString()
+    return this.updateIf(sessionId, (session) => {
+      const claimed = [
+        session.terminalQueueDispatch?.prompt, session.sdkQueueAdmission?.prompt, session.queuedDispatch?.original,
+      ].filter((prompt): prompt is QueuedPrompt => prompt !== undefined)
+      if (!session.queuedPrompts?.length && !claimed.length) return false
+      session.queuedPrompts = session.queuedPrompts?.map((prompt) => ({ ...prompt, stoppedAt }))
+      for (const prompt of claimed) prompt.stoppedAt = stoppedAt
+      return true
+    })
+  }
+
+  /** Lets go of the queue `stoppedAt`'s Stop holds; a newer Stop's is refused. */
+  async releaseQueueStop(sessionId: string, stoppedAt: string): Promise<SessionDetail> {
+    return this.mutate(sessionId, (session) => {
+      if (queueStoppedAt(session) !== stoppedAt) {
+        throw Object.assign(new Error('The queue changed since that Stop. Refresh and try again.'), { statusCode: 409 })
+      }
+      for (const prompt of [
+        ...session.queuedPrompts!, session.terminalQueueDispatch?.prompt, session.sdkQueueAdmission?.prompt,
+        session.queuedDispatch?.original,
+      ]) {
+        if (prompt?.stoppedAt === stoppedAt) delete prompt.stoppedAt
+      }
     })
   }
 

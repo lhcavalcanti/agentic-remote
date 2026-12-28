@@ -169,3 +169,58 @@ export function DeliveryWaitLine({ reason, hidden }: { reason: string, hidden?: 
     </>
   )
 }
+
+/**
+ * Stop held what was waiting (#1170): it stays until the reader lets it go,
+ * and a Send meanwhile goes ahead of it. Announced once per Stop, beside the
+ * line, as the held queue is. Busy, its button stays focusable.
+ */
+export function StoppedQueueLine({ message, action, disabled, hidden, onRelease, onFocusLost }: {
+  message: string
+  action: string
+  disabled: boolean
+  hidden?: boolean
+  onRelease: () => void
+  onFocusLost?: () => void
+}) {
+  const root = useRef<HTMLDivElement>(null)
+  const focusLost = useRef(onFocusLost)
+  focusLost.current = onFocusLost
+  useLayoutEffect(() => {
+    const line = root.current
+    return () => {
+      if (line?.contains(document.activeElement)) focusLost.current?.()
+    }
+  }, [])
+  const [announcement, setAnnouncement] = useState('')
+  const announced = useRef(false)
+  useEffect(() => {
+    if (announced.current) return
+    const timer = window.setTimeout(() => {
+      announced.current = true
+      setAnnouncement(message)
+    }, 100)
+    return () => window.clearTimeout(timer)
+  }, [message])
+  return (
+    <>
+      <div aria-label="Queue held since Stop" className="queued-edit-banner queue-hold" hidden={hidden} ref={root} role="group">
+        <span>{message}</span>
+        <div className="queue-hold__actions">
+          <button
+            aria-disabled={disabled || undefined}
+            className="queued-edit-banner__save"
+            onClick={() => { if (!disabled) onRelease() }}
+            onKeyDown={(event) => {
+              if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+            }}
+            type="button"
+          >
+            {action}
+          </button>
+        </div>
+      </div>
+      <span aria-live="polite" className="visually-hidden" role="status">{announcement}</span>
+    </>
+  )
+}

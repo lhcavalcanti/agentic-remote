@@ -4,7 +4,8 @@ import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-id
 import { userInputReplySchema } from './user-input-reply.js'
 import { steerMessageSchema } from './steering.js'
 import {
-  CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, skipFailedPromptSchema, updateQueuedPromptSchema,
+  cancelSessionSchema, CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, releaseQueueStopSchema,
+  skipFailedPromptSchema, updateQueuedPromptSchema,
 } from './queued-prompt-input.js'
 import { retainedDeleteQuerySchema } from './session-service.js'
 import { USER_INPUT_REPLY_BODY_LIMIT, type SideQuestionAnswer } from '../shared/contracts.js'
@@ -1312,6 +1313,16 @@ export async function registerHubRoutes(
     },
   )
 
+  app.post<{ Params: SessionParams }>(
+    '/api/computers/:computerId/sessions/:sessionId/queue/release',
+    async (request) => {
+      const input = releaseQueueStopSchema.parse(request.body)
+      return {
+        session: await manager.releaseQueueStop(pairedComputer(request), request.params.sessionId, input.stoppedAt),
+      }
+    },
+  )
+
   app.put<{ Params: SessionParams }>(
     '/api/computers/:computerId/sessions/:sessionId/queue',
     async (request) => {
@@ -1393,7 +1404,9 @@ export async function registerHubRoutes(
   app.post<{ Params: SessionParams }>(
     '/api/computers/:computerId/sessions/:sessionId/cancel',
     async (request, reply) => {
-      await manager.cancel(pairedComputer(request), request.params.sessionId)
+      const { hold } = cancelSessionSchema.parse(request.body ?? {})
+      if (hold) await manager.cancel(pairedComputer(request), request.params.sessionId, { hold })
+      else await manager.cancel(pairedComputer(request), request.params.sessionId)
       return reply.code(202).send({ ok: true })
     },
   )

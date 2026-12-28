@@ -4,7 +4,8 @@ import { type ConnectionCause, connectionMessage } from './connection-cause'
 
 /**
  * When a notice goes away with focus inside it, focus goes to the dialog it
- * sat in, otherwise to `refocus` (the place the queue's hold line sends it).
+ * sat in or the v2 Settings page it sat beside, otherwise to `refocus` (the
+ * place the queue's hold line sends it).
  */
 export function useRefocusWhenGone(ref: RefObject<HTMLElement | null>, refocus?: () => void) {
   const refocusRef = useRef(refocus)
@@ -14,6 +15,7 @@ export function useRefocusWhenGone(ref: RefObject<HTMLElement | null>, refocus?:
     return () => {
       if (!notice?.contains(document.activeElement)) return
       const dialog = notice.closest<HTMLElement>('[role="dialog"]')
+        ?? document.querySelector<HTMLElement>('[role="main"][tabindex="-1"]')
       if (dialog) dialog.focus({ preventScroll: true })
       else refocusRef.current?.()
     }

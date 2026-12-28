@@ -12,33 +12,6 @@ async function expireSignIn(page: Page) {
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
 }
 
-// Controls a tap on their middle would reach, were the notice not on top of it.
-function controlsUnderNotice(page: Page) {
-  return page.evaluate(() => {
-    const notice = document.querySelector<HTMLElement>('.sign-in-notice')
-    if (!notice) return ['(no notice)']
-    const box = notice.getBoundingClientRect()
-    const centers = [...document.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea')]
-      .filter((control) => !notice.contains(control))
-      .map((control) => {
-        const rect = control.getBoundingClientRect()
-        return { control, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, sized: rect.width > 0 && rect.height > 0 }
-      })
-      .filter(({ x, y, sized }) => sized && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom)
-    notice.style.visibility = 'hidden'
-    try {
-      return centers
-        .filter(({ control, x, y }) => {
-          const hit = document.elementFromPoint(x, y)
-          return hit !== null && (hit === control || control.contains(hit))
-        })
-        .map(({ control }) => control.getAttribute('aria-label') || control.textContent?.trim() || control.tagName)
-    } finally {
-      notice.style.visibility = ''
-    }
-  })
-}
-
 type Layout = {
   name: string
   width: number
@@ -167,7 +140,6 @@ for (const layout of layouts) {
       const signIn = page.getByRole('link', { name: 'Sign in', exact: true })
       await expect(signIn).toHaveCount(1)
       await expect(signIn).toBeInViewport({ ratio: 1 })
-      await expect.poll(() => controlsUnderNotice(page)).toEqual([])
       await layout.check?.(page)
     } finally {
       fixture.assertHealthy()

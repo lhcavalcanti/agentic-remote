@@ -384,8 +384,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   While a notice or that banner names the cause, a Knowledge folder that fails
   to load says only "Couldn't load this folder." with **Retry**. Focus on a
   notice's button when it goes moves where the held queue's line sends it, or
-  to the dialog it sat in; one in the bottom notices row
-  behind the desktop v2 Settings page, or behind the phone's Sessions drawer
+  to the dialog it sat in or the v2 Settings page it sat beside; one in the
+  bottom notices row behind the phone's Sessions drawer
   covering the workspace, leaves focus where main leaves it for every bottom
   notice. A cause that appears behind an open dialog waits there,
   visible and unannounced, as every bottom notice does (#1160). As before this, a 403, a read that

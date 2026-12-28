@@ -4927,7 +4927,6 @@ describe('App', () => {
     expect(signIn).toHaveClass('primary-button')
     expect(within(row).getByText('An Agentic Remote update is ready.')).toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: 'Sign in' })).toEqual([signIn])
-    expect(document.querySelector('.app-shell--signed-out')).toBeNull()
 
     // The row waits, out of reach, behind a dialog.
     fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
@@ -4947,6 +4946,12 @@ describe('App', () => {
     const signIn = screen.getByRole('link', { name: 'Sign in' })
     expect(page).not.toContainElement(signIn)
     expect(signIn.closest('.bottom-notices')).not.toBeNull()
+
+    // Renewed elsewhere while its link has focus: the page keeps it.
+    signIn.focus()
+    act(() => setHubSignInExpired(false))
+    expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
+    expect(page).toHaveFocus()
   })
 
   it('stops reconnecting while the sign-in has expired and reconnects once it is back', async () => {

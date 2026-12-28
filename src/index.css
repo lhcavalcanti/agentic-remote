@@ -6416,8 +6416,8 @@ button {
   }
 }
 
-/* The update or settings notice, with a refused move above it: a row of the
-   shell's own layout, which the panes lay out above. On a desktop it lies
+/* The sign-in, connection, refused-move, settings and update notices: a row
+   of the shell's own layout, which the panes lay out above. On a desktop it lies
    under the workspace alone, beside the list; on a phone it takes the width,
    above v2's navigation. More notices than its cap scroll within it. */
 .bottom-notices {

@@ -238,7 +238,7 @@ export function DialogFrame({
           </div>
         )}
         {/* The bottom notices row carries it beside the settings page. */}
-        {signedOut && !page && innermost ? <SignInExpiredNotice /> : null}
+        {signedOut && innermost ? <SignInExpiredNotice /> : null}
         {children}
       </section>
     </div>

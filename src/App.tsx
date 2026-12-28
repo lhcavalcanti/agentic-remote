@@ -5374,8 +5374,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // A keyboard move the hub refused, reported in a notice that every layout
   // shows, the list staying open, until dismissed or a later change commits.
   const [refusedCategoryMove, setRefusedCategoryMove] = useState<RefusedCategoryMove>()
-  // The update or settings notice and, above it, a refused move share one
-  // bar in the shell's own layout: the panes lay out in the height it leaves,
+  // The sign-in, connection, refused-move, settings and update notices share
+  // one bar in the shell's own layout: the panes lay out in the height it leaves,
   // so none of their controls, or the focus, is ever under it.
   const bottomNoticesRef = useRef<HTMLDivElement>(null)
   const noticeToast = updateRegistration && !updateToastDismissed

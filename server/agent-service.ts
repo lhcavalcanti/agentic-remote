@@ -8886,8 +8886,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * After the app's Stop: tells of the steers Copilot never took in, by place
-   * in the log, not by text (#1164). One it took in always has a message after
-   * its key, whatever its form. Best effort, and every doubt is silent.
+   * in the log, not by text (#1164): a stop after its key and no message at
+   * all. One it took in always has a message after its key, whatever its form.
+   * Best effort, and every doubt is silent.
    */
   private async tellDroppedSteers(sessionId: string): Promise<void> {
     if (!this.terminalSteers.has(sessionId)) return
@@ -8903,12 +8904,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const dropped = (this.terminalSteers.get(sessionId) ?? []).filter((steer) => {
       const place = projection.placeOf(steer.keyAfter, events)
       const marks = place === undefined ? [] : projection.marksAfter(place)
-      const stop = marks.findIndex((mark) => mark.kind === 'stop')
-      const text = deliveredTextDigest(steer.content)
-      // While the steer still owns its handoff and the log shows no start,
+      // Any message after its key may be the steer in some form, even after
+      // the stop. While it still owns its handoff and the log shows no start,
       // the handoff's own notice follows.
-      return stop !== -1 && !marks.slice(0, stop).some(isMessage) &&
-        !marks.slice(stop).some((mark) => mark.text === text) &&
+      return marks.some((mark) => mark.kind === 'stop') && !marks.some(isMessage) &&
         (handoff?.id !== steer.id || handoffStarted(projection, handoff, events))
     })
     if (!dropped.length) return

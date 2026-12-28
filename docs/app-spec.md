@@ -1997,21 +1997,23 @@ Questions and permissions are the highest-priority UI state.
   command, not a text the transcript hides (it would leave no mark), not one whose Enter found an idle prompt or a pane that couldn't be
   read, and not when the log is empty or unreadable. About 2 seconds after the
   app's own Stop, it reads the log once. A steer was not sent when a stop
-  follows its event, no user message is logged between them, and its own text
-  isn't logged after the stop (compared with spacing folded): it is quoted in a
-  notice ("Stopped before Copilot took this message in, so it was not sent."),
+  follows its event and no user message at all is logged after its event,
+  before or after the stop: it is quoted in a notice ("Stopped before Copilot took this message in, so it was not sent."),
   once, in place of a "start had not been confirmed" notice under the same ID.
   A steer remembered when the Stop lands and then dropped by a stop in the
   terminal within those 2 seconds is told too. A steer Copilot
   took in always has a message after its event, whatever its form, so every
   other case is silent, as is one whose delivery still waits for its start
   (that delivery's own notice follows). Nothing is stored: a hub restart, a
-  failed read or write in those 2 seconds, Close or Clear, a stop typed in the
-  terminal or pressed on another hub (it may be told at the next Stop here),
-  a dropped steer after which another message was logged in the same turn,
+  failed read or write in those 2 seconds, Close or Clear committed within
+  them, a stop typed in the terminal or pressed on another hub (it may be told
+  at the next Stop here), a dropped steer after which any other message was
+  logged within those 2 seconds (the queue's next one, say),
   one sent while an earlier message was being logged (its event is read
   before the paste), and a first steer whose Enter lands within the 2 seconds
-  after a Stop that found none remembered all end without a notice.
+  after a Stop that found none remembered all end without a notice. A Close or
+  Clear that starts within the 2 seconds but commits after the notice keeps
+  it (a true notice): Close keeps it with the history, Clear drops it.
 - Ctrl+Q MUST NOT be pressed, and the send is uncertain with nothing cleared,
   when the last reading right before the key finds a question, another view,
   no live prompt, or a prompt that visibly is not the paste as its

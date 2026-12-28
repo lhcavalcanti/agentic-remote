@@ -16384,7 +16384,7 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([])
       })
 
-      it('still tells of a steer when the queue\'s next message is logged after the stop', async () => {
+      it('is silent about a steer when the queue\'s next message is logged after the stop', async () => {
         const { service, sessionId, log } = await steering()
         await service.sendMessage(sessionId, steer)
         const at = Date.now()
@@ -16394,7 +16394,20 @@ describe('AgentService deletion', () => {
 
         await stopped(service, sessionId)
 
-        expect(notices(service, sessionId)).toEqual([dropped(steer)])
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is silent about a steer logged joined with another after a stop that landed before its Enter', async () => {
+        const { service, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, steer)
+        const at = Date.now()
+        stop(log, at)
+        log('user.message', { content: `Another message\n\n${steer}`, delivery: 'steering' }, at + 20)
+        log('assistant.turn_start', {}, at + 21)
+
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([])
       })
 
       it.each([false, undefined])('does not remember a steer whose Enter found the turn running: %s', async (working) => {

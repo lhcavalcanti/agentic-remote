@@ -4691,13 +4691,15 @@ describe('App', () => {
     act(() => { window.dispatchEvent(new Event('online')) })
     await waitFor(() => expect(vi.mocked(listSessionListing).mock.calls.length).toBeGreaterThan(before))
     await act(async () => undefined)
-    expect(screen.queryAllByText("Can't reach localhost.")).toHaveLength(0)
+    // The cause has its own notice, said once beside the send's own error.
+    expect(screen.getAllByText("Can't reach localhost.")).toHaveLength(1)
     expect(screen.getAllByText('Send failed').length).toBeGreaterThan(0)
     vi.mocked(listSessionListing).mockImplementation(listing!)
     act(() => { window.dispatchEvent(new Event('online')) })
     await waitFor(() => expect(
       screen.queryByRole('status', { name: 'Session data freshness' }),
     ).not.toBeInTheDocument(), { timeout: 4_000 })
+    expect(screen.queryAllByText("Can't reach localhost.")).toHaveLength(0)
     expect(screen.getAllByText('Send failed').length).toBeGreaterThan(0)
   })
 
@@ -36512,7 +36514,7 @@ describe('App', () => {
       await waitFor(() => expect(forkStatus()).toHaveTextContent(refused))
       expect(forkStatus()).not.toHaveTextContent('Couldn’t confirm')
       const tryAgain = within(forkStatus()!).getByRole('button', { name: 'Try again' })
-      expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('Your sign-in has expired'))).toBe(true)
+      expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('Your sign-in expired.'))).toBe(true)
       // The notice gives the reason; the fork's region only names the failed fork.
       await waitFor(() => expect(announcement()).toHaveTextContent(/^Couldn’t fork Project chat\.$/))
 

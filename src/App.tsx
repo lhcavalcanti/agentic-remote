@@ -5365,11 +5365,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const noticeToast = updateRegistration && !updateToastDismissed
     ? 'update'
     : settingsNotice(settingsProfile) ? 'settings' : undefined
-  const shownConnectionNotice = signInExpired ? undefined : connectionNotice
-  const errorShown = error && !signInExpired && !(shownConnectionNotice && noAnswerErrors.has(error)) ? error : undefined
+  // A first-load banner that got no answer names the cause itself, so the notice waits.
+  const loadNamesCause = sessionLoadError !== undefined && noAnswerErrors.has(sessionLoadError)
+  const shownConnectionNotice = signInExpired || loadNamesCause ? undefined : connectionNotice
   // A notice or the first-load banner already names the cause; a failed read then says only what failed.
-  const connectionCauseShown = Boolean(signInExpired || shownConnectionNotice ||
-    (sessionLoadError !== undefined && noAnswerErrors.has(sessionLoadError)))
+  const connectionCauseShown = Boolean(signInExpired || shownConnectionNotice || loadNamesCause)
+  const errorShown = error && !signInExpired && !(connectionCauseShown && noAnswerErrors.has(error)) ? error : undefined
   const bottomNotices = Boolean(noticeToast || (refusedCategoryMove && !signInExpired) || shownConnectionNotice)
   const [bottomNoticeHeight, setBottomNoticeHeight] = useState(0)
   useLayoutEffect(() => {

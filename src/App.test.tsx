@@ -23364,9 +23364,13 @@ describe('App', () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(29_000) })
       expect(screen.queryByText("The hub isn't answering.")).not.toBeInTheDocument()
       await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
-      const notice = screen.getByText("The hub isn't answering.").closest('[role="status"]')
+      const notice = screen.getByRole('group', { name: 'Connection' })
       expect(notice).toHaveTextContent("The hub isn't answering. It may be restarting.")
       expect(screen.queryAllByRole('alert')).toHaveLength(0)
+      // Its status is there before the text, so a reader hears it once.
+      expect(within(notice).getByRole('status')).toBeEmptyDOMElement()
+      await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+      expect(within(notice).getByRole('status')).toHaveTextContent("The hub isn't answering. It may be restarting.")
 
       // Opening a session the hub can't answer for adds no second guess at the cause.
       fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
@@ -23387,6 +23391,26 @@ describe('App', () => {
     }
   })
 
+  it('leaves the cause to the first-load banner when it got no answer either', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.mocked(listSessionListing).mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.mocked(probeHubConnection).mockResolvedValue({ kind: 'unreachable' })
+    const { unmount } = render(<App />)
+    expect(await screen.findByText(/^Can't reach the hub\./)).toBeInTheDocument()
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+      expect(screen.queryByRole('group', { name: 'Connection' })).not.toBeInTheDocument()
+      expect(screen.getAllByText(/^Can't reach the hub\./)).toHaveLength(1)
+    } finally {
+      unmount()
+      vi.mocked(probeHubConnection).mockResolvedValue('answered')
+      vi.useRealTimers()
+    }
+  })
+
   it('says offline after 10 seconds and stops at once when the network returns, restarting the grace', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
@@ -23397,7 +23421,7 @@ describe('App', () => {
     try {
       act(() => MockWebSocket.instances.at(-1)!.onclose?.())
       await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
-      expect(screen.getByText("You're offline.").closest('[role="status"]'))
+      expect(screen.getByRole('group', { name: 'Connection' }))
         .toHaveTextContent("You're offline. Reconnecting when your network returns.")
 
       onLine.mockReturnValue(true)
@@ -23432,7 +23456,7 @@ describe('App', () => {
       // One answering probe could be a restart finishing between the socket and the probe.
       expect(liveUpdates()).not.toBeInTheDocument()
       await close()
-      const notice = liveUpdates()!.closest('[role="status"]') as HTMLElement
+      const notice = screen.getByRole('group', { name: 'Connection' })
       const tryAgain = within(notice).getByRole('button', { name: 'Try again' })
 
       // Focus that left Try again for the page stays there when the notice goes.
@@ -23451,7 +23475,7 @@ describe('App', () => {
 
       // Try again going while a notice stays sends its focus to the message box.
       await close()
-      within(liveUpdates()!.closest('[role="status"]') as HTMLElement).getByRole('button', { name: 'Try again' }).focus()
+      within(screen.getByRole('group', { name: 'Connection' })).getByRole('button', { name: 'Try again' }).focus()
       vi.mocked(probeHubConnection).mockResolvedValue({ kind: 'hub-not-answering' })
       await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
       await close()

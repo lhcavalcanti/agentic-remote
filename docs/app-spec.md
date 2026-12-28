@@ -349,8 +349,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   them and refresh authoritative state.
 - When the event socket is lost, the browser MUST name the most likely cause
   from one request for `/api/version` (one at a time, at most 15 seconds, even
-  when the browser says it is offline), in one `role="status"` notice in the
-  bottom notices row: **You're offline.** Reconnecting when your network
+  when the browser says it is offline), in one notice in the bottom notices
+  row, announced once per cause through a status region that is there before
+  its text: **You're offline.** Reconnecting when your network
   returns. (no answer while offline; after 10 seconds, gone at once when the
   browser reports its network back); **Can't reach the hub.** Check your
   network, and that the hub's computer is on. (no answer at all while online:
@@ -364,15 +365,20 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   page shown again or a network returning starts the wait afresh. The notice
   goes when the socket opens or receives. While it or the sign-in notice
   shows, a red banner from a request that got no answer from the hub (opening
-  a session, the resume check) is hidden; one that says something of its own,
-  such as an unconfirmed send, stays. A failed first load names the same cause
-  in its own banner. While a notice or that banner names the cause, a
-  Knowledge folder that fails to load says only "Couldn't load this folder."
-  with **Retry**. Focus on a notice's button when it goes moves where the held
-  queue's line sends it, or to the dialog it sat in. As before this, a 403,
-  a read that fails while live updates work, and a WebSocket refused only for
-  its Origin say what they said. Nothing is resent, no draft is touched, and
-  the page never reloads itself.
+  a session, the resume check) is hidden, as is one from another action with
+  the same text, which names the same cause; one that says something of its
+  own, such as an unconfirmed send, stays. A failed first load names the same
+  cause in its own banner, and while that banner names it the notice waits.
+  While a notice or that banner names the cause, a Knowledge folder that fails
+  to load says only "Couldn't load this folder." with **Retry**. Focus on a
+  notice's button when it goes moves where the held queue's line sends it, or
+  to the dialog or settings page it sat in. As before this, a 403, a read that
+  fails while live updates work, and a WebSocket refused only for its Origin
+  say what they said; such a socket, or a 403 to the probe, reads as **Live
+  updates can't connect.**, which is true there. As before, an expired sign-in
+  hides other errors, and a 401 that lands after the socket reopened still
+  shows the sign-in notice. Nothing is resent, no draft is touched, and the
+  page never reloads itself.
 - Clearing a session replaces its identity, and the replacement MUST take the
   predecessor's exact position in the custom order and stay hidden if it was.
   Closing or deleting a session MUST remove it, and removing a computer MUST

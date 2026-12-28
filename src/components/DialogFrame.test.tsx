@@ -1,14 +1,18 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultHubFeatureFlags, effectivePreviewFeatures } from '../../shared/feature-flags'
+import { setHubSignInExpired } from '../hub-sign-in'
 import { PreviewFeaturesContext } from '../preview-features'
 import { DialogFrame } from './DialogFrame'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  setHubSignInExpired(false)
+})
 
 function Workspace({ preview = true, extra = false }: { preview?: boolean; extra?: boolean }) {
   const [outer, setOuter] = useState(false)
@@ -70,6 +74,14 @@ describe('DialogFrame', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: 'Session actions' })).toHaveFocus())
     },
   )
+
+  it('keeps focus on the settings page when its sign-in link goes away while focused', () => {
+    render(<DialogFrame onClose={() => undefined} page title="Settings"><p>Profile</p></DialogFrame>)
+    act(() => setHubSignInExpired(true))
+    screen.getByRole('link', { name: 'Sign in' }).focus()
+    act(() => setHubSignInExpired(false))
+    expect(screen.getByRole('main', { name: 'Settings' })).toHaveFocus()
+  })
 
   it('leaves a workspace drawn after its own was removed alone', async () => {
     const user = userEvent.setup()

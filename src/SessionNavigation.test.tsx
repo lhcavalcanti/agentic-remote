@@ -307,7 +307,10 @@ describe('session navigation', () => {
     expect(screen.queryByRole('link', { name: /View run from schedule/ })).not.toBeInTheDocument()
   })
 
-  it('distinguishes loading from a failed connection without showing an empty list', () => {
+  it.each([
+    [true, 'Not connected'],
+    [false, 'Not loaded'],
+  ])('distinguishes loading from a failed first load without showing an empty list (no answer: %s)', (unanswered, label) => {
     const rendered = render(
       <NavigationHarness loading computerList={[]} sessions={new Map()} />,
     )
@@ -329,12 +332,13 @@ describe('session navigation', () => {
           onShowHiddenChange={vi.fn()}
           loading={false}
           loadingError="The gateway could not reach Agentic Remote."
+          loadingErrorUnanswered={unanswered}
           selectedKey={undefined}
           sort="custom"
         />
       </DndContext>,
     )
-    expect(screen.getByText('Not connected')).toBeVisible()
+    expect(screen.getByText(label)).toBeVisible()
     expect(screen.queryByText('Loading sessions...')).toBeNull()
     expect(screen.queryByText('No sessions here.')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).toBeNull()

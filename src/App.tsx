@@ -4986,7 +4986,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [statuslineOpen, setStatuslineOpen] = useState(false)
   const [backgroundTasksOpen, setBackgroundTasksOpen] = useState(false)
   // The dialog says its own failures; the app's error row is behind it.
-  const [backgroundTasksError, setBackgroundTasksError] = useState<string>()
+  // The Background tasks dialog's own failure, with the session it belongs to.
+  const [backgroundTasksError, setBackgroundTasksError] = useState<{ key: string; message: string }>()
   const [loadingBackgroundTasks, setLoadingBackgroundTasks] = useState(false)
   const [cancellingBackgroundTask, setCancellingBackgroundTask] =
     useState<{ ownerKey: string; taskId: string }>()
@@ -5439,21 +5440,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     creationErrorShown && `creation-error ${creationErrorShown}`,
     refusedCategoryMove && !signInExpired && 'refused-move',
     noticeToast,
-  ].filter(Boolean).join('\n')
-  const bottomNotices = shownNotices !== ''
-  const shownNoticesBefore = useRef('')
+  ].filter((notice): notice is string => Boolean(notice))
+  const bottomNotices = shownNotices.length > 0
+  const shownNoticesKey = JSON.stringify(shownNotices)
+  const shownNoticesBefore = useRef<string[]>([])
   // A notice that arrives takes the row to its top, so a row scrolled down to
   // a later one shows it, unless the focus is in the row: then that stays in
   // sight, though the new notice pushes it down. One that goes moves nothing.
   useLayoutEffect(() => {
-    const before = shownNoticesBefore.current.split('\n')
-    shownNoticesBefore.current = shownNotices
+    const before = shownNoticesBefore.current
+    const notices = JSON.parse(shownNoticesKey) as string[]
+    shownNoticesBefore.current = notices
     const bar = bottomNoticesRef.current
-    if (!bar || !shownNotices.split('\n').some((notice) => notice && !before.includes(notice))) return
+    if (!bar || !notices.some((notice) => !before.includes(notice))) return
     const focused = document.activeElement
     if (focused && bar.contains(focused)) focused.scrollIntoView?.({ block: 'nearest' })
     else bar.scrollTop = 0
-  }, [shownNotices])
+  }, [shownNoticesKey])
   const [bottomNoticeHeight, setBottomNoticeHeight] = useState(0)
   useLayoutEffect(() => {
     const bar = bottomNotices ? bottomNoticesRef.current : null
@@ -5614,7 +5617,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     retired?: boolean
   }>())
   const newSessionOpenRef = useRef(false)
-  const backgroundTaskRequestsRef = useRef(new Map<string, { work: Promise<void>; reportFailure: boolean }>())
+  const backgroundTaskRequestsRef = useRef(new Map<string, { work: Promise<void>; reportFailure: boolean; asked: boolean }>())
   // Set from the page returning until the hub answers; see the hub event effect.
   const resumeRecoveringRef = useRef(false)
   const queuedBackgroundTaskRefreshesRef = useRef(new Set<string>())
@@ -7054,11 +7057,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // A failure goes into the dialog while it is open for that session, otherwise to the app.
   const backgroundTasksFailed = useCallback((caught: unknown, ownerKey: string) => {
     const message = caught instanceof Error ? caught.message : String(caught)
-    if (backgroundTasksOpenRef.current && selectedKeyStateRef.current === ownerKey) setBackgroundTasksError(message)
+    if (backgroundTasksOpenRef.current && selectedKeyStateRef.current === ownerKey) setBackgroundTasksError({ key: ownerKey, message })
     else setError(message)
   }, [])
   const loadBackgroundTasks = useCallback(
-    async (session: ManagedSession, force = false, reportFailure = true): Promise<void> => {
+    // `asked`: the Background tasks dialog asked for this read (opening it, Refresh).
+    async (session: ManagedSession, force = false, reportFailure = true, asked = false): Promise<void> => {
       const key = sessionKey(session)
       if (
         !supportsBackgroundTasks(
@@ -7076,6 +7080,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           queuedBackgroundTaskRefreshesRef.current.add(key)
         }
         active.reportFailure &&= reportFailure
+        active.asked ||= asked
         return active.work
       }
       if (!force && backgroundTaskSnapshotsRef.current[key]) {
@@ -7088,8 +7093,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           backgroundTasksOpenRef.current &&
           selectedKeyStateRef.current === key
         ) {
-          // A read the dialog asked for replaces its last failure; a silent one leaves it.
-          if (request.reportFailure) setBackgroundTasksError(undefined)
+          // A read the dialog asked for replaces its last failure; any other leaves it.
+          if (request.asked) setBackgroundTasksError(undefined)
           setLoadingBackgroundTasks(true)
         }
         try {
@@ -7102,9 +7107,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           }
         } catch (caught) {
           failure = caught
+          // The dialog says what it asked for, also while the page recovers.
+          if (request.asked) backgroundTasksFailed(caught, key)
           // While the page recovers from a return, unreachability is retried, not shown.
-          if (request.reportFailure && !(resumeRecoveringRef.current && isHubUnreachable(caught))) {
-            backgroundTasksFailed(caught, key)
+          else if (request.reportFailure && !(resumeRecoveringRef.current && isHubUnreachable(caught))) {
+            setError(caught instanceof Error ? caught.message : String(caught))
           }
         } finally {
           backgroundTaskRequestsRef.current.delete(key)
@@ -7116,10 +7123,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           }
         }
         const queued = queuedBackgroundTaskRefreshesRef.current.delete(key)
-        if (queued && (!failure || request.reportFailure)) return loadBackgroundTasks(session, true, request.reportFailure)
+        if (queued && (!failure || request.reportFailure || request.asked)) {
+          return loadBackgroundTasks(session, true, request.reportFailure, request.asked)
+        }
         if (failure) throw failure
       }
-      const request = { work: Promise.resolve().then(read), reportFailure }
+      const request = { work: Promise.resolve().then(read), reportFailure, asked }
       backgroundTaskRequestsRef.current.set(key, request)
       return request.work
     },
@@ -12860,7 +12869,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   function refreshBackgroundTasks(session: ManagedSession) {
     setBackgroundTasksError(undefined)
     // The read says its own failure, and still runs a refresh queued behind it.
-    void loadBackgroundTasks(session, true).catch(() => undefined)
+    void loadBackgroundTasks(session, true, true, true).catch(() => undefined)
   }
 
   // Reaching the panel from the sidebar count keeps it available by touch,
@@ -17041,6 +17050,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 refreshState={hubSocketLost && !signInExpired && refreshState !== 'refreshing' ? 'stale' : refreshState}
                 signInExpired={signInExpired}
                 loadingError={sessionLoadError}
+                loadingErrorUnanswered={sessionLoadError !== undefined && isNoAnswerText(sessionLoadError)}
                 onNewSession={openNewSession}
                 loading={loading}
                 pendingCreations={placedSessionCreations}
@@ -18516,8 +18526,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               : undefined
           }
           // The dialog carries the sign-in notice itself; anything else is said here, the bar being behind it.
-          error={backgroundTasksError && !(signInExpired && backgroundTasksError === HUB_SIGN_IN_EXPIRED_MESSAGE)
-            ? backgroundTasksError : undefined}
+          error={backgroundTasksError?.key === sessionKey(selected)
+            && !(signInExpired && backgroundTasksError.message === HUB_SIGN_IN_EXPIRED_MESSAGE)
+            ? backgroundTasksError.message : undefined}
           loading={loadingBackgroundTasks}
           onAskToStop={askToStopBackgroundTask}
           onCancel={(taskId) => void cancelSelectedBackgroundTask(taskId)}

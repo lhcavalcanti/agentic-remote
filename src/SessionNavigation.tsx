@@ -1042,6 +1042,7 @@ export function SessionNavigation({
   showHidden,
   showHiddenSaving,
   loadingError,
+  loadingErrorUnanswered = false,
   onQueryChange: setQuery,
   onFilterChange: setFilter,
   onShowHiddenChange: setShowHidden,
@@ -1072,6 +1073,8 @@ export function SessionNavigation({
   showHidden: boolean
   showHiddenSaving: boolean
   loadingError?: string
+  /** The first load got no answer from the hub, rather than a refusal or an error of its own. */
+  loadingErrorUnanswered?: boolean
   pendingCreations?: PendingSessionCreation[]
   onRefresh?: () => void
   refreshState?: 'fresh' | 'refreshing' | 'stale'
@@ -1180,7 +1183,7 @@ export function SessionNavigation({
               : loading
               ? 'Connecting...'
               : loadingError
-                ? 'Not connected'
+                ? loadingErrorUnanswered ? 'Not connected' : 'Not loaded'
               : `${groups.filter(({ computer }) => computer.online).length}/${groups.length} online`}
             </small>
           </div>

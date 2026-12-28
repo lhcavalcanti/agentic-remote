@@ -387,8 +387,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   same cause in its own banner; once the notice shows, it names the cause and
   a load banner that got no answer (also one from a list that failed on
   resume) waits. The session list's heading
-  says "Not connected" only for an expired sign-in or a first load that
-  failed. Focus on a
+  says "Not connected" for an expired sign-in or a first load the hub never
+  answered, and "Not loaded" for a first load it did answer (a refusal or its
+  own error). Focus on a
   notice's button when it goes moves where the held queue's line sends it, or
   to the dialog it sat in or the v2 Settings page it sat beside; one in the
   bottom notices row behind the phone's Sessions drawer
@@ -3982,8 +3983,11 @@ Priority order:
   warnings just above it, stay where they are. A dialog that covers the bar
   says its own action's failure itself, as the Background tasks dialog does
   for a failed Refresh or Stop (a failure that arrives once it is closed goes
-  to the bar; a read it didn't ask for, such as one on returning to the page,
-  leaves its last failure standing). A failed start is known by its session: the bar says it
+  to the bar). Only a read the dialog asked for (opening it, Refresh) replaces
+  its last failure and says its own, also while the page is recovering from a
+  return; any other read leaves that failure standing and reports as before.
+  The failure belongs to its session: Back or Forward under the open dialog
+  shows another session's tasks without it. A failed start is known by its session: the bar says it
   except while the new-session dialog is open or that start's own view is on
   screen (no dialog or v2 Settings page over it, Knowledge not expanded, and
   on a phone neither the Sessions drawer, Oracle nor Knowledge open, each of
@@ -3995,7 +3999,7 @@ Priority order:
   docked side panel) alone: the rail and session list keep their full height,
   and floating Oracle ends above it. The bar is at most 40% of the window's
   height and scrolls its notices beyond that; when a notice arrives the bar
-  goes back to its top (an error replaced by another arrives too), so a bar scrolled down shows the first one, unless the
+  goes back to its top (an error replaced by another, even by its own first line, arrives too), so a bar scrolled down shows the first one, unless the
   focus is in the bar: then that stays in sight.
 - While the on-screen keyboard is open the bar waits at no height, as main's
   notices were behind it, at every size and in both UIs: a notice's text stays

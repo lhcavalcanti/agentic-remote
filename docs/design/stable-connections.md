@@ -1,8 +1,10 @@
 # Stable connections: one hub, several ways in
 
-**Status:** proposed, not built. Tracks #1042. The owner approved writing this
-design on Dec 23, 2026, with Cloudflare as the main address and Dev Tunnels as
-the backup. Building it waits for the owner's review.
+**Status:** slice 1 is built on the web; slices 2 to 7 are proposed and on hold.
+Tracks #1042. On Dec 27, 2026 the owner chose slice 1 only. The record
+it keeps shows why connections drop, and decides whether a backup address is
+worth building. Where this text and [the app spec](../app-spec.md) differ, the
+spec says what the app does.
 
 This is step 1 of three. Step 2 (the hub knows who is connecting) and step 3
 (sharing chosen sessions with other people) get their own designs.
@@ -27,9 +29,20 @@ Done means:
 5. Each device shows whether *it* could use the backup, before it is needed.
 6. The hub can answer "how often did connections drop this week, and why".
 
-## What exists today
+## What was built (3.20.1 and 3.21.0)
 
-| Piece | Today |
+| Part of slice 1 | Built | Different from the design below |
+|---|---|---|
+| Noticing a silent connection | After 35 s without a sign of life (section 4) | — |
+| Coming back | Retries at most 10 s apart | — |
+| Causes and messages | On the web, in the bottom row: offline, can't reach the hub, the hub isn't answering, Cloudflare can't reach the hub | They follow the live connection only. The wait before one shows is 10 s when offline and 30 s otherwise. A 403 and failed reads say what they said before. A fifth message, "Live updates can't connect.", covers a hub that answers while its socket doesn't. No **Copy details** |
+| Record of drops | One `connection.drop` line per outage in the hub's log, sent by the page once it's back, with the cause and the seconds | No numbered attempts, no lines for each socket, and no `connections` command: a one-line `journalctl` report in [operations](../operations.md) does it. A fresh start behind Cloudflare isn't counted |
+| Mac and iPhone | Not built | — |
+| Measuring each provider's answers | Not done for Dev Tunnels | The Cloudflare codes come from its documentation |
+
+## What existed before
+
+| Piece | Before 3.20.1 |
 |---|---|
 | Web app | Reconnects its event socket with backoff of 1 to 30 s, drops a silent socket after 60 s, and resyncs when the page or network returns |
 | Failure messages | Tell an expired sign-in and a restarting hub apart from other errors. Anything else is a general "check the hub service and tunnel" |
@@ -65,7 +78,7 @@ These come from the providers and browsers, so the design works around them.
    help when the hub or its internet connection is down.
 7. **The hub sends a sign of life every 25 seconds.** Until one is late, a
    silent connection looks the same as a healthy one, so it can't be caught
-   within 15 seconds. Today the app waits 60.
+   within 15 seconds. Before 3.20.1 the app waited 60.
 8. **Dev Tunnels hides the public name.** It forwards requests to the hub as
    plain `localhost`.
 
@@ -79,7 +92,7 @@ These come from the providers and browsers, so the design works around them.
 
 ## Design
 
-Everything marked *new* is proposed.
+Everything marked *new* was proposed; "What was built" lists what exists now.
 
 ```text
                     main address
@@ -197,7 +210,7 @@ Web and native use the same rules, in this order:
   measured 10 to 17 s in #757, so 45 s rules most of them out.
 - **Finding out sooner.** After 30 s without a sign of life, a visible app asks
   the hub one small question. No answer within 5 s means the connection is dead,
-  and it reconnects. That replaces today's 60 s wait.
+  and it reconnects. That replaced the old 60 s wait.
 - **Coming back sooner.** While the hub isn't answering, apps retry every 5 to
   10 s instead of backing off to 30 s. Together these meet the first goal: 10 s
   plus loading when the connection closed, and 35 s plus the same when it went
@@ -285,19 +298,20 @@ tunnel from a closed laptop. So both sides keep notes, and the hub joins them.
 
 Each slice is one PR that is useful alone.
 
-| # | Slice | Depends on |
-|---|---|---|
-| 1 | Causes and messages, both connection logs, the `connections` report, and measuring what each provider returns when it is down | — |
-| 2 | The main address, checks, `/api/connection`, `doctor`, Settings → Connection on the web | 1 |
-| 3 | The backup: `agentic-remote tunnel install` and `remove`, and offering it | 2 |
-| 4 | **Open backup address** on the web | 3 |
-| 5 | Backup on Mac, then iPhone | 3, and #985 (staying signed in) |
-| 6 | Turn it on for development, with both a Cloudflare and a Dev Tunnels address, and test real failures | 3 to 5, and the owner's sign-in there |
-| 7 | Turn it on for production | 6, and the owner's separate approval |
+| # | Slice | Depends on | State |
+|---|---|---|---|
+| 1 | Causes and messages, both connection logs, the `connections` report, and measuring what each provider returns when it is down | — | Built on the web, smaller |
+| 2 | The main address, checks, `/api/connection`, `doctor`, Settings → Connection on the web | 1 | On hold |
+| 3 | The backup: `agentic-remote tunnel install` and `remove`, and offering it | 2 | On hold |
+| 4 | **Open backup address** on the web | 3 | On hold |
+| 5 | Backup on Mac, then iPhone | 3, and #985 (staying signed in) | On hold |
+| 6 | Turn it on for development, with both a Cloudflare and a Dev Tunnels address, and test real failures | 3 to 5, and the owner's sign-in there | On hold |
+| 7 | Turn it on for production | 6, and the owner's separate approval | On hold |
 
-Slice 1 comes first because we don't yet know *why* connections drop. If its
-report shows that most drops are hub restarts or expired sign-ins, those get
-fixed before slices 3 to 5, since a backup address would not help with either.
+Slice 1 came first because we didn't know *why* connections drop. Read its
+report after a few weeks of use. If most drops are hub restarts or expired
+sign-ins, those get fixed instead of building slices 3 to 5, since a backup
+address would not help with either.
 
 **Undoing it.** Nothing stored is migrated, and older releases and apps ignore
 the new settings and route. But `agentic-remote rollback` changes only the
@@ -339,6 +353,10 @@ the checked-out version and would undo the rollback.
   with the goals above.
 
 ## Decisions for the owner
+
+Decided on Dec 27: slice 1 only for now, and one week for the Cloudflare sign-in
+(question 3, a setting only the owner can change). Questions 1 and 2 matter only
+if the backup is built.
 
 1. **Which hub first?** *Proposed: development to prove it, then production,*
    which already has Cloudflare with native sign-in. Development needs its own

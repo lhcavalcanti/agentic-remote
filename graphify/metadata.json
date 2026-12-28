@@ -1352,6 +1352,7 @@
     "docs/design/session-provenance.md": "6cca362faa1a4b27688ea9257e365999359494f8bdee28222c1ab4b06f66b866",
     "docs/design/settings-profile.md": "622115894fc0765e0b80831050130add9c6e99bca2683e4cdced2d15949bf379",
     "docs/design/speech-to-text-models.md": "f293f5f7756dda49af84810304c5d19c713f82348ca3754c34739e6b26d0a970",
+    "docs/design/stable-connections.md": "590f5b9b245c7d36aa532ff07a067639a9277748afdc6e83d1a480e02077c7a1",
     "docs/design/ui-v2.md": "a32565bc18b605b820bbe2f35a930aa0b1e3c6cffc4274727c60e81c4a970098",
     "docs/development.md": "e6c3e04e2613a878cad335a8972d62830ce6b60437ee6148931b2c45923c9434",
     "docs/images/desktop-composer-busy-queue-light.png": "09242d00ec3237c832c1dbdc02be5ccede923fede7d4088dccf2b88bf0310337",
@@ -2666,6 +2667,7 @@
     "docs/design/session-provenance.md",
     "docs/design/settings-profile.md",
     "docs/design/speech-to-text-models.md",
+    "docs/design/stable-connections.md",
     "docs/design/ui-v2.md",
     "docs/development.md",
     "docs/images/desktop-composer-busy-queue-light.png",
@@ -3035,13 +3037,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "698d8225057b4720dd30d1a9356c3fa4120dbf9b298d000e2b609fcc472d8708",
+    "GRAPH_REPORT.md": "51456ebd5653ff9cd54f07b5d6cc6e8a54ab15edce2b69ae0ab04098fc77dee5",
     "communities.json": "4277d2482c7e1539cbe829664feec9d5ce2254c1e2e63ac9eb7e2c076bb140c4",
-    "graph.html": "ce52e715404d8fa2a1ee2aa8b71b7e4c1b4c4a15710eb0577ca75a761f3527fc",
-    "graph.json": "e815a9106f854b10a14a2a738e9ce40f2862187d0f0ef267f0e86bcadedc6680"
+    "graph.html": "852b54b2362c5937608616e29cd66abab6e062c9de32ad3764dbedffddae6f5c",
+    "graph.json": "7d555d2818b4d90998192ab7956db6d71245018b76ecad43179a857769942241"
   },
   "schema_version": 1,
-  "source_commit": "1240e832944d05a4be017b8ec42648a558b9da90",
-  "source_fingerprint": "cf80a1dc14d9dd86013fb624ed6ab8eee3adca915ddd8d5c74fa245eee94dae2",
-  "working_tree_changes": []
+  "source_commit": "51b6eb767f0b1ab1593fa1621c7d50fe9739a000",
+  "source_fingerprint": "6643ed4bac1a24d09a234f932bc0534f9bfa52d865f5d3023218fd0eb7b47ae4",
+  "working_tree_changes": [
+    "docs/design/stable-connections.md"
+  ]
 }

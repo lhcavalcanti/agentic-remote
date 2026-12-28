@@ -5398,8 +5398,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // The notice names the cause; a load banner that got no answer then waits.
   const loadNoAnswer = sessionLoadError !== undefined && isNoAnswerText(sessionLoadError)
   // It is a cause of its own, so it asks the row's question without itself.
+  // A no-answer load waits behind either notice; one refused in its own words still shows.
   const loadErrorShown = sessionLoadError && !(signInExpired && sessionLoadError === HUB_SIGN_IN_EXPIRED_MESSAGE)
-    && !(shownConnectionNotice && loadNoAnswer)
+    && !((signInExpired || shownConnectionNotice) && loadNoAnswer)
     ? sessionLoadError : undefined
   // A notice or the load banner already names the cause; a failed read then says only what failed.
   const connectionCauseShown = Boolean(signInExpired || shownConnectionNotice || loadNoAnswer)
@@ -5408,6 +5409,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const repeatsNotice = (text: string) => (signInExpired && text === HUB_SIGN_IN_EXPIRED_MESSAGE)
     || (connectionCauseShown && (isNoAnswerText(text) || text === HUB_RECONNECTING_MESSAGE))
   const errorShown = error && !repeatsNotice(error) ? error : undefined
+  // A read's own reason comes first; a lost socket's "reconnecting" fills in only without one.
+  const ownRefreshMessage = refreshMessage && !repeatsNotice(refreshMessage) ? refreshMessage : undefined
+  const freshnessMessage = ownRefreshMessage && ownRefreshMessage !== HUB_RECONNECTING_MESSAGE
+    ? ownRefreshMessage
+    : hubSocketLost && !connectionCauseShown ? HUB_RECONNECTING_MESSAGE : ownRefreshMessage
   // What covers the reader's workspace (it is inert then), and whether the
   // open conversation is really in view: no dialog or v2 Settings page is over
   // it, expanded Knowledge doesn't hide it, and on a phone neither the
@@ -17052,8 +17058,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 onRefresh={refreshAuthoritative}
                 // The list follows the event socket too, also when it was already stale;
                 // with a notice up, the read's own error, unless it repeats the notice.
-                refreshMessage={hubSocketLost && !connectionCauseShown ? HUB_RECONNECTING_MESSAGE
-                  : refreshMessage && !repeatsNotice(refreshMessage) ? refreshMessage : undefined}
+                refreshMessage={freshnessMessage}
                 refreshState={hubSocketLost && !signInExpired && refreshState !== 'refreshing' ? 'stale' : refreshState}
                 signInExpired={signInExpired}
                 loadingError={sessionLoadError}

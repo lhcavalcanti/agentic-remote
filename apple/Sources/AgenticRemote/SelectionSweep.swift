@@ -2,6 +2,7 @@
 import SwiftUI
 import AgenticKit
 
+extension ConnectedSweep {
     static func selection(_ desk: Desk, window: NSWindow, target: Target) async {
         checkIsolation("selection")
         desk.hideInspector()

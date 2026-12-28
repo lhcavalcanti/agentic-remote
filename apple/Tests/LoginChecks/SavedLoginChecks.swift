@@ -23,7 +23,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
     struct State {
         var direct = false, open = false, accessRedirect = false, sessions401 = false
         var challengeAll = false, noRefresh = false, refreshGrant = true, metadataDown = false
-        var refused = Set<String>(), bare = Set<String>()
+        var refused = Set<String>(), bare = Set<String>(), redirected = Set<String>()
         var expiresIn = 900, registrations = 0
         var roster: Int?
         var tunnelStatus: Int?
@@ -84,6 +84,9 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
                 return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
             }
             if run.bare.contains(bearer) { return reply("{}", 401) }
+            if run.redirected.contains(bearer) {
+                return reply("", 302, ["Location": savedTeam + "/cdn-cgi/access/login/hub.example"])
+            }
             if let status = run.roster { return reply("{}", status) }
         }
         if path == "/api/sessions", run.sessions401 { return reply("{}", 401) }
@@ -254,7 +257,8 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
 
 private extension Result where Success == Hub? {
     var failed: Bool { if case .failure = self { true } else { false } }
-    var routeError: Bool { if case .failure(let error) = self { error as? HubError == .response(401) } else { false } }
+    /// A response for a superseded bearer is a route error: offline, and the next read decides.
+    var superseded: Bool { if case .failure(let error) = self { error as? HubError == .offline } else { false } }
     var connected: Bool { if case .success(.some) = self { true } else { false } }
 }
 
@@ -481,10 +485,13 @@ private extension Result where Success == Hub? {
     }
     release?()
     let late = await attempt { try await roster.value; return nil }
-    report.expect(late.routeError && logins.hasLogin(bench.profile.id), "Hub:230: superseded bearer refused the newer login")
+    report.expect(late.superseded && logins.hasLogin(bench.profile.id), "Hub:230: superseded bearer refused the newer login")
     SavedFixture.state.withLock { $0.refused = [] }
+    // The roster and the event path renewed once each; the next read needs no further exchange.
+    let renewals = SavedFixture.now.exchanges
     let decides = await attempt { _ = try await hub.computers(); return nil }
-    report.expect(!decides.failed && SavedFixture.now.exchanges == 1, "Hub:230: the next read did not decide with the newer bearer")
+    report.expect(!decides.failed && renewals == 2 && SavedFixture.now.exchanges == renewals,
+                  "Hub:230: the next read did not decide with the newer bearer")
     bench.close()
     let newer = await attempt { try await bench.reopen(bench.launch()) }
     report.expect(newer.connected, "Hub:230: newer login lost")
@@ -519,7 +526,7 @@ private extension Result where Success == Hub? {
     }
     bareRelease?()
     let bareLate = await attempt { try await bareRoster.value; return nil }
-    report.expect(bareLate.routeError && logins.hasLogin(bench.profile.id), "Hub:331: superseded bare 401 refused the newer login")
+    report.expect(bareLate.superseded && logins.hasLogin(bench.profile.id), "Hub:331: superseded bare 401 refused the newer login")
     let usable = await attempt { _ = try await hub.computers(); return nil }
     report.expect(!usable.failed && SavedFixture.now.exchanges == 1, "Hub:331: login not usable after a superseded 401")
     bench.close()
@@ -541,11 +548,35 @@ private extension Result where Success == Hub? {
         return state.held
     }
     oldRelease?()
-    _ = await attempt { try await oldRoster.value; return nil }
+    let oldLate = await attempt { try await oldRoster.value; return nil }
+    report.expect(oldLate.superseded, "Hub:240: a late 200 for an older bearer supplied roster data")
     SavedFixture.state.withLock { $0.refused = ["oauth:2"] }
     let renewedAgain = await attempt { _ = try await hub.computers(); return nil }
     report.expect(!renewedAgain.failed && logins.hasLogin(bench.profile.id) && SavedFixture.now.exchanges == 2,
                   "Hub:240: a late older 200 turned the accepted bearer's challenge into a refusal")
+    bench.close()
+
+    // Hub:242: a late roster redirect for bearer A after B took over is a route error; it does not close the hub.
+    SavedFixture.reset()
+    bench = try Bench()
+    logins = bench.launch()
+    hub = try await bench.signIn(logins)
+    SavedFixture.state.withLock { $0.holdBearer = "oauth:1" }
+    let redirectHub = hub
+    let redirectRoster = Task { _ = try await redirectHub.computers() }
+    for _ in 0..<300 where SavedFixture.state.withLock({ $0.held == nil }) { try await Task.sleep(for: .milliseconds(10)) }
+    _ = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:1"); return nil }
+    let redirectRelease = SavedFixture.state.withLock { state in
+        state.redirected = ["oauth:1"]
+        defer { state.held = nil }
+        return state.held
+    }
+    redirectRelease?()
+    let redirectLate = await attempt { try await redirectRoster.value; return nil }
+    report.expect(redirectLate.superseded && logins.hasLogin(bench.profile.id),
+                  "Hub:242: a late redirect for an older bearer refused the login")
+    let open = await attempt { _ = try await hub.computers(); return nil }
+    report.expect(!open.failed && SavedFixture.now.exchanges == 1, "Hub:242: a late redirect for an older bearer closed the hub")
     bench.close()
 
     // MA:321: losing refresh_token support during a session is a refusal, not an outage.

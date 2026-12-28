@@ -1288,7 +1288,7 @@
     "apple/Tests/LoginChecks/BrowserChecks.swift": "0c3c03790f4395e99cb9a1369b7552c92e2533cebe32b9ea0249070acf972308",
     "apple/Tests/LoginChecks/LoginChecks.swift": "7c25a0318c8a36fb968e6a4ca5530b40503e0a51fe285be84988c82bbffdb1bb",
     "apple/Tests/LoginChecks/ManagedChecks.swift": "7b15ffb69925f6d8bfcfbcf54208cdfe98538c28412dbcc7caba01b069c9240f",
-    "apple/Tests/LoginChecks/SavedLoginChecks.swift": "a6d98c64226ac2521893446bc0f77fa3b458fcdcc8b567f6af2bca565a30c0bb",
+    "apple/Tests/LoginChecks/SavedLoginChecks.swift": "e525a6d9263060ed8a93b05d265a68074d6a82e3bff4f613e5e2fde3ee270a85",
     "apple/Tests/PhoneChecks/FilePreviewChecks.swift": "4ef03345f2115c05062bd80b21fae674f9c3339d7ff059eef15b7e8338e75fc1",
     "apple/Tests/PhoneChecks/PairedLogin.swift": "cb6e9004b1d7b35b5cbe23b9ea2834113b7e8f464215400635fc4e016c8945bb",
     "apple/Tests/PhoneChecks/PhoneChecks.swift": "7754dfede3ba9ad6ec078ebd030d29427b1241633f397f947f26aa52345abb7b",
@@ -3047,20 +3047,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "37ce8ab201b7108c1dd85a9e959694bb5c143cc5980e67449fded99e4171d92c",
-    "communities.json": "6c62d429dd5759ebfc825107e7afc7a9f202052e5d6f9e2895a64ddbcb4c6346",
-    "graph.html": "1b76b9e0633c69b40aae64c274cdee201222c3c23f20f66769e951305a822e93",
-    "graph.json": "dcb5f248eaf672bb237fee7ec0892b9ddc245c85871a51c6fe1c96aab51fbc1e"
+    "GRAPH_REPORT.md": "103662c2999f0d219a64300b0f2ae82ee1c77b081c6dd976d8baacee74180da2",
+    "communities.json": "b09204141678cbd6d3083d1ad3d3d06f47401c7a89b45f844d1369c2d64628bc",
+    "graph.html": "a3ec58edab166ff247a51874884cb946c7b19bc949e9b8179d0af611f9e41dc5",
+    "graph.json": "ee0d13c2b298d8b19dfc7f89c8c5b1e51cb8c6b9eb975692b4393e8f07b03e27"
   },
   "schema_version": 1,
-  "source_commit": "403e6de89126660f7c6c8b0df8fe38d1aba2e8ed",
-  "source_fingerprint": "b0bb2563fc0ac11aa37160fe0a1c4c24f9a6e5ace4ff4c548a2efd1ada051155",
+  "source_commit": "d96db5bc37926a02eaa61656e450a42745996d32",
+  "source_fingerprint": "271311e95c72cf067ee0726dd0f9990a4a7634c98adb0b9a25c2e50cf61726c2",
   "working_tree_changes": [
-    "apple/README.md",
-    "apple/Sources/AgenticKit/Hub.swift",
-    "apple/Sources/PhoneUI/PhoneModel.swift",
-    "apple/Tests/LoginChecks/LoginChecks.swift",
-    "apple/Tests/LoginChecks/ManagedChecks.swift",
     "apple/Tests/LoginChecks/SavedLoginChecks.swift"
   ]
 }

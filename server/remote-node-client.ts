@@ -815,10 +815,11 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   async reorderQueuedPrompts(
     sessionId: string,
     order: string[],
+    release?: string,
   ): Promise<SessionDetail> {
     return this.request<SessionDetail>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/queue`,
-      { method: 'PUT', body: JSON.stringify({ order }) },
+      { method: 'PUT', body: JSON.stringify({ order, release }) },
     )
   }
 
@@ -826,13 +827,6 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     return this.request<SessionDetail>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/failed-prompt/skip`,
       { method: 'POST', body: JSON.stringify({ failedAt }) },
-    )
-  }
-
-  async releaseQueueStop(sessionId: string, stoppedAt: string): Promise<SessionDetail> {
-    return this.request<SessionDetail>(
-      `/node-api/sessions/${encodeURIComponent(sessionId)}/queue/release`,
-      { method: 'POST', body: JSON.stringify({ stoppedAt }) },
     )
   }
 
@@ -961,7 +955,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       `/node-api/sessions/${encodeURIComponent(sessionId)}/cancel`,
       {
         method: 'POST',
-        body: options?.hold ? JSON.stringify({ hold: true }) : '{}',
+        body: JSON.stringify({ hold: options?.hold }),
       },
     )
   }

@@ -1769,41 +1769,6 @@ describe('ClaudeAgentService', () => {
     expect(new Set(asked).size).toBe(asked.length)
   })
 
-  // Stop holds the queue until the reader lets it go (#1170).
-  it('sends a message written after a Stop that holds the queue, and the queue waits to be let go', async () => {
-    const { directory, service } = await fixture(async function* () {
-      yield* textResult('fixture-session')
-    })
-    const session = await service.createSession(directory, false, true, 'claude')
-    await service.store.enqueuePrompt(session.id, {
-      id: 'waiting-1',
-      content: 'the one that was waiting',
-      createdAt: '2026-09-02T00:00:00.000Z',
-    })
-    const asked = () => (service.getSession(session.id)?.messages || [])
-      .filter((message) => message.role === 'user')
-      .map((message) => message.content)
-
-    await service.cancel(session.id, { hold: true })
-    const stoppedAt = service.getSession(session.id)!.queuedPrompts![0]!.stoppedAt!
-    await service.sendMessage(session.id, 'written afterwards')
-    await vi.waitFor(() => {
-      expect(asked()).toEqual(['written afterwards'])
-      expect(service.getSession(session.id)?.status).toBe('idle')
-    })
-    await new Promise((resolve) => setTimeout(resolve, 50))
-
-    expect(asked()).toEqual(['written afterwards'])
-    expect(service.getSession(session.id)?.queuedPrompts).toEqual([
-      expect.objectContaining({ id: 'waiting-1', stoppedAt }),
-    ])
-    await service.releaseQueueStop(session.id, stoppedAt)
-    await vi.waitFor(() => {
-      expect(asked()).toEqual(['written afterwards', 'the one that was waiting'])
-      expect(service.getSession(session.id)?.queuedPrompts).toEqual([])
-    })
-  })
-
   it('refuses a send while the session is being deleted', async () => {
     const { directory, service } = await fixture(async function* () {})
     const session = await service.createSession(directory, false, true, 'claude')

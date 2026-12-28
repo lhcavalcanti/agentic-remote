@@ -5,7 +5,7 @@ import type {
   QueuedPromptDispatchResult,
   SessionDetail,
 } from '../shared/contracts.js'
-import { assertSessionNotRetained, queueStoppedAt, type SessionStore } from './session-store.js'
+import { assertSessionNotRetained, type SessionStore } from './session-store.js'
 
 export interface QueuedDispatchTarget {
   promptId: string
@@ -16,9 +16,6 @@ export interface QueuedDispatchTarget {
 export function queueConflict(message: string): Error {
   return Object.assign(new Error(message), { statusCode: 409 })
 }
-
-/** A drain's claim found the queue held by a Stop: nothing is claimed or reported. */
-class HeldQueueError extends Error {}
 
 export function hasUncertainDelivery(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' &&
@@ -302,8 +299,6 @@ export class QueuedDispatches {
       this.assertAvailable(sessionId)
     }
     assertIdle(before)
-    // A queue a Stop holds drains only once let go; Send now takes its one message (#1170).
-    if (!target && queueStoppedAt(before)) return undefined
     const original = target
       ? before.queuedPrompts?.find((prompt) => prompt.id === target.promptId)
       : before.queuedPrompts?.[0]
@@ -361,7 +356,6 @@ export class QueuedDispatches {
           ) {
             throw queueConflict('The queued prompt changed before it could be claimed. Nothing was sent.')
           }
-          if (!target && queueStoppedAt(session)) throw new HeldQueueError()
           originalIndex = session.queuedPrompts.findIndex((entry) => entry.id === original.id)
           session.queuedDispatch = {
             attemptId,
@@ -385,7 +379,6 @@ export class QueuedDispatches {
           session.failedPrompt = { content, failedAt: recoveryFailedAt, uncertain: true }
         })
       } catch (error) {
-        if (error instanceof HeldQueueError) return undefined
         if (error && typeof error === 'object' && Reflect.get(error, 'statusCode') === 409) {
           throw error
         }

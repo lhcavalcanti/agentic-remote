@@ -12036,8 +12036,8 @@ describe('AgentService deletion', () => {
     })
   })
 
-  // Stop holds the queue until the reader lets it go (#1170).
-  describe('an SDK queue after a Stop that holds it', () => {
+  // Only a tmux-backed session's Stop holds the queue (#1170).
+  describe('an SDK queue after Stop', () => {
     async function waiting() {
       const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-stop-holds-'))
       directories.push(directory)
@@ -12054,28 +12054,10 @@ describe('AgentService deletion', () => {
       return { client, service, id: created.id }
     }
 
-    it('sends a message written afterwards at once and holds the queue until it is let go', async () => {
+    it('drains as before, unmarked, even when the Stop asks to hold it', async () => {
       const { client, service, id } = await waiting()
       await service.cancel(id, { hold: true })
-      const stoppedAt = service.store.get(id)!.queuedPrompts![0]!.stoppedAt!
-      expect(stoppedAt).toEqual(expect.any(String))
-
-      await service.sendMessage(id, 'synthetic after Stop', false)
-      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['synthetic after Stop']))
-      client.session.resolvePrompt()
-      await vi.waitFor(() => expect(service.store.get(id)?.status).toBe('idle'))
-      await new Promise((resolve) => setTimeout(resolve, 50))
-      expect(client.session.sentPrompts).toEqual(['synthetic after Stop'])
-      expect(service.store.get(id)?.queuedPrompts).toEqual([expect.objectContaining({ id: 'waiting', stoppedAt })])
-
-      await service.releaseQueueStop(id, stoppedAt)
-      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['synthetic after Stop', 'synthetic waiting']))
-      await service.stop()
-    })
-
-    it('queues a message written afterwards behind the queue, as before, after a Stop that does not hold it', async () => {
-      const { client, service, id } = await waiting()
-      await service.cancel(id)
+      expect(service.store.get(id)?.queuedPrompts).toEqual([expect.not.objectContaining({ stoppedAt: expect.anything() })])
 
       await service.sendMessage(id, 'synthetic after Stop', false)
       await vi.waitFor(() => {
@@ -16345,11 +16327,13 @@ describe('AgentService deletion', () => {
         await service.cancel(sessionId, { hold: true })
         await endTurn()
         await wait(800)
-        const stoppedAt = service.getSession(sessionId)!.queuedPrompts![0]!.stoppedAt!
+        const [held] = service.getSession(sessionId)!.queuedPrompts!
+        const stoppedAt = held!.stoppedAt!
 
-        await expect(service.releaseQueueStop(sessionId, '2026-01-01T00:00:00.000Z'))
+        await expect(service.reorderQueuedPrompts(sessionId, [held!.id], '2026-01-01T00:00:00.000Z'))
           .rejects.toMatchObject({ statusCode: 409 })
-        await service.releaseQueueStop(sessionId, stoppedAt)
+        expect(service.getSession(sessionId)?.queuedPrompts).toEqual([expect.objectContaining({ stoppedAt })])
+        await service.reorderQueuedPrompts(sessionId, [held!.id], stoppedAt)
         await wait(3_200)
 
         expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
@@ -16387,6 +16371,51 @@ describe('AgentService deletion', () => {
         expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
         expect(service.getSession(sessionId)?.queuedPrompts).toEqual([expect.objectContaining(heldPrompt)])
         expect(shown()).toBeUndefined()
+      })
+
+      it('holds nothing when the terminal refuses the Stop', async () => {
+        const { service, terminal, sessionId } = await queuedForPrompt(ready)
+        terminal.cancel.mockRejectedValueOnce(
+          Object.assign(new Error('Review this plan in the Copilot terminal.'), { statusCode: 409 }),
+        )
+
+        await expect(service.cancel(sessionId, { hold: true })).rejects.toMatchObject({ statusCode: 409 })
+
+        expect(service.getSession(sessionId)?.queuedPrompts).toEqual([
+          expect.not.objectContaining({ stoppedAt: expect.anything() }),
+        ])
+      })
+
+      it('sends the interrupt before it writes the hold', async () => {
+        const { service, terminal, sessionId } = await queuedForPrompt(ready)
+        const order: string[] = []
+        terminal.cancel.mockImplementationOnce(async () => { order.push('interrupt'); return true })
+        const hold = service.store.holdQueueAtStop.bind(service.store)
+        vi.spyOn(service.store, 'holdQueueAtStop').mockImplementationOnce(async (id) => {
+          order.push('hold')
+          return hold(id)
+        })
+
+        await service.cancel(sessionId, { hold: true })
+
+        expect(order).toEqual(['interrupt', 'hold'])
+      })
+
+      it('runs a model switch ahead of the queue it holds, which stays held', async () => {
+        const { service, terminal, sessionId, endTurn, wait } = await queuedForPrompt(ready)
+        await service.cancel(sessionId, { hold: true })
+        await endTurn()
+        await wait(800)
+
+        const queued = await service.executeCommand(sessionId, '/model fixture-model', true)
+        expect(queued.queuedPrompts?.map(({ content, stoppedAt }) => [content, stoppedAt]))
+          .toEqual([['/model fixture-model', undefined], [prompt, expect.any(String)]])
+        await wait(3_200)
+
+        expect(service.getSession(sessionId)?.queuedPrompts).toEqual([expect.objectContaining(heldPrompt)])
+        await service.sendMessage(sessionId, 'Sent after the switch', false)
+        expect(terminal.send.mock.calls.map((call) => call.slice(0, 2))).toEqual([[sessionId, 'Sent after the switch']])
+        expect(service.getSession(sessionId)?.queuedPrompts).toEqual([expect.objectContaining(heldPrompt)])
       })
 
       it('drains as before after a Stop that does not ask to hold', async () => {

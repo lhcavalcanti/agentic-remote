@@ -2259,15 +2259,22 @@ export async function setupWorkspaceFixture(
         return
       }
       if (method === 'PUT' && action === '/queue') {
-        const { order } = request.postDataJSON() as { order?: unknown }
+        const { order, release } = request.postDataJSON() as { order?: unknown; release?: unknown }
         const prompts = session.queuedPrompts ?? []
         if (!Array.isArray(order) || order.length !== prompts.length ||
           new Set(order).size !== prompts.length ||
-          order.some((id) => !prompts.some((prompt) => prompt.id === id))) {
+          order.some((id) => !prompts.some((prompt) => prompt.id === id)) ||
+          (release !== undefined && prompts[0]?.stoppedAt !== release)) {
           await reject(route, 'Unexpected fixture queue order')
           return
         }
-        session.queuedPrompts = order.map((id) => prompts.find((prompt) => prompt.id === id)!)
+        // As the hub does (#1170): a release lets go of the Stop's marks.
+        session.queuedPrompts = order.map((id) => {
+          const prompt = prompts.find((entry) => entry.id === id)!
+          if (release === undefined) return prompt
+          const { stoppedAt: _released, ...rest } = prompt
+          return rest
+        })
         commitSession()
         await respond({ session })
         return
@@ -2314,18 +2321,6 @@ export async function setupWorkspaceFixture(
         session.activity = undefined
         commitSession()
         await respond({ ok: true })
-        return
-      }
-      if (method === 'POST' && action === '/queue/release') {
-        const { stoppedAt } = request.postDataJSON() as { stoppedAt?: unknown }
-        if (typeof stoppedAt !== 'string' || session.queuedPrompts?.[0]?.stoppedAt !== stoppedAt) {
-          await reject(route, 'Unexpected fixture queue release')
-          return
-        }
-        session.queuedPrompts = (session.queuedPrompts ?? []).map(({ stoppedAt: mark, ...prompt }) =>
-          mark === stoppedAt ? prompt : { ...prompt, stoppedAt: mark })
-        commitSession()
-        await respond({ session })
         return
       }
       if (method === 'PATCH' && action === '/runtime') {

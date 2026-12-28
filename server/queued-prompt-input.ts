@@ -13,12 +13,6 @@ export const updateQueuedPromptSchema = z.object({
 /** Skip it on a held queue: names the failure it answers, as a send would. */
 export const skipFailedPromptSchema = z.object({ failedAt: z.string().min(1).max(64) })
 
-/** Stop: `hold` keeps what is waiting until the reader lets it go (#1170). */
-export const cancelSessionSchema = z.object({ hold: z.boolean().optional() })
-
-/** Lets go of the queue the Stop at `stoppedAt` holds. */
-export const releaseQueueStopSchema = z.object({ stoppedAt: z.string().min(1).max(64) })
-
 export const dispatchConfirmedQueuedPromptSchema = updateQueuedPromptSchema.extend({
   expectedContent: promptContent,
 })

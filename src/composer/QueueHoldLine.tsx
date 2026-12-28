@@ -152,9 +152,22 @@ function SendAgain({ describedBy, disabled, onClick, onKeyDown, onLeaveWithFocus
 /**
  * Copilot holds the hub's own delivery by itself (#1127): said in the held
  * queue's place and size, with nothing to answer. Announced once per reason,
- * beside the line, as the held queue is.
+ * beside the line, as the held queue is. A queue a Stop holds (#1170) also
+ * offers to send it; busy, its button stays focusable.
  */
-export function DeliveryWaitLine({ reason, hidden }: { reason: string, hidden?: boolean }) {
+export function DeliveryWaitLine({ reason, hidden, label = 'Message held', action }: {
+  reason: string
+  hidden?: boolean
+  label?: string
+  action?: { text: string, disabled: boolean, onClick: () => void, onFocusLost?: () => void }
+}) {
+  const root = useRef<HTMLDivElement>(null)
+  const focusLost = useRef(action?.onFocusLost)
+  focusLost.current = action?.onFocusLost
+  useLayoutEffect(() => {
+    const line = root.current
+    return () => { if (line?.contains(document.activeElement)) focusLost.current?.() }
+  }, [])
   const [announcement, setAnnouncement] = useState('')
   useEffect(() => {
     const timer = window.setTimeout(() => setAnnouncement(reason), 100)
@@ -162,63 +175,20 @@ export function DeliveryWaitLine({ reason, hidden }: { reason: string, hidden?: 
   }, [reason])
   return (
     <>
-      <div aria-label="Message held" className="queued-edit-banner queue-hold" hidden={hidden} role="group">
+      <div aria-label={label} className="queued-edit-banner queue-hold" hidden={hidden} ref={root} role="group">
         <span>{reason}</span>
-      </div>
-      <span aria-live="polite" className="visually-hidden" role="status">{announcement}</span>
-    </>
-  )
-}
-
-/**
- * Stop held what was waiting (#1170): it stays until the reader lets it go,
- * and a Send meanwhile goes ahead of it. Announced once per Stop, beside the
- * line, as the held queue is. Busy, its button stays focusable.
- */
-export function StoppedQueueLine({ message, action, disabled, hidden, onRelease, onFocusLost }: {
-  message: string
-  action: string
-  disabled: boolean
-  hidden?: boolean
-  onRelease: () => void
-  onFocusLost?: () => void
-}) {
-  const root = useRef<HTMLDivElement>(null)
-  const focusLost = useRef(onFocusLost)
-  focusLost.current = onFocusLost
-  useLayoutEffect(() => {
-    const line = root.current
-    return () => {
-      if (line?.contains(document.activeElement)) focusLost.current?.()
-    }
-  }, [])
-  const [announcement, setAnnouncement] = useState('')
-  const announced = useRef(false)
-  useEffect(() => {
-    if (announced.current) return
-    const timer = window.setTimeout(() => {
-      announced.current = true
-      setAnnouncement(message)
-    }, 100)
-    return () => window.clearTimeout(timer)
-  }, [message])
-  return (
-    <>
-      <div aria-label="Queue held since Stop" className="queued-edit-banner queue-hold" hidden={hidden} ref={root} role="group">
-        <span>{message}</span>
-        <div className="queue-hold__actions">
-          <button
-            aria-disabled={disabled || undefined}
-            className="queued-edit-banner__save"
-            onClick={() => { if (!disabled) onRelease() }}
-            onKeyDown={(event) => {
-              if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
-            }}
-            type="button"
-          >
-            {action}
-          </button>
-        </div>
+        {action ? (
+          <div className="queue-hold__actions">
+            <button
+              aria-disabled={action.disabled || undefined}
+              className="queued-edit-banner__save"
+              onClick={() => { if (!action.disabled) action.onClick() }}
+              type="button"
+            >
+              {action.text}
+            </button>
+          </div>
+        ) : null}
       </div>
       <span aria-live="polite" className="visually-hidden" role="status">{announcement}</span>
     </>

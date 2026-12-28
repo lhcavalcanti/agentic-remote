@@ -4,7 +4,7 @@ import { AttachmentStrip } from './AttachmentStrip'
 import { ComposerActions } from './ComposerActions'
 import { HeldMessageList } from './HeldMessageList'
 import { QueuedPromptList } from './QueuedPromptList'
-import { DeliveryWaitLine, QueueHoldLine, StoppedQueueLine } from './QueueHoldLine'
+import { DeliveryWaitLine, QueueHoldLine } from './QueueHoldLine'
 import { deliveryWait, queueHold, queueHoldQuote, stoppedQueue } from '../queue-hold'
 import { sessionKey } from '../session-presentation'
 import { SlashCommandMenu } from './SlashCommandMenu'
@@ -125,14 +125,17 @@ export function Composer(props: ComposerProps) {
           skipAvailable={Boolean(queueHoldSkip)}
         />
       ) : wait ? <DeliveryWaitLine hidden={holdLineHidden} key={sessionKey(selected)} reason={wait} /> : stopped ? (
-        <StoppedQueueLine
-          action={stopped.action}
-          disabled={sending || selectedRetained || Boolean(queuedDispatching)}
+        <DeliveryWaitLine
+          action={{
+            text: stopped.action,
+            disabled: sending || selectedRetained || Boolean(queuedDispatching),
+            onClick: () => onReleaseQueueStop?.(stopped.stoppedAt),
+            onFocusLost: onQueueHoldFocusLost,
+          }}
           hidden={holdLineHidden}
           key={`${sessionKey(selected)}\n${stopped.stoppedAt}`}
-          message={stopped.message}
-          onFocusLost={onQueueHoldFocusLost}
-          onRelease={() => onReleaseQueueStop?.(stopped.stoppedAt)}
+          label="Queue held since Stop"
+          reason={stopped.message}
         />
       ) : null}
       <div className="composer-context">

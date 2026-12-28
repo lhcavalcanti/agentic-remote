@@ -142,14 +142,14 @@ export interface SessionService {
     promptId: string,
     content: string,
   ): Promise<RemovedQueuedPrompt>
+  /** `release` lets go of the queue the Stop at that time holds (#1170). */
   reorderQueuedPrompts(
     sessionId: string,
     order: string[],
+    release?: string,
   ): Promise<SessionDetail>
   /** Present only where a provider reports supportsSkipFailedPrompt. */
   skipFailedPrompt?(sessionId: string, failedAt: string): Promise<SessionDetail>
-  /** Lets go of the queue a Stop holds (#1170). */
-  releaseQueueStop?(sessionId: string, stoppedAt: string): Promise<SessionDetail>
   dispatchQueuedPrompt?(
     sessionId: string,
     promptId: string,

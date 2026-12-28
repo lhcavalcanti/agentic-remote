@@ -128,10 +128,10 @@ describe('a queue a Stop holds (#1170)', () => {
 
   it('counts the messages that Stop holds, and says so', () => {
     expect(stoppedQueue(stopped([at, at]))).toEqual({
-      stoppedAt: at, count: 2, message: '2 messages are waiting since you pressed Stop.', action: 'Send them',
+      stoppedAt: at, message: '2 messages are waiting since you pressed Stop.', action: 'Send them',
     })
     expect(stoppedQueue(stopped([at, undefined]))).toEqual({
-      stoppedAt: at, count: 1, message: '1 message is waiting since you pressed Stop.', action: 'Send it',
+      stoppedAt: at, message: '1 message is waiting since you pressed Stop.', action: 'Send it',
     })
   })
 

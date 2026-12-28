@@ -258,14 +258,9 @@ export function queueWaitsForSend(session: QueueView): boolean {
   return Boolean(session.queuedPrompts?.length) && !queueStoppedAt(session)
 }
 
-/** The newest Stop holding any waiting message, which a later Queue joins. */
-function newestQueueStop(queue: readonly QueuedPrompt[]): string | undefined {
-  return queue.reduce<string | undefined>((newest, { stoppedAt }) =>
-    stoppedAt && (!newest || stoppedAt > newest) ? stoppedAt : newest, undefined)
-}
-
+/** A later Queue joins the Stop holding the queue; its marks are all one. */
 function joinQueueStop(prompt: QueuedPrompt, queue: readonly QueuedPrompt[]): QueuedPrompt {
-  const stoppedAt = newestQueueStop(queue)
+  const stoppedAt = queue.find((entry) => entry.stoppedAt)?.stoppedAt
   return stoppedAt ? { ...prompt, stoppedAt } : prompt
 }
 
@@ -827,7 +822,6 @@ export class SessionStore {
   private readonly streamTargets = new WeakMap<ChatMessage[], Map<string, ChatMessage>>()
   private readonly retirementCache = new WeakMap<string[], ReadonlySet<string>>()
   private lastTerminalQueueDispatchAt = 0
-  private lastQueueStopAt = 0
   private lastSdkAdmissionAt = 0
   private readonly observationOwners = new Map<string, symbol>()
 
@@ -2619,7 +2613,7 @@ export class SessionStore {
         throw new Error(`Session ${sessionId} does not exist`)
       }
       const prompt = existing.queuedPrompts?.[0]
-      if (!prompt || prompt.stoppedAt) return () => ({ session: this.requireSession(sessionId) })
+      if (!prompt) return () => ({ session: this.requireSession(sessionId) })
       assertSessionNotRetained(existing, 'dispatching its queue')
       if (
         !isCurrent() || existing.launchStopping ||
@@ -2684,7 +2678,7 @@ export class SessionStore {
         const head = session.queuedPrompts?.[0]
         if (
           session.queuedPromptReservation?.id !== reservation.id ||
-          !head || head.stoppedAt || head.id !== reservation.prompt.id ||
+          !head || head.id !== reservation.prompt.id ||
           head.content !== reservation.prompt.content ||
           head.createdAt !== reservation.prompt.createdAt ||
           head.command !== reservation.prompt.command ||
@@ -3170,14 +3164,19 @@ export class SessionStore {
    * waiting, and every prompt waiting has to be named. Anything else is an
    * order built from a list the caller has since stopped agreeing with -- a
    * prompt sent or removed while they were dragging -- and applying it would
-   * drop work or resurrect it.
+   * drop work or resurrect it. `release` lets go of the queue the Stop at
+   * that time holds; a newer Stop's is refused (#1170).
    */
   async reorderQueuedPrompts(
     sessionId: string,
     order: string[],
+    release?: string,
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (stored) => {
       assertSessionNotRetained(stored, 'changing its queue')
+      if (release !== undefined && queueStoppedAt(stored) !== release) {
+        throw Object.assign(new Error('The queue changed since that Stop. Refresh and try again.'), { statusCode: 409 })
+      }
       const queue = stored.queuedPrompts || []
       if (order.length !== queue.length) {
         throw Object.assign(
@@ -3203,6 +3202,11 @@ export class SessionStore {
         }
         byId.delete(id)
         next.push(prompt)
+      }
+      if (release !== undefined) {
+        for (const prompt of [...next, stored.terminalQueueDispatch?.prompt, stored.queuedDispatch?.original]) {
+          delete prompt?.stoppedAt
+        }
       }
       stored.queuedPrompts = next
       if (stored.queueState &&
@@ -3374,10 +3378,7 @@ export class SessionStore {
       }
       // Consumption and retained work are one durable operation. A replay
       // cannot append another copy or clear a different recovery.
-      // A resend goes ahead of the queue a Stop holds, unheld (#1170).
-      session.queuedPrompts = queueStoppedAt(session)
-        ? [prompt, ...session.queuedPrompts!]
-        : [...(session.queuedPrompts || []), prompt]
+      session.queuedPrompts = [...(session.queuedPrompts || []), prompt]
       session.queuedCount = session.queuedPrompts.length
       session.lastClaimedRecovery = token
       session.failedPrompt = undefined
@@ -3436,37 +3437,18 @@ export class SessionStore {
   }
 
   /**
-   * Stop with the queue held (#1170): every waiting message, and one already
-   * claimed, carries this Stop's time until the reader lets it go. A claimed
-   * one refused is put back as it was claimed, so it comes back held. With
-   * nothing waiting or claimed, nothing is written.
+   * Stop marks what is waiting, and one claimed (put back held if refused), until
+   * the reader lets it go (#1170). With nothing there, nothing is written.
    */
   async holdQueueAtStop(sessionId: string): Promise<SessionDetail | undefined> {
-    this.lastQueueStopAt = Math.max(Date.now(), this.lastQueueStopAt + 1)
-    const stoppedAt = new Date(this.lastQueueStopAt).toISOString()
+    const stoppedAt = new Date().toISOString()
     return this.updateIf(sessionId, (session) => {
-      const claimed = [
-        session.terminalQueueDispatch?.prompt, session.sdkQueueAdmission?.prompt, session.queuedDispatch?.original,
-      ].filter((prompt): prompt is QueuedPrompt => prompt !== undefined)
+      const claimed = [session.terminalQueueDispatch?.prompt, session.queuedDispatch?.original]
+        .filter((prompt): prompt is QueuedPrompt => prompt !== undefined)
       if (!session.queuedPrompts?.length && !claimed.length) return false
       session.queuedPrompts = session.queuedPrompts?.map((prompt) => ({ ...prompt, stoppedAt }))
       for (const prompt of claimed) prompt.stoppedAt = stoppedAt
       return true
-    })
-  }
-
-  /** Lets go of the queue `stoppedAt`'s Stop holds; a newer Stop's is refused. */
-  async releaseQueueStop(sessionId: string, stoppedAt: string): Promise<SessionDetail> {
-    return this.mutate(sessionId, (session) => {
-      if (queueStoppedAt(session) !== stoppedAt) {
-        throw Object.assign(new Error('The queue changed since that Stop. Refresh and try again.'), { statusCode: 409 })
-      }
-      for (const prompt of [
-        ...session.queuedPrompts!, session.terminalQueueDispatch?.prompt, session.sdkQueueAdmission?.prompt,
-        session.queuedDispatch?.original,
-      ]) {
-        if (prompt?.stoppedAt === stoppedAt) delete prompt.stoppedAt
-      }
     })
   }
 

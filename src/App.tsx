@@ -384,7 +384,6 @@ import {
   getTranscriptionOwner,
   uploadSessionFile,
   skipFailedPrompt,
-  releaseQueueStop,
 } from './api'
 import {
   HUB_SIGN_IN_EXPIRED_MESSAGE,
@@ -15001,19 +15000,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
-  // #1170: let go of the queue a Stop holds. The release names that Stop, so
-  // the hub refuses it once a later Stop holds the queue again.
+  // #1170: the queue's own reorder, naming the Stop it lets go of, which the
+  // hub refuses once a later Stop holds the queue again.
   async function releaseStoppedQueue(stoppedAt: string) {
     const target = selected
-    if (!target || target.queuedPrompts?.[0]?.stoppedAt !== stoppedAt || selectedRetained || sending) return
-    const key = sessionKey(target)
+    if (!target?.queuedPrompts || selectedRetained || sending) return
     setSending(true)
     setError(undefined)
     try {
-      const current = currentSessionResponse(await releaseQueueStop(target.computerId, target.id, stoppedAt))
+      const order = target.queuedPrompts.map((prompt) => prompt.id)
+      const current = currentSessionResponse(await reorderQueuedPrompts(target.computerId, target.id, order, stoppedAt))
       if (stillListed(current)) setSessions((sessions) => upsertSession(sessions, current))
     } catch (caught) {
-      if (selectedRef.current && sessionKey(selectedRef.current) === key) {
+      if (selectedRef.current && sessionKey(selectedRef.current) === sessionKey(target)) {
         setError(caught instanceof Error ? caught.message : String(caught))
       }
     } finally {

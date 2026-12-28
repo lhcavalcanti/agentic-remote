@@ -364,20 +364,13 @@ export class ProviderSessionService
   reorderQueuedPrompts(
     sessionId: string,
     order: string[],
+    release?: string,
   ): Promise<SessionDetail> {
-    return this.serviceFor(sessionId).reorderQueuedPrompts(sessionId, order)
+    return this.serviceFor(sessionId).reorderQueuedPrompts(sessionId, order, release)
   }
 
   skipFailedPrompt(sessionId: string, failedAt: string): Promise<SessionDetail> {
     return skipFailedPromptOnOwner(this.serviceFor(sessionId), sessionId, failedAt)
-  }
-
-  releaseQueueStop(sessionId: string, stoppedAt: string): Promise<SessionDetail> {
-    const service = this.serviceFor(sessionId)
-    if (!service.releaseQueueStop) {
-      throw Object.assign(new Error('Update the owning runtime to send messages held since Stop.'), { statusCode: 409 })
-    }
-    return service.releaseQueueStop(sessionId, stoppedAt)
   }
 
   async steerMessage(sessionId: string, input: SteerMessageInput): Promise<SessionDetail> {
@@ -472,8 +465,7 @@ export class ProviderSessionService
   }
 
   cancel(sessionId: string, options?: { hold?: boolean }): Promise<void> {
-    if (options?.hold) return this.serviceFor(sessionId).cancel(sessionId, options)
-    return this.serviceFor(sessionId).cancel(sessionId)
+    return this.serviceFor(sessionId).cancel(sessionId, ...(options ? [options] : []))
   }
 
   askSession(

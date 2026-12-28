@@ -21,7 +21,7 @@ test('holds the queue after Stop until the reader sends it', async ({ page, base
   await line.getByRole('button', { name: 'Send it' }).click()
   await expect(line).toHaveCount(0)
   const path = `/api/computers/${session.computerId}/sessions/${session.id}`
-  expect(fixture.requests.filter(({ method }) => method === 'POST').map((request) => request.path))
-    .toEqual(expect.arrayContaining([`${path}/cancel`, `${path}/queue/release`]))
+  expect(fixture.requests.map((request) => `${request.method} ${request.path}`))
+    .toEqual(expect.arrayContaining([`POST ${path}/cancel`, `PUT ${path}/queue`]))
   fixture.assertHealthy()
 })

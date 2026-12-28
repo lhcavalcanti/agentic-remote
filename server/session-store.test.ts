@@ -2494,7 +2494,7 @@ describe('SessionStore', () => {
 
       const held = await store.holdQueueAtStop('stopped')
       expect(held).toBeDefined()
-      await store.settleTerminalQueuedPrompt('stopped', dispatch.id, { kind: 'failed' })
+      await store.settleTerminalQueuedPrompt('stopped', dispatch.id, { kind: 'failed', uncertain: false })
 
       const at = store['state'].sessions.stopped!.terminalQueueDispatch
       expect(at).toBeUndefined()
@@ -2526,23 +2526,6 @@ describe('SessionStore', () => {
       expect(queueWaitsForSend(store.get('stopped')!)).toBe(true)
     })
 
-    it('puts a resent failure first while the queue is held', async () => {
-      const { store } = await queued(['first'])
-      await store.holdQueueAtStop('stopped')
-      const failedAt = '2026-07-22T00:00:05.000Z'
-      await store.update('stopped', (session) => {
-        session.status = 'error'
-        session.failedPrompt = { content: 'Synthetic failed', failedAt }
-      })
-
-      await store.claimRecoveryPrompt('stopped', {
-        id: 'resent', content: 'Synthetic failed', createdAt: '2026-07-22T00:00:06.000Z',
-      }, failedAt, () => true)
-
-      expect(store.get('stopped')!.queuedPrompts!.map((prompt) => [prompt.id, Boolean(prompt.stoppedAt)]))
-        .toEqual([['resent', false], ['first', true]])
-    })
-
     it('keeps its marks when the queue is reordered or its head deleted', async () => {
       const { store } = await queued(['first', 'second', 'third'])
       await store.holdQueueAtStop('stopped')
@@ -2555,7 +2538,7 @@ describe('SessionStore', () => {
       expect(marks(store)).toEqual([at, at])
     })
 
-    it('lets go of the marks its Stop made, and refuses an answer to an older Stop', async () => {
+    it('lets go of the marks through a reorder naming its Stop, and refuses an older Stop', async () => {
       const { store } = await queued()
       await store.holdQueueAtStop('stopped')
       const older = queueStoppedAt(store.get('stopped')!)!
@@ -2564,10 +2547,10 @@ describe('SessionStore', () => {
       const latest = queueStoppedAt(store.get('stopped')!)!
       expect(latest).not.toBe(older)
 
-      await expect(store.releaseQueueStop('stopped', older)).rejects.toMatchObject({ statusCode: 409 })
+      await expect(store.reorderQueuedPrompts('stopped', ['first', 'second'], older)).rejects.toMatchObject({ statusCode: 409 })
       expect(marks(store)).toEqual([latest, latest])
 
-      await store.releaseQueueStop('stopped', latest)
+      await store.reorderQueuedPrompts('stopped', ['first', 'second'], latest)
       expect(marks(store)).toEqual([undefined, undefined])
       expect(queueWaitsForSend(store.get('stopped')!)).toBe(true)
     })

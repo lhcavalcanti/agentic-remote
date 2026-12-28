@@ -59,28 +59,18 @@ export function deliveryWait(session: HeldSession): string | undefined {
   return 'Copilot is holding the last message sent from the queue until its background commands end.'
 }
 
-/** A queue a Stop holds (#1170): waiting, untouched, until the reader lets it go. */
-export interface StoppedQueue {
-  /** The Stop's time, which the release names. */
-  stoppedAt: string
-  count: number
-  message: string
-  action: 'Send it' | 'Send them'
-}
-
 /**
- * Derived from the queue's head: a Stop marked what was waiting, and the
- * drain leaves it there. A held failure is answered first, so it is shown
- * instead.
+ * A queue a Stop holds (#1170), from its head's mark, which the release names.
+ * A held failure is answered first, so it is shown instead.
  */
-export function stoppedQueue(session: HeldSession): StoppedQueue | undefined {
+export function stoppedQueue(session: HeldSession) {
   const stoppedAt = session.queuedPrompts?.[0]?.stoppedAt
   if (!stoppedAt || session.failedPrompt || session.interruption || session.archivedAt || session.closedAt ||
       queueHold(session)) return undefined
   const count = session.queuedPrompts!.filter((prompt) => prompt.stoppedAt === stoppedAt).length
   return count === 1
-    ? { stoppedAt, count, message: '1 message is waiting since you pressed Stop.', action: 'Send it' }
-    : { stoppedAt, count, message: `${count} messages are waiting since you pressed Stop.`, action: 'Send them' }
+    ? { stoppedAt, message: '1 message is waiting since you pressed Stop.', action: 'Send it' }
+    : { stoppedAt, message: `${count} messages are waiting since you pressed Stop.`, action: 'Send them' }
 }
 
 const quoteLength = 30

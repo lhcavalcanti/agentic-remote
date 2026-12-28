@@ -560,16 +560,14 @@ describe('hub routes', () => {
   })
 
   // Stop holds the queue until the reader lets it go (#1170).
-  it('passes a Stop\'s hold on, and lets only the newest Stop\'s queue go', async () => {
-    const stoppedAt = '2026-09-03T00:00:00.000Z'
+  it('passes a Stop\'s hold on, and a release with the queue\'s order', async () => {
     const cancel = vi.fn(async () => undefined)
-    const releaseQueueStop = vi.fn(async (_computerId: string, sessionId: string, at: string) => {
-      if (at !== stoppedAt) throw Object.assign(new Error('A newer Stop holds this queue.'), { statusCode: 409 })
-      return { id: sessionId, computerId: 'computer-1', queuedPrompts: [] }
-    })
+    const reorderQueuedPrompts = vi.fn(async (_computerId: string, sessionId: string) => (
+      { id: sessionId, computerId: 'computer-1', queuedPrompts: [] }
+    ))
     const app = Fastify()
     await registerHubRoutes(app, {
-      cancel, releaseQueueStop,
+      cancel, reorderQueuedPrompts,
       captureComputerRegistration: () => () => true,
       on: () => undefined, off: () => undefined,
     } as unknown as ComputerManager, {} as KnowledgeStore)
@@ -584,14 +582,12 @@ describe('hub routes', () => {
         ['computer-1', 'session-1'],
       ])
 
-      const released = await app.inject({ method: 'POST', url: `${path}/queue/release`, headers, payload: { stoppedAt } })
-      expect(released.statusCode).toBe(200)
-      expect(released.json()).toMatchObject({ session: { id: 'session-1', queuedPrompts: [] } })
-      expect(releaseQueueStop).toHaveBeenCalledWith('computer-1', 'session-1', stoppedAt)
-      const older = await app.inject({
-        method: 'POST', url: `${path}/queue/release`, headers, payload: { stoppedAt: '2026-09-02T00:00:00.000Z' },
+      const stoppedAt = '2026-09-03T00:00:00.000Z'
+      const released = await app.inject({
+        method: 'PUT', url: `${path}/queue`, headers, payload: { order: ['queued-1'], release: stoppedAt },
       })
-      expect(older.statusCode).toBe(409)
+      expect(released.statusCode).toBe(200)
+      expect(reorderQueuedPrompts).toHaveBeenCalledWith('computer-1', 'session-1', ['queued-1'], stoppedAt)
     } finally {
       await app.close()
     }

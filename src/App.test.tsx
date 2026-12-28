@@ -397,7 +397,6 @@ vi.mock('./api', async (importOriginal) => ({
   sendMessage: vi.fn(),
   executeCommand: vi.fn(),
   skipFailedPrompt: vi.fn(),
-  releaseQueueStop: vi.fn(),
   getPushSettings: vi.fn(),
   getPushDevices: vi.fn(async () => []),
   getPushPublicKey: vi.fn(),

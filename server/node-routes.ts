@@ -11,8 +11,7 @@ import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-id
 import { userInputReplySchema } from './user-input-reply.js'
 import { steerMessageSchema, steerOnOwner } from './steering.js'
 import {
-  cancelSessionSchema, CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, releaseQueueStopSchema,
-  skipFailedPromptSchema, updateQueuedPromptSchema,
+  CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, skipFailedPromptSchema, updateQueuedPromptSchema,
 } from './queued-prompt-input.js'
 import { HOST_TELEMETRY_CAPABILITY_VERSION } from '../shared/host-telemetry.js'
 import type { HostTelemetryService } from './host-telemetry/service.js'
@@ -116,7 +115,10 @@ const discardQueuedDispatchSchema = z.object({
 
 const reorderQueueSchema = z.object({
   order: z.array(z.string().min(1)),
+  release: z.string().min(1).max(64).optional(),
 })
+
+const cancelSessionSchema = z.object({ hold: z.boolean().optional() })
 
 const sendMessageSchema = z.object({
   deliveryId: launchIdentitySchema.optional(),
@@ -966,17 +968,6 @@ export async function registerNodeRoutes(
         },
       )
 
-      node.post<{ Params: { sessionId: string } }>(
-        '/sessions/:sessionId/queue/release',
-        async (request) => {
-          const input = releaseQueueStopSchema.parse(request.body)
-          if (!service.releaseQueueStop) {
-            throw Object.assign(new Error('Update the owning runtime to send messages held since Stop.'), { statusCode: 409 })
-          }
-          return service.releaseQueueStop(request.params.sessionId, input.stoppedAt)
-        },
-      )
-
       node.put<{ Params: { sessionId: string } }>(
         '/sessions/:sessionId/queue',
         async (request) => {
@@ -984,6 +975,7 @@ export async function registerNodeRoutes(
           return service.reorderQueuedPrompts(
             request.params.sessionId,
             input.order,
+            input.release,
           )
         },
       )
@@ -1043,8 +1035,7 @@ export async function registerNodeRoutes(
         '/sessions/:sessionId/cancel',
         async (request, reply) => {
           const { hold } = cancelSessionSchema.parse(request.body ?? {})
-          if (hold) await service.cancel(request.params.sessionId, { hold })
-          else await service.cancel(request.params.sessionId)
+          await service.cancel(request.params.sessionId, ...(hold ? [{ hold }] : []))
           return reply.code(202).send({ ok: true })
         },
       )

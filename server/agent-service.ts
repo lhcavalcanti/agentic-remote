@@ -6899,10 +6899,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         uncertainDelivery: false,
       })
     }
-    // A Queue joins the queue a Stop holds; a Send goes ahead of it (#1170).
-    if (enqueue && this.store.inspect(sessionId, queueStoppedAt)) {
-      return this.enqueuePrompt(sessionId, content, false, answers, delivery)
-    }
 
     return this.startMessage(sessionId, content, false, undefined, answers, delivery)
   }
@@ -7377,11 +7373,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   async reorderQueuedPrompts(
     sessionId: string,
     order: string[],
+    release?: string,
   ): Promise<SessionDetail> {
     this.assertNotRetained(sessionId, 'changing its queue')
     return this.admissions.run(sessionId, () => this.serializeQueue(sessionId, async () => {
       this.queuedDispatches.assertAvailable(sessionId)
-      const session = await this.store.reorderQueuedPrompts(sessionId, order)
+      const session = await this.store.reorderQueuedPrompts(sessionId, order, release)
       this.resumeQueueAfterMutation(sessionId, session)
       this.publish(session)
       return this.publicSession(session)
@@ -7685,7 +7682,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // Anything already waiting goes first. A drain that failed leaves the
     // prompt back on the queue, and a message written afterwards would
     // otherwise start straight away and run ahead of one written before it.
-    if (!fromQueue && this.store.inspect(sessionId, queueWaitsForSend)) {
+    if (!fromQueue && this.store.get(sessionId)?.queuedPrompts?.length) {
       const queued = await this.enqueuePrompt(sessionId, content, false, answers, delivery)
       // A drain that failed put its prompt back and left nothing running to
       // take it off again. Without this the queue stays where it is, and every
@@ -8117,28 +8114,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return this.publicSession(skipped)
   }
 
-  /** A Stop that asks holds what is waiting (#1170); failing to, it still stops. */
-  private async holdQueueAtStop(sessionId: string): Promise<void> {
-    try {
-      const held = await this.store.holdQueueAtStop(sessionId)
-      if (held) this.publish(held)
-    } catch (error) {
-      console.warn('Stop could not hold the queue:', error)
-    }
-  }
-
-  /** Lets go of the queue the Stop at `stoppedAt` holds, and drains it (#1170). */
-  async releaseQueueStop(sessionId: string, stoppedAt: string): Promise<SessionDetail> {
-    const released = await this.store.releaseQueueStop(sessionId, stoppedAt)
-    this.publish(released)
-    if (released.queuedPrompts?.length) {
-      if (this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal') {
-        this.wakeTerminalQueue(sessionId)
-      } else this.wakeSdkQueue(sessionId)
-    }
-    return this.publicSession(released)
-  }
-
   async executeCommand(
     sessionId: string,
     rawCommand: string,
@@ -8501,6 +8476,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         true,
         answers,
         delivery,
+        false,
+        // Goes ahead of a queue a Stop holds, so what it holds runs on the new model (#1170).
+        isModelSwitchCommand(canonicalCommand) && Boolean(this.store.inspect(sessionId, queueStoppedAt)),
       )
     }
     const nativeEnqueue =
@@ -8835,8 +8813,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   async cancel(sessionId: string, options: { hold?: boolean } = {}): Promise<void> {
-    // Held right before the stop acts, never ahead of a refusal.
-    const hold = async () => { if (options.hold) await this.holdQueueAtStop(sessionId) }
+    // Only a terminal's Stop holds the queue, never ahead of a refusal; failing
+    // to, it still stops (#1170).
+    const hold = async () => {
+      if (!options.hold) return
+      const held = await this.store.holdQueueAtStop(sessionId)
+        .catch((error: unknown) => console.warn('Stop could not hold the queue:', error))
+      if (held) this.publish(held)
+    }
     const pendingPlan = this.store.inspect(sessionId, ({ pendingUserInput }) =>
       pendingUserInput?.requestId.startsWith(TERMINAL_PLAN_REQUEST_PREFIX) ? pendingUserInput.requestId : undefined)
     if (pendingPlan) {
@@ -8857,12 +8841,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         (await this.terminalApprovalRequests(sessionId).catch(() => [])).some((request) => !request.completed)) {
       throw queueConflict('This permission must be answered in the Copilot terminal until the browser can verify it.')
     }
-    await hold()
     if (
       await this.terminalController.cancel(sessionId, {
         turnOpen: () => this.terminalTurnOpen(sessionId),
       })
     ) {
+      // After the key, which waits for no write.
+      await hold()
       return
     }
 
@@ -13624,7 +13609,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.sdkDrainRequested.delete(sessionId)
     if (
       this.store.get(sessionId)?.failedPrompt ||
-      this.store.inspect(sessionId, queueStoppedAt) ||
       this.store.recoverySeed(sessionId) ||
       this.store.terminalQueueDispatch(sessionId)
     ) {

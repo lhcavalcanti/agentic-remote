@@ -23535,6 +23535,9 @@ describe('App', () => {
       act(() => MockWebSocket.instances.at(-1)!.onclose?.())
       await act(async () => undefined)
       expect(localStorage.getItem(CONNECTION_DROP_KEY)).toBeNull()
+      act(() => setHubSignInExpired(true))
+      act(() => setHubSignInExpired(false))
+      expect(localStorage.getItem(CONNECTION_DROP_KEY)).toBeNull()
 
       visibility.mockReturnValue('visible')
       vi.mocked(probeHubConnection).mockResolvedValue('answered')

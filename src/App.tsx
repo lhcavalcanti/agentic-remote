@@ -9611,7 +9611,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const handleSignIn = () => {
       if (stopped) return
       if (hubSignInExpired()) {
-        noteConnectionDrop('sign-in')
+        if (visible()) noteConnectionDrop('sign-in')
         return
       }
       if (paused) {

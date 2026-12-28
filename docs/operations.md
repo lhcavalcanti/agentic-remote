@@ -151,7 +151,7 @@ curl http://192.168.1.10:4317/api/health
 ```
 
 To see why browsers lost live updates in the last 30 days, with how many drops
-and the median time back for each cause:
+and the (upper) median time back for each cause:
 
 ```bash
 journalctl --user -u agentic-remote -o cat --since -30d --grep '"event":"connection\.drop"' | jq -rs 'group_by(.cause)[] | "\(.[0].cause)\t\(length)\t\(map(.seconds)|sort|.[length/2|floor])s"'
@@ -159,7 +159,9 @@ journalctl --user -u agentic-remote -o cat --since -30d --grep '"event":"connect
 
 A page posts each loss once, when its event socket opens again; `samePage:
 false` means another page or an earlier load noted it, so its seconds are only
-an upper limit. Not counted: a drop that ended before its probe answered or
+an upper limit. It is a rough count: two tabs may log one outage twice,
+`samePage` may be wrong across tabs, and seconds come from the device clock.
+Not counted: a drop that ended before its probe answered or
 whose probe found the hub answering, a page hidden throughout, a post that failed, and a fresh start behind
 Cloudflare, where its own login or error page shows instead of the app, so
 expired sign-ins and a hub that is down are undercounted.

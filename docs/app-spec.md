@@ -395,13 +395,19 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   slot shared by all its pages: the time first noted and the latest cause its
   probe named while the page was visible (`other` when the probe failed
   without naming one; nothing for a probe that found the hub answering once),
-  or `sign-in` when the sign-in expired, even with the socket still open. When
+  or `sign-in` when the sign-in expired while the page was visible, even with
+  the socket still open. When
   a socket opens, the page empties the slot and posts the loss once, best
   effort: its cause, whole seconds since it was noted (at most 30 days; only
   an upper limit when another page noted it), and whether this page noted it.
   The hub logs each as one `connection.drop` line with whether the page was
-  opened at an IP address or a name, and refuses anything else with a fixed
-  400 that echoes nothing; it never logs the body, the host, or a path.
+  opened at an IP address or a name, and refuses a body that doesn't fit with
+  a fixed 400 that echoes nothing; that line holds no host, address or URL.
+  It is a rough count: two tabs may log one outage twice, `samePage` may be
+  wrong across tabs, and seconds come from the device clock. The post takes the
+  path of every request, so the hub's request log records it like any other, a
+  malformed or oversized body gets the framework's own 400 or 413, and a
+  refused sign-in shows as it would for any request.
 - Clearing a session replaces its identity, and the replacement MUST take the
   predecessor's exact position in the custom order and stay hidden if it was.
   Closing or deleting a session MUST remove it, and removing a computer MUST

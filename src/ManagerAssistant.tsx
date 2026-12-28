@@ -845,9 +845,12 @@ export function ManagerAssistant({
   focusRequest = 0,
   onRequestSessionFocus,
   scheduleProposalEpoch = 0,
+  repeatsNotice = () => false,
 }: {
   /** Changes each time the event socket reconnects, so the snapshot is reread. */
   connectionEpoch: number
+  /** Whether a read's own text repeats what the app's notices already say; it then says only what failed. */
+  repeatsNotice?: (text: string) => boolean
   subscribe: (listener: (event: ManagerEvent) => void) => () => void
   defaults: ManagerClientDefaults
   openSessions: number
@@ -892,6 +895,8 @@ export function ManagerAssistant({
   const [busyMessage, setBusyMessage] = useState<string>()
   const [unread, setUnread] = useState(false)
   const [loadError, setLoadError] = useState<string>()
+  // The failed read's own text, which the app's notices may already say.
+  const [loadReason, setLoadReason] = useState('')
   const [refreshing, setRefreshing] = useState(true)
   const [snapshotStale, setSnapshotStale] = useState(false)
   const [refreshAttempt, setRefreshAttempt] = useState(0)
@@ -1178,6 +1183,7 @@ export function ManagerAssistant({
     } catch (caught) {
       if (managerRefreshGeneration.current === generation && !retryable?.(caught)) {
         const detail = caught instanceof Error ? caught.message : String(caught)
+        setLoadReason(detail)
         setLoadError(snapshotRef.current
           ? `Oracle refresh failed: ${detail}`
           : `Oracle could not be reached: ${detail}`)
@@ -1229,7 +1235,7 @@ export function ManagerAssistant({
     ? undefined
     : snapshot
       ? snapshot.unavailableReason || 'Oracle is not available on this hub.'
-      : loadError
+      : loadError && repeatsNotice(loadReason) ? "Couldn't reach Oracle." : loadError
   const confirmedUnavailable = !available && Boolean(snapshot)
   useEffect(() => {
     indicatorRef.current({
@@ -1732,7 +1738,7 @@ export function ManagerAssistant({
         </p>
       ) : snapshotStale && loadError ? (
         <p aria-label="Oracle freshness" className="manager-panel__freshness form-error" role="alert">
-          <span>{loadError}. Showing the last loaded state.</span>
+          <span>{repeatsNotice(loadReason) ? "Couldn't refresh Oracle" : loadError}. Showing the last loaded state.</span>
           <button
             className="secondary-button"
             onClick={() => setRefreshAttempt((current) => current + 1)}

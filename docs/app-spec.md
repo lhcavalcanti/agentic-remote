@@ -364,25 +364,33 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   answered twice in a row while the socket failed). Any other answer names no
   cause. The others wait 30 seconds from the loss, measured on the monotonic
   clock so a device clock stepping back can't hold them off, so a hub restart shows only
-  the session list's "reconnecting to the hub", which follows the socket; a
+  the session list's "reconnecting to the hub", which follows the socket and
+  is dropped while the notice shows; a
   page shown again or a network returning starts the wait afresh, and a
   returning network retries a session list that failed at once, as its
-  **Retry** would. The notice goes when the socket opens or receives. A red
-  banner that only said the hub wasn't answering goes when the socket is back
+  **Retry** would. The notice goes when the socket opens or receives. An error
+  that only said the hub wasn't answering goes when the socket is back
   after a loss, and with the first load's banner that was hiding it (a retry,
   or a list that loads); a list that loads while no such banner is up, or
   while the banner gave its own words (a 403, the hub's own 500), leaves it,
   since other reads may still get no answer. The
   client records the words of every read (GET) the hub never answered, in the
   one place every request fails; sends are never recorded. While the notice,
-  the sign-in notice or the first load's banner names the cause, a red banner
-  with such words, or with the same words from another action, is hidden, so
-  one red banner shows at a time; one that says something of its own, such as
-  an unconfirmed send, stays. A failed first load names the same cause in its
-  own banner; once the notice shows, it names the cause and a load banner that
-  got no answer (also one from a list that failed on resume) waits.
-  While a notice or that banner names the cause, a Knowledge folder that fails
-  to load says only "Couldn't load this folder." with **Retry**. Focus on a
+  the sign-in notice or the first load's banner names the cause, a text is
+  hidden only when it repeats the row: the expired sign-in's own words, or
+  such no-answer words; any other refusal, such as a 403 or the hub's own
+  500, says why everywhere. The app's error, a failed start, the session
+  list's freshness line (signed out, it shows only with such a reason of its
+  own), a Knowledge folder ("Couldn't load this folder."
+  with **Retry**), the session root (its heading) and Oracle ("Couldn't
+  refresh Oracle.", or "Couldn't reach Oracle." before its first load) all
+  ask this one question of their own text. A failed first load names the
+  same cause in its own banner; once the notice shows, it names the cause and
+  a load banner that got no answer (also one from a list that failed on
+  resume) waits. The session list's heading
+  says "Not connected" for an expired sign-in or a first load the hub never
+  answered, and "Not loaded" for a first load it did answer (a refusal or its
+  own error). Focus on a
   notice's button when it goes moves where the held queue's line sends it, or
   to the dialog it sat in or the v2 Settings page it sat beside; one in the
   bottom notices row behind the phone's Sessions drawer
@@ -3954,24 +3962,50 @@ Priority order:
 - Update checks SHOULD run at startup, foreground return, and on demand.
 - Update now MUST activate/reload the deployed release.
 - The prompt MAY be dismissed without discarding update availability.
-- An expired sign-in's notice, the update prompt, a settings notice, and a
-  refused category move's notice MUST show in a bar of the app's own layout,
-  never over its panes, so they cover none of their controls and never hide
-  the keyboard focus. The sign-in notice comes first, then a refused move's
-  notice, in reading and Tab order. On a phone (960 px and
+- An expired sign-in's notice, the connection notice, the app's errors, the
+  update prompt, a settings notice, and a refused category move's notice MUST
+  show in a bar of the app's own layout, never over its panes, so they cover
+  none of their controls and never hide the keyboard focus. Reading and Tab
+  order: the sign-in notice, the connection notice, the first load's banner
+  (**Retry**), an error (Dismiss), a failed session start (Dismiss), a refused
+  move, the settings notice, the update prompt. An error shows a CircleAlert
+  icon in the danger colour and its text as it is, with its one action; a long
+  one wraps and scrolls with the bar. They replace the conversation's and the
+  Knowledge panel's red banners and the session list's copy of a failed start
+  (#1059); errors inside dialogs and forms, and the message box's own delivery
+  warnings just above it, stay where they are. A dialog that covers the bar
+  says its own action's failure itself, as the Background tasks dialog does
+  for a failed Refresh or Stop (a failure that arrives once it is closed goes
+  to the bar). Only a read the dialog asked for (opening it, Refresh) replaces
+  its last failure and says its own, also while the page is recovering from a
+  return (a read queued behind another counts as whoever queued it); any
+  other read leaves that failure standing and reports as before.
+  The failure belongs to its session: Back or Forward under the open dialog
+  shows another session's tasks without it. A failed start is known by its session: the bar says it
+  except while the new-session dialog is open or that start's own view is on
+  screen (no dialog or v2 Settings page over it, Knowledge not expanded, and
+  on a phone neither the Sessions drawer, Oracle nor Knowledge open, each of
+  which takes the whole screen there). Once that view has said it, it
+  has been read and is cleared; retrying or discarding a start also clears
+  only its own. On a phone (960 px and
   narrower) the bar takes the screen's width at the bottom, above the v2 phone
   navigation, and the app lays out in the height above it. On a desktop it lies under the workspace (the conversation and any
   docked side panel) alone: the rail and session list keep their full height,
   and floating Oracle ends above it. The bar is at most 40% of the window's
   height and scrolls its notices beyond that; when a notice arrives the bar
-  goes back to its top, so a bar scrolled down shows the first one, unless the
+  goes back to its top (an error replaced by another, even by its own first line, a failed start or a refused move replaced by another in the same words, and a connection notice whose cause changes, arrives too), so a bar scrolled down shows the first one, unless the
   focus is in the bar: then that stays in sight.
 - While the on-screen keyboard is open the bar waits at no height, as main's
   notices were behind it, at every size and in both UIs: a notice's text stays
   in the accessibility tree and is announced as it is anywhere else, its
   actions wait out of the tab order, and the bar MUST return when the keyboard
   closes. An expired sign-in waits there too: its notice is announced at once,
-  and drafts stay.
+  and drafts stay. The one exception: while the bar holds an error (a failed
+  request, the first load's failure, a failed session start) and the visible
+  height is at least 360 px (the header, a one-line message box and a notice
+  row), the whole bar shows above the keyboard, capped as usual, so Send's
+  failure is in sight at once. A phone on its side is below that: there the
+  error waits and is announced.
 - In a short window with the keyboard closed, at every width, the bar MUST
   leave a one-line message box with nothing above it (no fork strip or held
   queue's line) and Send in sight as long as the window also fits one notice

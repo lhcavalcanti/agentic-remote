@@ -2180,6 +2180,51 @@ describe('App', () => {
     })
   })
 
+  it('shows an error above the phone keyboard only when the visible height fits it', async () => {
+    const originalVisualViewport = window.visualViewport
+    const visualViewport = new EventTarget() as VisualViewport
+    Object.defineProperties(visualViewport, {
+      height: { configurable: true, value: 844, writable: true },
+      offsetTop: { configurable: true, value: 0, writable: true },
+    })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: visualViewport })
+    const terminalSession = { ...session, executionMode: 'tmux' as const, provider: 'copilot' as const }
+    vi.mocked(listSessions).mockResolvedValue([terminalSession])
+    vi.mocked(getSession).mockResolvedValue(terminalSession)
+    vi.mocked(sendMessage).mockRejectedValueOnce(Object.assign(
+      new Error('New terminal text appeared before the app draft could be sent. Nothing new was pasted.'),
+      { statusCode: 409, terminalDraftConflict: true, uncertainDelivery: false },
+    ))
+    const keyboard = (height: number) => {
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: height, writable: true })
+      act(() => visualViewport.dispatchEvent(new Event('resize')))
+    }
+    try {
+      render(<App />)
+      const textarea = await screen.findByLabelText('Message')
+      textarea.focus()
+      keyboard(500)
+      const shell = document.querySelector('.app-shell')
+      await waitFor(() => expect(shell).toHaveClass('app-shell--keyboard-open'))
+      fireEvent.change(textarea, { target: { value: 'Keep this draft visible' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+
+      const bar = await waitFor(() => {
+        const found = document.querySelector('.bottom-notices')
+        expect(found).toHaveTextContent('New terminal text appeared')
+        return found
+      })
+      expect(bar).toHaveClass('bottom-notices--above-keyboard')
+      // A phone on its side: the error waits, still in the accessibility tree.
+      keyboard(340)
+      await waitFor(() => expect(bar).not.toHaveClass('bottom-notices--above-keyboard'))
+      expect(within(bar as HTMLElement).getByRole('alert')).toHaveTextContent('New terminal text appeared')
+      expect(textarea).toHaveValue('Keep this draft visible')
+    } finally {
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+    }
+  })
+
   it('tracks the visual viewport at normal and keyboard-open sizes', async () => {
     const originalVisualViewport = window.visualViewport
     const visualViewport = new EventTarget() as VisualViewport
@@ -4254,7 +4299,7 @@ describe('App', () => {
     await waitFor(() => expect(
       screen.queryByRole('status', { name: 'Session data freshness' }),
     ).not.toBeInTheDocument())
-    expect(screen.queryByText('Connection failed')).not.toBeInTheDocument()
+    expect(screen.queryByText('Not connected')).not.toBeInTheDocument()
     expect(screen.queryAllByRole('alert')).toHaveLength(0)
   })
 
@@ -4331,6 +4376,30 @@ describe('App', () => {
       unmount()
       vi.useRealTimers()
     }
+  })
+
+  it('takes the bottom row to its top when an error is replaced by its own first line', async () => {
+    backScrollTop()
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(listSessions).mockResolvedValue([session, secondSession])
+    const failures = [new Error('Second tasks failed\nThe hub refused it.'), new Error('Second tasks failed')]
+    vi.mocked(listBackgroundTasks).mockImplementation(async (_computerId, sessionId) => {
+      if (sessionId === secondSession.id && failures.length) throw failures.shift()!
+      return { tasks: [], runningCount: 0, supported: true }
+    })
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await waitFor(() => expect(document.querySelector('.bottom-notices')).toHaveTextContent('The hub refused it.'))
+    const bar = document.querySelector<HTMLElement>('.bottom-notices')!
+    bar.scrollTop = 40
+
+    // The sessions changing reads the failed session's tasks again, replacing the error in place.
+    act(() => MockWebSocket.instances.at(-1)!.onmessage?.({
+      data: JSON.stringify({ type: 'session.upserted', session: { ...secondSession, updatedAt: new Date().toISOString() } }),
+    } as MessageEvent))
+    await waitFor(() => expect(bar).not.toHaveTextContent('The hub refused it.'))
+    expect(bar).toHaveTextContent('Second tasks failed')
+    expect(bar.scrollTop).toBe(0)
   })
 
   it('bounds a stalled Oracle read and retries the full refresh', async () => {
@@ -4793,8 +4862,21 @@ describe('App', () => {
     await waitFor(() => expect(freshness())
       .toHaveTextContent('Data may be stale: Dreamer is unavailable. Try refreshing later.'))
 
-    expect(screen.queryByText('Connection failed')).not.toBeInTheDocument()
+    expect(screen.queryByText('Not connected')).not.toBeInTheDocument()
     expect(screen.queryAllByRole('alert')).toHaveLength(0)
+
+    // A notice naming the hub's absence doesn't stand for this refusal, so it still says why.
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.mocked(probeHubConnection).mockResolvedValueOnce({ kind: 'hub-not-answering' })
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_100) })
+      expect(screen.getByRole('group', { name: 'Connection' })).toBeInTheDocument()
+      expect(freshness()).toHaveTextContent('Data may be stale: Dreamer is unavailable. Try refreshing later.')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('marks data stale without reporting a session failure when the selected detail refresh fails', async () => {
@@ -4820,7 +4902,7 @@ describe('App', () => {
       .toHaveTextContent('Data may be stale: The session detail is unavailable'))
 
     expect(passiveDetailReads()).toBe(detailReadsBefore + 2)
-    expect(screen.queryByText('Connection failed')).not.toBeInTheDocument()
+    expect(screen.queryByText('Not connected')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Retry loading sessions' }))
       .not.toBeInTheDocument()
     expect(screen.queryAllByRole('alert')).toHaveLength(0)
@@ -4837,8 +4919,10 @@ describe('App', () => {
     vi.mocked(listSessionListing).mockRejectedValueOnce(new Error('The hub is unavailable'))
     act(() => MockWebSocket.instances.at(-1)?.onopen?.())
     expect(await screen.findByText('The hub is unavailable')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Retry loading sessions' })).toBeInTheDocument()
-    expect(screen.getByText('Connection failed')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry loading sessions' }).closest('.bottom-notices'))
+      .toHaveTextContent('The hub is unavailable')
+    // The hub answered with its own error, so the list wasn't loaded rather than not connected.
+    expect(screen.getByText('Not loaded')).toBeInTheDocument()
 
     vi.mocked(listSessionListing).mockRejectedValueOnce(new Error('The hub stopped answering'))
     fireEvent(document, new Event('visibilitychange'))
@@ -4873,8 +4957,7 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: 'Dismiss error' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).not.toBeInTheDocument()
     const sessions = screen.getByRole('navigation', { name: 'Sessions' })
-    expect(within(sessions).getByText('Sign-in expired')).toBeInTheDocument()
-    expect(within(sessions).queryByText('Connection failed')).not.toBeInTheDocument()
+    expect(within(sessions).getByText('Not connected')).toBeInTheDocument()
     expect(within(sessions).queryByText(/Data may be stale/)).not.toBeInTheDocument()
 
     // Signed in again elsewhere: the next answer that gets through resynchronizes.
@@ -4883,8 +4966,32 @@ describe('App', () => {
     expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
     await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(listingBeforeRecovery + 1))
     await waitFor(() => expect(screen.queryByText(/sign-in has expired/)).not.toBeInTheDocument())
-    await waitFor(() => expect(within(sessions).queryByText('Sign-in expired')).not.toBeInTheDocument())
-    expect(within(sessions).queryByText('Connection failed')).not.toBeInTheDocument()
+    await waitFor(() => expect(within(sessions).queryByText('Not connected')).not.toBeInTheDocument())
+  })
+
+  it('lets the sign-in notice say why the saved Knowledge root did not load', async () => {
+    vi.mocked(getSessionKnowledgeRoot).mockImplementation(async () => {
+      setHubSignInExpired(true)
+      throw new HubSignInExpiredError()
+    })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Session knowledge' }))
+
+    expect(await screen.findByRole('heading', { name: 'Could not load the session root' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.queryByText(/sign-in has expired/)).not.toBeInTheDocument()
+  })
+
+  it("says the saved Knowledge root's own refusal beside the sign-in notice", async () => {
+    vi.mocked(getSessionKnowledgeRoot).mockImplementation(async () => {
+      setHubSignInExpired(true)
+      throw Object.assign(new Error('This session may not read that folder.'), { statusCode: 403 })
+    })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Session knowledge' }))
+
+    expect(await screen.findByText('This session may not read that folder.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
   })
 
   it('keeps the sign-in notice outside every pane that can hide the conversation', async () => {
@@ -9801,7 +9908,7 @@ describe('App', () => {
       const box = screen.getByLabelText('Message')
       await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
       fireEvent.click(await within(line).findByRole('button', { name: 'Skip it' }))
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
+      await waitFor(() => expect(screen.getByRole('alert'))
         .toHaveTextContent('Somebody has already answered it.'))
       expect(box).toHaveValue('Ship the synthetic report')
       expect(buttons(line)).toEqual(['Skip it'])
@@ -9875,7 +9982,7 @@ describe('App', () => {
       const line = await screen.findByRole('group', { name: 'Queue on hold' })
       expect(line).toHaveTextContent('which may not have arrived')
       await waitFor(() => expect(within(line).getByRole('button', { name: 'Send again' })).toBeEnabled())
-      expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent('Check the conversation before trying again.')
+      expect(screen.getByRole('alert')).toHaveTextContent('Check the conversation before trying again.')
       expect(screen.getByLabelText('Message')).toHaveValue('Synthetic words of my own')
       expect(sendMessage).toHaveBeenCalledTimes(1)
     })
@@ -9943,8 +10050,7 @@ describe('App', () => {
       const line = await screen.findByRole('group', { name: 'Queue on hold' })
       expect(line).toHaveTextContent('Send it again to let the queue go on.')
       fireEvent.click(within(line).getByRole('button', { name: 'Send again' }))
-      // The hidden knowledge panel repeats the error; the alert is the shown one.
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
+      await waitFor(() => expect(screen.getByRole('alert'))
         .toHaveTextContent(/a command for this app, not for the session/))
       expect(sendMessage).not.toHaveBeenCalled()
       expect(executeCommand).not.toHaveBeenCalled()
@@ -10082,7 +10188,7 @@ describe('App', () => {
       await waitFor(() => expect(sendButton()).toBeEnabled())
       fireEvent.click(sendButton())
       await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent('Request failed (409)'))
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Request failed (409)'))
       expect(box).toHaveValue('Ship the edited synthetic report')
       expect(failures()).toHaveProperty(['computer-1:session-1'], 'failure-1')
     })
@@ -10108,7 +10214,7 @@ describe('App', () => {
       await waitFor(() => expect(box).toHaveValue(''))
       expect(screen.getByRole('group', { name: 'Queue on hold' })).toBeInTheDocument()
       await act(async () => { refuse() })
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
+      await waitFor(() => expect(screen.getByRole('alert'))
         .toHaveTextContent(spentTokenRefusal))
       await waitFor(() => expect(box).toHaveValue('Ship the edited synthetic report'))
       expect(failures()).not.toHaveProperty(['computer-1:session-1'])
@@ -10183,7 +10289,7 @@ describe('App', () => {
       fireEvent.click(sendButton())
       await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
       expect(vi.mocked(sendMessage).mock.calls[1][2]).toMatchObject({ content: text, acknowledgesFailure: 'failure-1' })
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent(sentAgainMeanwhile))
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(sentAgainMeanwhile))
       await waitFor(() => expect(box()).toHaveValue(text))
       expect(buttons(screen.getByRole('group', { name: 'Queue on hold' }))).toEqual(['Skip it'])
       vi.mocked(sendMessage).mockResolvedValueOnce({ ...renamed, failedPrompt: undefined, queuedPrompts: [] })
@@ -10279,7 +10385,7 @@ describe('App', () => {
       fireEvent.click(sendButton())
       await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
       expect(vi.mocked(sendMessage).mock.calls[1][2]).toMatchObject({ acknowledgesFailure: 'failure-1' })
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent('Reopen the interrupted session'))
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Reopen the interrupted session'))
       expect(box).toHaveValue('Ship the synthetic report, bound')
       expect(failures()).toHaveProperty(['computer-1:session-1'], 'failure-1')
       expect(buttons(screen.getByRole('group', { name: 'Queue on hold' }))).toEqual(['Skip it'])
@@ -10416,7 +10522,7 @@ describe('App', () => {
       fireEvent.click(sendButton())
       await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
       expect(vi.mocked(sendMessage).mock.calls[1][2]).toMatchObject({ acknowledgesFailure: 'failure-1' })
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
+      await waitFor(() => expect(screen.getByRole('alert'))
         .toHaveTextContent(spentTokenRefusal))
       await waitFor(() => expect(box).toHaveValue('Ship the edited synthetic report'))
       expect(failures()).not.toHaveProperty(['computer-1:session-1'])
@@ -10593,7 +10699,7 @@ describe('App', () => {
       fireEvent.click(sendButton())
       await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
       expect(vi.mocked(sendMessage).mock.calls[1][2].acknowledgesFailure).toBeUndefined()
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
+      await waitFor(() => expect(screen.getByRole('alert'))
         .toHaveTextContent(spentTokenRefusal))
       expect(failures()).toHaveProperty(['computer-1:session-1'], 'failure-1')
       // Main's restore puts the refused preview text back above the draft.
@@ -10769,7 +10875,7 @@ describe('App', () => {
       const skip = await within(line).findByRole('button', { name: 'Skip it' })
       skip.focus()
       fireEvent.click(skip)
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
+      await waitFor(() => expect(screen.getByRole('alert'))
         .toHaveTextContent('Somebody has already answered it.'))
       expect(screen.getByRole('group', { name: 'Queue on hold' })).toBe(line)
       expect(skip).toHaveFocus()
@@ -13174,7 +13280,7 @@ describe('App', () => {
         expect(getUserMedia).toHaveBeenCalledTimes(outcome === 'same owner' || outcome === 'unmount during permission' ? 1 : 0)
         expect(start).toHaveBeenCalledTimes(outcome === 'same owner' ? 1 : 0)
         if (outcome === 'reselected owner') {
-          expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent(/transcription computer changed/i)
+          expect(screen.getByRole('alert')).toHaveTextContent(/transcription computer changed/i)
         }
       },
     )
@@ -16567,7 +16673,7 @@ describe('App', () => {
 
     expect(
       (await screen.findAllByText(changed.message))
-        .some((message) => message.closest('.error-banner')),
+        .some((message) => message.closest('.bottom-notices')),
     ).toBe(true)
     expect(textarea).toHaveValue('Keep this draft visible')
     expect(sendMessage).toHaveBeenCalledOnce()
@@ -17298,10 +17404,170 @@ describe('App', () => {
     })
 
     await waitFor(() => expect(createSession).toHaveBeenCalledTimes(2))
-    expect(await screen.findByText('Folder is not available')).toBeInTheDocument()
+    // Said once, in the bottom row; the session list it opens has no copy.
+    const failure = (await screen.findByText('Folder is not available')).closest<HTMLElement>('.bottom-notices')!
+    expect(failure).not.toBeNull()
+    expect(within(screen.getByRole('navigation', { name: 'Sessions' })).queryByText('Folder is not available')).toBeNull()
     await waitFor(() =>
       expect(screen.getAllByText('Second new').length).toBeGreaterThan(0),
     )
+    fireEvent.click(within(failure).getByRole('button', { name: 'Dismiss session creation error' }))
+    expect(screen.queryByText('Folder is not available')).not.toBeInTheDocument()
+  })
+
+  it('knows a failed start by its ID, so a second one in the same words is still said', async () => {
+    let failFirst!: (error: Error) => void
+    let failSecond!: (error: Error) => void
+    vi.mocked(createSession)
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { failFirst = reject }))
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { failSecond = reject }))
+    render(<App />)
+    await screen.findAllByText('Project chat')
+    const start = async (provider: string, label: string) => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0])
+      fireEvent.change(screen.getByLabelText('Agent provider'), { target: { value: provider } })
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Create session' })).toBeEnabled())
+      fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
+      await screen.findByRole('status', { name: label })
+    }
+    await start('copilot', 'Creating GitHub Copilot session on development in ~')
+    await start('claude', 'Creating Claude Agent session on development in ~')
+    const inRow = () => [...document.querySelectorAll('.bottom-notices')]
+      .some((row) => row.textContent?.includes('Folder is not available'))
+
+    await act(async () => {
+      failFirst(new Error('Folder is not available'))
+      await Promise.resolve()
+    })
+    // The second start is on screen, so the row says the first one's failure.
+    await waitFor(() => expect(inRow()).toBe(true))
+    // Its own view says it, and the row no longer does.
+    fireEvent.click(screen.getByRole('button', { name: 'Could not create GitHub Copilot session on development in ~' }))
+    await waitFor(() => expect(inRow()).toBe(false))
+    expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent('Folder is not available')
+
+    await waitFor(() => expect(createSession).toHaveBeenCalledTimes(2))
+    await act(async () => {
+      failSecond(new Error('Folder is not available'))
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(inRow()).toBe(true))
+  })
+
+  it('takes the bottom row to its top when another start fails in the same words', async () => {
+    backScrollTop()
+    let failFirst!: (error: Error) => void
+    let failSecond!: (error: Error) => void
+    vi.mocked(createSession)
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { failFirst = reject }))
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { failSecond = reject }))
+    render(<App />)
+    await screen.findAllByText('Project chat')
+    for (const [provider, label] of [
+      ['copilot', 'Creating GitHub Copilot session on development in ~'],
+      ['claude', 'Creating Claude Agent session on development in ~'],
+    ]) {
+      fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0])
+      fireEvent.change(screen.getByLabelText('Agent provider'), { target: { value: provider } })
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Create session' })).toBeEnabled())
+      fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
+      await screen.findByRole('status', { name: label })
+    }
+    // Neither start's view is on screen, so the row says each failure.
+    fireEvent.click(screen.getByRole('button', { name: /^Project chat,/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page'))
+    await act(async () => {
+      failFirst(new Error('Folder is not available'))
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(document.querySelector('.bottom-notices')).toHaveTextContent('Folder is not available'))
+    const bar = document.querySelector<HTMLElement>('.bottom-notices')!
+    bar.scrollTop = 40
+
+    // The second start on the same computer waits for the first to settle.
+    await waitFor(() => expect(createSession).toHaveBeenCalledTimes(2))
+    await act(async () => {
+      failSecond(new Error('Folder is not available'))
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(bar.scrollTop).toBe(0))
+    expect(bar).toHaveTextContent('Folder is not available')
+  })
+
+  it('does not say again a failed start already read in its own view', async () => {
+    vi.mocked(createSession).mockRejectedValueOnce(new Error('Folder is not available'))
+    render(<App />)
+    await screen.findAllByText('Project chat')
+    fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
+    expect(await within(screen.getByRole('main')).findByRole('alert')).toHaveTextContent('Folder is not available')
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0])
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a folder' })
+    expect(within(dialog).queryByText('Folder is not available')).toBeNull()
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Choose a folder' })).toBeNull())
+
+    fireEvent.click(screen.getByRole('button', { name: /^Project chat,/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page'))
+    expect(document.querySelector('.bottom-notices')?.textContent ?? '').not.toContain('Folder is not available')
+  })
+
+  it.each([
+    ['desktop', 1024, 768], ['phone', 402, 874],
+  ])('says a failed start behind the UI v2 Settings page, and lets it go once its view has said it (%s)', async (device, width, height) => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    const original = { width: window.innerWidth, height: window.innerHeight }
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: height })
+    onTestFinished(() => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: original.width })
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: original.height })
+    })
+    let failCreation: ((error: Error) => void) | undefined
+    vi.mocked(createSession).mockReturnValueOnce(new Promise((_resolve, reject) => { failCreation = reject }))
+    render(<App />)
+    await screen.findAllByText('Project chat')
+    fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
+    await screen.findByRole('status', { name: 'Creating GitHub Copilot session on development in ~' })
+    const row = () => document.querySelector<HTMLElement>('.bottom-notices')?.textContent ?? ''
+    // A phone opens Settings from its navigation bar.
+    const openSettings = () => fireEvent.click(device === 'phone'
+      ? within(screen.getByRole('navigation', { name: 'Phone navigation' })).getByRole('button', { name: 'Settings' })
+      : screen.getAllByRole('button', { name: 'App settings' })[0])
+
+    openSettings()
+    const page = await screen.findByRole('main', { name: /settings/i })
+    await act(async () => {
+      failCreation?.(new Error('Folder is not available'))
+      await Promise.resolve()
+    })
+    // Its view is behind the page, so the row says it.
+    await waitFor(() => expect(row()).toContain('Folder is not available'))
+
+    fireEvent.click(within(page).getByRole('button', { name: 'Close settings' }))
+    await waitFor(() => expect(screen.queryByRole('main', { name: /settings/i })).toBeNull())
+    expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent('Folder is not available')
+    await waitFor(() => expect(row()).not.toContain('Folder is not available'))
+
+    // Read there, it doesn't come back with the page.
+    openSettings()
+    await screen.findByRole('main', { name: /settings/i })
+    expect(row()).not.toContain('Folder is not available')
+  })
+
+  it('says a failed start in the row while expanded Knowledge covers its view', async () => {
+    localStorage.setItem('agentic-remote:knowledge-mode', JSON.stringify('expanded'))
+    vi.mocked(createSession).mockRejectedValueOnce(new Error('Folder is not available'))
+    render(<App />)
+    await screen.findAllByText('Project chat')
+    fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
+    // The covered view stays mounted with its own copy; the row says it once.
+    await waitFor(() => expect(document.querySelector('.bottom-notices')).not.toBeNull())
+    expect(within(document.querySelector<HTMLElement>('.bottom-notices')!).getByRole('alert'))
+      .toHaveTextContent('Folder is not available')
   })
 
   it('shows a failed creation inside a reopened new-session sheet', async () => {
@@ -17805,7 +18071,7 @@ describe('App', () => {
       // Editing will not write over something else being written.
       write('Something else')
       fireEvent.click(screen.getByRole('button', { name: 'Edit held message 1' }))
-      expect(within(screen.getByRole('main')).getByRole('alert'))
+      expect(screen.getByRole('alert'))
         .toHaveTextContent('There is already something written here')
       expect(heldTexts()).toEqual(['Alpha', 'Charlie'])
       write('')
@@ -18012,7 +18278,7 @@ describe('App', () => {
 
       for (const command of ['/footer', '/clear']) {
         send(command)
-        expect(within(screen.getByRole('main')).getByRole('alert'))
+        expect(screen.getByRole('alert'))
           .toHaveTextContent(`Wait for the session to start before using ${command}.`)
         expect(message()).toHaveValue(command)
       }
@@ -18171,7 +18437,7 @@ describe('App', () => {
       fireEvent.paste(message(), {
         clipboardData: { files: [file], items: [], getData: () => '' },
       })
-      expect(within(screen.getByRole('main')).getByRole('alert'))
+      expect(screen.getByRole('alert'))
         .toHaveTextContent('Attach files once the session has started')
       expect(uploadSessionFile).not.toHaveBeenCalled()
 
@@ -18807,6 +19073,224 @@ describe('App', () => {
     await within(dialog).findByText('New folder is unavailable')
     expect(within(dialog).getByRole('button', { name: 'Create session' })).toBeDisabled()
     expect(createSession).not.toHaveBeenCalled()
+  })
+
+  it('says a failed refresh inside the Background tasks dialog, which covers the bottom notices', async () => {
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled())
+    // No task is running, so there is no count in the list to open it from.
+    fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
+    vi.mocked(listBackgroundTasks).mockRejectedValueOnce(new Error('The tasks could not be read.'))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Refresh background tasks' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The tasks could not be read.')
+    // It is the dialog's own, so closing it leaves nothing behind in the row.
+    expect(screen.queryByRole('button', { name: 'Dismiss error' })).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Background tasks · Project chat' })).toBeNull())
+    expect(screen.queryByText('The tasks could not be read.')).toBeNull()
+  })
+
+  it('keeps a failed refresh in the Background tasks dialog through a silent read on returning to the page', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled())
+    fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
+    vi.mocked(listBackgroundTasks).mockRejectedValueOnce(new Error('The tasks could not be read.'))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Refresh background tasks' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The tasks could not be read.')
+    const reads = vi.mocked(listBackgroundTasks).mock.calls.length
+
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    await waitFor(() => expect(vi.mocked(listBackgroundTasks).mock.calls.length).toBeGreaterThan(reads))
+    await act(async () => undefined)
+    // The dialog didn't ask for that read, so its failure still stands.
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('The tasks could not be read.')
+  })
+
+  it('keeps a failed Stop in the Background tasks dialog through a silent read on returning to the page', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(listBackgroundTasks).mockResolvedValue({
+      tasks: [{
+        id: 'task-1', type: 'agent', status: 'running', description: 'Review the implementation',
+        startedAt: '2026-08-31T18:00:00.000Z', canCancel: true,
+      }],
+      runningCount: 1, supported: true,
+    })
+    vi.mocked(cancelBackgroundTask).mockRejectedValueOnce(new Error('The task could not be stopped.'))
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Stop task: Review the implementation' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The task could not be stopped.')
+    const reads = vi.mocked(listBackgroundTasks).mock.calls.length
+
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    await waitFor(() => expect(vi.mocked(listBackgroundTasks).mock.calls.length).toBeGreaterThan(reads))
+    await act(async () => undefined)
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('The task could not be stopped.')
+  })
+
+  it('keeps a failed Stop when a silent read queued behind the dialog’s Refresh runs', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    const running = {
+      tasks: [{
+        id: 'task-1', type: 'agent' as const, status: 'running' as const, description: 'Review the implementation',
+        startedAt: '2026-08-31T18:00:00.000Z', canCancel: true,
+      }],
+      runningCount: 1, supported: true,
+    }
+    vi.mocked(listBackgroundTasks).mockResolvedValue(running)
+    vi.mocked(cancelBackgroundTask).mockRejectedValueOnce(new Error('The task could not be stopped.'))
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
+    const stop = await within(dialog).findByRole('button', { name: 'Stop task: Review the implementation' })
+    let finishRefresh!: () => void
+    vi.mocked(listBackgroundTasks).mockImplementationOnce(() => new Promise((resolve) => { finishRefresh = () => resolve(running) }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Refresh background tasks' }))
+    await waitFor(() => expect(finishRefresh).toBeDefined())
+    // Returning to the page queues its silent read behind the Refresh still running.
+    const listings = vi.mocked(listSessionListing).mock.calls.length
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    await waitFor(() => expect(vi.mocked(listSessionListing).mock.calls.length).toBeGreaterThan(listings))
+    // Its listings answer at once; give it the turns to reach the tasks read.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    fireEvent.click(stop)
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The task could not be stopped.')
+    const reads = vi.mocked(listBackgroundTasks).mock.calls.length
+
+    await act(async () => finishRefresh())
+    await waitFor(() => expect(vi.mocked(listBackgroundTasks).mock.calls.length).toBeGreaterThan(reads))
+    await act(async () => undefined)
+    // The queued read is the page's, not the dialog's, so the Stop's failure stands.
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('The task could not be stopped.')
+  })
+
+  it('says a failed refresh in the Background tasks dialog only for its own session, when Back switches under it', async () => {
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(listSessions).mockResolvedValue([session, secondSession])
+    vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await waitFor(() => expect(window.location.search).toContain('session=session-1'))
+    fireEvent.click(screen.getByText('Second chat'))
+    await waitFor(() => expect(window.location.search).toContain('session=session-2'))
+    fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Second chat' })
+    vi.mocked(listBackgroundTasks).mockRejectedValueOnce(new Error('Second tasks could not be read.'))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Refresh background tasks' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Second tasks could not be read.')
+
+    act(() => { window.history.back() })
+    const switched = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
+    expect(within(switched).queryByRole('alert')).toBeNull()
+    expect(screen.queryByText('Second tasks could not be read.')).toBeNull()
+  })
+
+  it('says a refresh the Background tasks dialog asked for that times out while the page recovers', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
+    const { unmount } = render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+    await act(async () => undefined)
+    const listing = vi.mocked(listSessionListing).getMockImplementation()
+    try {
+      vi.mocked(listSessionListing).mockRejectedValue(new TypeError('Failed to fetch'))
+      fireEvent(document, new Event('visibilitychange'))
+      await waitFor(() => expect(screen.getByRole('status', { name: 'Session data freshness' }))
+        .toHaveTextContent('Data may be stale: reconnecting to the hub'))
+      fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+      const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
+      vi.mocked(listBackgroundTasks).mockRejectedValueOnce(
+        Object.assign(new Error('Background tasks timed out'), { hubUnreachable: true }),
+      )
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Refresh background tasks' }))
+      // Recovery retries the reads nobody asked for; this one the dialog asked for.
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Background tasks timed out')
+    } finally {
+      unmount()
+      vi.mocked(listSessionListing).mockImplementation(listing!)
+    }
+  })
+
+  it('still runs the dialog load queued behind a background read that fails', async () => {
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    let failFirst!: (error: Error) => void
+    vi.mocked(listBackgroundTasks)
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { failFirst = reject }))
+      .mockResolvedValue({
+        tasks: [{
+          id: 'task-1', type: 'agent', status: 'running', description: 'Review the implementation',
+          startedAt: '2026-08-31T18:00:00.000Z', canCancel: false,
+        }],
+        runningCount: 1, supported: true,
+      })
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalledTimes(1))
+    fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
+    await act(async () => failFirst(new Error('The tasks could not be read.')))
+
+    await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalledTimes(2))
+    expect(await within(dialog).findByText('Review the implementation')).toBeInTheDocument()
+  })
+
+  it("says another session's failed task read in the app's row, not in the open Background tasks dialog", async () => {
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(listSessions).mockResolvedValue([session, secondSession])
+    let failSecond!: (error: Error) => void
+    vi.mocked(listBackgroundTasks).mockImplementation((_computerId, sessionId) => sessionId === secondSession.id
+      ? new Promise((_resolve, reject) => { failSecond = reject })
+      : Promise.resolve({ tasks: [], runningCount: 0, supported: true }))
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await waitFor(() => expect(failSecond).toBeDefined())
+    fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
+    await act(async () => failSecond(new Error('Second tasks could not be read.')))
+
+    await waitFor(() => expect(document.querySelector('.bottom-notices')).toHaveTextContent('Second tasks could not be read.'))
+    expect(within(dialog).queryByText('Second tasks could not be read.')).toBeNull()
+  })
+
+  it('leaves the sign-in sentence to the notice the Background tasks dialog carries', async () => {
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled())
+    // No task is running, so there is no count in the list to open it from.
+    fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
+    vi.mocked(listBackgroundTasks).mockImplementationOnce(async () => {
+      setHubSignInExpired(true)
+      throw new HubSignInExpiredError()
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Refresh background tasks' }))
+    expect(await within(dialog).findByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+    await act(async () => undefined)
+    expect(within(dialog).queryByText(/sign-in has expired/)).toBeNull()
   })
 
   it('includes native summary controls in modal Tab and Shift+Tab wrapping', async () => {
@@ -23458,6 +23942,37 @@ describe('App', () => {
     }
   })
 
+  it('does not keep the resume loop\'s "reconnecting to the hub" beside a connection notice that comes up during it', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
+    const { unmount } = render(<App />)
+    await screen.findAllByText('Project chat')
+    act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+    await act(async () => undefined)
+    const freshness = () => screen.getByRole('status', { name: 'Session data freshness' })
+    const listing = vi.mocked(listSessionListing).getMockImplementation()
+    const probe = vi.mocked(probeHubConnection).getMockImplementation()
+    vi.mocked(listSessionListing).mockRejectedValue(new TypeError('Failed to fetch'))
+    fireEvent(document, new Event('visibilitychange'))
+    await waitFor(() => expect(freshness()).toHaveTextContent('Data may be stale: reconnecting to the hub'))
+    vi.mocked(probeHubConnection).mockResolvedValue({ kind: 'hub-not-answering' })
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_100) })
+      expect(screen.getByRole('group', { name: 'Connection' })).toHaveTextContent("The hub isn't answering. It may be restarting.")
+      expect(freshness()).toHaveTextContent(/^Data may be stale$/)
+    } finally {
+      unmount()
+      vi.useRealTimers()
+      vi.mocked(listSessionListing).mockImplementation(listing!)
+      vi.mocked(probeHubConnection).mockImplementation(probe!)
+    }
+  })
+
   it('names why the event socket is lost only after a restart would have finished, and drops it when the socket is back', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
@@ -23484,6 +23999,8 @@ describe('App', () => {
       const notice = screen.getByRole('group', { name: 'Connection' })
       expect(notice).toHaveTextContent("The hub isn't answering. It may be restarting.")
       expect(screen.queryAllByRole('alert')).toHaveLength(0)
+      // The notice says it once; the list only says its data may be stale.
+      expect(screen.getByRole('status', { name: 'Session data freshness' })).toHaveTextContent(/^Data may be stale$/)
       // Its status is there before the text, so a reader hears it once.
       expect(within(notice).getByRole('status')).toBeEmptyDOMElement()
       await act(async () => { await vi.advanceTimersByTimeAsync(100) })
@@ -23502,6 +24019,31 @@ describe('App', () => {
       await act(async () => undefined)
       expect(screen.getByLabelText('Message')).toHaveValue('Draft across the drop')
       expect(sendMessage).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps the saved Knowledge root's own refusal beside a connection notice", async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.mocked(getSessionKnowledgeRoot).mockRejectedValue(
+      Object.assign(new Error('This session may not read that folder.'), { statusCode: 403 }),
+    )
+    const { unmount } = render(<App />)
+    act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+    fireEvent.click(await screen.findByRole('button', { name: 'Session knowledge' }))
+    expect(await screen.findByText('This session may not read that folder.')).toBeInTheDocument()
+    vi.mocked(probeHubConnection).mockResolvedValueOnce({ kind: 'hub-not-answering' })
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_100) })
+      expect(screen.getByRole('group', { name: 'Connection' })).toBeInTheDocument()
+      // The notice names the hub's absence, not this refusal, so it still says itself.
+      expect(screen.getByRole('heading', { name: 'Could not load the session root' })).toBeInTheDocument()
+      expect(screen.getByText('This session may not read that folder.')).toBeInTheDocument()
     } finally {
       unmount()
       vi.useRealTimers()
@@ -27910,7 +28452,7 @@ describe('App', () => {
               localStorage.getItem('agentic-remote:composer-drafts-generation'),
               JSON.stringify({
                 storageWarning: document.querySelector('#composer-storage-warning')?.textContent,
-                error: document.querySelector('.error-banner')?.textContent,
+                error: document.querySelector('.update-toast--error')?.textContent,
                 dispatchCalls: vi.mocked(dispatchQueuedPrompt).mock.calls.length,
               }),
             ).toContain(pending.id)
@@ -28641,17 +29183,17 @@ describe('App', () => {
       expect(screen.getByRole('heading', { name: 'Workspace guide' })).toBeVisible()
     })
 
-    it('leaves the cause to the sign-in notice and says its own error once the notice is gone', async () => {
+    it('says only what failed when the folder repeats the sign-in notice, and its own refusal in full', async () => {
       render(<App />)
       await openNote()
-      vi.mocked(listKnowledgeEntries).mockRejectedValue(new Error('Folder listing failed'))
       act(() => setHubSignInExpired(true))
+      vi.mocked(listKnowledgeEntries).mockRejectedValue(new HubSignInExpiredError())
       fireEvent.click(screen.getByRole('button', { name: 'Refresh current folder' }))
       expect(await screen.findByText("Couldn't load this folder.")).toBeInTheDocument()
-      expect(screen.queryByText('Folder listing failed')).toBeNull()
-      expect(screen.getByRole('button', { name: 'Retry loading root folder' })).toBeInTheDocument()
+      expect(screen.queryByText(/sign-in has expired/)).toBeNull()
 
-      act(() => setHubSignInExpired(false))
+      vi.mocked(listKnowledgeEntries).mockRejectedValue(new Error('Folder listing failed'))
+      fireEvent.click(screen.getByRole('button', { name: 'Retry loading root folder' }))
       expect(await screen.findByText('Folder listing failed')).toBeInTheDocument()
       expect(screen.queryByText("Couldn't load this folder.")).toBeNull()
     })
@@ -29779,9 +30321,9 @@ describe('App', () => {
         await screen.findByLabelText('Message')
         fireEvent.click(await startIn('Homelab'))
 
-        expect(await within(screen.getByRole('main')).findByText(
+        expect((await screen.findByText(
           'Could not put Started in Homelab: Session computer-1:started is not in the session list; reload the session list',
-        )).toBeVisible()
+        )).closest('.bottom-notices')).not.toBeNull()
         expect(hubCategories.categories[0].sessions).toEqual([key(other)])
         openList()
         expect(within(region(computer.name)).getByRole('button', { name: /^Started,/ }))
@@ -32963,7 +33505,7 @@ describe('App', () => {
     expect(document.querySelector('.knowledge-panel')).toHaveAttribute('hidden')
   })
 
-  it('shows errors in the knowledge panel that covers the conversation', async () => {
+  it('shows a Knowledge failure in the bottom row beside the panel that covers the conversation', async () => {
     mockKnowledgeRoots([
       {
         id: 'root-1',
@@ -32993,13 +33535,11 @@ describe('App', () => {
       await within(tree).findByRole('treeitem', { name: /setup.md/ }),
     )
 
-    // The conversation is covered, so its banner cannot be the only one.
-    const panel = document.querySelector('.knowledge-panel')!
+    // The row lies outside every pane, so one copy is in sight.
     await waitFor(() =>
-      expect(panel.querySelector('.knowledge-panel__error')).toHaveTextContent(
-        'offline',
-      ),
+      expect(document.querySelector('.bottom-notices [role="alert"]')).toHaveTextContent('offline'),
     )
+    expect(document.querySelector('.knowledge-panel .error-banner')).toBeNull()
   })
 
   describe('without a session in the address', () => {

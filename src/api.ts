@@ -778,25 +778,28 @@ async function requestSessionKnowledgeRoot(
   sessionId: string,
   input?: SessionKnowledgeRootMutationInput,
 ): Promise<SessionKnowledgeBinding> {
+  const read = input === undefined
+  // A read is recorded as the other GETs are, so a notice naming why can stand for it.
   const response = await hubFetch(`${sessionPath(computerId, sessionId)}/knowledge-root`, {
     cache: 'no-store',
-    ...(input === undefined
+    ...(read
       ? {}
       : {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(input),
         }),
+  }).catch((caught: unknown) => {
+    if (read) rememberNoAnswerRead(caught)
+    throw caught
   })
   if (!response.ok) {
     const payload = await response.clone().json().catch(() => null) as {
       binding?: SessionKnowledgeBinding
     } | null
-    throw new SessionKnowledgeRequestError(
-      (await responseError(response, undefined, input === undefined)).message,
-      response.status,
-      payload?.binding,
-    )
+    const failure = await responseError(response, undefined, read)
+    if (read) rememberNoAnswerRead(failure)
+    throw new SessionKnowledgeRequestError(failure.message, response.status, payload?.binding)
   }
   const payload = await response.json() as { binding: SessionKnowledgeBinding }
   return payload.binding

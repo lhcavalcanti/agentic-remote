@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "1a557ec0590b3b1762a5d3543ea74bf637e60023",
+  "built_at_commit": "67dd99d180951e5abc0e19b7744841ceb0214d9e",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -479529,7 +479529,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L36307",
+      "source_location": "L36330",
       "target": "src_app_test_emit",
       "weight": 1.0
     },
@@ -479617,7 +479617,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27398",
+      "source_location": "L27421",
       "target": "src_app_test_get",
       "weight": 1.0
     },
@@ -479749,7 +479749,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27150",
+      "source_location": "L27173",
       "target": "src_app_test_mockguideknowledge",
       "weight": 1.0
     },
@@ -479782,7 +479782,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27458",
+      "source_location": "L27481",
       "target": "src_app_test_mocksessiondocuments",
       "weight": 1.0
     },
@@ -479804,7 +479804,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27172",
+      "source_location": "L27195",
       "target": "src_app_test_openknowledgereadme",
       "weight": 1.0
     },
@@ -479815,7 +479815,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27585",
+      "source_location": "L27608",
       "target": "src_app_test_opennote",
       "weight": 1.0
     },
@@ -479837,7 +479837,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27469",
+      "source_location": "L27492",
       "target": "src_app_test_opensessionreadme",
       "weight": 1.0
     },
@@ -479903,7 +479903,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27530",
+      "source_location": "L27553",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -480035,7 +480035,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27401",
+      "source_location": "L27424",
       "target": "src_app_test_set",
       "weight": 1.0
     },
@@ -480068,7 +480068,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L36289",
+      "source_location": "L36312",
       "target": "src_app_test_slowfork",
       "weight": 1.0
     },
@@ -480112,7 +480112,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L36310",
+      "source_location": "L36333",
       "target": "src_app_test_startfork",
       "weight": 1.0
     },
@@ -480167,7 +480167,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L36996",
+      "source_location": "L37019",
       "target": "src_app_test_unanswered",
       "weight": 1.0
     },
@@ -480666,7 +480666,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27159",
+      "source_location": "L27182",
       "target": "src_api_listknowledgeentries",
       "weight": 1.0
     },
@@ -480678,7 +480678,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27162",
+      "source_location": "L27185",
       "target": "src_api_readknowledgefile",
       "weight": 1.0
     },
@@ -480690,7 +480690,7 @@
       "relation": "calls",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27159",
+      "source_location": "L27182",
       "target": "src_app_test_knowledgelistings",
       "weight": 1.0
     },
@@ -480702,7 +480702,7 @@
       "relation": "calls",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27151",
+      "source_location": "L27174",
       "target": "src_app_test_mockknowledgeroots",
       "weight": 1.0
     },
@@ -480759,7 +480759,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_mocksessiondocuments",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27459",
+      "source_location": "L27482",
       "target": "src_api_readworkspacefile",
       "weight": 1.0
     },
@@ -480793,7 +480793,7 @@
       "relation": "calls",
       "source": "src_app_test_openknowledgereadme",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27173",
+      "source_location": "L27196",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -480805,7 +480805,7 @@
       "relation": "calls",
       "source": "src_app_test_opensessionreadme",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27470",
+      "source_location": "L27493",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -480865,7 +480865,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27224",
+      "source_location": "L27247",
       "target": "src_app_test_emit",
       "weight": 1.0
     },
@@ -480877,7 +480877,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27224",
+      "source_location": "L27247",
       "target": "src_markdown_document_pipeline_documentparts",
       "weight": 1.0
     },
@@ -480889,7 +480889,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27124",
+      "source_location": "L27147",
       "target": "src_markdown_document_pipeline_documentrenderevents",
       "weight": 1.0
     },
@@ -480901,7 +480901,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27222",
+      "source_location": "L27245",
       "target": "src_markdown_document_pipeline_renderdocumenttree",
       "weight": 1.0
     },
@@ -481141,7 +481141,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_slowfork",
       "source_file": "src/App.test.tsx",
-      "source_location": "L36292",
+      "source_location": "L36315",
       "target": "src_api_forksession",
       "weight": 1.0
     },
@@ -481153,7 +481153,7 @@
       "relation": "calls",
       "source": "src_app_test_slowfork",
       "source_file": "src/App.test.tsx",
-      "source_location": "L36294",
+      "source_location": "L36317",
       "target": "src_session_response_order_currentsessioneventsequence",
       "weight": 1.0
     },
@@ -481165,7 +481165,7 @@
       "relation": "calls",
       "source": "src_app_test_slowfork",
       "source_file": "src/App.test.tsx",
-      "source_location": "L36295",
+      "source_location": "L36318",
       "target": "src_session_response_order_remembersessionresponse",
       "weight": 1.0
     },
@@ -481177,7 +481177,7 @@
       "relation": "calls",
       "source": "src_app_test_startfork",
       "source_file": "src/App.test.tsx",
-      "source_location": "L36311",
+      "source_location": "L36334",
       "target": "src_app_test_findsessionaction",
       "weight": 1.0
     },
@@ -481189,7 +481189,7 @@
       "relation": "calls",
       "source": "src_app_test_unanswered",
       "source_file": "src/App.test.tsx",
-      "source_location": "L36997",
+      "source_location": "L37020",
       "target": "src_connection_cause_remembernoanswerread",
       "weight": 1.0
     },
@@ -486763,7 +486763,7 @@
       "relation": "contains",
       "source": "src_connection_record",
       "source_file": "src/connection-record.ts",
-      "source_location": "L7",
+      "source_location": "L9",
       "target": "src_connection_record_noteconnectiondrop",
       "weight": 1.0
     },
@@ -486774,7 +486774,7 @@
       "relation": "contains",
       "source": "src_connection_record",
       "source_file": "src/connection-record.ts",
-      "source_location": "L15",
+      "source_location": "L18",
       "target": "src_connection_record_sendconnectiondrop",
       "weight": 1.0
     },
@@ -486786,7 +486786,7 @@
       "relation": "calls",
       "source": "src_connection_record_sendconnectiondrop",
       "source_file": "src/connection-record.ts",
-      "source_location": "L23",
+      "source_location": "L28",
       "target": "src_api_postconnectiondrop",
       "weight": 1.0
     },
@@ -717515,7 +717515,7 @@
       "label": "emit()",
       "norm_label": "emit()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L36307"
+      "source_location": "L36330"
     },
     {
       "_callable": true,
@@ -717622,7 +717622,7 @@
       "label": "get()",
       "norm_label": "get()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27398"
+      "source_location": "L27421"
     },
     {
       "_origin": "ast",
@@ -717760,7 +717760,7 @@
       "label": "mockGuideKnowledge()",
       "norm_label": "mockguideknowledge()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27150"
+      "source_location": "L27173"
     },
     {
       "_callable": true,
@@ -717833,7 +717833,7 @@
       "label": "mockSessionDocuments()",
       "norm_label": "mocksessiondocuments()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27458"
+      "source_location": "L27481"
     },
     {
       "_callable": true,
@@ -717882,7 +717882,7 @@
       "label": "openKnowledgeReadme()",
       "norm_label": "openknowledgereadme()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27172"
+      "source_location": "L27195"
     },
     {
       "_callable": true,
@@ -717894,7 +717894,7 @@
       "label": "openNote()",
       "norm_label": "opennote()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27585"
+      "source_location": "L27608"
     },
     {
       "_callable": true,
@@ -717918,7 +717918,7 @@
       "label": "openSessionReadme()",
       "norm_label": "opensessionreadme()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27469"
+      "source_location": "L27492"
     },
     {
       "_callable": true,
@@ -717991,7 +717991,7 @@
       "label": "render()",
       "norm_label": "render()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27123"
+      "source_location": "L27146"
     },
     {
       "_callable": true,
@@ -718132,7 +718132,7 @@
       "label": "set()",
       "norm_label": "set()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L27401"
+      "source_location": "L27424"
     },
     {
       "_callable": true,
@@ -718168,7 +718168,7 @@
       "label": "slowFork()",
       "norm_label": "slowfork()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L36289"
+      "source_location": "L36312"
     },
     {
       "_callable": true,
@@ -718216,7 +718216,7 @@
       "label": "startFork()",
       "norm_label": "startfork()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L36310"
+      "source_location": "L36333"
     },
     {
       "_callable": true,
@@ -718275,7 +718275,7 @@
       "label": "unanswered()",
       "norm_label": "unanswered()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L36996"
+      "source_location": "L37019"
     },
     {
       "_callable": true,
@@ -720296,7 +720296,7 @@
       "label": "noteConnectionDrop()",
       "norm_label": "noteconnectiondrop()",
       "source_file": "src/connection-record.ts",
-      "source_location": "L7"
+      "source_location": "L9"
     },
     {
       "_callable": true,
@@ -720308,7 +720308,7 @@
       "label": "sendConnectionDrop()",
       "norm_label": "sendconnectiondrop()",
       "source_file": "src/connection-record.ts",
-      "source_location": "L15"
+      "source_location": "L18"
     },
     {
       "_origin": "ast",

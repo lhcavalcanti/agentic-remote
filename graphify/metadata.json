@@ -2244,8 +2244,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "b5b623e50f288b0e24ecbea05f3f5e3504b9ce8d9182c15916d3c33f9059a367",
-    "src/App.tsx": "2865b62a4636513fc7da1dd53190b60ac779d0da150eb1155265d6eea6511f56",
+    "src/App.test.tsx": "2823bae94f192265725162cfeae0e32236a8f4333c5a4c16bc2e10d5c8183836",
+    "src/App.tsx": "ac50521f15bf9908f1f0dd13c3929f8a474aa63b3a116b7292bbe32723adfd57",
     "src/ConnectionNotice.tsx": "2ed86b7a0387630be45037fe5e06a646657ff73871b52fec3166f667c9d11eb0",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2343,8 +2343,8 @@
     "src/computers/ComputersDialog.tsx": "0b2b4636002c7ac370fb0d305bfcb24cf177114ee9fd3b351779ebde95e78866",
     "src/connection-cause.test.ts": "20f39c9bee46d577afd8a67656dfe15b77f03fcaf60bfbcb1d29a470bc1d78b5",
     "src/connection-cause.ts": "cffb20c1e81c0ca7b9f0690a87ba84473605e6a0961508350419ef168806ea31",
-    "src/connection-record.test.ts": "1faa7d7598d1c18480594eac9ee7034041b71db0080c115193d1dbd2fda59724",
-    "src/connection-record.ts": "17d920f5cfb8435b17ad87cd5aac82518a2cdd5e618f2f94ddd18ebb37447e9a",
+    "src/connection-record.test.ts": "f29c7e2e93e6aa638342c1aa041b1854aa3c1962c364cd387fb6b4c6a771c65f",
+    "src/connection-record.ts": "c0fea8c23a04fe812e6f023f75b41099278412096afb14e33a8cb438f2305e30",
     "src/copy-text.ts": "aeb3ff7a7857182ed99dec81412e06907f32bc31307b9f01a1ac4391fbada21f",
     "src/dev-tunnels-upload.ts": "b60ecf8742d9d29015c2c044455e295912f53996cac201c15d58d7f021d4df8e",
     "src/dictation/DictationStatus.tsx": "898924d293f24e17a1054faf8b9cddd56693ba464f26443568991a8cffc5423d",
@@ -3033,13 +3033,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "b0198ae84f56e3ff53fb8b986b11a1b749d3a776e8fdb2d1773d82272c05f5a3",
+    "GRAPH_REPORT.md": "25151d3b3b026c0543393da61f080f99e2f3ffaa7369f9cf44f38ecdf0ae35d4",
     "communities.json": "2a0de1569ce9cb9f4c4cf2cbf71d682c87d5673651544e6fb9b9ddeae6753e0c",
-    "graph.html": "ec00019901c8bab944aea4eeb47cba0469a80fe0a39efb3199220c46fc98f90b",
-    "graph.json": "d9ae5f19b163629fe9c4457f1de7bf4e1d07edbe23f2bd0a7d573344a190a6d8"
+    "graph.html": "747bdc1399b276b294f94bdcd6645d29c3d2ee5e9c15baf999eadd380850085d",
+    "graph.json": "09c3b35b652fd678f001bc43419f10387872f4de034ff788cd6cf9c3e8667e84"
   },
   "schema_version": 1,
-  "source_commit": "1a557ec0590b3b1762a5d3543ea74bf637e60023",
-  "source_fingerprint": "0f1e85f37253ec69ea104ca82020935ba6f7e17205bdf0dfa7b1268d97340604",
+  "source_commit": "67dd99d180951e5abc0e19b7744841ceb0214d9e",
+  "source_fingerprint": "2a31f1ae4d8a93dd7b042901f2da532e3bc862e78b8aaac8d12374a71d4bc134",
   "working_tree_changes": []
 }

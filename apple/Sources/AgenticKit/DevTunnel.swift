@@ -63,6 +63,9 @@ package struct TunnelGrant: Sendable, CustomStringConvertible, CustomDebugString
         request.setValue("tunnel " + String(decoding: value, as: UTF8.self), forHTTPHeaderField: "X-Tunnel-Authorization")
     }
 
+    /// Only an expired pairing refuses the saved grant itself.
+    var expired: Bool { pairing?.valid() == false }
+
     package func authorize(_ request: inout URLRequest) throws {
         guard pairing?.valid() != false, let url = request.url, url.scheme == "https", url.user == nil, url.password == nil,
               url.port == nil, url.host == tunnel.origin.url.host, url.path.hasPrefix("/api/"),

@@ -872,6 +872,11 @@ private struct RollbackSlot {
             lease.revoke()
             throw HubError.access
         }
+        if lease.pending != nil {
+            // A rotated token counts only once it is saved. retryStorage saves it before the next attempt.
+            client.close()
+            throw HubError.offline
+        }
         guard lease.current, candidates[profile.id]?.verified != true, !Task.isCancelled else {
             client.close()
             throw HubError.stale

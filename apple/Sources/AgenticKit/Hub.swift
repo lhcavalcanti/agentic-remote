@@ -70,6 +70,8 @@ package final class Hub {
     private(set) var verified = Snapshot()
     private(set) var supportsPairedSessionWrites = false
     private var catalogDate: Date?
+    // A restored login is proven once its roster answered, even if a later startup read failed.
+    private var rosterAccepted = false
     @TaskLocal private static var readingSnapshot = false
     private(set) var expiry: ContinuousClock.Instant?
     private var closed = false
@@ -137,7 +139,7 @@ package final class Hub {
         request.setValue(address.absoluteString, forHTTPHeaderField: "Origin")
         request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
         do { try grant?.authorizeEvents(&request) }
-        catch { lease?.revoke(); throw error }
+        catch { if grant?.expired == true { lease?.revoke() }; throw error }
         try await access?.authorize(&request, replacing: rejected)
         return request
     }
@@ -177,7 +179,7 @@ package final class Hub {
             let invitation = roster ? login : nil
             login = nil
             do { try grant?.authorize(&request) }
-            catch { lease?.revoke(); throw error }
+            catch { if grant?.expired == true { lease?.revoke() }; throw error }
             try await access?.authorize(&request)
             func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
                 // Renewal can outlive the visit that authorized a read receipt.
@@ -198,14 +200,14 @@ package final class Hub {
                 try await manager.signIn(result.1, current: invitation.current, open: invitation.open)
                 try await manager.authorize(&request)
                 guard invitation.current() else { throw HubError.managedCancelled }
-            } else if grant != nil, result.1.statusCode == 401,
+            } else if grant != nil || (access == nil && lease?.verified == true), result.1.statusCode == 401,
                       request.url?.absoluteString == address.absoluteString + "/api/sessions" {
-                // The list may have its own policy. Confirm the tunnel grant
+                // The list may have its own policy. Confirm the saved login
                 // once on the roster; never replay the denied request.
                 _ = try await computers()
                 throw HubError.response(401)
             } else if let access, ManagedAccess.bearerChallenge(result.1) {
-                if restoring, roster, catalogDate == nil {
+                if restoring, roster, !rosterAccepted {
                     // The first restored request already used a freshly renewed grant.
                     lease?.revoke()
                     throw HubError.managedRefused
@@ -311,7 +313,8 @@ package final class Hub {
                         throw HubError.response(http.statusCode)
                     }
                     if http.statusCode == 403 { throw HubError.offline }
-                    if access == nil { lease?.revoke() }
+                    // Only the roster can refuse a saved login without its own credential.
+                    if access == nil, path == "computers" { lease?.revoke() }
                 }
                 if access != nil { throw HubError.managedRefused }
                 throw origin == nil ? HubError.lanAccess : HubError.access
@@ -371,6 +374,7 @@ package final class Hub {
 
     package func computers() async throws -> [Computer] {
         let machines: Computers = try await request("computers")
+        rosterAccepted = true
         supportsPairedSessionWrites = machines.supportsPairedSessionWrites == true
         return machines.computers
     }

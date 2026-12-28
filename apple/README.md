@@ -69,9 +69,9 @@ If you switch to Settings or Oracle on iPhone during reconnect, the first
 roster and later computer responses leave that tab in place. Picking a
 saved profile in Settings keeps Settings visible without discarding the
 profile's selection for the next launch. **Connect** opens Sessions.
-A Dev Tunnel
-refusal on Sessions triggers one read of the computer roster to check the
-login, not a replay of the refused request.
+A refusal on
+Sessions for a direct or Dev Tunnel login triggers one read of the computer
+roster to check the login, not a replay of the refused request.
 **Disconnect** stops automatic reconnect for that profile. On iPhone it
 remains available in Settings if a refused write pauses the workspace but
 leaves the saved login intact. Check delivery before repeating the write.
@@ -83,6 +83,8 @@ does not disconnect the saved native login. WebKit and Safari stay separate.
 For Managed OAuth, only the issuer, public client ID and refresh token are
 saved. The app checks the hub challenge and issuer metadata again on startup,
 and replaces rotated refresh tokens before using the new access token.
+If the rotated token can't be saved, reconnect waits and retries storage;
+unlock the device. Quitting before it is saved requires Connect again.
 If a new sign-in cannot be saved securely, the app shows a warning and
 retries storage. A verified replacement takes over only when it atomically
 replaces the prior device record. A session-only login without a refresh
@@ -139,7 +141,9 @@ requires a fresh Connect. If a migrated record stays unreadable after
 unlocking the device, choose **Disconnect**, then **Connect**.
 
 A denied route or temporary firewall block does not, by itself, revoke a
-saved login. If the previously protected hub now returns its roster without
+saved login. Only the roster refusing that exact login removes it. If the
+roster answered but a later startup read failed, the next roster challenge
+renews the login instead of removing it. If the previously protected hub now returns its roster without
 sign-in, the app stops instead of automatically switching to direct access.
 Verify the access policy with the operator before choosing Connect again.
 Before renewing an active login, the app checks the verified issuer's public

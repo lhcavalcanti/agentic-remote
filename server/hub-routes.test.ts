@@ -1,5 +1,6 @@
 import Fastify from 'fastify'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import type { ComputerManager } from './computer-manager.js'
 import type { KnowledgeStore } from './knowledge-store.js'
 import { registerHubRoutes, type SessionMuteCarrier } from './hub-routes.js'
@@ -566,6 +567,8 @@ describe('hub routes', () => {
       { id: sessionId, computerId: 'computer-1', queuedPrompts: [] }
     ))
     const app = Fastify()
+    // As the app's own handler does, before the routes capture it.
+    app.setErrorHandler((error, _request, reply) => reply.code(error instanceof z.ZodError ? 400 : 500).send())
     await registerHubRoutes(app, {
       cancel, reorderQueuedPrompts,
       captureComputerRegistration: () => () => true,

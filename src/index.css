@@ -2946,6 +2946,12 @@ button {
     flex-wrap: nowrap;
   }
 
+  /* A phone on its side: a stopped session's retained queue waits for Reopen
+     (its buttons do too), so the line and Reopen keep the context's room. */
+  .composer-context:has(> .session-line--stopped) > .queued-prompts:not(.held-messages) {
+    display: none;
+  }
+
   .session-line__text {
     display: -webkit-box;
     flex-basis: auto;
@@ -2989,7 +2995,6 @@ button {
 }
 
 .error-banner {
-  grid-area: banner;
   display: flex;
   align-items: center;
   justify-content: space-between;

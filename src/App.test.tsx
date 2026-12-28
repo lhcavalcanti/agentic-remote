@@ -23550,6 +23550,31 @@ describe('App', () => {
     expect(line.closest('.composer-context')).not.toBeNull()
     expect(document.querySelectorAll('.session-line')).toHaveLength(1)
     expect(line.closest('.timeline')).toBeNull()
+    expect(line).toHaveTextContent(
+      /^Previous request expired: Allow the expired tool request\. Send a new prompt to continue\.$/,
+    )
+  })
+
+  it('names the expired request in a stopped session\'s line, beside Reopen session', async () => {
+    const stopped: ManagedSession = {
+      ...session,
+      provider: 'claude',
+      interruption: { detectedAt: '2026-09-05T00:00:00.000Z', previousStatus: 'idle' },
+      pendingPermission: {
+        requestId: 'stale-permission',
+        title: 'Allow the expired tool request',
+        stale: true,
+        options: [{ optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' }],
+      },
+    }
+    vi.mocked(listSessions).mockResolvedValue([stopped])
+    vi.mocked(getSession).mockResolvedValue(stopped)
+    render(<App />)
+
+    const reopen = await screen.findByRole('button', { name: 'Reopen session' })
+    const line = reopen.closest<HTMLElement>('.session-line')!
+    expect(line).toHaveTextContent(/Previous request expired: Allow the expired tool request\.(?! Send)/)
+    expect(document.querySelectorAll('.session-line')).toHaveLength(1)
   })
 
   it('replaces stale SDK prompt controls with an inline recovery card', async () => {

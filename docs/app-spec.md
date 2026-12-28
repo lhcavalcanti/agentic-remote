@@ -863,12 +863,18 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   look, one at a time, in this order: a recovery in progress (the hub's words, or
   "Recovering the SDK session. Queued work will wait until recovery
   finishes."); an interrupted or archived session's
-  cause with **Reopen session**; "Previous request expired: …"; then the
-  fork's strip. A fork's strip gives way to the session's own state and comes
-  back unchanged when that ends. They follow the strip's rules above for the
-  on-screen keyboard, short windows, the status row, Session actions and the
-  reader's scroll position. Errors inside dialogs and forms, and the message
-  box's own delivery warnings, stay where they are.
+  cause with **Reopen session**, followed by "Previous request expired: …."
+  when the stop left a request unanswered; "Previous request expired: ….
+  Send a new prompt to continue."; then the fork's strip. A fork's strip gives
+  way to the session's own state and comes back unchanged when that ends.
+  They follow the strip's rules above for the on-screen keyboard, short
+  windows, the status row, Session actions and the reader's scroll position.
+  Their status role sits on the strip the keyboard hides, so with the keyboard
+  open a line is said when the keyboard closes. In a window 420 px high or
+  less, the retained queue's list waits while a stopped session's line shows,
+  so Reopen session stays in sight; the list's buttons wait for it anyway.
+  Errors inside dialogs and forms, and the message box's own delivery
+  warnings, stay where they are.
 
 ### 3.3 Rename, restart, recover, clear, and delete
 

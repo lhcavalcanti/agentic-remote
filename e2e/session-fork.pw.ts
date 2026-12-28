@@ -1219,6 +1219,54 @@ for (const viewport of [
         } finally { fixture.assertHealthy() }
       })
 
+      // #1190: on its side a stopped session's retained queue waits for
+      // Reopen, so the line isn't squeezed into the context's scroller.
+      for (const statusline of [true, false]) {
+        test(`${ui}: on its side${statusline ? '' : ' without the status row'}, a stopped session with a retained queue keeps Reopen in sight`, async ({ page, baseURL }) => {
+          test.skip(ui !== 'v2' || !viewport.isMobile, 'The v2 phone on its side')
+          const state = createWorkspaceFixtureState()
+          state.settings.values.previewFeatures = { uiV2: true }
+          if (!statusline) state.settings.values.statusline = { enabled: false }
+          Object.assign(state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!, {
+            status: 'idle',
+            activity: undefined,
+            interruption: { detectedAt: FIXTURE_NOW, previousStatus: 'idle' },
+            queuedPrompts: [
+              { id: 'synthetic-q1', content: 'Synthetic queued message one', createdAt: FIXTURE_NOW },
+              { id: 'synthetic-q2', content: 'Synthetic queued message two', createdAt: FIXTURE_NOW },
+            ],
+            queuedCount: 2,
+          })
+          const fixture = await setupWorkspaceFixture(page, {
+            baseUrl: baseURL!, state, knowledgeMode: 'hidden',
+          })
+          const reopen = page.getByRole('button', { name: 'Reopen session', exact: true })
+          const retained = page.getByRole('region', { name: 'Retained prompts' })
+          try {
+            await page.setViewportSize({ width: 844, height: 390 })
+            await page.goto(fixture.url)
+            await expect(reopen).toBeVisible()
+            await expect(retained).toBeHidden()
+            await afterPaint(page)
+            const box = (await reopen.boundingBox())!
+            expect(box.height).toBeGreaterThanOrEqual(40)
+            expect(box.y).toBeGreaterThanOrEqual(0)
+            expect(box.y + box.height).toBeLessThanOrEqual(390)
+            const context = (await page.locator('.composer-context').boundingBox())!
+            if (await reopen.evaluate((button) => Boolean(button.closest('.composer-context')) &&
+                getComputedStyle(button.closest('.session-line')!).position !== 'absolute')) {
+              expect(box.y).toBeGreaterThanOrEqual(context.y - 0.5)
+              expect(box.y + box.height).toBeLessThanOrEqual(context.y + context.height + 0.5)
+            }
+            expect(await tappable(reopen)).toBe(true)
+
+            // Taller, the retained queue shows again beside the line.
+            await page.setViewportSize({ width: 844, height: 700 })
+            await expect(retained).toBeVisible()
+          } finally { fixture.assertHealthy() }
+        })
+      }
+
       test(`${ui}: offers the parent’s context size and forks with a chosen one`, async ({ page, baseURL }) => {
         const state = createWorkspaceFixtureState()
         if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }

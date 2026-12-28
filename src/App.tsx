@@ -6709,7 +6709,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // is there: the open on-screen keyboard. Whatever leaves its saying to the
   // line reads this too.
   const holdLineHidden = keyboardOpen
-
   // Opening another session finishes dictation into the one it started in, and
   // drops a send waiting on its words, even if the reader comes back before
   // they arrive: they stay in its draft.
@@ -6946,6 +6945,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         && (selected.interruption || selected.archivedAt) ? 'stopped'
         : selectedHasStaleInteraction && !selectedShowsRecovery ? 'expired'
           : selectedForking ? 'forking' : selectedForkOutcome ? 'fork-outcome' : undefined
+  // A request the session can no longer answer; the stopped line names it too,
+  // since the store marks it stale in the same write that stops the session.
+  const selectedExpiredRequest = selectedHasStaleInteraction && !selectedShowsRecovery
+    ? selected?.pendingPermission?.title || selected?.pendingUserInput?.question : undefined
   const selectedCanRecover =
     selectedShowsRecovery &&
     selectedComputerOnline &&
@@ -17907,14 +17910,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             // The open session's line sits just above the message box, so the
             // transcript gives up its bottom edge and nothing being read moves.
             notice={!selected ? null : sessionLine === 'recovering' ? (
-              <div className="error-banner error-banner--recovery session-line" ref={fillStatusRow} role="status">
+              <div className="error-banner error-banner--recovery session-line" key={sessionLine} ref={fillStatusRow} role="status">
                 <span className="session-line__text">
                   {selected.restartRecovery?.message || 'Recovering the SDK session. Queued work will wait until recovery finishes.'}
                 </span>
               </div>
             ) : sessionLine === 'stopped' ? (
-              <div className="error-banner session-line" ref={fillStatusRow} role="status">
-                <span className="session-line__text">{selected.restartRecovery?.message || retainedSessionNotice(selected)}</span>
+              <div className="error-banner session-line session-line--stopped" key={sessionLine} ref={fillStatusRow} role="status">
+                <span className="session-line__text">
+                  {selected.restartRecovery?.message || retainedSessionNotice(selected)}
+                  {selectedExpiredRequest ? ` Previous request expired: ${selectedExpiredRequest}.` : null}
+                </span>
                 <span className="session-line__actions">
                   <button className="error-banner__retry" disabled={!selectedComputerOnline || reopening}
                     onClick={() => void reopenInterruptedSession()} type="button">
@@ -17923,18 +17929,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 </span>
               </div>
             ) : sessionLine === 'expired' ? (
-              <div className="error-banner session-line" ref={fillStatusRow} role="status">
+              <div className="error-banner session-line" key={sessionLine} ref={fillStatusRow} role="status">
                 <span className="session-line__text">
-                  Previous request expired: {selected.pendingPermission?.title || selected.pendingUserInput?.question}. Reopen the session, then send a new prompt to continue. Queued work remains retained.
+                  Previous request expired: {selectedExpiredRequest}. Send a new prompt to continue.
                 </span>
               </div>
             ) : sessionLine === 'forking' ? (
-              <div className="error-banner error-banner--recovery session-line" ref={fillStatusRow}>
+              <div className="error-banner error-banner--recovery session-line" key={sessionLine} ref={fillStatusRow}>
                 <span className="session-line__text">Forking this session…</span>
               </div>
             ) : sessionLine === 'fork-outcome' && selectedForkOutcome ? (
               <div className={`error-banner session-line${selectedForkOutcome.child ? ' error-banner--recovery' : ''}`}
-                ref={fillStatusRow}>
+                key={sessionLine} ref={fillStatusRow}>
                 <span className="session-line__text">
                   {selectedForkOutcome.message}
                   {selectedForkOutcome.retry && selectedForkBlocked

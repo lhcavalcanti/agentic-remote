@@ -129,20 +129,24 @@ result to scroll it while selecting.
 A selection is a snapshot of the rows between its two ends:
 
 1. Selecting freezes the shown text of every row from one end to the other.
-2. Any change to what a frozen row shows (its text, a tool's expansion or
-   output, a fold's grouping) clears the selection, and so does a frozen row
+2. Any change to what a frozen row shows (its text, a tool's status badge,
+   duration, expansion or output, a fold's grouping, spinner or failure
+   colour, a prompt's delivery state) clears the selection, and so does a frozen row
    being removed, inserted or reordered. A new revision with the same text
    keeps it. Rows outside the selection never affect it.
-3. Copy copies the snapshot, even when its rows have scrolled away.
+3. Copy copies the snapshot, even when its rows have scrolled away. A copy
+   still being prepared finishes whatever happens to the selection; only
+   another copy or leaving the session ends it.
 4. A row highlights only while its text matches the snapshot.
-5. A reply's preview isn't selectable while its Markdown loads.
+5. A reply's preview isn't selectable while its Markdown loads, and a
+   selection across that reply skips it, in Copy too.
 
 So a selection inside a reply that is still streaming (or a running fold,
 or a table being rewritten) disappears at the next update, within about
 750 ms; select again once it settles. Selections in rows above it survive.
 A collapsed prompt shows, selects and copies its first 12 lines (at most
-1,200 characters, ending in "…"), and a tool label its first line or two
-(each cut at 100 characters with "…"), wrapping instead of being cut at the
+1,200 characters including the "…" that ends it), and a tool label its first
+line or two (each at most 100 characters including its "…"), wrapping instead of being cut at the
 window edge, with the full text in its tooltip;
 **Copy message** keeps the original Markdown and all lines.
 **Copy conversation** uses the active session's loaded turns in order,

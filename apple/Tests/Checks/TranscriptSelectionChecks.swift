@@ -119,8 +119,12 @@ func transcriptSelectionChecks() throws {
                                     (0..<100).map { "+extra \($0)" }.joined(separator: "\n")),
               "a Shift-click across an unmounted diff copies every line: \(prompt.text.suffix(80).debugDescription)")
     let wide = try live([turn("wide", "user", String(repeating: "a", count: 2_500))])
-    try check(TranscriptExcerpt(at: key("wide"), offset: 0, text: String(repeating: "a", count: 1_200) + "…", in: wide) != nil,
-              "a collapsed prompt freezes the preview it shows, at most 1,200 characters")
+    try check(TranscriptExcerpt(at: key("wide"), offset: 0, text: String(repeating: "a", count: 1_199) + "…", in: wide) != nil,
+              "a collapsed prompt freezes the preview it shows, at most 1,200 characters with the ellipsis")
+    try check(TranscriptRowSource.label(String(repeating: "x", count: 100), lines: 1).count == 100 &&
+              TranscriptRowSource.label(String(repeating: "x", count: 100) + "\nmore", lines: 1).count == 100 &&
+              TranscriptRowSource.label(String(repeating: "x", count: 101), lines: 1).count == 100,
+              "a label line is at most 100 characters, ellipsis included")
 
     let reads = [turn("tool:a", "activity", "Read · A", ["activityKind": "tool"]),
                 turn("tool:b", "activity", "Read · B", ["activityKind": "tool"])]
@@ -136,8 +140,37 @@ func transcriptSelectionChecks() throws {
     }
     let runningLine = key("tool:a", 0, [1], call: .summary)
     var moving = try select(try live(pair("completed", "running")), (runningLine, 0, "Read · X"), (runningLine, 4, "Read · X"))
+    var failing = moving
     try check(moving.survive(try live(pair("running", "completed"))),
               "the running mark moving between calls with the same label keeps the selection")
+    try check(!failing.survive(try live(pair("failed", "running"))), "a selected fold turning red clears the selection")
+
+    // What a row shows beside its text is part of the frozen row too.
+    let routeLabel = (key("tool:route"), 0, "Read · Route notes")
+    for (label, row, change, from) in [
+        ("a selected tool's status badge", "tool:route", ["activityStatus": "running"] as [String: Any], routeLabel),
+        ("a selected tool's duration", "tool:route", ["activityDurationMs": 1500], routeLabel),
+        ("a selected prompt's delivery state", "m0", ["deliveryState": "sent"], (key("m0"), 0, "Check the Cedar Loop route before departure.")),
+        ("a selected reply's streaming mark", "m3", ["streaming": true], (key("m3"), 0, "The northern trail is open. Watch for ice.")),
+    ] {
+        var badge = try select(rows, from, (from.0, 4, from.2))
+        try check(!badge.survive(try live(base([row: change]))), "\(label) changing clears the selection")
+    }
+
+    // Rule 5: a reply still showing its parsing preview is skipped, in Copy too.
+    let previewing = try live(base(), [TranscriptSlot(block: .init(message: "m1", block: 0), call: .primary): TranscriptPresentation(parsing: true)])
+    try check(TranscriptExcerpt(at: key("m1", 1), offset: 0, text: "Bring water and a map.", in: previewing) == nil,
+              "a parsing preview can't start a selection")
+    try same(try select(previewing, (key("m0"), 6, "Check the Cedar Loop route before departure."), (routeLabel.0, 4, routeLabel.2)).text,
+             "the Cedar Loop route before departure.\n\nCopilot\n4:20 PM\n\nRead", "a drag across a parsing reply skips its preview")
+
+    // Canonically equal text with other code units has other offsets: it isn't the frozen text.
+    let composed = try live([turn("cafe", "user", "Caf\u{E9} open")])
+    try check(TranscriptExcerpt(at: key("cafe"), offset: 0, text: "Cafe\u{301} open", in: composed) == nil,
+              "a view whose text differs in code units can't start a selection")
+    var cafe = try select(composed, (key("cafe"), 0, "Caf\u{E9} open"), (key("cafe"), 4, "Caf\u{E9} open"))
+    try check(cafe.range(for: key("cafe"), text: "Cafe\u{301} open") == nil, "highlight compares code units")
+    try check(!cafe.survive(try live([turn("cafe", "user", "Cafe\u{301} open")])), "a code-unit change in a selected row clears it")
     let crlf = try live([turn("crlf", "user", String(repeating: "line\r\n", count: 40))])
     try check(TranscriptExcerpt(at: key("crlf"), offset: 0, text: String(repeating: "line\r\n", count: 11) + "line…", in: crlf) != nil,
               "a collapsed CRLF prompt freezes 12 lines")
@@ -145,12 +178,12 @@ func transcriptSelectionChecks() throws {
     let labels = try live([turn("tool:long", "activity", command, ["activityKind": "tool"]), turn("u", "user", "Next"),
                            turn("tool:r1", "activity", "Read · A", ["activityKind": "tool"]),
                            turn("tool:r2", "activity", command, ["activityKind": "tool", "activityStatus": "running"])])
-    try check(TranscriptExcerpt(at: key("tool:long"), offset: 0, text: String(command.prefix(100)) + "…", in: labels) != nil &&
-              TranscriptExcerpt(at: key("tool:r1", 0, [1], call: .summary), offset: 0, text: String(command.prefix(100)) + "…",
+    try check(TranscriptExcerpt(at: key("tool:long"), offset: 0, text: String(command.prefix(99)) + "…", in: labels) != nil &&
+              TranscriptExcerpt(at: key("tool:r1", 0, [1], call: .summary), offset: 0, text: String(command.prefix(99)) + "…",
                                 in: labels) != nil,
               "a tool label freezes the preview it shows, not a tail hidden by the window edge")
     let twoLines = "Bash · " + String(repeating: "x", count: 150) + "\nsecond line"
-    try check(TranscriptExcerpt(at: key("tool:two"), offset: 0, text: String(twoLines.prefix(100)) + "…\nsecond line",
+    try check(TranscriptExcerpt(at: key("tool:two"), offset: 0, text: String(twoLines.prefix(99)) + "…\nsecond line",
                                 in: try live([turn("tool:two", "activity", twoLines, ["activityKind": "tool"])])) != nil,
               "a long first label line doesn't push the second line out")
     let toolSlot = TranscriptSlot(block: .init(message: "tool:route", block: 0), call: .primary)

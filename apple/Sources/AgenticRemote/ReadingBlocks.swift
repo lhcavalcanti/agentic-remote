@@ -229,7 +229,8 @@ struct ReadingDiff: View {
                 .lineHeight(.exact(points: density.size(18)))
         }.defaultScrollAnchor(.topLeading, for: .alignment)
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: CGFloat(min(16, max(2, lines.count))) * (density.size(18) + 4))
+            // Keep the old height while new text parses, so the reader's scroll isn't clamped.
+            .frame(height: CGFloat(min(16, max(2, parsed?.lines.count ?? 0))) * (density.size(18) + 4))
             .task(id: text) {
                 guard parsed?.text != text else { return }
                 let next = await Self.parse(text)

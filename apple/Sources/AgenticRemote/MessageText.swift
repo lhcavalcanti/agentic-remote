@@ -60,6 +60,7 @@ struct MessageText: View {
                 TranscriptText(fragment: fragment.parsing(), text: AttributedString(String(text.prefix(4_096))),
                                size: density.size(14), lines: 4)
                     .fixedSize(horizontal: false, vertical: true)
+                    .onAppear { fragment.present(TranscriptPresentation(parsing: true)) }
             } else {
                 Text(verbatim: String(text.prefix(4_096))).textSelection(.enabled)
                     .lineLimit(onBlocks == nil ? nil : 4)
@@ -69,6 +70,8 @@ struct MessageText: View {
             guard parsed?.source != source else { return }
             let document = await ReadingDocument.parse(source.text, mode: source.mode)
             guard !Task.isCancelled else { return }
+            // The blocks replace the preview, so the selection sees the reply's text from now on (rule 5).
+            if onBlocks != nil { fragment?.present(TranscriptPresentation()) }
             if let onBlocks, !document.blocks.isEmpty, fragment != nil || document.blocks.count > 1 { onBlocks(document) }
             else { parsed = (source, document) }
         }

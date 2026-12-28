@@ -29,11 +29,16 @@ package struct TranscriptPresentation: Hashable, Sendable {
         package init(arguments: String? = nil, result: String? = nil, error: String? = nil) {
             self.arguments = arguments; self.result = result; self.error = error
         }
+        package static func == (a: Self, b: Self) -> Bool {
+            exact(a.arguments, b.arguments) && exact(a.result, b.result) && exact(a.error, b.error)
+        }
     }
     package var expanded, loadable: Bool
     package var details: Details?
-    package init(expanded: Bool = false, loadable: Bool = false, details: Details? = nil) {
-        self.expanded = expanded; self.loadable = loadable; self.details = details
+    /// A reply still showing its parsing preview (rule 5).
+    package var parsing: Bool
+    package init(expanded: Bool = false, loadable: Bool = false, details: Details? = nil, parsing: Bool = false) {
+        self.expanded = expanded; self.loadable = loadable; self.details = details; self.parsing = parsing
     }
 }
 
@@ -42,6 +47,16 @@ package struct TranscriptField: Equatable, Sendable {
     package let text: String
     package let separator: String
     package var line = false
+    package static func == (a: Self, b: Self) -> Bool {
+        a.key == b.key && exact(a.text, b.text) && a.separator == b.separator && a.line == b.line
+    }
+}
+
+/// Shown text compares by UTF-16 code units, not canonical equivalence: offsets are code units,
+/// and canonically equal strings can differ in length.
+func exact(_ a: String?, _ b: String?) -> Bool {
+    guard let a, let b else { return a == nil && b == nil }
+    return a.utf16.elementsEqual(b.utf16)
 }
 
 extension ReadingDocument {
@@ -70,6 +85,9 @@ package struct TranscriptRowSource: Hashable, Sendable {
             id = message.id; role = message.role; content = message.content
             result = message.activityResult; generated = message.appGenerated == true
         }
+        static func == (a: Self, b: Self) -> Bool {
+            a.id == b.id && a.role == b.role && exact(a.content, b.content) && exact(a.result, b.result) && a.generated == b.generated
+        }
     }
     package let id: String
     let message: Call?
@@ -80,6 +98,9 @@ package struct TranscriptRowSource: Hashable, Sendable {
     let name: String
     let stamp: String?
     let presentation: [TranscriptCall: TranscriptPresentation]
+    /// What the row shows beside its fields: status badges, durations, spinners, delivery states and
+    /// attachments. Rule 2 compares them like text.
+    let badges: [String]
 
     init(_ row: ReadingRow, name: String, stamp: (Message) -> String?, presentation: [TranscriptCall: TranscriptPresentation]) {
         id = row.id
@@ -91,6 +112,28 @@ package struct TranscriptRowSource: Hashable, Sendable {
         self.name = name
         self.stamp = row.message.flatMap(stamp)
         self.presentation = presentation
+        func seconds(_ value: Double?) -> String { value.map { String(format: "%.1f s", $0) } ?? "" }
+        func activity(_ call: Message) -> [String] {
+            [call.activityStatus ?? "", seconds(call.activityDurationMs.flatMap { $0 >= 0 ? $0 / 1000 : nil })]
+        }
+        if let message = row.message {
+            switch message.role {
+            case "activity", "notice": badges = activity(message)
+            case "user": badges = [message.streaming == true ? "streaming" : "", message.deliveryState ?? message.state ?? ""] +
+                (message.attachments ?? []).map(\.name)
+            default: badges = [message.streaming == true ? "streaming" : ""]
+            }
+        } else {
+            badges = (row.parent.map(activity) ?? []) + [row.running == nil ? "" : "running", row.failed > 0 ? "failed" : "",
+                                                         seconds(row.duration)] +
+                (presentation[.summary]?.expanded == true ? row.calls.flatMap(activity) : [])
+        }
+    }
+
+    package static func == (a: Self, b: Self) -> Bool {
+        a.id == b.id && a.message == b.message && a.parent == b.parent && a.calls == b.calls && exact(a.summary, b.summary) &&
+            a.running == b.running && exact(a.name, b.name) && exact(a.stamp, b.stamp) && a.presentation == b.presentation &&
+            a.badges == b.badges
     }
 
     /// Which messages the row shows, in order. Rule 2 treats a regrouped row as changed.
@@ -98,8 +141,8 @@ package struct TranscriptRowSource: Hashable, Sendable {
     /// Which of its parts are expanded. A disclosure can change what's shown without changing a field.
     var disclosure: Set<TranscriptCall> { Set(presentation.filter(\.value.expanded).keys) }
 
-    /// What a collapsed prompt shows, whatever the width: its first 12 lines, at most 1,200 characters,
-    /// and "…" when anything was cut.
+    /// What a collapsed prompt shows, whatever the width: its first 12 lines, at most 1,200 characters
+    /// with the "…" it ends with when anything was cut.
     package static func prompt(_ text: String) -> String {
         var end = text.endIndex
         var breaks = 0
@@ -108,26 +151,21 @@ package struct TranscriptRowSource: Hashable, Sendable {
             if breaks == 12 { end = index; break }
         }
         let shown = text[..<end].prefix(1_200)
-        return shown.endIndex == text.endIndex ? text : shown + "…"
+        return shown.endIndex == text.endIndex ? text : shown.prefix(1_199) + "…"
     }
 
-    /// What a tool label shows, whatever the width: its first `lines` lines, each cut at 100 characters,
-    /// and "…" where anything was cut.
+    /// What a tool label shows, whatever the width: its first `lines` lines, each at most 100 characters
+    /// with the "…" it ends with where anything was cut.
     package static func label(_ text: String, lines: Int) -> String {
-        var out = "", line = 1, width = 0
-        for character in text {
-            if character.isNewline {
-                guard line < lines else { return out.hasSuffix("…") ? out : out + "…" }
-                line += 1
-                width = 0
-                out.append(character)
-            } else if width < 100 {
-                out.append(character)
-                width += 1
-            } else if width == 100 {
-                out += "…"
-                width += 1
-            }
+        var out = "", rest = text[...]
+        for line in 1...max(1, lines) {
+            let end = rest.firstIndex(where: \.isNewline) ?? rest.endIndex
+            let shown = rest[..<end]
+            let more = end < rest.endIndex && line == lines
+            out += more || !shown.dropFirst(100).isEmpty ? shown.prefix(99) + "…" : shown
+            guard end < rest.endIndex, line < lines else { break }
+            out.append(rest[end])
+            rest = rest[rest.index(after: end)...]
         }
         return out
     }
@@ -183,7 +221,8 @@ package struct TranscriptRowSource: Hashable, Sendable {
             add(first, .primary, [0], long && !expanded ? Self.prompt(text) : text, "\n")
         default:
             byline(name)
-            guard LocalDocument.wholeMessage(message.content) == nil else { break }
+            // Rule 5: the preview shown while a reply parses isn't selectable, and Copy skips it too.
+            guard presentation[.primary]?.parsing != true, LocalDocument.wholeMessage(message.content) == nil else { break }
             let document = parse(message.content)
             for block in document.blocks where !block.divider && block.preview == nil {
                 let key = TranscriptBlockID(message: id, block: block.id)
@@ -264,7 +303,7 @@ package struct TranscriptExcerpt {
         end = anchor
         rows = [Frozen(live, row)]
         index()
-        guard field(key)?.text == text else { return nil }
+        guard exact(field(key)?.text, text) else { return nil }
     }
 
     /// Select All: every row from the first field to the end of the last (rule 1).
@@ -286,7 +325,7 @@ package struct TranscriptExcerpt {
         }
         next.end = Point(key: key, offset: offset)
         next.index()
-        guard next.field(key)?.text == text, next.field(anchor.key)?.text == field(anchor.key)?.text else { return false }
+        guard exact(next.field(key)?.text, text), exact(next.field(anchor.key)?.text, field(anchor.key)?.text) else { return false }
         self = next
         return true
     }
@@ -300,7 +339,7 @@ package struct TranscriptExcerpt {
             guard source.id == frozen.source.id else { return false }
             if source != frozen.source {
                 guard source.grouping == frozen.source.grouping, source.disclosure == frozen.source.disclosure,
-                      live.fields(row) == frozen.fields else { return false }
+                      source.badges == frozen.source.badges, live.fields(row) == frozen.fields else { return false }
                 let kept = Frozen(live, row)
                 _ = kept.fields // already derived above; reading it lets go of this revision
                 rows[offset] = kept
@@ -311,7 +350,7 @@ package struct TranscriptExcerpt {
 
     /// Rule 4: the range a view highlights, only when its text is the frozen text.
     package func range(for key: TranscriptKey, text: String) -> NSRange? {
-        guard let at = locate(key), rows[at.row].fields[at.field].text == text else { return nil }
+        guard let at = locate(key), exact(rows[at.row].fields[at.field].text, text) else { return nil }
         let (first, last) = bounds
         guard (at.row, at.field) >= (first.row, first.field), (at.row, at.field) <= (last.row, last.field) else { return nil }
         let length = (text as NSString).length

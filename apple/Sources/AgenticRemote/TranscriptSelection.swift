@@ -214,7 +214,9 @@ final class TranscriptSelection: NSView {
     private static func same(_ a: Message, _ b: Message) -> Bool {
         a.id == b.id && a.role == b.role && a.content == b.content && a.createdAt == b.createdAt &&
             a.appGenerated == b.appGenerated && a.activityResult == b.activityResult &&
-            a.activityStatus == b.activityStatus && a.activityKind == b.activityKind && a.activityGroupId == b.activityGroupId
+            a.activityStatus == b.activityStatus && a.activityKind == b.activityKind && a.activityGroupId == b.activityGroupId &&
+            a.activityDurationMs == b.activityDurationMs && a.deliveryState == b.deliveryState && a.state == b.state &&
+            a.streaming == b.streaming && a.attachments?.map(\.name) == b.attachments?.map(\.name)
     }
 
     // Views report what they show. The last value outlives the view, so a
@@ -246,7 +248,6 @@ final class TranscriptSelection: NSView {
         stopScrolling()
         viewport = nil
         startingScroll = nil
-        export?.cancel()
         selectedAll = nil
         excerpt = nil
         for view in views.allObjects { view.highlight(nil) }
@@ -377,7 +378,6 @@ final class TranscriptSelection: NSView {
     // Rows in an unmounted gap come from the live transcript, not from views.
     private func extend(to view: TranscriptTextView, offset: Int) {
         guard var next = excerpt, next.extend(to: view.key, offset: offset, text: view.string, in: live) else { return }
-        export?.cancel()
         excerpt = next
         selectedAll = nil
         for view in views.allObjects { restore(view) }
@@ -406,6 +406,8 @@ final class TranscriptSelection: NSView {
         publish { await TranscriptClipboard.source(rows) }
     }
 
+    // A requested copy owns its snapshot: whatever happens to the selection, it finishes unless
+    // another copy replaces it (here or on the board) or its session is left.
     private func publish(_ prepare: @escaping @MainActor () async -> String?) {
         guard let visit, visit.current else { return }
         export?.cancel()

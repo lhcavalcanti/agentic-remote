@@ -108,6 +108,8 @@ extension ConnectedSweep {
         board.clearContents()
         require(responder.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil), "missing Select All")
         require(responder.tryToPerform(#selector(NSText.copy(_:)), with: nil), "missing Copy")
+        // Clicking the composer clears the selection; the requested copy still finishes.
+        responder.clear()
         await responder.finishCopy()
         let selected = board.string(forType: .string) ?? ""
         require(selected.contains("Check the Cedar Loop") && selected.contains("Watch for ice.") &&

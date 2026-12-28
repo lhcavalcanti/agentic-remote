@@ -2264,7 +2264,7 @@ export async function setupWorkspaceFixture(
         if (!Array.isArray(order) || order.length !== prompts.length ||
           new Set(order).size !== prompts.length ||
           order.some((id) => !prompts.some((prompt) => prompt.id === id)) ||
-          (release !== undefined && prompts[0]?.stoppedAt !== release)) {
+          (release !== undefined && prompts.find((prompt) => prompt.stoppedAt)?.stoppedAt !== release)) {
           await reject(route, 'Unexpected fixture queue order')
           return
         }

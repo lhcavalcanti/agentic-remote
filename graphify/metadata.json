@@ -1718,7 +1718,7 @@
     "e2e/ui-locks.pw.ts-snapshots/wide-v2-conversation-density-chromium-linux.png": "4561d5887a52e0af4c89da8684254d62eb451279c4b112ce6f96814b6c26514e",
     "e2e/ui-scenes.ts": "bac36975b05c1aaf6c3dcb787ec976cacc58e7e9aabf8cea858c381ca7ddf2ea",
     "e2e/workspace-fixtures.test.ts": "4d8cd0a70b97e61846d048d1cb355d855212e1f98a4b6ac310aab860e0607eb9",
-    "e2e/workspace-fixtures.ts": "086d600f8dd4cc05b73945f726e8e1ab565e14037bbd581de3b15b427fa79c81",
+    "e2e/workspace-fixtures.ts": "ee2a42cdb270e84d1c0e7bd3c167fe09b80e111ee4f26244cc28a8c66cceb44a",
     "fixtures/voice/README.md": "44cea5f9fa55172d5e1e325d2a661f71b2c26df9ab0c74ea1f2752de81d9339e",
     "fixtures/voice/en-false-start.wav": "2272d8ae82743ae34ebf2018db4c294d89b1a9d0e0dcbda7dfff580ca8771355",
     "fixtures/voice/en-long-male-clean.wav": "08a5352989b38877f086d3022161e8606bcb90e6febef223f9593994c9c9d2d7",
@@ -3019,16 +3019,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "b328bbafa18f301c6b8c999f7944caa4afc5937fe8352a128bba4ec94aa3928a",
+    "GRAPH_REPORT.md": "6e0f5946bc2fa030b7a30c8f71c87da28f2d3b3a1df646c4fbdc52a4c36a2ccc",
     "communities.json": "e2bf52210b1a30d8e29332c4035836701eb1b9806ec8a57d1df9b99a23906730",
-    "graph.html": "9bfb6ec03c2859899a7c5a24cbab47fe726611b5e19da1e5022d87bc658d75af",
-    "graph.json": "80e1fb4950c4a141fef69d069e3d4c9348c98f57598e2a94b6a3a469f4883079"
+    "graph.html": "7e5f67e21e3040ae8d339a92057c4239a1b97ff88c1bb73f510d8ba7b1d32cb6",
+    "graph.json": "617395efb6e7cb7453f646aa371c260fa777633a241ea7bbb03dabf5e29aadb0"
   },
   "schema_version": 1,
-  "source_commit": "d5098467096f9c313548e7ae935bb51ffda3d4ce",
-  "source_fingerprint": "d4e48edd1484118e7e79f2cd45c0a86a1aacc3399268d350e242ce338ee0e0aa",
+  "source_commit": "035e83178423c1079752f9b1d1450d0d312142a7",
+  "source_fingerprint": "14f377de03118741f294904f7ba9c96bfe605f2e1967c722dbd715df9aad1e89",
   "working_tree_changes": [
-    "server/agent-service.test.ts",
-    "src/queue-hold.test.ts"
+    "e2e/workspace-fixtures.ts"
   ]
 }

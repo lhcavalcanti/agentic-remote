@@ -1767,7 +1767,7 @@
     "server/activity-details.ts": "3f11a14d5880c4131478abc431211b5f5f3e75447d800a941bbd174327833bf8",
     "server/activity-spacing.test.ts": "b03df98ba6b03ed89042a63d1cfa61ced6230f09dc435ff74b2280589641d55e",
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
-    "server/agent-service-recovery.test.ts": "3963911633f4ed28ecacacd841f84580fc26135b256252a0ea1f089d1ff953ab",
+    "server/agent-service-recovery.test.ts": "366f9e4db141d81c14209244b8805eb39691e87e7c5ddcd731bca880186aa5ea",
     "server/agent-service-side-question.test.ts": "89f5c3ae391f010adcec80982de8749df2133b20243d016c8472224207ab7dec",
     "server/agent-service.test.ts": "aacf2dce96543792b39c9e409f3396304e319c53459ea877f8abdd6b6cb859fb",
     "server/agent-service.ts": "f88ba559b7eee24a2b490e5cb4e5076dd9bc9d894f3d3d107c4b1a775d601ef2",
@@ -3017,17 +3017,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "67f0ee15996af28036896b5c2063d855a3e670343d2035561842f71ea9853089",
+    "GRAPH_REPORT.md": "f2e2951175afb06b070388e7408de4ebe7640ae602ee8dc8ef8670e8d1f01b5c",
     "communities.json": "6b1d7fb100c6b0a94b43b7dddef232afa51f617d797bbe51cd6dc3c3fea30cfd",
-    "graph.html": "fd35f387a0952b08be2a77b5c19c25c257df9cdfcf31616ea00f6ee7cfe2ef35",
-    "graph.json": "82448be091c8453e81652fedd12f43ac4a68f41176999590e86692ef20aa0139"
+    "graph.html": "86704a865d9f888e4964ebb1ed7ca11b668de5e7cef21724ec27cac33220a295",
+    "graph.json": "54f35f0d4e74a90d7b8f19aa1089ef440199b1b71a3944c228e8fab9d62dcea9"
   },
   "schema_version": 1,
-  "source_commit": "6c100ba3a887c72020e4d47b1211b7c196854875",
-  "source_fingerprint": "500c511ceef264d1bc896dbce1e999261a328ef135ba91b88e45df9386258cf3",
-  "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/agent-service.test.ts",
-    "server/agent-service.ts"
-  ]
+  "source_commit": "b1adc5342ea5ad0e4c2661d31ca0172fdcea3691",
+  "source_fingerprint": "0db20f90d3cd2ea7fd1b1fa96ef8c79adbc42f374dd882f0996740661c0f0642",
+  "working_tree_changes": []
 }

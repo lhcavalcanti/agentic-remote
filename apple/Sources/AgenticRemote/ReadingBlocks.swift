@@ -207,8 +207,9 @@ struct ReadingDiff: View {
     @Environment(\.v2Density) private var density
 
     var body: some View {
-        // A reused view must not show the previous text's lines while it parses.
-        let lines = parsed?.text == text ? parsed?.lines ?? [] : []
+        // Keep the previous lines while new text parses, so the reader's scroll stays put. A line
+        // highlights and starts a selection only while it shows the frozen text (rule 4).
+        let lines = parsed?.lines ?? []
         ScrollView([.horizontal, .vertical]) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(lines) { line in
@@ -231,8 +232,8 @@ struct ReadingDiff: View {
             .scrollBounceBehavior(.basedOnSize)
             // Keep the old height while new text parses, so the reader's scroll isn't clamped.
             .frame(height: CGFloat(min(16, max(2, parsed?.lines.count ?? 0))) * (density.size(18) + 4))
-            .task(id: text) {
-                guard parsed?.text != text else { return }
+            .task(id: ExactText(text)) {
+                guard !exact(parsed?.text, text) else { return }
                 let next = await Self.parse(text)
                 if !Task.isCancelled { parsed = (text, next) }
             }

@@ -17,6 +17,8 @@ struct MessageText: View {
     private struct Source: Equatable {
         let text: String
         let mode: ReadingDocument.Mode
+        // A code-unit revision is new text: parse it again.
+        static func == (a: Self, b: Self) -> Bool { exact(a.text, b.text) && a.mode == b.mode }
     }
 
     var body: some View {
@@ -253,7 +255,8 @@ struct ActivityRow: View {
     // What the expanded row shows, so a selection can tell when it changes.
     private var presentation: TranscriptPresentation {
         TranscriptPresentation(expanded: expanded, loadable: loadable, details: result.map {
-            .init(arguments: $0.arguments?.text, result: $0.result?.text, error: $0.error?.text)
+            .init(name: $0.toolName, arguments: $0.arguments?.text, result: $0.result?.text, error: $0.error?.text,
+                  truncated: Set([(2, $0.arguments), (3, $0.result), (4, $0.error)].compactMap { $0.1?.truncated == true ? $0.0 : nil }))
         })
     }
 

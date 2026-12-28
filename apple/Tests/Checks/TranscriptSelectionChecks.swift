@@ -163,6 +163,17 @@ func transcriptSelectionChecks() throws {
               "a parsing preview can't start a selection")
     try same(try select(previewing, (key("m0"), 6, "Check the Cedar Loop route before departure."), (routeLabel.0, 4, routeLabel.2)).text,
              "the Cedar Loop route before departure.\n\nCopilot\n4:20 PM\n\nRead", "a drag across a parsing reply skips its preview")
+    try check(try TranscriptExcerpt.all(in: previewing).unwrap().parsing == ["m1"], "Select All records the parsing reply it skipped")
+    // A reply shows more than its fields (its styling, its preview while parsing), so it compares by its source.
+    let parsingSlot = [TranscriptSlot(block: .init(message: "m1", block: 0), call: .primary): TranscriptPresentation(parsing: true)]
+    for (label, content, parsing) in [("an edited parsing preview", "## Trail briefing\n\nBring snacks.", true),
+                                      ("a parsing preview replaced by a divider", "---", true),
+                                      ("a restyled reply", briefing.replacingOccurrences(of: "**water**", with: "*water*"), false)] {
+        var across = try select(parsing ? previewing : rows, (key("m0"), 6, "Check the Cedar Loop route before departure."),
+                                (routeLabel.0, 4, routeLabel.2))
+        let after = try live(base(["m1": ["content": content]]), parsing ? parsingSlot : [:])
+        try check(!across.survive(after), "\(label) inside the snapshot clears the selection")
+    }
 
     // Canonically equal text with other code units has other offsets: it isn't the frozen text.
     let composed = try live([turn("cafe", "user", "Caf\u{E9} open")])
@@ -171,6 +182,16 @@ func transcriptSelectionChecks() throws {
     var cafe = try select(composed, (key("cafe"), 0, "Caf\u{E9} open"), (key("cafe"), 4, "Caf\u{E9} open"))
     try check(cafe.range(for: key("cafe"), text: "Cafe\u{301} open") == nil, "highlight compares code units")
     try check(!cafe.survive(try live([turn("cafe", "user", "Cafe\u{301} open")])), "a code-unit change in a selected row clears it")
+    let named = { (name: String) in try messages([turn("cafe", "user", "Caf\u{E9} open",
+                                                       ["attachments": [["id": "f", "name": name, "mimeType": "text/plain", "size": 1]]])]) }
+    var attached = try select(TranscriptLive(try named("caf\u{E9}.txt"), name: "Copilot", stamp: { _ in nil }, presentation: [:]),
+                              (key("cafe"), 0, "Caf\u{E9} open"), (key("cafe"), 4, "Caf\u{E9} open"))
+    try check(!attached.survive(TranscriptLive(try named("cafe\u{301}.txt"), name: "Copilot", stamp: { _ in nil }, presentation: [:])),
+              "an attachment name compares by code units")
+    let decomposed = try messages([turn("cafe", "user", "Cafe\u{301} open")])[0]
+    try check(!TranscriptLive.same(try messages([turn("cafe", "user", "Caf\u{E9} open")])[0], decomposed),
+              "a code-unit revision isn't the same message")
+    try check([ExactText("Caf\u{E9}"): 1][ExactText("Cafe\u{301}")] == nil, "a text-keyed cache tells code units apart")
     let crlf = try live([turn("crlf", "user", String(repeating: "line\r\n", count: 40))])
     try check(TranscriptExcerpt(at: key("crlf"), offset: 0, text: String(repeating: "line\r\n", count: 11) + "line…", in: crlf) != nil,
               "a collapsed CRLF prompt freezes 12 lines")
@@ -192,6 +213,13 @@ func transcriptSelectionChecks() throws {
     var disclosed = try select(try live(bare, [toolSlot: TranscriptPresentation(loadable: true)]), label, (label.0, 4, label.2))
     try check(!disclosed.survive(try live(bare, [toolSlot: TranscriptPresentation(expanded: true, loadable: true)])),
               "expanding a selected tool that only reveals Load tool details clears the selection")
+    for (change, shown) in [("the tool name heading", TranscriptPresentation.Details(name: "view", result: "Full output.")),
+                           ("a truncation note", .init(result: "Full output.", truncated: [3]))] {
+        let loading = try live(base(), [toolSlot: TranscriptPresentation(expanded: true, details: .init(result: "Full output."))])
+        var opened = try select(loading, label, (key("tool:route", 0, [3]), 4, "Full output."))
+        try check(!opened.survive(try live(base(), [toolSlot: TranscriptPresentation(expanded: true, details: shown)])),
+                  "\(change) appearing in loaded details clears the selection")
+    }
 
     var everything = try TranscriptExcerpt.all(in: rows).unwrap()
     try check(everything.text.hasPrefix("You\n4:20 PM\nCheck the Cedar") && everything.text.hasSuffix("Watch for ice."),

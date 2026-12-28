@@ -4,7 +4,7 @@ import SwiftUI
 
 // Selection rules (see apple/README.md):
 // 1. A selection is two endpoints plus a frozen snapshot of every row between them.
-// 2. A snapshot row that shows different text clears it; same-value revisions and other rows don't.
+// 2. A snapshot row that shows anything different clears it; same-value revisions and other rows don't.
 // 3. Copy is a pure function of the snapshot.
 // 4. A view highlights only when its text equals the frozen field for its key.
 // 5. A reply's parsing preview is not selectable.
@@ -68,6 +68,11 @@ extension EnvironmentValues {
         var current: Bool {
             profiles.ticket == ticket && profiles.space === space && !space.chatCovered &&
                 space.selection == owner && space.stillPresent(owner)
+        }
+
+        var session: Session? {
+            guard current, space.detail?.key == owner.key else { return nil }
+            return space.detail
         }
     }
 
@@ -175,7 +180,7 @@ final class TranscriptSelection: NSView {
     private var excerpt: TranscriptExcerpt?
     private var presentation = [TranscriptSlot: TranscriptPresentation]()
     private var current: TranscriptLive?
-    private var documents = [String: ReadingDocument]()
+    private var documents = [ExactText: ReadingDocument]()
     private var export: Task<Void, Never>?
     private var scrolling: Task<Void, Never>?
     private weak var viewport: NSScrollView?
@@ -193,9 +198,9 @@ final class TranscriptSelection: NSView {
     private var live: TranscriptLive {
         if let current { return current }
         let live = TranscriptLive(messages, name: name, stamp: Self.stamp, presentation: presentation) { [weak self] text in
-            if let document = self?.documents[text] { return document }
+            if let document = self?.documents[ExactText(text)] { return document }
             let document = ReadingDocument(markdown: text, mode: .conversation)
-            self?.documents[text] = document
+            self?.documents[ExactText(text)] = document
             return document
         }
         current = live
@@ -203,20 +208,12 @@ final class TranscriptSelection: NSView {
     }
 
     func update(_ messages: [Message], name: String) {
-        guard name != self.name || !messages.elementsEqual(self.messages, by: Self.same) else { return }
+        guard !exact(name, self.name) || !messages.elementsEqual(self.messages, by: TranscriptLive.same) else { return }
         self.messages = messages
         self.name = name
-        let contents = Set(messages.map(\.content))
+        let contents = Set(messages.map { ExactText($0.content) })
         documents = documents.filter { contents.contains($0.key) }
         refresh()
-    }
-
-    private static func same(_ a: Message, _ b: Message) -> Bool {
-        a.id == b.id && a.role == b.role && a.content == b.content && a.createdAt == b.createdAt &&
-            a.appGenerated == b.appGenerated && a.activityResult == b.activityResult &&
-            a.activityStatus == b.activityStatus && a.activityKind == b.activityKind && a.activityGroupId == b.activityGroupId &&
-            a.activityDurationMs == b.activityDurationMs && a.deliveryState == b.deliveryState && a.state == b.state &&
-            a.streaming == b.streaming && a.attachments?.map(\.name) == b.attachments?.map(\.name)
     }
 
     // Views report what they show. The last value outlives the view, so a
@@ -233,10 +230,7 @@ final class TranscriptSelection: NSView {
         if next.survive(live) { excerpt = next } else { clear() }
     }
 
-    private var session: Session? {
-        guard let visit, visit.current, visit.space.detail?.key == visit.owner.key else { return nil }
-        return visit.space.detail
-    }
+    private var session: Session? { visit?.session }
     override var acceptsFirstResponder: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func resignFirstResponder() -> Bool {
@@ -396,9 +390,10 @@ final class TranscriptSelection: NSView {
         guard session != nil else { return }
         if let visit = (sender as? NSMenuItem)?.representedObject as? TranscriptClipboard.Visit, !visit.current { return }
         clear()
-        // A snapshot like any other (rules 1-4); Copy still exports the frozen messages' Markdown.
+        // A snapshot like any other (rules 1-4); Copy still exports the frozen messages' Markdown,
+        // without the replies it skipped while they parsed (rule 5).
         excerpt = TranscriptExcerpt.all(in: live)
-        selectedAll = excerpt == nil ? nil : messages
+        selectedAll = excerpt.map { all in messages.filter { !all.parsing.contains($0.id) } }
         for view in views.allObjects { restore(view) }
     }
 
@@ -406,14 +401,15 @@ final class TranscriptSelection: NSView {
         publish { await TranscriptClipboard.source(rows) }
     }
 
-    // A requested copy owns its snapshot: whatever happens to the selection, it finishes unless
-    // another copy replaces it (here or on the board) or its session is left.
+    // A requested copy owns its snapshot: whatever happens to the selection or this responder (Sent
+    // history replaces the transcript), it finishes unless another copy replaces it (here or on the
+    // board) or its session is left.
     private func publish(_ prepare: @escaping @MainActor () async -> String?) {
         guard let visit, visit.current else { return }
         export?.cancel()
         let revision = TranscriptClipboard.board.changeCount
-        export = Task { [weak self] in
-            guard let text = await prepare(), !Task.isCancelled, visit.current, self?.session != nil,
+        export = Task {
+            guard let text = await prepare(), !Task.isCancelled, visit.session != nil,
                   TranscriptClipboard.board.changeCount == revision else { return }
             TranscriptClipboard.copy(text)
         }

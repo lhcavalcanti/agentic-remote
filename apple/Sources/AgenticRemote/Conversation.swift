@@ -208,7 +208,7 @@ struct Transcript: View {
     private var items: [Item] {
         ReadingRow.group(messages).flatMap { row -> [Item] in
             guard let parsed = documents[row.id], let message = row.message,
-                  parsed.role == message.role, parsed.source == message.content else {
+                  parsed.role == message.role, exact(parsed.source, message.content) else {
                 return [Item(row: row)]
             }
             return parsed.document.blocks.indices.map { Item(row: row, document: parsed.document, index: $0) }

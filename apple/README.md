@@ -129,17 +129,20 @@ result to scroll it while selecting.
 A selection is a snapshot of the rows between its two ends:
 
 1. Selecting freezes the shown text of every row from one end to the other.
-2. Any change to what a frozen row shows (its text, a tool's status badge,
-   duration, expansion or output, a fold's grouping, spinner or failure
-   colour, a prompt's delivery state) clears the selection, and so does a frozen row
+2. Any change to what a frozen row shows (its text, a reply's Markdown or
+   preview, a tool's status badge, duration, expansion, output or loaded
+   details, a fold's grouping, spinner or failure colour, a prompt's delivery
+   state or attachments) clears the selection, and so does a frozen row
    being removed, inserted or reordered. A new revision with the same text
    keeps it. Rows outside the selection never affect it.
 3. Copy copies the snapshot, even when its rows have scrolled away. A copy
-   still being prepared finishes whatever happens to the selection; only
-   another copy or leaving the session ends it.
+   still being prepared finishes whatever happens to the selection, also
+   when Sent history replaces the transcript; only another copy or leaving
+   the session ends it.
 4. A row highlights only while its text matches the snapshot.
 5. A reply's preview isn't selectable while its Markdown loads, and a
-   selection across that reply skips it, in Copy too.
+   selection across that reply skips it, in Copy too (Select All leaves it
+   out of its Markdown).
 
 So a selection inside a reply that is still streaming (or a running fold,
 or a table being rewritten) disappears at the next update, within about

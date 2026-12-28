@@ -25,12 +25,16 @@ package struct TranscriptSlot: Hashable, Sendable {
 
 package struct TranscriptPresentation: Hashable, Sendable {
     package struct Details: Hashable, Sendable {
-        package var arguments, result, error: String?
-        package init(arguments: String? = nil, result: String? = nil, error: String? = nil) {
-            self.arguments = arguments; self.result = result; self.error = error
+        package var name, arguments, result, error: String?
+        /// The parts (2 arguments, 3 output, 4 error) shown with a "Truncated by the hub" note.
+        package var truncated: Set<Int>
+        package init(name: String? = nil, arguments: String? = nil, result: String? = nil, error: String? = nil,
+                     truncated: Set<Int> = []) {
+            self.name = name; self.arguments = arguments; self.result = result; self.error = error; self.truncated = truncated
         }
         package static func == (a: Self, b: Self) -> Bool {
-            exact(a.arguments, b.arguments) && exact(a.result, b.result) && exact(a.error, b.error)
+            exact(a.name, b.name) && exact(a.arguments, b.arguments) && exact(a.result, b.result) && exact(a.error, b.error) &&
+                a.truncated == b.truncated
         }
     }
     package var expanded, loadable: Bool
@@ -54,7 +58,7 @@ package struct TranscriptField: Equatable, Sendable {
 
 /// Shown text compares by UTF-16 code units, not canonical equivalence: offsets are code units,
 /// and canonically equal strings can differ in length.
-func exact(_ a: String?, _ b: String?) -> Bool {
+package func exact(_ a: String?, _ b: String?) -> Bool {
     guard let a, let b else { return a == nil && b == nil }
     return a.utf16.elementsEqual(b.utf16)
 }
@@ -133,13 +137,20 @@ package struct TranscriptRowSource: Hashable, Sendable {
     package static func == (a: Self, b: Self) -> Bool {
         a.id == b.id && a.message == b.message && a.parent == b.parent && a.calls == b.calls && exact(a.summary, b.summary) &&
             a.running == b.running && exact(a.name, b.name) && exact(a.stamp, b.stamp) && a.presentation == b.presentation &&
-            a.badges == b.badges
+            a.badges.elementsEqual(b.badges, by: exact)
     }
 
     /// Which messages the row shows, in order. Rule 2 treats a regrouped row as changed.
     var grouping: [String?] { [message?.id, parent?.id] + calls.map(\.id) }
-    /// Which of its parts are expanded. A disclosure can change what's shown without changing a field.
-    var disclosure: Set<TranscriptCall> { Set(presentation.filter(\.value.expanded).keys) }
+    /// A reply (its Markdown styling, its preview while parsing) and a document card show more than
+    /// their fields, so rule 2 compares them by the message itself.
+    var styled: Call? {
+        guard let message, !["activity", "notice"].contains(message.role) else { return nil }
+        return message.role != "user" || LocalDocument.wholeMessage(message.content) != nil ? message : nil
+    }
+    /// What its expanded parts show beyond their fields (a disclosure, a details heading, a truncation
+    /// note). A collapsed part shows none of it.
+    var disclosure: [TranscriptCall: TranscriptPresentation] { presentation.filter(\.value.expanded) }
 
     /// What a collapsed prompt shows, whatever the width: its first 12 lines, at most 1,200 characters
     /// with the "…" it ends with when anything was cut.
@@ -240,6 +251,13 @@ package struct TranscriptRowSource: Hashable, Sendable {
     }
 }
 
+/// A dictionary key for text that tells canonically equal strings apart (see `exact`).
+package struct ExactText: Hashable, Sendable {
+    package let text: String
+    package init(_ text: String) { self.text = text }
+    package static func == (a: Self, b: Self) -> Bool { exact(a.text, b.text) }
+}
+
 /// The transcript as currently shown. Fields are derived on demand, once per row.
 package final class TranscriptLive {
     package let rows: [TranscriptRowSource]
@@ -258,6 +276,16 @@ package final class TranscriptLive {
     }
 
     func row(_ id: String) -> Int? { index[id] }
+
+    /// Whether two revisions of a message give the transcript the same rows.
+    package static func same(_ a: Message, _ b: Message) -> Bool {
+        a.id == b.id && a.role == b.role && exact(a.content, b.content) && a.createdAt == b.createdAt &&
+            a.appGenerated == b.appGenerated && exact(a.activityResult, b.activityResult) &&
+            exact(a.activityStatus, b.activityStatus) && a.activityKind == b.activityKind && a.activityGroupId == b.activityGroupId &&
+            a.activityDurationMs == b.activityDurationMs && exact(a.deliveryState, b.deliveryState) && exact(a.state, b.state) &&
+            a.streaming == b.streaming &&
+            (a.attachments ?? []).map(\.name).elementsEqual((b.attachments ?? []).map(\.name), by: exact)
+    }
 
     func fields(_ row: Int) -> [TranscriptField] {
         if let fields = cache[row] { return fields }
@@ -296,6 +324,10 @@ package struct TranscriptExcerpt {
     private var anchor, end: Point
     private var rows: [Frozen]
     private var position = [String: Int]()
+    /// Replies this snapshot skipped because they showed their parsing preview (rule 5).
+    package var parsing: Set<String> {
+        Set(rows.lazy.filter { $0.source.presentation[.primary]?.parsing == true }.map(\.source.id))
+    }
 
     package init?(at key: TranscriptKey, offset: Int, text: String, in live: TranscriptLive) {
         guard let row = live.row(key.block.message) else { return nil }
@@ -339,7 +371,8 @@ package struct TranscriptExcerpt {
             guard source.id == frozen.source.id else { return false }
             if source != frozen.source {
                 guard source.grouping == frozen.source.grouping, source.disclosure == frozen.source.disclosure,
-                      source.badges == frozen.source.badges, live.fields(row) == frozen.fields else { return false }
+                      source.badges.elementsEqual(frozen.source.badges, by: exact), source.styled == frozen.source.styled,
+                      live.fields(row) == frozen.fields else { return false }
                 let kept = Frozen(live, row)
                 _ = kept.fields // already derived above; reading it lets go of this revision
                 rows[offset] = kept

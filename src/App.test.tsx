@@ -23267,7 +23267,9 @@ describe('App', () => {
       visibility.mockReturnValue('visible')
       act(() => document.dispatchEvent(new Event('visibilitychange')))
       expect(MockWebSocket.instances).toHaveLength(before + 1)
-      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(34_999) })
+      expect(close).not.toHaveBeenCalled()
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
       expect(close).toHaveBeenCalledWith(4000, 'Event stream silent')
     } finally {
       unmount()
@@ -23290,8 +23292,40 @@ describe('App', () => {
       expect(close).not.toHaveBeenCalled()
 
       act(() => socket.onmessage?.({ data: '{"type":"keepalive"}' } as MessageEvent))
-      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(34_999) })
+      expect(close).not.toHaveBeenCalled()
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
       expect(close).toHaveBeenCalledWith(4000, 'Event stream silent')
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('retries a lost event socket at least every 10 seconds, and while offline waits for the network', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const { unmount } = render(<App />)
+    await screen.findByLabelText('Message')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      // 1, 2, 4, 8 s and then the cap, each with up to 20% jitter.
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        const before = MockWebSocket.instances.length
+        act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+        await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+        expect(MockWebSocket.instances).toHaveLength(before + 1)
+      }
+
+      online.mockReturnValue(false)
+      const before = MockWebSocket.instances.length
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(MockWebSocket.instances).toHaveLength(before)
+
+      online.mockReturnValue(true)
+      act(() => window.dispatchEvent(new Event('online')))
+      expect(MockWebSocket.instances).toHaveLength(before + 1)
     } finally {
       unmount()
       vi.useRealTimers()

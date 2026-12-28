@@ -16,9 +16,9 @@ test('replaces a silent event socket and reconnects promptly on network return',
   expect(state.eventSockets.has(initial)).toBe(true)
   initial.send('{"type":"keepalive"}')
   await page.evaluate(() => undefined)
-  await page.clock.fastForward(40_000)
+  await page.clock.fastForward(30_000)
   expect(state.eventSockets.has(initial)).toBe(true)
-  await page.clock.fastForward(21_000)
+  await page.clock.fastForward(6_000)
   await expect.poll(() => state.eventSockets.has(initial)).toBe(false)
 
   await page.evaluate(() => window.dispatchEvent(new Event('online')))

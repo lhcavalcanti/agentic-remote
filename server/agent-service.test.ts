@@ -12755,7 +12755,7 @@ describe('AgentService deletion', () => {
       if (options.status === 'error') await service.store.updateStatus(client.session.sessionId, 'error')
       const typed = () => [...terminal.send.mock.calls, ...terminal.sendWhenIdle.mock.calls]
         .map((call) => (call as unknown[])[1])
-      return { service, terminal, pane, startup, sendGate, typed, directory, sessionId: client.session.sessionId }
+      return { service, terminal, pane, startup, sendGate, typed, sessionId: client.session.sessionId }
     }
 
     it('holds a message in the queue while the pane works', async () => {
@@ -12871,10 +12871,8 @@ describe('AgentService deletion', () => {
     // Answered in the terminal itself, a new session's folder-trust card leaves
     // it running ("Continuing") with no log, no handoff and no dispatch.
     it('hands a Queue after a trust card answered in the terminal to Copilot\'s own queue, as on main', async () => {
-      const { service, terminal, pane, typed, directory, sessionId } = await noLogTerminal()
+      const { service, terminal, pane, typed, sessionId } = await noLogTerminal({ pane: clippedFolderTrustPane })
       try {
-        pane.current = clippedFolderTrustPane.replace('/home/user/tmp-trust-858-project', directory)
-        await service.refreshTranscripts()
         expect(service.getSession(sessionId)?.pendingPermission).toBeDefined()
         pane.current = readyComposer()
         await service.refreshTranscripts()

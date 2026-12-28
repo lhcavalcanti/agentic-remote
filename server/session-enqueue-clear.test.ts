@@ -547,21 +547,18 @@ describe('Clear joins committed enqueue admissions', () => {
     expect((await runtime.persisted()).queuedPrompts).toEqual([])
   })
 
-  it('holds a Queue in the hub queue, not Copilot\'s, while a turn runs without an event log', async () => {
+  // Running with no log, no handoff and nothing queued: main's Copilot queue (#1169).
+  it('hands a Queue to Copilot\'s own queue, as on main, while a session runs without a log or handoff', async () => {
     const runtime = await fixture('native')
     runtime.nativeHistory(false)
     await runtime.startWarmup()
-    await expect(runtime.service.sendMessage(id, 'Held without a log', true)).resolves.toMatchObject({ id })
-    expect(runtime.terminal.send).not.toHaveBeenCalled()
-    expect((await runtime.persisted()).queuedPrompts).toEqual([
-      expect.objectContaining({ content: 'Held without a log' }),
-    ])
-    const clear = await runtime.service.clearConversation(id).then((value) => ({ value }), (error: unknown) => ({ error }))
-    expect(clear).toMatchObject({ error: { statusCode: 409 } })
+    await expect(runtime.service.sendMessage(id, 'Queued without a log', true))
+      .resolves.toMatchObject({ id, activity: 'Queued in terminal' })
+    expect(runtime.terminal.send).toHaveBeenCalledTimes(1)
+    expect(runtime.terminal.send).toHaveBeenCalledWith(id, 'Queued without a log', true, expect.anything())
+    expect((await runtime.persisted()).queuedPrompts ?? []).toEqual([])
     await runtime.endWarmup()
-    await vi.waitFor(() => expect(runtime.calls).toEqual(['Held without a log']))
-    expect(runtime.terminal.reset).not.toHaveBeenCalled()
+    expect(runtime.calls).toEqual(['Queued without a log'])
     expect(runtime.client.deleteSession).not.toHaveBeenCalled()
-    expect(runtime.store.isRetiredSession(id)).toBe(false)
   })
 })

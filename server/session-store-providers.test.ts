@@ -13,6 +13,9 @@ import { ClaudeAgentService, type ClaudeSdk } from './claude-agent-service.js'
 import { SessionStore } from './session-store.js'
 import { QueuedDelivery } from './queued-dispatch.js'
 
+// The drain types only after its own last check under the send lock (#1170).
+const drained = { confirm: expect.any(Function) }
+
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()
   return { ...fs, writeFile: vi.fn(fs.writeFile), rm: vi.fn(fs.rm) }
@@ -814,7 +817,7 @@ describe('Provider queue persistence boundaries', () => {
       return true
     })
     await drainTerminal(service)
-    expect(terminal.send).toHaveBeenCalledExactlyOnceWith('session', '/usage', false)
+    expect(terminal.send).toHaveBeenCalledExactlyOnceWith('session', '/usage', false, drained)
     pane = `${composer}\n Working \u00b7 esc interrupt`
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1_000)
     await service.refreshTranscripts()
@@ -825,7 +828,7 @@ describe('Provider queue persistence boundaries', () => {
     version += 1
     await service.refreshTranscripts()
     expect(terminal.send.mock.calls).toEqual([
-      ['session', '/usage', false], ['session', 'second', false],
+      ['session', '/usage', false, drained], ['session', 'second', false, drained],
     ])
   })
 
@@ -861,7 +864,7 @@ describe('Provider queue persistence boundaries', () => {
       readable = true
       vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1_000)
       await service.refreshTranscripts()
-      expect(terminal.send).toHaveBeenCalledExactlyOnceWith('session', '/init', false)
+      expect(terminal.send).toHaveBeenCalledExactlyOnceWith('session', '/init', false, drained)
       expect(store.get('session')).toMatchObject({ status: 'running', queuedCount: 1 })
       expect(store.terminalQueueDispatch('session')).toBeUndefined()
     },
@@ -896,7 +899,7 @@ describe('Provider queue persistence boundaries', () => {
     expect(terminal.send).not.toHaveBeenCalled()
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1_000)
     await service.refreshTranscripts()
-    expect(terminal.send).toHaveBeenCalledExactlyOnceWith('session', 'first', false)
+    expect(terminal.send).toHaveBeenCalledExactlyOnceWith('session', 'first', false, drained)
     expect(store.get('session')?.queuedCount).toBe(1)
   })
 
@@ -938,7 +941,7 @@ describe('Provider queue persistence boundaries', () => {
     vi.mocked(Date.now).mockReturnValue(Date.now() + 1_000)
     await service.refreshTranscripts()
     expect(terminal.send.mock.calls).toEqual([
-      ['session', 'Immediate prompt', false, { confirm: expect.any(Function) }], ['session', 'first', false],
+      ['session', 'Immediate prompt', false, { confirm: expect.any(Function) }], ['session', 'first', false, drained],
     ])
     expect(store.get('session')?.queuedPrompts).toEqual([expect.objectContaining({ id: 'second' })])
   })
@@ -966,7 +969,7 @@ describe('Provider queue persistence boundaries', () => {
         .mockRejectedValueOnce(new Error('Temporary pane read error'))
       Object.assign(terminal, { capture })
       await drainTerminal(service)
-      expect(terminal.send).toHaveBeenCalledExactlyOnceWith('session', '/usage', false)
+      expect(terminal.send).toHaveBeenCalledExactlyOnceWith('session', '/usage', false, drained)
       expect(store.terminalQueueDispatch('session')).toBeDefined()
       expect(store.get('session')?.messages).toEqual([])
       vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1_000)
@@ -989,7 +992,7 @@ describe('Provider queue persistence boundaries', () => {
         await service.refreshTranscripts()
       }
       expect(terminal.send.mock.calls).toEqual([
-        ['session', '/usage', false], ['session', 'second', false],
+        ['session', '/usage', false, drained], ['session', 'second', false, drained],
       ])
       expect(store.get('session')?.queuedCount).toBe(0)
       expect(store.get('session')?.messages).toHaveLength(1)
@@ -1006,7 +1009,7 @@ describe('Provider queue persistence boundaries', () => {
       return true
     })
     await drain(service)
-    expect(terminal.send).toHaveBeenCalledExactlyOnceWith('session', 'first', false)
+    expect(terminal.send).toHaveBeenCalledExactlyOnceWith('session', 'first', false, drained)
     if (restart) {
       const reloaded = new SessionStore(directory)
       await reloaded.initialize()
@@ -1055,7 +1058,7 @@ describe('Provider queue persistence boundaries', () => {
       expect(store.terminalQueueDispatch('session')).toBeDefined()
       vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1_000)
       await service.refreshTranscripts()
-      expect(terminal.send).toHaveBeenCalledExactlyOnceWith('session', 'first', false)
+      expect(terminal.send).toHaveBeenCalledExactlyOnceWith('session', 'first', false, drained)
       expect(store.terminalQueueDispatch('session')).toBeUndefined()
       const reloaded = new SessionStore(directory)
       await reloaded.initialize()
@@ -1120,7 +1123,7 @@ describe('Provider queue persistence boundaries', () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1_000)
     await service.refreshTranscripts()
     expect(terminal.send.mock.calls).toEqual([
-      ['session', 'first', false], ['session', 'second', false],
+      ['session', 'first', false, drained], ['session', 'second', false, drained],
     ])
     expect(store.get('session')).toMatchObject({ status: 'running', queuedCount: 0 })
     expect(store.queueDispatchAt('session')).not.toBe(dispatchAt)
@@ -1147,7 +1150,7 @@ describe('Provider queue persistence boundaries', () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1_000)
     await service.refreshTranscripts()
     expect(terminal.send.mock.calls).toEqual([
-      ['session', '/usage', false], ['session', 'second', false],
+      ['session', '/usage', false, drained], ['session', 'second', false, drained],
     ])
     expect(store.get('session')?.messages).toEqual([
       expect.objectContaining({ role: 'notice', content: '/usage\n\nUsage ready' }),
@@ -1785,7 +1788,7 @@ describe('Provider queue persistence boundaries', () => {
     await (service as unknown as {
       drainTerminalQueue(id: string): Promise<void>
     }).drainTerminalQueue('session')
-    expect(terminal.send).toHaveBeenCalledExactlyOnceWith('session', 'first', false)
+    expect(terminal.send).toHaveBeenCalledExactlyOnceWith('session', 'first', false, drained)
     expect(service.getSession('session')?.queuedPrompts?.map(({ id }) => id))
       .toEqual(['second'])
     expect(events).toEqual(['Dispatching queued prompt', 'Sent queued prompt'].map((activity) => expect.objectContaining({

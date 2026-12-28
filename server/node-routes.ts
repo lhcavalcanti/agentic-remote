@@ -115,7 +115,11 @@ const discardQueuedDispatchSchema = z.object({
 
 const reorderQueueSchema = z.object({
   order: z.array(z.string().min(1)),
+  release: z.string().min(1).max(64).optional(),
 })
+
+// A card's request ID arrives in a URL elsewhere, bounded by Fastify's 100-character parameters.
+const cancelSessionSchema = z.object({ hold: z.boolean().optional(), card: z.string().min(1).max(100).optional() })
 
 const sendMessageSchema = z.object({
   deliveryId: launchIdentitySchema.optional(),
@@ -972,6 +976,7 @@ export async function registerNodeRoutes(
           return service.reorderQueuedPrompts(
             request.params.sessionId,
             input.order,
+            input.release,
           )
         },
       )
@@ -1030,7 +1035,9 @@ export async function registerNodeRoutes(
       node.post<{ Params: { sessionId: string } }>(
         '/sessions/:sessionId/cancel',
         async (request, reply) => {
-          await service.cancel(request.params.sessionId)
+          const { hold, card } = cancelSessionSchema.parse(request.body ?? {})
+          await service.cancel(request.params.sessionId,
+            ...(hold || card ? [{ ...(hold ? { hold } : {}), ...(card ? { card } : {}) }] : []))
           return reply.code(202).send({ ok: true })
         },
       )

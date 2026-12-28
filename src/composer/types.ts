@@ -90,6 +90,8 @@ export type ComposerProps = {
   onResolveQueueHold: (action: QueueHoldAction, failedAt: string) => void
   /** The hold line went away, or was replaced, while it had focus. */
   onQueueHoldFocusLost?: () => void
+  /** Lets go of the queue the Stop at `stoppedAt` holds (#1170). */
+  onReleaseQueueStop?: (stoppedAt: string) => void
   /** The session's computer can skip a failed message. */
   queueHoldSkip?: boolean
   /** The message box holds this failure's copy, so its Send is the answer. */

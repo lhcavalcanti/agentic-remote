@@ -311,7 +311,7 @@ export interface TerminalSessionController {
   sendWhenIdle?(
     sessionId: string,
     content: string,
-    options?: Pick<TerminalSendOptions, 'queueDelivery' | 'onSubmitted'>,
+    options?: Pick<TerminalSendOptions, 'queueDelivery' | 'onSubmitted' | 'confirm'>,
   ): Promise<boolean>
   cancel(sessionId: string, options?: TerminalCancelOptions): Promise<boolean>
   capture?(sessionId: string): Promise<string | undefined>
@@ -610,6 +610,10 @@ function processAlive(pid: number): boolean {
 // A second Ctrl+C soon after the first can reach a prompt that has just gone
 // idle, where it is the first half of quitting.
 const INTERRUPT_REPEAT_MS = 5_000
+// Stop right after a submit waits this long for Copilot to show its turn.
+const SUBMITTED_RECENTLY_MS = 2_000
+const SUBMITTED_TURN_WAIT_MS = 1_500
+const SUBMITTED_TURN_POLL_MS = 100
 
 export function terminalFormReplyBudget(fieldCount: number): number {
   return Math.min(
@@ -649,6 +653,7 @@ export class TmuxTerminalSessionController
   private readonly settledOwnerAgeMs = SETTLED_OWNER_AGE_MS
   /** When Stop last sent each session Ctrl+C. */
   private readonly interruptedAt = new Map<string, number>()
+  private readonly submittedAt = new Map<string, number>()
   /** Whether Copilot can be started in a systemd scope of its own. */
   private readonly sessionScope: () => Promise<boolean>
 
@@ -2321,41 +2326,56 @@ export class TmuxTerminalSessionController
     options: TerminalCancelOptions = {},
   ): Promise<boolean> {
     return this.serialize(sessionId, async () => {
-      const target = await this.boundTarget(sessionId)
-      if (!target) {
+      const owner = await this.boundOwner(sessionId)
+      if (!owner) {
         return false
       }
-      const pane = await capturePane(target)
-      if (readTerminalPlanFrame(pane)) {
-        throw Object.assign(new Error('Review this plan in the Copilot terminal.'), { statusCode: 409 })
+      const target = owner.target
+      const submitted = this.submittedAt.get(sessionId)
+      const waitUntil = submitted !== undefined && performance.now() - submitted < SUBMITTED_RECENTLY_MS
+        ? performance.now() + SUBMITTED_TURN_WAIT_MS
+        : undefined
+      for (;;) {
+        const pane = await capturePane(target)
+        if (readTerminalPlanFrame(pane)) {
+          throw Object.assign(new Error('Review this plan in the Copilot terminal.'), { statusCode: 409 })
+        }
+        const controls = terminalBottomControlRegion(terminalControlLines(pane))
+        const overlay = hasDismissibleTerminalOverlay(controls)
+        const working = terminalControlsOfferInterrupt(controls.rows)
+        const form = parseTerminalFormPrompt(pane)
+        const formFooter = terminalFormFooterStart(controls.rows)
+        const boxedFormFooter = formFooter !== undefined && (controls.framed ||
+          controls.rows.slice(formFooter).some((row) => /^\s*[│┃]|[│┃]\s*$/u.test(row)))
+        const userInput = hasTerminalQuestionFrame(pane) ||
+          (form && formFooter !== undefined && !boxedFormFooter)
+        const legacyPrompt = parseNonMcpTerminalPermission(pane) || isTerminalSessionInUsePrompt(pane)
+        // Even before its event is logged, an approval is not a generic overlay.
+        const ambiguous = !overlay && (isBoxedTerminalControlRegion(controls) || hasTerminalOverlayKeys(controls.rows) ||
+          (form && !working))
+        const unverified = !legacyPrompt && (hasUnverifiedApprovalControls(controls) || ambiguous)
+        if (!userInput && (terminalMcpPermissionFrame(pane) || boxedFormFooter || unverified)) {
+          throw Object.assign(new Error('The permission request could not be verified. Answer it in the terminal.'), { statusCode: 409 })
+        }
+        if (userInput || legacyPrompt || overlay) {
+          await execTmux(['send-keys', '-t', target, 'Escape'])
+        } else if (
+          !this.interruptedRecently(sessionId) &&
+          (working || (await this.workingByEventLog(pane, options)))
+        ) {
+          await execTmux(['send-keys', '-t', target, '-H', '03'])
+          this.interruptedAt.set(sessionId, Date.now())
+        } else if (
+          waitUntil !== undefined && performance.now() < waitUntil &&
+          !this.interruptedRecently(sessionId)
+        ) {
+          // A message just submitted: its turn may not show yet.
+          await new Promise((resolve) => setTimeout(resolve, SUBMITTED_TURN_POLL_MS))
+          if (!(await this.sameOwner(sessionId, owner))) return false
+          continue
+        }
+        return true
       }
-      const controls = terminalBottomControlRegion(terminalControlLines(pane))
-      const overlay = hasDismissibleTerminalOverlay(controls)
-      const working = terminalControlsOfferInterrupt(controls.rows)
-      const form = parseTerminalFormPrompt(pane)
-      const formFooter = terminalFormFooterStart(controls.rows)
-      const boxedFormFooter = formFooter !== undefined && (controls.framed ||
-        controls.rows.slice(formFooter).some((row) => /^\s*[│┃]|[│┃]\s*$/u.test(row)))
-      const userInput = hasTerminalQuestionFrame(pane) ||
-        (form && formFooter !== undefined && !boxedFormFooter)
-      const legacyPrompt = parseNonMcpTerminalPermission(pane) || isTerminalSessionInUsePrompt(pane)
-      // Even before its event is logged, an approval is not a generic overlay.
-      const ambiguous = !overlay && (isBoxedTerminalControlRegion(controls) || hasTerminalOverlayKeys(controls.rows) ||
-        (form && !working))
-      const unverified = !legacyPrompt && (hasUnverifiedApprovalControls(controls) || ambiguous)
-      if (!userInput && (terminalMcpPermissionFrame(pane) || boxedFormFooter || unverified)) {
-        throw Object.assign(new Error('The permission request could not be verified. Answer it in the terminal.'), { statusCode: 409 })
-      }
-      if (userInput || legacyPrompt || overlay) {
-        await execTmux(['send-keys', '-t', target, 'Escape'])
-      } else if (
-        !this.interruptedRecently(sessionId) &&
-        (working || (await this.workingByEventLog(pane, options)))
-      ) {
-        await execTmux(['send-keys', '-t', target, '-H', '03'])
-        this.interruptedAt.set(sessionId, Date.now())
-      }
-      return true
     })
   }
 
@@ -2398,7 +2418,7 @@ export class TmuxTerminalSessionController
   async sendWhenIdle(
     sessionId: string,
     content: string,
-    options: Pick<TerminalSendOptions, 'queueDelivery' | 'onSubmitted'> = {},
+    options: Pick<TerminalSendOptions, 'queueDelivery' | 'onSubmitted' | 'confirm'> = {},
   ): Promise<boolean> {
     return this.sendInternal(sessionId, content, false, true, options)
   }
@@ -3026,6 +3046,7 @@ export class TmuxTerminalSessionController
             }
             if (key) {
               await pressSubmitKey(target, key, sameOwner)
+              this.submittedAt.set(sessionId, performance.now())
               return key
             }
             if (reading >= LAST_READING_RETRIES) throw new Error('The terminal changed before queued submission')
@@ -3050,6 +3071,7 @@ export class TmuxTerminalSessionController
       }
       if (enqueue) await withoutFlowControl(target, () => pressSubmitKey(target, 'queue', sameOwner))
       else await pressSubmitKey(target, 'Enter', sameOwner)
+      this.submittedAt.set(sessionId, performance.now())
       onSubmitted?.(paste.working, enqueue ? 'queue' : 'Enter')
       return true
   }

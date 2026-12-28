@@ -2259,15 +2259,27 @@ export async function setupWorkspaceFixture(
         return
       }
       if (method === 'PUT' && action === '/queue') {
-        const { order } = request.postDataJSON() as { order?: unknown }
+        const { order, release } = request.postDataJSON() as { order?: unknown; release?: unknown }
         const prompts = session.queuedPrompts ?? []
+        if (release !== undefined) {
+          // As the hub does (#1170): a release ignores the order and lets go of the Stop's marks.
+          if (prompts.find((prompt) => prompt.stoppedAt)?.stoppedAt !== release) {
+            await reject(route, 'Unexpected fixture queue release')
+            return
+          }
+          session.queuedPrompts = prompts.map(({ stoppedAt: _released, ...rest }) => rest)
+          session.queueState = undefined
+          commitSession()
+          await respond({ session })
+          return
+        }
         if (!Array.isArray(order) || order.length !== prompts.length ||
           new Set(order).size !== prompts.length ||
           order.some((id) => !prompts.some((prompt) => prompt.id === id))) {
           await reject(route, 'Unexpected fixture queue order')
           return
         }
-        session.queuedPrompts = order.map((id) => prompts.find((prompt) => prompt.id === id)!)
+        session.queuedPrompts = order.map((id) => prompts.find((entry) => entry.id === id)!)
         commitSession()
         await respond({ session })
         return
@@ -2303,7 +2315,22 @@ export async function setupWorkspaceFixture(
         await respond({ session, prompt })
         return
       }
+      const permission = action.match(/^\/permissions\/([^/]+)$/)
+      if (method === 'POST' && permission && session.pendingPermission?.requestId === decodeURIComponent(permission[1]!)) {
+        session.pendingPermission = undefined
+        commitSession()
+        await respond({ session })
+        return
+      }
       if (method === 'POST' && action === '/cancel') {
+        const input = (request.postDataJSON() ?? {}) as { hold?: unknown }
+        // As the hub does (#1170): a Stop that asks marks what is waiting.
+        if (input.hold === true && session.queuedPrompts?.length) {
+          const stoppedAt = options.realClock ? new Date().toISOString() : FIXTURE_NOW
+          session.queuedPrompts = session.queuedPrompts.map((prompt) => ({ ...prompt, stoppedAt }))
+        }
+        // The hub's Stop answers a permission card it reads from the event log.
+        if (input.hold === true && session.pendingPermission?.kind !== 'terminal') session.pendingPermission = undefined
         session.status = 'idle'
         session.activity = undefined
         commitSession()

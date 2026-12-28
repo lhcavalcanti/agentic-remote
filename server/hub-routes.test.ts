@@ -1,5 +1,6 @@
 import Fastify from 'fastify'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import type { ComputerManager } from './computer-manager.js'
 import type { KnowledgeStore } from './knowledge-store.js'
 import { registerHubRoutes, type SessionMuteCarrier } from './hub-routes.js'
@@ -555,6 +556,48 @@ describe('hub routes', () => {
       expect(rejected.json().error).toContain('pairing changed while saving')
     } finally {
       release()
+      await app.close()
+    }
+  })
+
+  // Stop holds the queue until the reader lets it go (#1170).
+  it('passes a Stop\'s hold and card on, and a release with the queue\'s order', async () => {
+    const cancel = vi.fn(async () => undefined)
+    const reorderQueuedPrompts = vi.fn(async (_computerId: string, sessionId: string) => (
+      { id: sessionId, computerId: 'computer-1', queuedPrompts: [] }
+    ))
+    const app = Fastify()
+    // As the app's own handler does, before the routes capture it.
+    app.setErrorHandler((error, _request, reply) => reply.code(error instanceof z.ZodError ? 400 : 500).send())
+    await registerHubRoutes(app, {
+      cancel, reorderQueuedPrompts,
+      captureComputerRegistration: () => () => true,
+      on: () => undefined, off: () => undefined,
+    } as unknown as ComputerManager, {} as KnowledgeStore)
+    const path = '/api/computers/computer-1/sessions/session-1'
+    const headers = { host: 'localhost' }
+    try {
+      expect((await app.inject({ method: 'POST', url: `${path}/cancel`, headers, payload: { hold: true } })).statusCode)
+        .toBe(202)
+      expect((await app.inject({ method: 'POST', url: `${path}/cancel`, headers })).statusCode).toBe(202)
+      const card = 'terminal-permission:fixture'
+      expect((await app.inject({ method: 'POST', url: `${path}/cancel`, headers, payload: { hold: true, card } })).statusCode)
+        .toBe(202)
+      expect((await app.inject({ method: 'POST', url: `${path}/cancel`, headers, payload: { hold: true, card: 'x'.repeat(101) } })).statusCode)
+        .toBe(400)
+      expect(cancel.mock.calls).toEqual([
+        ['computer-1', 'session-1', { hold: true }],
+        ['computer-1', 'session-1'],
+        ['computer-1', 'session-1', { hold: true, card }],
+      ])
+
+      const stoppedAt = '2026-09-03T00:00:00.000Z'
+      const released = await app.inject({
+        method: 'PUT', url: `${path}/queue`, headers, payload: { order: ['queued-1'], release: stoppedAt },
+      })
+      expect(released.statusCode).toBe(200)
+      expect(reorderQueuedPrompts).toHaveBeenCalledWith('computer-1', 'session-1', ['queued-1'], stoppedAt)
+    } finally {
       await app.close()
     }
   })

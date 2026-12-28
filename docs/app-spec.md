@@ -2467,6 +2467,58 @@ hub sent, it goes into Copilot's own queue (#1169). A queued slash command in a 
 Copilot's own queue while a turn runs. Direct CLI-native queue entries are not
 required to be individually editable.
 
+A Stop holds a tmux-backed Copilot session's FIFO until the reader lets it go
+(#1170). This applies only there, and only to a Stop that asks for it (`hold`),
+which this page's Stop does, and so does the Stop on a permission card the hub
+reads from the event log; a card read only from the pane ("Don't trust", "Go
+back") replies as before. SDK and Claude sessions ignore the request and
+show no line; Oracle's Stop, an older page's Stop, a Stop the terminal refuses,
+and a Stop with nothing waiting or being delivered behave as before, and write
+nothing. While such a Stop is being decided the drain MUST NOT type anything
+from the queue: a message it claimed meanwhile goes back to the head. Only
+after the terminal has taken the interrupt, or the plan or permission card its
+Stop answer, such a Stop MUST mark every waiting message, and one already
+claimed for delivery, with that Stop's time; a claimed message whose delivery
+is then refused comes back to the head still held. A card's Stop whose key
+went out counts as gone through even when Copilot does not confirm it in time:
+the error is shown and the queue is held. A Stop on a card whose Allow is
+still awaiting confirmation holds nothing, and neither does a second Stop on
+a card whose first Stop is still awaiting confirmation: only the answer that
+Stop sent counts. A card's Stop names its card, and when another card or none
+is shown by then, it is refused before anything is typed and holds nothing,
+so a stale card cannot stop a newer turn. A message whose text is already in
+Copilot's box when Stop is pressed is in delivery, not waiting: it goes out,
+and that Stop waits up to 1.5 s for its turn to show and stops it. Any Stop
+within 2 s of a submit (a direct Send's too) waits like this.
+While any of several overlapping Stops is still being decided, the drain types
+nothing. A Stop pressed just as the
+turn ended still holds, so the next message does not start by itself. The
+drain MUST NOT deliver a held head, nor poll it. A Send
+meanwhile goes out at once and the held messages stay; a Queue joins the held
+FIFO, in an errored session too; what must still be queued, a steer or a Send that waits for the turn or
+for unheld work ahead of it, or a model switch, goes in before the held
+messages, not held, so the held messages run on the new model too. A held
+message's own Send now sends only that message. The composer MUST say
+"1 message waiting since you pressed Stop." or "N messages waiting since you
+pressed Stop.", counting the messages that Stop holds, with **Send it** or
+**Send them**, also while background commands run. That button sends the
+queue's reorder with `release` naming that Stop; the hub then ignores the
+order, lets go of that Stop's marks, and clears a refusal of the head, so the
+FIFO drains and tries it again; a `release` naming an older Stop is refused.
+Sending them works in an errored session too. A
+held failure's line is shown instead while there is one. A held steer at the
+head does not make the queue read **Steering when ready**. As on main, a touch
+composer offers no Queue at idle. Best effort: a hub restart while the Stop is
+decided, or a failed write of the marks, leaves the queue going on as before; a
+stop typed in the terminal holds nothing; a message queued later, Oracle's
+or a scheduled one too, joins the held queue; a message already in Copilot's
+own queue (behind background commands, or a slash command) is dropped by Stop
+as before, not held; a second Stop within 5 seconds sends no key, as before,
+but still holds; two card Stops at the same instant whose first key fails
+may hold the queue although nothing was stopped, since every doubt holds and
+the line offers to send it. Edit, remove, reorder, Close,
+Delete, and Clear treat a held message as any other.
+
 The queue region MUST say **Steering when ready** only while a tmux session is
 running and its runnable head is a non-command steer. A head held behind
 recovery or an unsettled dispatch, including an accepted resend still awaiting

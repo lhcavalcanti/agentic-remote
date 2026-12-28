@@ -152,9 +152,29 @@ function SendAgain({ describedBy, disabled, onClick, onKeyDown, onLeaveWithFocus
 /**
  * Copilot holds the hub's own delivery by itself (#1127): said in the held
  * queue's place and size, with nothing to answer. Announced once per reason,
- * beside the line, as the held queue is.
+ * beside the line, as the held queue is. A queue a Stop holds (#1170) also
+ * offers to send it; busy, its button stays focusable.
  */
-export function DeliveryWaitLine({ reason, hidden }: { reason: string, hidden?: boolean }) {
+export function DeliveryWaitLine({ reason, hidden, label = 'Message held', action }: {
+  reason: string
+  hidden?: boolean
+  label?: string
+  action?: { text: string, disabled: boolean, onClick: () => void, onFocusLost?: () => void }
+}) {
+  const root = useRef<HTMLDivElement>(null)
+  const focusLost = useRef(action?.onFocusLost)
+  useLayoutEffect(() => {
+    focusLost.current = action?.onFocusLost
+  })
+  const actionable = Boolean(action)
+  useLayoutEffect(() => {
+    const line = root.current
+    const stopKeepingFocus = line && actionable ? keepStatusRowFocus(line) : undefined
+    return () => {
+      stopKeepingFocus?.()
+      if (line?.contains(document.activeElement)) focusLost.current?.()
+    }
+  }, [actionable])
   const [announcement, setAnnouncement] = useState('')
   useEffect(() => {
     const timer = window.setTimeout(() => setAnnouncement(reason), 100)
@@ -162,8 +182,23 @@ export function DeliveryWaitLine({ reason, hidden }: { reason: string, hidden?: 
   }, [reason])
   return (
     <>
-      <div aria-label="Message held" className="queued-edit-banner queue-hold" hidden={hidden} role="group">
+      <div aria-label={label} className="queued-edit-banner queue-hold" hidden={hidden} ref={root} role="group">
         <span>{reason}</span>
+        {action ? (
+          <div className="queue-hold__actions">
+            <button
+              aria-disabled={action.disabled || undefined}
+              className="queued-edit-banner__save"
+              onClick={() => { if (!action.disabled) action.onClick() }}
+              onKeyDown={(event) => {
+                if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+              }}
+              type="button"
+            >
+              {action.text}
+            </button>
+          </div>
+        ) : null}
       </div>
       <span aria-live="polite" className="visually-hidden" role="status">{announcement}</span>
     </>

@@ -2329,7 +2329,7 @@ describe('Answers whose card was cleared before a refused send', () => {
     f.service['externalSessionIds'].add(sessionId)
     await vi.waitFor(async () => {
       await f.service['syncTranscriptFor'](sessionId)
-      expect(f.send).toHaveBeenCalledWith(sessionId, f.content, false)
+      expect(f.send).toHaveBeenCalledWith(sessionId, f.content, false, { confirm: expect.any(Function) })
     }, { timeout: 10_000, interval: 100 })
     expect(f.send).toHaveBeenCalledOnce()
     expect(drainSdk).not.toHaveBeenCalled()

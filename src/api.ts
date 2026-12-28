@@ -1145,14 +1145,16 @@ export async function updateQueuedPrompt(
   )
 }
 
+/** `release` lets go of the queue the Stop at that time holds (#1170). */
 export async function reorderQueuedPrompts(
   computerId: string,
   sessionId: string,
   order: string[],
+  release?: string,
 ): Promise<ManagedSession> {
   const response = await request<{ session: ManagedSession }>(
     `${sessionPath(computerId, sessionId)}/queue`,
-    { method: 'PUT', body: JSON.stringify({ order }) },
+    { method: 'PUT', body: JSON.stringify({ order, release }) },
   )
   return response.session
 }
@@ -1357,10 +1359,11 @@ export async function executeCommand(
 export async function cancelSession(
   computerId: string,
   sessionId: string,
+  options?: { hold?: boolean, card?: string },
 ): Promise<void> {
   await request<{ ok: true }>(`${sessionPath(computerId, sessionId)}/cancel`, {
     method: 'POST',
-    body: '{}',
+    body: JSON.stringify({ hold: options?.hold, card: options?.card }),
   })
 }
 

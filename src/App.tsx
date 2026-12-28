@@ -6836,7 +6836,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     selected.recoverySeedState !== 'pending' &&
     selected.recoverySeedState !== 'dispatching' &&
     selected.queuedPrompts?.[0]?.steer === true &&
-    !selected.queuedPrompts[0].command,
+    !selected.queuedPrompts[0].command &&
+    !selected.queuedPrompts[0].stoppedAt,
   )
   const selectedLifecycleBlocked = !selectedComputerOnline ||
     selectedRetained ||
@@ -15103,6 +15104,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
+  // #1170: the queue's own reorder, naming the Stop it lets go of, which the
+  // hub refuses once a later Stop holds the queue again.
+  async function releaseStoppedQueue(stoppedAt: string) {
+    const target = selected
+    if (!target?.queuedPrompts || selectedRetained || sending) return
+    setSending(true)
+    setError(undefined)
+    try {
+      const order = target.queuedPrompts.map((prompt) => prompt.id)
+      const current = currentSessionResponse(await reorderQueuedPrompts(target.computerId, target.id, order, stoppedAt))
+      if (stillListed(current)) setSessions((sessions) => upsertSession(sessions, current))
+    } catch (caught) {
+      if (selectedRef.current && sessionKey(selectedRef.current) === sessionKey(target)) {
+        setError(caught instanceof Error ? caught.message : String(caught))
+      }
+    } finally {
+      setSending(false)
+    }
+  }
+
   // Focus the hold line no longer has, through an answer here or a change from
   // another window, goes where the fork strip sends it: to the message box on
   // a desktop with nothing to answer, otherwise to Session actions. Only while
@@ -15650,12 +15671,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setPermissionBusy(true)
     setError(undefined)
     try {
-      const updated = await replyPermission(
-        selected.computerId,
-        selected.id,
-        permission.requestId,
-        { optionId },
-      )
+      // The card's Stop is the app's Stop, so it holds the queue too (#1170).
+      // A card read only from the pane keeps its own reply.
+      const updated = optionId === 'terminal:stop' && permission.kind !== 'terminal'
+        ? await cancelSession(selected.computerId, selected.id, { hold: true, card: permission.requestId })
+          .then(() => getSession(selected.computerId, selected.id))
+        : await replyPermission(
+          selected.computerId,
+          selected.id,
+          permission.requestId,
+          { optionId },
+        )
       setSessions((current) => upsertSession(current, updated))
       return updated.pendingPermission?.requestId !== permission.requestId
     } catch (caught) {
@@ -15694,7 +15720,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setCancelling(true)
     setError(undefined)
     try {
-      await cancelSession(selected.computerId, selected.id)
+      // This page offers the held queue's line, so its Stop holds the queue (#1170).
+      await cancelSession(selected.computerId, selected.id, { hold: true })
       const updated = await getSession(selected.computerId, selected.id)
       setSessions((current) => upsertSession(current, updated))
     } catch (caught) {
@@ -18008,6 +18035,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             }}
             onResolveQueueHold={(action, failedAt) => void answerQueueHold(action, failedAt)}
             onQueueHoldFocusLost={refocusLostQueueHold}
+            onReleaseQueueStop={(stoppedAt) => void releaseStoppedQueue(stoppedAt)}
             queueHoldSkip={selectedProviderCapability?.supportsSkipFailedPrompt === true}
             queueHoldInBox={boxHoldsFailure(selected)}
             onSaveQueuedPromptEdit={() => void saveQueuedPromptEdit()}

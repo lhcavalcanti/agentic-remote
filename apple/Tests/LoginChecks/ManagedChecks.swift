@@ -868,6 +868,20 @@ private struct CheckFailure: Error, CustomStringConvertible {
         next.disconnect()
         if !vault.records.isEmpty { failures.append("\(scenario) Disconnect kept the saved login") }
     }
+    // PhoneModel:57: a refused write pauses the workspace without refusing the login; Disconnect stays and works.
+    do {
+        let phone = launch(NativeLogins(defaults: defaults, vault: vault))
+        phone.managedBrowser = approve
+        AccessFixture.run.withLock { $0 = .init() }
+        phone.connect(hubURL)
+        await phone.refreshConnection()
+        precondition(phone.space.ready && !vault.records.isEmpty)
+        // What Workspace does when the hub refuses a write on the phone.
+        phone.space.pauseConnection(HubError.managedRefused.localizedDescription)
+        if phone.space.origin != nil || !phone.canDisconnect { failures.append("paused saved login hid Disconnect") }
+        phone.disconnect()
+        if !vault.records.isEmpty || phone.canDisconnect { failures.append("Disconnect after a paused write kept the login") }
+    }
     AccessFixture.run.withLock { $0 = .init() }
     let hub = Hub(try Origin(hubURL), transport: AccessFixture.self)
     defer { hub.close() }

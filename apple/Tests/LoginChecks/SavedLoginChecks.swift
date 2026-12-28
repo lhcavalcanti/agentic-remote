@@ -1,5 +1,4 @@
 import AgenticKit
-import PhoneUI
 import CryptoKit
 import Foundation
 import Synchronization
@@ -255,6 +254,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
 
 private extension Result where Success == Hub? {
     var failed: Bool { if case .failure = self { true } else { false } }
+    var routeError: Bool { if case .failure(let error) = self { error as? HubError == .response(401) } else { false } }
     var connected: Bool { if case .success(.some) = self { true } else { false } }
 }
 
@@ -463,7 +463,7 @@ private extension Result where Success == Hub? {
 
 // Hub orderings from the train 121 review (#1198).
 @MainActor private func orderingChecks(_ report: Report) async throws {
-    // Hub:230: a late challenge of a superseded bearer cannot refuse a newer renewal.
+    // Hub:230: a late challenge of a superseded bearer is a route error; it cannot refuse a newer renewal.
     SavedFixture.reset()
     var bench = try Bench()
     var logins = bench.launch()
@@ -481,7 +481,10 @@ private extension Result where Success == Hub? {
     }
     release?()
     let late = await attempt { try await roster.value; return nil }
-    report.expect(!late.failed && logins.hasLogin(bench.profile.id), "Hub:230: superseded bearer refused the newer login")
+    report.expect(late.routeError && logins.hasLogin(bench.profile.id), "Hub:230: superseded bearer refused the newer login")
+    SavedFixture.state.withLock { $0.refused = [] }
+    let decides = await attempt { _ = try await hub.computers(); return nil }
+    report.expect(!decides.failed && SavedFixture.now.exchanges == 1, "Hub:230: the next read did not decide with the newer bearer")
     bench.close()
     let newer = await attempt { try await bench.reopen(bench.launch()) }
     report.expect(newer.connected, "Hub:230: newer login lost")
@@ -499,7 +502,7 @@ private extension Result where Success == Hub? {
     report.expect(!logins.hasLogin(bench.profile.id) && bench.vault.records.count == 1, "Hub:217: not refused or deleted")
     bench.close()
 
-    // Hub:331: a late bare roster 401 of a superseded bearer cannot refuse the newer login.
+    // Hub:331: a late bare roster 401 for bearer A after B took over is a route error; the login stays usable.
     SavedFixture.reset()
     bench = try Bench()
     logins = bench.launch()
@@ -516,10 +519,12 @@ private extension Result where Success == Hub? {
     }
     bareRelease?()
     let bareLate = await attempt { try await bareRoster.value; return nil }
-    report.expect(!bareLate.failed && logins.hasLogin(bench.profile.id), "Hub:331: superseded bare 401 refused the newer login")
+    report.expect(bareLate.routeError && logins.hasLogin(bench.profile.id), "Hub:331: superseded bare 401 refused the newer login")
+    let usable = await attempt { _ = try await hub.computers(); return nil }
+    report.expect(!usable.failed && SavedFixture.now.exchanges == 1, "Hub:331: login not usable after a superseded 401")
     bench.close()
 
-    // Hub:240: a late roster 200 of an older bearer cannot undo the newer bearer's acceptance.
+    // Hub:240: a late roster 200 for bearer A after B took over leaves B accepted: B's own first challenge renews.
     SavedFixture.reset()
     bench = try Bench()
     logins = bench.launch()
@@ -584,16 +589,6 @@ private extension Result where Success == Hub? {
     let gone = try await bench.reopen(bench.launch())
     report.expect(gone == nil, "disconnected login restored")
     bench.close()
-
-    // PhoneModel:57: iPhone Settings offers Disconnect for any saved login, connected or not.
-    let phoneLogins = bench.launch()
-    let phone = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: phoneLogins)
-    let active = phone.profiles.active.id
-    report.expect(!phone.canDisconnect, "PhoneModel:57: Disconnect offered with nothing saved")
-    bench.vault.records[active] = Data("synthetic".utf8)
-    report.expect(phone.canDisconnect, "PhoneModel:57: Disconnect hidden for a saved login while paused")
-    phone.disconnect()
-    report.expect(bench.vault.records[active] == nil && !phone.canDisconnect, "PhoneModel:57: Disconnect did not remove it")
 }
 
 // Direct HTTPS logins: a separate Sessions refusal is not the roster's; a new Access redirect is a refusal.

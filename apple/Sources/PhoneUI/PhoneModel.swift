@@ -53,8 +53,8 @@ package final class PhoneModel {
     package private(set) var reconnecting = false
     var loginWarning: String? { logins?.warning }
     package var canDisconnect: Bool {
-        // A refused login, or one Disconnect could not remove, stays until Disconnect removes it.
-        space.origin != nil || reconnecting || logins?.needsSignIn(profiles.active.id) == true
+        // A saved login stays until Disconnect removes it, whether refused, paused or not connected.
+        space.origin != nil || reconnecting || logins?.saved(profiles.active.id) == true
     }
     private enum Change {
         case disconnect, pick(UUID), forget, connect(Origin, web: Bool), reconnect, clearDrafts

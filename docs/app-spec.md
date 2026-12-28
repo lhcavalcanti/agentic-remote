@@ -3930,6 +3930,11 @@ Priority order:
 - Showing the page again (`pageshow`, `visibilitychange`) and an orientation
   change MUST re-evaluate keyboard state and viewport geometry, because the
   window can change across them without a resize event.
+- Leaving an editor keeps the open-keyboard layout for a short gap (200 ms),
+  so a press on a button above the keyboard (Send, Dismiss) is released where
+  it was pressed. Only focus landing in another editor ends the gap early; a
+  button that keeps the focus lets the keyboard state close as the viewport
+  settles (#1200).
 - The compact installed shell MUST reset document scroll after closing the
   keyboard, leaving a focused control, resuming, or rotating. Retry the
   reset as the viewport settles without moving the open-keyboard layout.

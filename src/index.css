@@ -10329,17 +10329,28 @@ button {
 
 /* While the on-screen keyboard is open the bar waits at no height, as main's
    notices waited behind the keyboard; its text stays in the accessibility tree,
-   and its actions wait out of the tab order. An error shows, the whole bar with
-   it, when the visible height fits it under the message box (App.tsx). */
-.app-shell--keyboard-open > .bottom-notices:not(.bottom-notices--above-keyboard) {
+   and its actions wait out of the tab order. When the visible height fits it
+   under the message box (App.tsx), the first error shows alone and every other
+   notice waits the same way. */
+.app-shell--keyboard-open > .bottom-notices:not(.bottom-notices--above-keyboard),
+.app-shell--keyboard-open > .bottom-notices--above-keyboard > :not(.update-toast--error),
+.app-shell--keyboard-open > .bottom-notices--above-keyboard > .update-toast--error ~ .update-toast--error {
+  min-height: 0;
   max-height: 0;
   padding: 0;
   overflow: hidden;
   border: 0;
 }
 
-.app-shell--keyboard-open > .bottom-notices:not(.bottom-notices--above-keyboard) :is(button, a) {
+.app-shell--keyboard-open > .bottom-notices:not(.bottom-notices--above-keyboard) :is(button, a),
+.app-shell--keyboard-open > .bottom-notices--above-keyboard > :not(.update-toast--error) :is(button, a),
+.app-shell--keyboard-open > .bottom-notices--above-keyboard > .update-toast--error ~ .update-toast--error :is(button, a) {
   visibility: hidden;
+}
+
+/* The one error shown has no notice above it to divide from. */
+.app-shell--keyboard-open > .bottom-notices--above-keyboard > .update-toast--error {
+  border-top: 0;
 }
 
 /* The keyboard covers the home indicator, so an error above it keeps no safe-area gap. */

@@ -1035,8 +1035,7 @@ test.describe('with the on-screen keyboard open', () => {
 })
 
 /** Refuses the next Send definitely, as the hub does when nothing was handed over, in words the bar then shows. */
-async function refuseNextSend(page: Page) {
-  const reason = 'The hub could not hand the message to the session.'
+async function refuseNextSend(page: Page, reason = 'The hub could not hand the message to the session.') {
   await page.route((url) => url.pathname.endsWith('/messages'), async (route) => {
     if (route.request().method() !== 'POST') return route.fallback()
     await page.unroute((url) => url.pathname.endsWith('/messages'))
@@ -1084,43 +1083,52 @@ test.describe('on a v2 desktop with an error', () => {
 
 // With the keyboard open the bar waits, except for an error while the window
 // above the keyboard has room for the header, a one-line message box and a
-// notice (420 px): then the whole bar shows, so a failed Send says why at once.
-// Below that the error waits; a phone on its side waits the same way.
+// notice (420 px): then the first error shows alone, every other notice
+// waiting, so a failed Send says why at once. Below that the error waits; a
+// phone on its side waits the same way.
 test.describe('with the on-screen keyboard open and an error', () => {
-  for (const { width, height, visible, shows } of [
-    { width: 402, height: 874, visible: 494, shows: true },
-    { width: 402, height: 874, visible: 420, shows: true },
-    { width: 402, height: 874, visible: 360, shows: false },
-  ] as const) test.describe(`${width}x${height}, ${visible} px above the keyboard`, () => {
+  const longReason = 'The hub could not hand the message to the session, because the session was busy saving '
+    + 'its transcript and the computer it runs on did not answer before the deadline; try again in a moment.'
+  for (const { width, height, visible, shows, reason: refusal } of [
+    { width: 402, height: 874, visible: 494, shows: true, reason: undefined },
+    { width: 402, height: 874, visible: 420, shows: true, reason: undefined },
+    { width: 402, height: 874, visible: 420, shows: true, reason: longReason },
+    { width: 402, height: 874, visible: 360, shows: false, reason: undefined },
+  ] as const) test.describe(`${width}x${height}, ${visible} px above the keyboard${refusal ? ', a long error' : ''}`, () => {
     test.use({ hasTouch: true, viewport: { width, height } })
 
-    test(shows ? 'shows the bar with the error, Send and the draft in sight' : 'holds the error back, announced, until the keyboard closes', async ({ page }, testInfo) => {
+    test(shows ? 'shows the first error alone, Send and the draft in sight' : 'holds the error back, announced, until the keyboard closes', async ({ page }, testInfo) => {
       await emulateKeyboard(page)
-      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, 'v2')
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, 'v2', withReviewsCategory)
+      await refuseCategoryMoves(page)
       try {
-        await showUpdate(page)
+        await stackNotices(page, 'v2')
         const message = page.getByRole('textbox', { name: 'Message', exact: true })
         const send = page.getByRole('button', { name: 'Send message', exact: true })
         await message.focus()
         await message.fill('A synthetic message the hub refuses.')
         await openKeyboard(page, visible)
         const bar = page.locator('.bottom-notices')
-        await expect.poll(() => bar.evaluate((element) => element.getBoundingClientRect().height), 'the update waits').toBe(0)
-        const reason = await refuseNextSend(page)
-        // An iPhone's tap on a button leaves the focus, and so the keyboard,
-        // in the message box. Chromium's click or tap would focus Send, and the
-        // app (main too) then takes the keyboard as closed between mousedown and
-        // mouseup: the layout moves under the press and no click lands (#1200).
-        await send.dispatchEvent('click')
+        await expect.poll(() => bar.evaluate((element) => element.getBoundingClientRect().height), 'the notices wait').toBe(0)
+        const reason = await refuseNextSend(page, refusal)
+        // A press on Send keeps the keyboard's layout until its release (#1200).
+        await send.click()
         const error = page.getByRole('alert').filter({ hasText: reason })
         await expect(error, 'the error is in the tree').toHaveCount(1)
         await expect(message).toHaveValue('A synthetic message the hub refuses.')
         await expect(page.locator('.app-shell')).toHaveClass(/app-shell--keyboard-open/)
         if (shows) {
           await expect(bar).toHaveClass(/bottom-notices--above-keyboard/)
-          await expect(bar.locator('.update-toast--error')).toBeInViewport({ ratio: 1 })
-          await expect(bar.getByRole('button', { name: 'Dismiss error', exact: true })).toBeVisible()
-          await screenshot(page, `${width}x${height}-${visible}-keyboard-error`)
+          await expect(error).toBeInViewport({ ratio: 1 })
+          await expect(error.getByRole('button', { name: 'Dismiss error', exact: true })).toBeVisible()
+          // The refused move and the update wait, still in the tree.
+          await expect(page.locator(refusalNotice)).toHaveCount(1)
+          await expect(page.getByText('An Agentic Remote update is ready.')).toHaveCount(1)
+          const shown = await bar.evaluate((element) => [...element.children]
+            .filter((child) => child.getBoundingClientRect().height > 0)
+            .map((child) => child.textContent))
+          expect(shown, 'only the error shows').toEqual([expect.stringContaining(reason)])
+          await screenshot(page, `${width}x${height}-${visible}-keyboard-error${refusal ? '-long' : ''}`)
           await expectInSight(send, 'Send above the bar')
           await expectInSight(message, 'the message box above the bar')
           const barTop = await bar.evaluate((element) => element.getBoundingClientRect().top)
@@ -1133,7 +1141,7 @@ test.describe('with the on-screen keyboard open and an error', () => {
           await expect.poll(() => bar.evaluate((element) => element.getBoundingClientRect().height), 'the error waits').toBe(0)
           await expectInSight(send, 'Send above the keyboard')
           await closeKeyboard(page)
-          await expect(bar.locator('.update-toast--error')).toBeInViewport()
+          await expect(error).toBeInViewport()
         }
       } finally {
         fixture.assertHealthy()

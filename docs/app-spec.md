@@ -437,7 +437,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   errors, including queued delivery that requires confirmation. Pending actions
   MUST take precedence over passive runtime status.
   Working MUST include running background tasks, but MUST NOT represent a
-  disconnected computer's last-known activity as live work.
+  disconnected computer's last-known activity as live work. A shell left
+  running detached, such as a server, MUST NOT count as Working: it is
+  something the model doesn't wait for (#1192).
 - The New session provider selector MUST show the selected computer's available
   and unavailable providers before creation.
 - Computer-group headers MUST NOT show provider tags; provider identity belongs
@@ -615,8 +617,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   even while background tasks run. A separate Tasks status action MUST retain
   touch and keyboard access to the task panel without replacing the session's
   activity time. An idle foreground with running background tasks MUST still
-  show Tasks; attention, suspension, and offline states retain their existing
-  precedence.
+  show Tasks, unless every one of them is a shell left running detached: that
+  session is Idle, and its Tasks button still lists them (#1192); attention,
+  suspension, and offline states retain their existing precedence.
 - A Copilot turn that ends with exactly `No response was returned. Send your
   message again to retry.` while background work is in flight, as after a
   steer moves a foreground command to the background, MUST read as idle with

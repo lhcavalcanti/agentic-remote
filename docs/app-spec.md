@@ -2057,8 +2057,8 @@ Questions and permissions are the highest-priority UI state.
   stays at the head without a new error; an uncertain one is never retyped.
   Steers that would replace a terminal draft, and refusals for any other
   reason, still return a 409.
-- A working terminal composer MUST accept native queued messages and slash
-  commands whose catalog explicitly allows execution during a turn. Other
+- A working terminal composer MUST accept natively queued slash commands and
+  slash commands whose catalog explicitly allows execution during a turn. Other
   immediate messages MUST wait. These delivery modes MUST still reject
   startup screens, dialogs, non-composer frames, and existing drafts.
 - Startup ownership MUST follow the same tmux pane and root process when the
@@ -2365,8 +2365,17 @@ press that began anywhere else changes nothing, so a list that moves under a
 finger removes nothing (#1081). A keyboard's or screen reader's click still
 acts. Two inputs at the same moment aren't told apart: with a screen reader and
 a finger the tap may do nothing, and with a mouse and a finger it may do nothing
-or act on the control the mouse pressed. Direct CLI-native queue entries are
-not required to be individually editable.
+or act on the control the mouse pressed. A queued message MUST NOT be typed
+directly into Copilot's own queue, which Stop empties (the FIFO's own delivery
+uses Ctrl+Q as described above): while a turn or startup send is open, or the
+session is idle and its pane works or the FIFO is not empty, it joins the FIFO
+even before the session's event log exists. A session in `error` is not
+drained, so a Queue there goes out at once, as does one at an idle, free
+prompt of a session without a log. In a session with no event log and nothing
+waiting in the hub's queue that reads as running for anything but a message the
+hub sent, it goes into Copilot's own queue (#1169). A queued slash command in a session without a log still goes into
+Copilot's own queue while a turn runs. Direct CLI-native queue entries are not
+required to be individually editable.
 
 The queue region MUST say **Steering when ready** only while a tmux session is
 running and its runnable head is a non-command steer. A head held behind
@@ -3517,7 +3526,10 @@ people sharing a hub share its profile. See
   the existing interface and interaction requirements still apply.
 - In the redesigned surfaces, v2 uses at least 44 × 44 CSS px targets for
   coarse pointers and 32 × 32 CSS px for fine pointers instead of the usual
-  40 px target (§11). Phone layout still applies through 960 px.
+  40 px target (§11). The one exception is the Sessions row overlay a mouse
+  reaches above 960 px: its actions are 24 × 24 CSS px side by side (WCAG
+  2.5.8's minimum) in every row, with or without **Fork**. Phone layout still
+  applies through 960 px.
 - V2 Sessions rows show one written primary status. Background-only work
   reads **Working**; the Tasks action is in the session status line rather
   than the row. The status line's task count and **View background tasks**
@@ -3528,9 +3540,10 @@ people sharing a hub share its profile. See
   from a disclosure on touch. A contrasting inset edge marks the open row
   instead of the outside selection marker. Hidden rows retain their hollow
   marker and accessible name but do not repeat the **Hidden** tag.
-- Where a v2 row's actions open from its disclosure (touch screens, and the
-  phone layout through 960 px), the row of a Copilot session whose computer can
-  fork it MUST offer **Fork** after **Mark as read**/**Mark as unread**. It
+- A v2 row of a Copilot session whose computer can fork it MUST offer **Fork**
+  after **Mark as read**/**Mark as unread**, in the disclosure on touch screens
+  and in the phone layout through 960 px, and in the overlay a mouse reaches
+  on a wider screen. It
   opens **Fork session** for that row's session, whether or not it is open in
   the conversation, and is unavailable whenever the header's **Fork session…**
   would be, with the same reason: offline, closing, archived, interrupted, not
@@ -3540,10 +3553,10 @@ people sharing a hub share its profile. See
   stays in the list, the open session stays open, and the parent keeps its
   strip for when it is opened. The disclosure says why Fork is unavailable,
   since a touch screen shows no tooltip, and its targets wrap rather than clip
-  in a narrow list. The overlay a
-  mouse reaches on a wider screen keeps its three list actions, since a fourth
-  target would cover the folder and the row's centre at the default 300 px
-  sidebar; there, the header's **Fork session…** forks.
+  in a narrow list. In the overlay, a held Fork's tooltip says why. Every
+  desktop row overlay uses 24 px targets side by side (WCAG 2.5.8's minimum),
+  four with Fork and three in a row without it: four take the width three
+  32 px ones took, so Fork covers nothing the overlay didn't.
 - The v2 phone bottom bar opens Sessions, Oracle, and Settings, replacing
   swipe-to-open Sessions and the floating Oracle bubble on phones. The
   adjacent **+** opens New session; it does not send or record anything.

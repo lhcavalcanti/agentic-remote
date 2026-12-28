@@ -1730,7 +1730,7 @@
     "fixtures/voice/pt-BR-short-male-noisy.wav": "63a8d253514aaf2c6fa1ec1718058b8f64db3019203938cf80026507a70f9237",
     "fixtures/voice/silence-2s.wav": "9c805a5c322dc46e932d112658e7b4cff78ca3a8671c7b25cc190d47c2b62e9c",
     "index.html": "f32e27c772dd498dfc833c302dd18b1921ebd92ded02b6ca5e96a3e489559fb9",
-    "package.json": "f149bc254046502e854cc375da2c1d9f08c876f519de4d2ee05756a44c52dd2f",
+    "package.json": "26375090e3baeb2836e08c04f6673cd81a2fd993e7dfa57032058918d8756f58",
     "playwright-config.test.ts": "f1360f60dc94e20a4c502cb80d9cd4c996a9cd1c9fef35f80a90a5eeb589aa27",
     "playwright.config.ts": "179169c8ee984af7ebcb4487c5c477aec0943f91bcabb07682f3251e7e20703a",
     "playwright.real-voice.config.ts": "6871b6d374f85441e55ba253727a12b7fd25d32b6fffd3ec95cc35050f630ffa",
@@ -3017,13 +3017,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "ac5b322ba43a68aedab06da56de9b01cd0b7570dbfe58507c71ece4b74126932",
+    "GRAPH_REPORT.md": "b6330cf878b0ac1b24619a2e7b584f46c4e1b9cbbe6d7b083dd7a64498ad015c",
     "communities.json": "f483cf6a0325a020ad26d1c8f2ec3cc9b39126059cecd51d26396750834be9b5",
-    "graph.html": "7c94d680b45477c8305f8d21d9c28f07144194a8bffe944b52a7188016e9a7e9",
-    "graph.json": "4c2e93522488602d8b1248d6903615967a51738cf53f7f2eb2c8d039ba4bb133"
+    "graph.html": "2051be01d79e74291f90fa32a8ea55327a5b7be8a0cb5eb9ff7c48a279ccb4e6",
+    "graph.json": "9e228a2dcd9119ca8c7201479b2b5b87357d04d3443047ba47aba6e8e26fb866"
   },
   "schema_version": 1,
-  "source_commit": "795621531e050ba3c8c495997d0a377dfa6eb59a",
-  "source_fingerprint": "cdebfeb2cc84c4d2eed2d618f3a995646aa6902ded1fac9c70a454e9507099a1",
+  "source_commit": "e6d89100a674a6306a8967009a09f994d0671cae",
+  "source_fingerprint": "dd5bae755f7ea6b779acd8d42aff757ff1202c35740bbe565a99decfd7a8dee9",
   "working_tree_changes": []
 }

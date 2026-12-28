@@ -1291,7 +1291,7 @@ describe('Hub sign-in', () => {
 
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
     vi.stubGlobal('navigator', { onLine: true })
-    await expect(probeHubConnection()).resolves.toBeUndefined()
+    await expect(probeHubConnection()).resolves.toEqual({ kind: 'unreachable' })
     vi.stubGlobal('navigator', { onLine: false })
     await expect(probeHubConnection()).resolves.toEqual({ kind: 'offline' })
   })

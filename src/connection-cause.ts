@@ -2,7 +2,7 @@ import { SubmissionError } from '../shared/submission-error'
 import { isHubReadTimeout, isHubReadUnavailable } from './hub-reachability'
 
 /** The most likely reason the event socket can't reach the hub. */
-export type ConnectionCause = { kind: 'offline' | 'hub-not-answering' | 'cloudflare' | 'live-updates' }
+export type ConnectionCause = { kind: 'offline' | 'unreachable' | 'hub-not-answering' | 'cloudflare' | 'live-updates' }
 
 /**
  * 502-504 as the app has always read them; 520-524 and 530 (Cloudflare's tunnel
@@ -13,10 +13,13 @@ export function causeFromGatewayStatus(status: number): ConnectionCause | undefi
   return status === 530 ? { kind: 'cloudflare' } : undefined
 }
 
-/** A request with no answer: offline, or after 15 s a hub that may be restarting. */
-export function causeFromNoAnswer(timedOut: boolean): ConnectionCause | undefined {
+/**
+ * A request with no answer: offline; after 15 s a hub that may be restarting; or a
+ * connection refused, as on the LAN or over Dev Tunnels when no gateway answers.
+ */
+export function causeFromNoAnswer(timedOut: boolean): ConnectionCause {
   if (!navigator.onLine) return { kind: 'offline' }
-  return timedOut ? { kind: 'hub-not-answering' } : undefined
+  return { kind: timedOut ? 'hub-not-answering' : 'unreachable' }
 }
 
 /** A hub restart takes 10 to 17 s; radios take a while to return after sleep. */
@@ -26,6 +29,7 @@ export function connectionNoticeDelay(cause: ConnectionCause): number {
 
 const MESSAGES: Record<ConnectionCause['kind'], { title: string; detail?: string }> = {
   offline: { title: "You're offline.", detail: 'Reconnecting when your network returns.' },
+  unreachable: { title: "Can't reach the hub.", detail: "Check that the hub's computer is on." },
   'hub-not-answering': { title: "The hub isn't answering.", detail: 'It may be restarting.' },
   cloudflare: { title: "Cloudflare can't reach the hub.", detail: "Check that the hub's computer is on." },
   'live-updates': { title: "Live updates can't connect." },

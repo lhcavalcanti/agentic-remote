@@ -352,7 +352,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   when the browser says it is offline), in one `role="status"` notice in the
   bottom notices row: **You're offline.** Reconnecting when your network
   returns. (no answer while offline; after 10 seconds, gone at once when the
-  browser reports its network back); **The hub isn't answering.** It may be
+  browser reports its network back); **Can't reach the hub.** Check that the
+  hub's computer is on. (the request failed with no answer at all, as on the
+  LAN or over a tunnel without a gateway); **The hub isn't answering.** It may be
   restarting. (502-504 or 520-524 not sent by the hub, or no answer in 15
   seconds); **Cloudflare can't reach the hub.** Check that the hub's computer
   is on. (530); or **Live updates can't connect.** with **Try again** (the hub

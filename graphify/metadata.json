@@ -1967,7 +1967,7 @@
     "server/projection-test-helpers.ts": "9a6fb93727a17adf5fe42592bcf2cc5a5df0f15785b4589d63a3367ac8a2c1b3",
     "server/promotion-monitor.test.ts": "22faddab46cd6c40cd0cfd1bc6bf1bc3c1487685fb8127145966151eaac489ce",
     "server/promotion-setup-execution.test.ts": "1ad58247e5311d1e4f3621361dbd93f73f8dc2fc230cdc93c57a548381affdaf",
-    "server/promotion-setup.test.ts": "a8378c3dd2abc867bbe65d4a6ee474ceb5da11e61b68f741bf52a656d9cfc1a8",
+    "server/promotion-setup.test.ts": "7c1b6c1ec33faaded0ff8e3d42d60c60bfe6b5801b0bf6b66cf8d8442655fc43",
     "server/prompt-form-layout.test.ts": "74ae644b07a6a745c1541c4106492b27b24729dffdbe9d90f111125b06373ce6",
     "server/prompt-settlement.ts": "fc495cc4ccb1394f8ef78d876e968cdbd3bebe253c0a10278fce36126e7a0127",
     "server/provider-session-service.test.ts": "21e1ec678e516404341cf99c9f0212cf67d11e3e7b51e2611113585c07d4cfe3",
@@ -3017,17 +3017,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "7cdefbc5cce36faba74e3e1c08d499f9a7b275f06cae4b4dbbe406b140041a5d",
+    "GRAPH_REPORT.md": "fe6703a56bbffb05b1485f8887257428a420029707402cc8ef44a165ef9df29c",
     "communities.json": "4d0eddfaebd0d5864ba23e2e0412803ad159776623676bb879233d6cae5fe0ee",
-    "graph.html": "92d073564b39affd5b6ab77daf05e6469dda20ddd8ef0e9c2eb3284d9f1ba893",
-    "graph.json": "9b4ea9a21c8857e2ed9ce2c15d92f35276c00efef99d59909f9e4acf31c48c33"
+    "graph.html": "a92f265ed3f07495337855cfd9c63ce8d43a9c1bc646aa4306f8f3749f775f6d",
+    "graph.json": "23f959a113972b8f36d35b74133acc82c3883e65217b0fc658d872e8ebb25f2d"
   },
   "schema_version": 1,
-  "source_commit": "f70291bb764cd9e1b9c387adf07d4c50ec3e6bc2",
-  "source_fingerprint": "17c31c19137a1e230c4b3e4544c9d21c8af5de51a37e93add56c449655ff960f",
+  "source_commit": "71c30f1ed8a78202d5ea0ff7c8b719ca174d3ac5",
+  "source_fingerprint": "d29e53a70443efcfaeb1c3d749229838bb102c8c8848172bbdc2f5769ca6fb33",
   "working_tree_changes": [
-    "bin/agentic-remote",
-    "docs/deployment-promotion.md",
     "server/promotion-setup.test.ts"
   ]
 }

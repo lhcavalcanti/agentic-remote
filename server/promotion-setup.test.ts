@@ -378,7 +378,7 @@ describe('reproducible promotion setup', () => {
       'AGENTIC_REMOTE_TMUX_SESSION=fixture-session',
       'TMUX=/fictional/tmux/legacy,1,0',
       'TMUX_TMPDIR=/fictional/tmux',
-    ]) expect(environment.split(`\n${value}\n`)).toHaveLength(2)
+    ]) expect(environment.split('\n').filter((line) => line === value)).toHaveLength(1)
     expect(environment).not.toContain('scratch')
   })
 

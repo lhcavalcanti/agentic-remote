@@ -16397,6 +16397,18 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([])
       })
 
+      it('is silent about a steer logged joined behind hidden context', async () => {
+        const { service, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, steer)
+        const at = Date.now()
+        log('user.message', { content: `<skill-context name="synthetic">Synthetic context</skill-context>\n\n${steer}`, delivery: 'steering' }, at + 10)
+        stop(log, at + 20)
+
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
       it('is silent about a steer logged joined with another after a stop that landed before its Enter', async () => {
         const { service, sessionId, log } = await steering()
         await service.sendMessage(sessionId, steer)
@@ -16441,7 +16453,7 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([dropped(steer)])
       })
 
-      it('does not remember a steer whose text the transcript would hide', async () => {
+      it('is silent about a steer whose text the transcript would hide', async () => {
         const { service, sessionId, log } = await steering()
         const hidden = '<skill-context>Synthetic context</skill-context>'
         await service.sendMessage(sessionId, hidden)

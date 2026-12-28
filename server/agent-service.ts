@@ -8874,8 +8874,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /** Remembers a steer once its Enter found the turn running (#1164). In memory only. */
   private async steerMemory(sessionId: string, id: string, content: string) {
-    // A command, a shell line, or a text the transcript hides leaves no mark to judge by.
-    const keyAfter = /^\s*[/!]/u.test(content) || !visibleUserContent(content) ? undefined
+    const keyAfter = /^\s*[/!]/u.test(content) ? undefined
       : (await this.sessionEventReader(sessionId).catch(() => undefined))?.at(-1)?.id
     return (working?: boolean) => {
       if (working !== true || !keyAfter) return
@@ -8886,8 +8885,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * After the app's Stop: tells of the steers Copilot never took in, by place
-   * in the log, not by text (#1164): a stop after its key and no message at
-   * all. One it took in always has a message after its key, whatever its form.
+   * in the log, not by text (#1164): a stop after its key and no user message
+   * of any kind. One it took in always has one after its key, whatever its form.
    * Best effort, and every doubt is silent.
    */
   private async tellDroppedSteers(sessionId: string): Promise<void> {
@@ -8897,17 +8896,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const events = await this.sessionEventReader(sessionId)
     const projection = this.eventProjection(sessionId, events)
     const handoff = this.store.terminalHandoff(sessionId)
-    const isMessage = (mark: KeyMark) => {
-      const event = events[mark.index]
-      return event?.type === 'user.message' && !mark.continuation && Boolean(transcriptUserContent(event))
-    }
     const dropped = (this.terminalSteers.get(sessionId) ?? []).filter((steer) => {
       const place = projection.placeOf(steer.keyAfter, events)
-      const marks = place === undefined ? [] : projection.marksAfter(place)
-      // Any message after its key may be the steer in some form, even after
-      // the stop. While it still owns its handoff and the log shows no start,
-      // the handoff's own notice follows.
-      return marks.some((mark) => mark.kind === 'stop') && !marks.some(isMessage) &&
+      if (place === undefined) return false
+      // Any user message after its key, hidden, a continuation or an agent's,
+      // may be the steer in some form, even after the stop. While it still owns
+      // its handoff and the log shows no start, the handoff's own notice follows.
+      return projection.marksAfter(place).some((mark) => mark.kind === 'stop') &&
+        !events.slice(place + 1).some((event) => event.type === 'user.message') &&
         (handoff?.id !== steer.id || handoffStarted(projection, handoff, events))
     })
     if (!dropped.length) return

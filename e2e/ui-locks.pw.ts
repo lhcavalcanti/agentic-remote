@@ -6683,6 +6683,50 @@ test.describe('browser interaction contracts', () => {
     expect(session.queuedPrompts).toHaveLength(2)
   })
 
+  test.describe('queued list on touch', () => {
+    test.use({ viewport: uiViewports[2].viewport, isMobile: true, hasTouch: true })
+
+    // A touch's click goes to whatever is under the finger when it lifts (#1081).
+    test('removes nothing when the head leaves while a finger is on Remove', async ({ page, baseURL, context }) => {
+      const handle = await open(page, baseURL, 'conversation')
+      const session = handle.state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
+      for (const content of ['Check the notes.', 'Then check the links.', 'Then write it up.']) {
+        await page.evaluate(({ path, content }) => fetch(`${path}/messages`, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content, enqueue: true }),
+        }), { path: sessionPath, content })
+      }
+      const queue = page.getByRole('region', { name: 'Queued prompts' })
+      await expect(queue.locator('.queued-prompt')).toHaveCount(3)
+      const [, second, third] = session.queuedPrompts!
+      const remove = (index: number) => queue.getByRole('button', { name: `Remove queued prompt ${index}`, exact: true })
+      const centre = async (index: number) => {
+        const box = (await remove(index).boundingBox())!
+        return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
+      }
+      const finger = await context.newCDPSession(page)
+      const at = await centre(2)
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+      session.queuedPrompts = session.queuedPrompts!.slice(1)
+      session.queuedCount = 2
+      session.revision = (session.revision ?? 0) + 1
+      handle.emit({ type: 'session.upserted', session })
+      await expect(queue.locator('.queued-prompt')).toHaveCount(2)
+      // Message 3's Remove is under the finger now.
+      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label'), at))
+        .toBe('Remove queued prompt 2')
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+
+      // A tap that stays on its message still removes it, and is the only removal.
+      const next = await centre(1)
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [next] })
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await expect(queue.locator('.queued-prompt')).toHaveCount(1)
+      expect(handle.requests.filter((request) => request.method === 'DELETE').map((request) => request.path))
+        .toEqual([`${sessionPath}/queue/${second.id}`])
+      expect(session.queuedPrompts!.map((prompt) => prompt.id)).toEqual([third.id])
+    })
+  })
+
   test('keeps identified prompt receipts idempotent and reconcilable in the shared fixture', async ({ page, baseURL }) => {
     const handle = await open(page, baseURL, 'conversation')
     const session = handle.state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!

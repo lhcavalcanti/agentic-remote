@@ -383,6 +383,38 @@ describe('session navigation', () => {
     expect(onRefresh).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['The hub refused the computer listing.', 'Data may be stale: The hub refused the computer listing.'],
+    [undefined, undefined],
+  ])('keeps a read’s own reason while the sign-in is expired (%s)', (refreshMessage, shown) => {
+    render(
+      <DndContext>
+        <SessionNavigation
+          {...actions}
+          backgroundTasks={backgroundTasks}
+          view={sessionNavigationView(computers, sessionsByComputer, backgroundTasks, '', 'all')}
+          query=""
+          filter="all"
+          showHidden={false}
+          showHiddenSaving={false}
+          onQueryChange={vi.fn()}
+          onFilterChange={vi.fn()}
+          onShowHiddenChange={vi.fn()}
+          loading={false}
+          onRefresh={vi.fn()}
+          refreshState="stale"
+          refreshMessage={refreshMessage}
+          signInExpired
+          selectedKey="studio:review"
+          sort="custom"
+        />
+      </DndContext>,
+    )
+    const freshness = screen.queryByRole('status', { name: 'Session data freshness' })
+    if (shown) expect(freshness).toHaveTextContent(shown)
+    else expect(freshness).toBeNull()
+  })
+
   it('restores the session-list scroll position after a remount', () => {
     const first = render(navigation())
     const list = document.querySelector<HTMLElement>('.session-list__scroll')!

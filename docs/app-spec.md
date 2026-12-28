@@ -380,7 +380,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   hidden only when it repeats the row: the expired sign-in's own words, or
   such no-answer words; any other refusal, such as a 403 or the hub's own
   500, says why everywhere. The app's error, a failed start, the session
-  list's freshness line, a Knowledge folder ("Couldn't load this folder."
+  list's freshness line (signed out, it shows only with such a reason of its
+  own), a Knowledge folder ("Couldn't load this folder."
   with **Retry**), the session root (its heading) and Oracle ("Couldn't
   refresh Oracle.", or "Couldn't reach Oracle." before its first load) all
   ask this one question of their own text. A failed first load names the

@@ -184,6 +184,7 @@ private struct PairingSheet: View {
         guard verified else { return }
         let keys = PhonePairing.Keys(device: device, issuer: issuer)
         perform {
+            try phone.pairingChanged(entry)
             try await pairing.save(keys)
             saved = PublicKeys(keys)
             pending = nil
@@ -193,6 +194,7 @@ private struct PairingSheet: View {
     private func forget() {
         perform {
             phone.cancelLogin()
+            try phone.pairingChanged(entry)
             try await pairing.forget()
             dismiss()
         }

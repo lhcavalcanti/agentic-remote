@@ -1,5 +1,8 @@
 import CryptoKit
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 
 /// Only a validated Access server can supply a page to the system browser.
 package struct ManagedAuthorization {
@@ -41,7 +44,7 @@ private struct Resource: Decodable {
     let authentication_methods: [AuthenticationMethod]?
 }
 
-private struct Server: Decodable {
+struct Server: Decodable {
     let issuer, authorization_endpoint, registration_endpoint, token_endpoint: String
     let code_challenge_methods_supported, response_types_supported, token_endpoint_auth_methods_supported: [String]
     let grant_types_supported: [String]?
@@ -61,38 +64,68 @@ private struct Token: Decodable {
     let expires_in: Int
 }
 
-/// One Hub, one explicit connect, no credential persistence or shared browser state.
+/// UIKit may end the background allowance before the network task completes.
+/// Releasing it must not abandon a rotation the issuer may have committed.
+@MainActor package final class RenewalBudget {
+    private var release: (() -> Void)?
+
+    package init(begin: (@escaping @MainActor @Sendable () -> Void) -> (() -> Void)?) {
+        release = begin { [weak self] in self?.end() }
+    }
+
+    package func end() {
+        let finish = release
+        release = nil
+        finish?()
+    }
+}
+
+/// Browser access belongs only to the explicit connect. Renewal never registers a client.
 @MainActor final class ManagedAccess {
-    private struct Grant {
+    private struct Rejection: Decodable { let error: String }
+    private struct NotDispatched: Error {}
+    enum EventAccess { case available, awaitingRenewal, refused }
+    struct Grant {
         let server: Server
         let client: String
         let bearer: String
         let refresh: String?
         let deadline: ContinuousClock.Instant
-        var eventsRefused = false
+        var events = EventAccess.available
+        var renewal: Renewal? {
+            guard let refresh, server.grant_types_supported?.contains("refresh_token") != false else { return nil }
+            return Renewal(issuer: server.issuer, client: client, refresh: refresh)
+        }
     }
 
     private let resource: String
     private let network: URLSession
+    private let lease: LoginLease?
     private var grant: Grant?
     private var flight: Task<Grant, Error>?
     private var closed = false
     private var needsRefresh = false
+    var renewal: Renewal? { grant?.renewal }
+    var issuer: String? { grant?.server.issuer }
+    var awaitingEventRenewal: Bool { grant?.events == .awaitingRenewal }
 
-    init(origin: Origin, network: URLSession) {
+    init(origin: Origin, transport: URLProtocol.Type?, lease: LoginLease?) {
         resource = origin.url.absoluteString
-        self.network = network
+        self.lease = lease
+        network = Hub.directSession(transport: transport)
     }
 
     func close() {
         closed = true
-        flight?.cancel()
-        flight = nil
+        if flight == nil || lease?.renewal == nil {
+            flight?.cancel()
+            network.invalidateAndCancel()
+        }
         grant = nil
     }
 
     private func fetch<T: Decodable>(_ address: String, body: Data? = nil, form: Bool = false) async throws -> T {
-        guard !closed, !Task.isCancelled, let url = URL(string: address) else { throw HubError.managedCancelled }
+        guard !Task.isCancelled, let url = URL(string: address) else { throw HubError.managedCancelled }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
@@ -100,13 +133,25 @@ private struct Token: Decodable {
             request.httpBody = body
             request.setValue(form ? "application/x-www-form-urlencoded" : "application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (bytes, response) = try await network.bytes(for: request)
+        let (bytes, response): (URLSession.AsyncBytes, URLResponse)
+        do {
+            (bytes, response) = try await network.bytes(for: request)
+        } catch let error as URLError where form &&
+            [.cannotFindHost, .cannotConnectToHost, .dnsLookupFailed].contains(error.code) {
+            // Only connection establishment can prove non-delivery. A body
+            // read can also fail with a network error after the issuer rotated.
+            throw NotDispatched()
+        }
         defer { bytes.task.cancel() }
         if let http = response as? HTTPURLResponse, http.statusCode == 429 || (500...599).contains(http.statusCode) {
             throw HubError.offline
         }
+        if form, let http = response as? HTTPURLResponse, http.url == url, http.mimeType == "text/html" {
+            throw HubError.offline
+        }
         guard let http = response as? HTTPURLResponse, http.url == url,
-              http.statusCode == 200 || (body != nil && !form && http.statusCode == 201),
+              http.statusCode == 200 || (body != nil && !form && http.statusCode == 201) ||
+                (form && [400, 401].contains(http.statusCode)),
               http.mimeType == "application/json" else {
             if body == nil, address.hasSuffix("/oauth-protected-resource"), let http = response as? HTTPURLResponse,
                !Self.accessRedirect(http) { throw HubError.access }
@@ -117,7 +162,15 @@ private struct Token: Decodable {
             guard data.count < 65_536 else { throw HubError.managedSetup }
             data.append(byte)
         }
-        guard !closed, !Task.isCancelled else { throw HubError.managedCancelled }
+        guard !Task.isCancelled else { throw HubError.managedCancelled }
+        if form, http.statusCode != 200 {
+            if let refusal = try? JSONDecoder().decode(Rejection.self, from: data),
+               ["invalid_grant", "invalid_client", "unauthorized_client"].contains(refusal.error) {
+                lease?.revoke()
+                throw HubError.managedRefused
+            }
+            throw HubError.offline
+        }
         return try JSONDecoder().decode(T.self, from: data)
     }
 
@@ -133,7 +186,7 @@ private struct Token: Decodable {
         return response.statusCode == 401 && header.lowercased().split(separator: " ").first == "bearer"
     }
 
-    private func discover(_ response: HTTPURLResponse) async throws -> Server {
+    private func discover(_ response: HTTPURLResponse, expected: String? = nil) async throws -> Server {
         let root = resource + "/.well-known/oauth-protected-resource"
         let scoped = resource + "/.well-known/cloudflare-access-protected-resource/api/computers"
         let header = response.value(forHTTPHeaderField: "WWW-Authenticate") ?? ""
@@ -161,11 +214,20 @@ private struct Token: Decodable {
             pathIssuer = path.authorization_servers[0]
         }
         let app: Resource = try await fetch(root)
+        if let expected, app.authorization_servers != [expected] || (pathIssuer != nil && pathIssuer != expected) ||
+            (app.resource != resource && app.resource != resource + "/") {
+            lease?.revoke()
+            throw HubError.managedRefused
+        }
         guard app.resource == resource || app.resource == resource + "/",
               app.authorization_servers.count == 1, let issuer = app.authorization_servers.first,
               pathIssuer == nil || pathIssuer == issuer,
               issuer.wholeMatch(of: /https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com/) != nil
         else { throw HubError.managedSetup }
+        return try await authorizationServer(issuer)
+    }
+
+    private func authorizationServer(_ issuer: String) async throws -> Server {
         let server: Server = try await fetch(issuer + "/.well-known/oauth-authorization-server")
         let base = issuer + "/cdn-cgi/access/oauth/"
         guard server.issuer == issuer, server.authorization_endpoint == base + "authorization",
@@ -187,10 +249,106 @@ private struct Token: Decodable {
         guard token.token_type.lowercased() == "bearer", (1...31_536_000).contains(token.expires_in),
               (1...16_384).contains(token.access_token.utf8.count),
               token.access_token.utf8.allSatisfy({ (33...126).contains($0) }),
-              token.refresh_token?.isEmpty != true else { throw HubError.managedRefused }
+              token.refresh_token.map({ (1...16_384).contains($0.utf8.count) }) != false else { throw HubError.managedRefused }
         return Grant(server: server, client: client, bearer: token.access_token,
                      refresh: token.refresh_token ?? fields["refresh_token"],
                      deadline: start + .seconds(token.expires_in))
+    }
+
+    func restore(_ saved: Renewal) async throws {
+        guard let url = URL(string: resource + "/api/computers") else { throw HubError.managedSetup }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+        request.setValue(resource, forHTTPHeaderField: "Origin")
+        request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (bytes, response) = try await network.bytes(for: request)
+        defer { bytes.task.cancel() }
+        guard let http = response as? HTTPURLResponse, http.url == url else { throw HubError.offline }
+        if http.statusCode == 200, http.mimeType == "application/json" {
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < 1_048_576 else { throw HubError.offline }
+                data.append(byte)
+            }
+            guard let roster = try? JSONDecoder().decode(Hub.Computers.self, from: data),
+                  roster.computers.allSatisfy({ Hub.validID($0.id) }),
+                  Set(roster.computers.map(\.id)).count == roster.computers.count else { throw HubError.offline }
+            try Task.checkCancellation()
+            // Do not silently downgrade to direct HTTPS or send a saved token.
+            lease?.revoke()
+            throw HubError.gatewayChanged
+        }
+        guard Self.bearerChallenge(http) else { throw HubError.offline }
+        let server: Server
+        do { server = try await discover(http, expected: saved.issuer) }
+        catch HubError.managedRefused { throw HubError.managedRefused }
+        catch { throw HubError.offline }
+        guard server.grant_types_supported?.contains("refresh_token") != false else {
+            lease?.revoke()
+            throw HubError.managedRefused
+        }
+        try Task.checkCancellation()
+        grant = try await renew(saved, server: server)
+    }
+
+    // A profile switch may close the Hub after the issuer has rotated the token.
+    // Finish committing that response on the lease, not on the departed Hub.
+    private func renew(_ saved: Renewal, server: Server) async throws -> Grant {
+        if let active = lease?.renewal ?? flight { return try await active.value }
+        guard !closed, lease?.current != false else { throw HubError.stale }
+        let task = Task {
+            #if os(iOS)
+            let budget = RenewalBudget { expire in
+                let app = UIApplication.shared
+                let id = app.beginBackgroundTask(withName: "Save renewed sign-in", expirationHandler: expire)
+                guard id != .invalid else { return nil }
+                return { app.endBackgroundTask(id) }
+            }
+            defer { budget.end() }
+            #endif
+            defer {
+                lease?.renewal = nil
+                flight = nil
+                if closed { network.finishTasksAndInvalidate() }
+            }
+            // Restore just checked the issuer. For an active grant, check it
+            // without credentials before marking the refresh token in use.
+            if grant != nil {
+                let metadata: Server
+                do { metadata = try await authorizationServer(server.issuer) }
+                catch { throw HubError.offline }
+                guard metadata.token_endpoint == server.token_endpoint,
+                      metadata.grant_types_supported?.contains("refresh_token") != false else { throw HubError.offline }
+            }
+            guard !closed, !Task.isCancelled, lease?.current != false else { throw HubError.stale }
+            needsRefresh = true
+            try lease?.beginRotation(saved)
+            do {
+                var next = try await exchange(server, client: saved.client, parameters: [
+                    "grant_type": "refresh_token", "refresh_token": saved.refresh
+                ])
+                guard lease?.current != false else { throw HubError.stale }
+                if grant?.bearer == next.bearer, grant?.events != .available { next.events = .refused }
+                if lease?.verified == true, let value = next.renewal { lease?.commit(.managed(value)) }
+                if !closed {
+                    grant = next
+                    needsRefresh = false
+                }
+                return next
+            } catch is NotDispatched {
+                guard lease?.current != false else { throw HubError.stale }
+                lease?.commit(.managed(saved))
+                throw HubError.offline
+            } catch {
+                // Even a gateway error can hide a successful token exchange.
+                grant = nil
+                lease?.revoke()
+                throw HubError.managedRefused
+            }
+        }
+        flight = task
+        lease?.renewal = task
+        return try await task.value
     }
 
     private func login(_ response: HTTPURLResponse, current: () -> Bool, open: ManagedBrowser) async throws -> Grant {
@@ -241,6 +399,7 @@ private struct Token: Decodable {
             grant = result
         } catch is CancellationError { throw HubError.managedCancelled }
         catch where task.isCancelled { throw HubError.managedCancelled }
+        catch is NotDispatched { throw HubError.managedOffline }
         catch is URLError { throw HubError.managedOffline }
         catch HubError.offline { throw HubError.managedOffline }
         catch let error as HubError { throw error }
@@ -249,7 +408,7 @@ private struct Token: Decodable {
 
     func refuseEvents(for request: URLRequest) {
         guard let grant, request.value(forHTTPHeaderField: "Authorization") == "Bearer " + grant.bearer else { return }
-        self.grant?.eventsRefused = true
+        self.grant?.events = .refused
     }
 
     func authorize(_ request: inout URLRequest, replacing rejected: String? = nil) async throws {
@@ -257,38 +416,29 @@ private struct Token: Decodable {
               url.absoluteString.hasPrefix(resource + "/api/") ||
                 (request.httpMethod == "GET" && url.absoluteString == "wss" + resource.dropFirst(5) + EventFeed.suffix)
         else { throw HubError.managedRefused }
-        // A gateway can refuse upgrades but still serve the roster. Only a new grant
-        // should try the socket again; regular HTTP polling still rotates the grant.
-        if url.scheme == "wss", let grant {
-            if grant.eventsRefused { throw EventUpgradeError.unauthorized }
-            if grant.refresh == nil, rejected == "Bearer " + grant.bearer {
-                self.grant?.eventsRefused = true
-                throw EventUpgradeError.unauthorized
-            }
-        }
-        if let previous = grant, needsRefresh || previous.deadline <= .now + .seconds(15) || rejected == "Bearer " + previous.bearer {
-            if flight == nil {
-                guard let refresh = previous.refresh else { throw HubError.managedRefused }
-                needsRefresh = true
-                flight = Task {
-                    defer { flight = nil }
-                    let next = try await exchange(previous.server, client: previous.client, parameters: [
-                        "grant_type": "refresh_token", "refresh_token": refresh
-                    ])
-                    guard !closed, !Task.isCancelled else { throw HubError.managedRefused }
-                    grant = next
-                    needsRefresh = false
-                    return next
+        let socket = url.scheme == "wss"
+        guard let previous = grant else { throw HubError.managedRefused }
+        let denied = rejected == "Bearer " + previous.bearer
+        if socket {
+            if previous.events == .refused { throw EventUpgradeError.unauthorized }
+            if denied {
+                guard previous.renewal != nil else {
+                    grant?.events = .refused
+                    throw EventUpgradeError.unauthorized
                 }
+                // The next backoff attempt must renew, never retry the refused bearer.
+                grant?.events = .awaitingRenewal
             }
         }
-        if let flight {
-            do { _ = try await flight.value }
-            catch is URLError { throw HubError.offline }
-            catch HubError.offline { throw HubError.offline }
-            catch { throw HubError.managedRefused }
+        let required = needsRefresh || previous.deadline <= .now + .seconds(15) || (!socket && denied)
+        if required || (socket && awaitingEventRenewal) {
+            guard let saved = previous.renewal else { throw HubError.managedRefused }
+            // A socket-only preflight must not block HTTP or undo a concurrent roster denial.
+            if required { needsRefresh = true }
+            _ = try await renew(saved, server: previous.server)
         }
         guard !closed, let grant, grant.deadline > .now else { throw HubError.managedRefused }
+        if socket, grant.events != .available { throw EventUpgradeError.unauthorized }
         try Task.checkCancellation()
         request.setValue("Bearer " + grant.bearer, forHTTPHeaderField: "Authorization")
     }

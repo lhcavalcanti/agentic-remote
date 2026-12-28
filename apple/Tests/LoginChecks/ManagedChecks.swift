@@ -171,7 +171,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                     precondition(request.value(forHTTPHeaderField: "X-Tunnel-Authorization") == nil)
                 }
             }
-            if scenario == "categories-down" && url.path == "/api/session-categories" { return reply("", 503) }
+            if scenario == "order-down" && url.path == "/api/session-order" { return reply("", 503) }
             if scenario == "late" && url.path == "/api/sessions" {
                 return reply(#"{"sessions":[],"answeredComputerIds":[],"pairingGenerations":{"forge":"g"}}"#)
             }
@@ -2237,8 +2237,8 @@ import SwiftUI
     let partial = NativeLogins(defaults: defaults, vault: vault)
     AccessFixture.run.withLock { $0 = .init() }
     if let resumed = try await partial.restore(savedProfile, policy: .phone, transport: AccessFixture.self) {
-        AccessFixture.run.withLock { $0.scenario = "categories-down" }
-        do { _ = try await resumed.snapshot(); issues.append("unavailable categories accepted") }
+        AccessFixture.run.withLock { $0.scenario = "order-down" }
+        do { _ = try await resumed.snapshot(); issues.append("unavailable session order accepted") }
         catch HubError.response(503) {}
         AccessFixture.run.withLock { $0.scenario = "restore-events" }
         do { _ = try await resumed.snapshot() }

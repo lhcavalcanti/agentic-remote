@@ -1113,6 +1113,11 @@ describe('ManagerAssistant', () => {
     ))
     // A failed load is no answer about Oracle, so a retry may still find it.
     expect(onIndicatorChange.mock.lastCall![0]).not.toHaveProperty('confirmedUnavailable')
+    // The app's notice already says why: Oracle says only what failed.
+    view.rerender(<ManagerAssistant {...props} causeShown />)
+    await waitFor(() => expect(onIndicatorChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ available: false, unavailableReason: "Couldn't reach Oracle." }),
+    ))
     vi.mocked(getManager).mockResolvedValueOnce({ ...empty, available: false, unavailableReason: 'Oracle is turned off.' })
     view.rerender(<ManagerAssistant {...props} connectionEpoch={2} />)
     await waitFor(() => expect(onIndicatorChange).toHaveBeenLastCalledWith(
@@ -1139,6 +1144,9 @@ describe('ManagerAssistant', () => {
     expect(await screen.findByRole('alert', { name: 'Oracle freshness' }))
       .toHaveTextContent('Oracle refresh failed: offline')
     expect(screen.getByText('Authoritative Oracle state')).toBeInTheDocument()
+    view.rerender(<Harness {...view.props} causeShown connectionEpoch={2} />)
+    expect(screen.getByRole('alert', { name: 'Oracle freshness' }))
+      .toHaveTextContent("Couldn't refresh Oracle. Showing the last loaded state.")
     vi.mocked(getManager).mockResolvedValueOnce(snapshot)
     fireEvent.click(screen.getByRole('button', { name: 'Retry Oracle refresh' }))
     await waitFor(() =>

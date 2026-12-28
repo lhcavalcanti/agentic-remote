@@ -446,19 +446,12 @@ button {
   white-space: nowrap;
 }
 
-/* The conversation carries the only banner while it is visible, so the panel
-   shows its own copy exactly when the conversation is covered. The sidebar is
-   permanent at this width too, so the way back to the files is only needed
-   where it slides away. */
+/* The sidebar is permanent at this width, so the way back to the files is
+   only needed where it slides away. */
 @media (min-width: 961px) {
-  .workspace--docked .knowledge-panel__error,
   .knowledge-panel__files {
     display: none;
   }
-}
-
-.knowledge-panel__error {
-  flex: 0 0 auto;
 }
 
 .knowledge-panel__body {
@@ -1367,7 +1360,7 @@ button {
 }
 
 /* Flush on purpose: the boxes already space the icons apart, and a gap here
-   would cost the order its whole label beside "Connection failed". */
+   would cost the order its whole label beside "Not connected". */
 .session-list__actions {
   display: flex;
   flex: 0 0 auto;
@@ -1596,21 +1589,6 @@ button {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-color: var(--border-strong) transparent;
-}
-
-.session-list__error {
-  flex: 0 0 auto;
-  margin: 0 4px 8px;
-  padding: 8px 9px;
-}
-
-/* A touch target for the list's Dismiss that leaves the banner's size as it is. */
-@media (pointer: coarse) {
-  .session-list__error button {
-    min-block-size: 40px;
-    min-inline-size: 40px;
-    margin: -9px;
-  }
 }
 
 .error-banner .error-banner__retry {
@@ -6416,7 +6394,7 @@ button {
   }
 }
 
-/* The sign-in, connection, refused-move, settings and update notices: a row
+/* The sign-in, connection, error, refused-move, settings and update notices: a row
    of the shell's own layout, which the panes lay out above. On a desktop it lies
    under the workspace alone, beside the list; on a phone it takes the width,
    above v2's navigation. More notices than its cap scroll within it. */
@@ -6533,13 +6511,14 @@ button {
   background: var(--panel-soft);
 }
 
-/* A category move the hub refused, until dismissed. */
-.category-refusal-toast {
+/* A failure: a request that failed, or a category move the hub refused,
+   until retried or dismissed. */
+.update-toast--error {
   background: color-mix(in srgb, rgb(239 129 111) 9%, transparent);
   box-shadow: inset 3px 0 0 rgb(239 129 111 / 85%);
 }
 
-.category-refusal-toast .update-toast__icon {
+.update-toast--error .update-toast__icon {
   color: rgb(239 129 111);
 }
 
@@ -10350,15 +10329,16 @@ button {
 
 /* While the on-screen keyboard is open the bar waits at no height, as main's
    notices waited behind the keyboard; its text stays in the accessibility tree,
-   and its actions wait out of the tab order. */
-.app-shell--keyboard-open > .bottom-notices {
+   and its actions wait out of the tab order. An error shows, the whole bar with
+   it, when the visible height fits it under the message box (App.tsx). */
+.app-shell--keyboard-open > .bottom-notices:not(.bottom-notices--above-keyboard) {
   max-height: 0;
   padding: 0;
   overflow: hidden;
   border: 0;
 }
 
-.app-shell--keyboard-open > .bottom-notices :is(button, a) {
+.app-shell--keyboard-open > .bottom-notices:not(.bottom-notices--above-keyboard) :is(button, a) {
   visibility: hidden;
 }
 

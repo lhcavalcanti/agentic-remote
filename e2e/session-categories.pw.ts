@@ -355,10 +355,10 @@ for (const device of devices) {
           .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
         const overRecovery = page.getByRole('status')
           .filter({ hasText: 'Draft the weekly summary is over Review session recovery.' })
-        // Reported in a notice every layout shows, the list staying open, and
-        // not as the conversation's error.
+        // Reported in its own notice, the list staying open, and not as an error
+        // beside it.
         const report = page.locator('.category-refusal-toast')
-        const conversationErrors = page.locator('main.conversation .error-banner')
+        const conversationErrors = page.locator('.update-toast--error:not(.category-refusal-toast), .error-banner')
 
         await refuseNextMove()
         await handle.focus()

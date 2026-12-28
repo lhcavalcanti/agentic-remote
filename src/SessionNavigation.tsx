@@ -1041,9 +1041,7 @@ export function SessionNavigation({
   filter,
   showHidden,
   showHiddenSaving,
-  creationError,
   loadingError,
-  onDismissCreationError,
   onQueryChange: setQuery,
   onFilterChange: setFilter,
   onShowHiddenChange: setShowHidden,
@@ -1073,9 +1071,7 @@ export function SessionNavigation({
   filter: SessionFilter
   showHidden: boolean
   showHiddenSaving: boolean
-  creationError?: string
   loadingError?: string
-  onDismissCreationError?: () => void
   pendingCreations?: PendingSessionCreation[]
   onRefresh?: () => void
   refreshState?: 'fresh' | 'refreshing' | 'stale'
@@ -1180,11 +1176,11 @@ export function SessionNavigation({
             <h2 tabIndex={compactHeading ? -1 : undefined}>Sessions <span>{counts.all}</span></h2>
             <small>
             {signInExpired
-              ? 'Sign-in expired'
+              ? 'Not connected'
               : loading
               ? 'Connecting...'
               : loadingError
-                ? 'Connection failed'
+                ? 'Not connected'
               : `${groups.filter(({ computer }) => computer.online).length}/${groups.length} online`}
             </small>
           </div>
@@ -1321,18 +1317,6 @@ export function SessionNavigation({
           </p>
         ) : null}
       </div>
-      {creationError ? (
-        <div className="error-banner session-list__error" role="alert">
-          <span>{creationError}</span>
-          {onDismissCreationError ? (
-            <button
-              aria-label="Dismiss session creation error"
-              onClick={onDismissCreationError}
-              type="button"
-            >
-              <X aria-hidden="true" size={16} />
-            </button>
-          ) : null}
         </div>
       ) : null}
       <div

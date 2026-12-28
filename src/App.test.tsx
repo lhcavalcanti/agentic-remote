@@ -2180,6 +2180,51 @@ describe('App', () => {
     })
   })
 
+  it('shows an error above the phone keyboard only when the visible height fits it', async () => {
+    const originalVisualViewport = window.visualViewport
+    const visualViewport = new EventTarget() as VisualViewport
+    Object.defineProperties(visualViewport, {
+      height: { configurable: true, value: 844, writable: true },
+      offsetTop: { configurable: true, value: 0, writable: true },
+    })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: visualViewport })
+    const terminalSession = { ...session, executionMode: 'tmux' as const, provider: 'copilot' as const }
+    vi.mocked(listSessions).mockResolvedValue([terminalSession])
+    vi.mocked(getSession).mockResolvedValue(terminalSession)
+    vi.mocked(sendMessage).mockRejectedValueOnce(Object.assign(
+      new Error('New terminal text appeared before the app draft could be sent. Nothing new was pasted.'),
+      { statusCode: 409, terminalDraftConflict: true, uncertainDelivery: false },
+    ))
+    const keyboard = (height: number) => {
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: height, writable: true })
+      act(() => visualViewport.dispatchEvent(new Event('resize')))
+    }
+    try {
+      render(<App />)
+      const textarea = await screen.findByLabelText('Message')
+      textarea.focus()
+      keyboard(500)
+      const shell = document.querySelector('.app-shell')
+      await waitFor(() => expect(shell).toHaveClass('app-shell--keyboard-open'))
+      fireEvent.change(textarea, { target: { value: 'Keep this draft visible' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+
+      const bar = await waitFor(() => {
+        const found = document.querySelector('.bottom-notices')
+        expect(found).toHaveTextContent('New terminal text appeared')
+        return found
+      })
+      expect(bar).toHaveClass('bottom-notices--above-keyboard')
+      // A phone on its side: the error waits, still in the accessibility tree.
+      keyboard(340)
+      await waitFor(() => expect(bar).not.toHaveClass('bottom-notices--above-keyboard'))
+      expect(within(bar as HTMLElement).getByRole('alert')).toHaveTextContent('New terminal text appeared')
+      expect(textarea).toHaveValue('Keep this draft visible')
+    } finally {
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+    }
+  })
+
   it('tracks the visual viewport at normal and keyboard-open sizes', async () => {
     const originalVisualViewport = window.visualViewport
     const visualViewport = new EventTarget() as VisualViewport
@@ -4254,7 +4299,7 @@ describe('App', () => {
     await waitFor(() => expect(
       screen.queryByRole('status', { name: 'Session data freshness' }),
     ).not.toBeInTheDocument())
-    expect(screen.queryByText('Connection failed')).not.toBeInTheDocument()
+    expect(screen.queryByText('Not connected')).not.toBeInTheDocument()
     expect(screen.queryAllByRole('alert')).toHaveLength(0)
   })
 
@@ -4793,7 +4838,7 @@ describe('App', () => {
     await waitFor(() => expect(freshness())
       .toHaveTextContent('Data may be stale: Dreamer is unavailable. Try refreshing later.'))
 
-    expect(screen.queryByText('Connection failed')).not.toBeInTheDocument()
+    expect(screen.queryByText('Not connected')).not.toBeInTheDocument()
     expect(screen.queryAllByRole('alert')).toHaveLength(0)
   })
 
@@ -4820,7 +4865,7 @@ describe('App', () => {
       .toHaveTextContent('Data may be stale: The session detail is unavailable'))
 
     expect(passiveDetailReads()).toBe(detailReadsBefore + 2)
-    expect(screen.queryByText('Connection failed')).not.toBeInTheDocument()
+    expect(screen.queryByText('Not connected')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Retry loading sessions' }))
       .not.toBeInTheDocument()
     expect(screen.queryAllByRole('alert')).toHaveLength(0)
@@ -4837,8 +4882,9 @@ describe('App', () => {
     vi.mocked(listSessionListing).mockRejectedValueOnce(new Error('The hub is unavailable'))
     act(() => MockWebSocket.instances.at(-1)?.onopen?.())
     expect(await screen.findByText('The hub is unavailable')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Retry loading sessions' })).toBeInTheDocument()
-    expect(screen.getByText('Connection failed')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry loading sessions' }).closest('.bottom-notices'))
+      .toHaveTextContent('The hub is unavailable')
+    expect(screen.getByText('Not connected')).toBeInTheDocument()
 
     vi.mocked(listSessionListing).mockRejectedValueOnce(new Error('The hub stopped answering'))
     fireEvent(document, new Event('visibilitychange'))
@@ -4873,8 +4919,7 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: 'Dismiss error' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).not.toBeInTheDocument()
     const sessions = screen.getByRole('navigation', { name: 'Sessions' })
-    expect(within(sessions).getByText('Sign-in expired')).toBeInTheDocument()
-    expect(within(sessions).queryByText('Connection failed')).not.toBeInTheDocument()
+    expect(within(sessions).getByText('Not connected')).toBeInTheDocument()
     expect(within(sessions).queryByText(/Data may be stale/)).not.toBeInTheDocument()
 
     // Signed in again elsewhere: the next answer that gets through resynchronizes.
@@ -4883,8 +4928,20 @@ describe('App', () => {
     expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
     await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(listingBeforeRecovery + 1))
     await waitFor(() => expect(screen.queryByText(/sign-in has expired/)).not.toBeInTheDocument())
-    await waitFor(() => expect(within(sessions).queryByText('Sign-in expired')).not.toBeInTheDocument())
-    expect(within(sessions).queryByText('Connection failed')).not.toBeInTheDocument()
+    await waitFor(() => expect(within(sessions).queryByText('Not connected')).not.toBeInTheDocument())
+  })
+
+  it('lets the sign-in notice say why the saved Knowledge root did not load', async () => {
+    vi.mocked(getSessionKnowledgeRoot).mockImplementation(async () => {
+      setHubSignInExpired(true)
+      throw new HubSignInExpiredError()
+    })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Session knowledge' }))
+
+    expect(await screen.findByRole('heading', { name: 'Could not load the session root' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.queryByText(/sign-in has expired/)).not.toBeInTheDocument()
   })
 
   it('keeps the sign-in notice outside every pane that can hide the conversation', async () => {
@@ -16567,7 +16624,7 @@ describe('App', () => {
 
     expect(
       (await screen.findAllByText(changed.message))
-        .some((message) => message.closest('.error-banner')),
+        .some((message) => message.closest('.bottom-notices')),
     ).toBe(true)
     expect(textarea).toHaveValue('Keep this draft visible')
     expect(sendMessage).toHaveBeenCalledOnce()
@@ -17298,10 +17355,15 @@ describe('App', () => {
     })
 
     await waitFor(() => expect(createSession).toHaveBeenCalledTimes(2))
-    expect(await screen.findByText('Folder is not available')).toBeInTheDocument()
+    // Said once, in the bottom row; the session list it opens has no copy.
+    const failure = (await screen.findByText('Folder is not available')).closest<HTMLElement>('.bottom-notices')!
+    expect(failure).not.toBeNull()
+    expect(within(screen.getByRole('navigation', { name: 'Sessions' })).queryByText('Folder is not available')).toBeNull()
     await waitFor(() =>
       expect(screen.getAllByText('Second new').length).toBeGreaterThan(0),
     )
+    fireEvent.click(within(failure).getByRole('button', { name: 'Dismiss session creation error' }))
+    expect(screen.queryByText('Folder is not available')).not.toBeInTheDocument()
   })
 
   it('shows a failed creation inside a reopened new-session sheet', async () => {
@@ -23484,6 +23546,8 @@ describe('App', () => {
       const notice = screen.getByRole('group', { name: 'Connection' })
       expect(notice).toHaveTextContent("The hub isn't answering. It may be restarting.")
       expect(screen.queryAllByRole('alert')).toHaveLength(0)
+      // The notice says it once; the list only says its data may be stale.
+      expect(screen.getByRole('status', { name: 'Session data freshness' })).toHaveTextContent(/^Data may be stale$/)
       // Its status is there before the text, so a reader hears it once.
       expect(within(notice).getByRole('status')).toBeEmptyDOMElement()
       await act(async () => { await vi.advanceTimersByTimeAsync(100) })
@@ -27910,7 +27974,7 @@ describe('App', () => {
               localStorage.getItem('agentic-remote:composer-drafts-generation'),
               JSON.stringify({
                 storageWarning: document.querySelector('#composer-storage-warning')?.textContent,
-                error: document.querySelector('.error-banner')?.textContent,
+                error: document.querySelector('.update-toast--error')?.textContent,
                 dispatchCalls: vi.mocked(dispatchQueuedPrompt).mock.calls.length,
               }),
             ).toContain(pending.id)
@@ -29779,9 +29843,9 @@ describe('App', () => {
         await screen.findByLabelText('Message')
         fireEvent.click(await startIn('Homelab'))
 
-        expect(await within(screen.getByRole('main')).findByText(
+        expect((await screen.findByText(
           'Could not put Started in Homelab: Session computer-1:started is not in the session list; reload the session list',
-        )).toBeVisible()
+        )).closest('.bottom-notices')).not.toBeNull()
         expect(hubCategories.categories[0].sessions).toEqual([key(other)])
         openList()
         expect(within(region(computer.name)).getByRole('button', { name: /^Started,/ }))
@@ -32963,7 +33027,7 @@ describe('App', () => {
     expect(document.querySelector('.knowledge-panel')).toHaveAttribute('hidden')
   })
 
-  it('shows errors in the knowledge panel that covers the conversation', async () => {
+  it('shows a Knowledge failure in the bottom row beside the panel that covers the conversation', async () => {
     mockKnowledgeRoots([
       {
         id: 'root-1',
@@ -32993,13 +33057,11 @@ describe('App', () => {
       await within(tree).findByRole('treeitem', { name: /setup.md/ }),
     )
 
-    // The conversation is covered, so its banner cannot be the only one.
-    const panel = document.querySelector('.knowledge-panel')!
+    // The row lies outside every pane, so one copy is in sight.
     await waitFor(() =>
-      expect(panel.querySelector('.knowledge-panel__error')).toHaveTextContent(
-        'offline',
-      ),
+      expect(document.querySelector('.bottom-notices [role="alert"]')).toHaveTextContent('offline'),
     )
+    expect(document.querySelector('.knowledge-panel .error-banner')).toBeNull()
   })
 
   describe('without a session in the address', () => {

@@ -403,6 +403,7 @@ import { HUB_EVENT_KEEPALIVE } from '../shared/event-socket'
 import { HUB_EVENT_MAX_RECONNECT_MS, hubEventReconnectDelay, watchHubEventSocket } from './hub-event-watchdog'
 import { SignInExpiredNotice } from './SignInExpiredNotice'
 import { ConnectionNotice } from './ConnectionNotice'
+import { ErrorNotice } from './ErrorNotice'
 import { noteConnectionDrop, sendConnectionDrop } from './connection-record'
 import { type ConnectionCause, connectionNoticeDelay, firstLoadErrorMessage, isNoAnswerMessage } from './connection-cause'
 import { innermostDialogFrame, subscribeDialogFrames } from './components/dialog-stack'
@@ -4160,6 +4161,9 @@ const HUB_UNREACHABLE_GRACE_MS = 30_000
 const HUB_UNREACHABLE_MESSAGE = "Can't reach the hub. Retrying automatically…"
 const HUB_RESTARTING_MESSAGE = "Can't reach the hub. It may be restarting. Retrying automatically…"
 const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
+// The visible height that, with the phone keyboard open, still fits the header
+// (122), a one-line message box (131) and a notice row (59), with slack.
+const KEYBOARD_ERROR_MIN_HEIGHT = 360
 // The resume loop's own words are said only for reads the hub never answered.
 const isNoAnswerText = (text: string) =>
   text === HUB_UNREACHABLE_MESSAGE || text === HUB_RESTARTING_MESSAGE || isNoAnswerMessage(text)
@@ -5374,8 +5378,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // A keyboard move the hub refused, reported in a notice that every layout
   // shows, the list staying open, until dismissed or a later change commits.
   const [refusedCategoryMove, setRefusedCategoryMove] = useState<RefusedCategoryMove>()
-  // The sign-in, connection, refused-move, settings and update notices share
-  // one bar in the shell's own layout: the panes lay out in the height it leaves,
+  // A session still being started, open in its place until it exists.
+  const selectedStart = isPendingSessionKey(selectedKey)
+    ? pendingSessionCreations.find((pending) => pending.id === selectedKey)
+    : undefined
+  // The sign-in, connection, error, refused-move, settings and update notices
+  // share one bar in the shell's own layout: the panes lay out in the height it leaves,
   // so none of their controls, or the focus, is ever under it.
   const bottomNoticesRef = useRef<HTMLDivElement>(null)
   const noticeToast = updateRegistration && !updateToastDismissed
@@ -5389,10 +5397,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // A notice or the load banner already names the cause; a failed read then says only what failed.
   const connectionCauseShown = Boolean(signInExpired || shownConnectionNotice || loadNoAnswer)
   const errorShown = error && !signInExpired && !(connectionCauseShown && isNoAnswerText(error)) ? error : undefined
-  const bottomNotices = Boolean(signInExpired || noticeToast || refusedCategoryMove || shownConnectionNotice)
+  // A failed start that its own view or the new-session dialog doesn't already explain.
+  const creationErrorShown = sessionCreationError && !signInExpired && !newSessionOpen && !selectedStart?.failure
+    ? sessionCreationError
+    : undefined
+  // With the phone keyboard open the bar waits, unless it holds an error and
+  // the visible height still fits it under the message box.
+  const errorsAboveKeyboard = keyboardOpen && viewportHeight >= KEYBOARD_ERROR_MIN_HEIGHT
+    && Boolean(loadErrorShown || errorShown || creationErrorShown)
+  const bottomNotices = Boolean(
+    signInExpired || noticeToast || refusedCategoryMove || shownConnectionNotice
+      || loadErrorShown || errorShown || creationErrorShown,
+  )
   const shownNotices = [
     signInExpired && 'sign-in',
     shownConnectionNotice && 'connection',
+    loadErrorShown && 'load-error',
+    errorShown && 'error',
+    creationErrorShown && 'creation-error',
     refusedCategoryMove && !signInExpired && 'refused-move',
     noticeToast,
   ].filter(Boolean).join(' ')
@@ -6266,10 +6288,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     session.id === forkedFrom.sessionId && session.computerId === forkComputerId &&
       listsAsOpen(session, new Set(computers.map(({ id }) => id)))
   ), [computers, forkComputerId, forkedFrom, sessions])
-  // A session still being started, open in its place until it exists.
-  const selectedStart = isPendingSessionKey(selectedKey)
-    ? pendingSessionCreations.find((pending) => pending.id === selectedKey)
-    : undefined
   // What its composer is drawn for. Nothing is ever sent to it: what is sent
   // there is held until the session exists.
   const startingComposerSession = useMemo(
@@ -16965,16 +16983,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 onShowHiddenChange={changeShowHiddenSessions}
                 onRefresh={refreshAuthoritative}
                 // The list follows the event socket too, also when it was already stale.
-                refreshMessage={hubSocketLost && !signInExpired ? HUB_RECONNECTING_MESSAGE : refreshMessage}
+                // The connection notice already says the hub is away.
+                refreshMessage={hubSocketLost && !signInExpired
+                  ? shownConnectionNotice ? undefined : HUB_RECONNECTING_MESSAGE
+                  : refreshMessage}
                 refreshState={hubSocketLost && !signInExpired && refreshState !== 'refreshing' ? 'stale' : refreshState}
-                creationError={
-                  !signInExpired && !newSessionOpen && sidebarOpen && sidebarView === 'sessions'
-                    ? sessionCreationError
-                    : undefined
-                }
                 signInExpired={signInExpired}
                 loadingError={sessionLoadError}
-                onDismissCreationError={() => setSessionCreationError(undefined)}
                 onNewSession={openNewSession}
                 loading={loading}
                 pendingCreations={placedSessionCreations}
@@ -17686,23 +17701,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         </header>
         {forkedFrom ? <ForkOrigin origin={forkedFrom} parent={forkParent} onOpen={selectSession} /> : null}
 
-        {loadErrorShown ? (
-          <div className="error-banner" role="alert">
-            <span>{loadErrorShown}</span>
-            <button
-              aria-label="Retry loading sessions"
-              className="error-banner__retry"
-              onClick={() => {
-                setLoading(true)
-                clearSessionLoadError()
-                setSessionLoadAttempt((current) => current + 1)
-              }}
-              type="button"
-            >
-              Retry
-            </button>
-          </div>
-        ) : null}
         {signInExpired ? null : selected?.restartRecovery?.state === 'recovering' ? (
           <div className="error-banner error-banner--recovery" role="status">
             <span>{selected.restartRecovery.message || 'Recovering the SDK session. Queued work will wait until recovery finishes.'}</span>
@@ -17718,30 +17716,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               type="button"
             >
               {reopening ? 'Reopening...' : 'Reopen session'}
-            </button>
-          </div>
-        ) : null}
-        {errorShown ? (
-          <div className="error-banner" role="alert">
-            <span>{error}</span>
-            <button aria-label="Dismiss error" onClick={() => setError(undefined)}>
-              <X size={16} />
-            </button>
-          </div>
-        ) : null}
-        {sessionCreationError &&
-        !signInExpired &&
-        !newSessionOpen &&
-        // A starting view that failed says why itself, with what to do next.
-        !selectedStart?.failure &&
-        (!sidebarOpen || sidebarView !== 'sessions') ? (
-          <div className="error-banner" role="alert">
-            <span>{sessionCreationError}</span>
-            <button
-              aria-label="Dismiss session creation error"
-              onClick={() => setSessionCreationError(undefined)}
-            >
-              <X size={16} />
             </button>
           </div>
         ) : null}
@@ -18225,14 +18199,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             <X size={16} />
           </button>
         </header>}
-        {errorShown ? (
-          <div className="error-banner knowledge-panel__error">
-            <span>{error}</span>
-            <button aria-label="Dismiss error" onClick={() => setError(undefined)}>
-              <X size={16} />
-            </button>
-          </div>
-        ) : null}
         <div className="knowledge-panel__body">
           <div className="knowledge-panel__reader">
             {sessionRootSwitching && !sessionKnowledgeRoot.error ? (
@@ -18249,9 +18215,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   : sessionKnowledgeRoot.error
                     ? 'Could not load the session root'
                     : 'Give this session a place to read'}</h3>
-                <p>{sessionRootUnavailable
-                  ? 'The folder is no longer available in this library. Choose another root or retry without replacing its saved reference.'
-                  : sessionKnowledgeRoot.error || 'Use the current working folder or choose a folder already in Knowledge.'}</p>
+                {/* A notice already says why the hub isn't answering; the heading says what failed. */}
+                {sessionKnowledgeRoot.error && connectionCauseShown && !sessionRootUnavailable ? null : (
+                  <p>{sessionRootUnavailable
+                    ? 'The folder is no longer available in this library. Choose another root or retry without replacing its saved reference.'
+                    : sessionKnowledgeRoot.error || 'Use the current working folder or choose a folder already in Knowledge.'}</p>
+                )}
                 {displayedKnowledgeRoot ? (
                   <p className="knowledge-root-location">{displayedKnowledgeRoot.computerName}<br />{displayedKnowledgeRoot.path}</p>
                 ) : selected ? (
@@ -18601,7 +18570,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       {bottomNotices ? (
         // A row of the shell's layout, not a layer over it. A dialog covers the
         // app; the notices wait behind it, keeping their place.
-        <div className="bottom-notices" inert={modalOpen} ref={bottomNoticesRef}>
+        <div
+          className={`bottom-notices${errorsAboveKeyboard ? ' bottom-notices--above-keyboard' : ''}`}
+          inert={modalOpen}
+          ref={bottomNoticesRef}
+        >
           {/* Everything else would fail the same way, so it hides what would repeat it. */}
           {signInExpired ? <SignInExpiredNotice onFocusLost={refocusLostQueueHold} /> : null}
           {shownConnectionNotice ? (
@@ -18612,9 +18585,64 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               onRetry={() => reconnectHubRef.current()}
             />
           ) : null}
+          {loadErrorShown ? (
+            <ErrorNotice
+              action={(
+                <button
+                  aria-label="Retry loading sessions"
+                  className="primary-button"
+                  onClick={() => {
+                    setLoading(true)
+                    clearSessionLoadError()
+                    setSessionLoadAttempt((current) => current + 1)
+                  }}
+                  type="button"
+                >
+                  Retry
+                </button>
+              )}
+              onFocusLost={refocusLostQueueHold}
+            >
+              {loadErrorShown}
+            </ErrorNotice>
+          ) : null}
+          {errorShown ? (
+            <ErrorNotice
+              action={(
+                <button
+                  aria-label="Dismiss error"
+                  className="update-toast__dismiss"
+                  onClick={() => setError(undefined)}
+                  type="button"
+                >
+                  <X size={16} />
+                </button>
+              )}
+              onFocusLost={refocusLostQueueHold}
+            >
+              {errorShown}
+            </ErrorNotice>
+          ) : null}
+          {creationErrorShown ? (
+            <ErrorNotice
+              action={(
+                <button
+                  aria-label="Dismiss session creation error"
+                  className="update-toast__dismiss"
+                  onClick={() => setSessionCreationError(undefined)}
+                  type="button"
+                >
+                  <X size={16} />
+                </button>
+              )}
+              onFocusLost={refocusLostQueueHold}
+            >
+              {creationErrorShown}
+            </ErrorNotice>
+          ) : null}
           {refusedCategoryMove && !signInExpired ? (
             // An expired sign-in is the whole story, and its own notice says it.
-            <div className="update-toast category-refusal-toast" role="alert">
+            <div className="update-toast update-toast--error category-refusal-toast" role="alert">
               <CircleAlert aria-hidden="true" className="update-toast__icon" size={16} />
               <span>{refusedCategoryMove.message}</span>
               <button
@@ -18718,6 +18746,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         />
       ) : null}
       <ManagerAssistant
+        causeShown={connectionCauseShown}
         connectionEpoch={0}
         scheduleProposalEpoch={scheduleProposalEpoch}
         controlRef={oracleControlRef}

@@ -8,7 +8,8 @@ import {
   setupWorkspaceFixture,
 } from './workspace-fixtures'
 
-// The update, settings and refused-move notices share a bar in the app's own
+// The sign-in, connection, error, refused-move, settings and update notices
+// share a bar in the app's own
 // layout: the full width of a phone, above its navigation, or the workspace's
 // width on a desktop. Everything else lays out above it, so no control is
 // ever under a notice, nor the keyboard's focus (WCAG 2.4.11).
@@ -1022,6 +1023,104 @@ test.describe('with the on-screen keyboard open', () => {
         await expect(page.locator('.update-toast').filter({ hasText: update })).toBeInViewport()
         await expect(page.locator('.bottom-notices').getByRole('button', { name: 'Dismiss update', exact: true })).toBeVisible()
         await expectClearOfNotices(page, send, 'Send once the keyboard closes')
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  })
+})
+
+/** Refuses the next Send with the hub's own words, which the bar then shows. */
+async function refuseNextSend(page: Page) {
+  const reason = 'The hub could not hand the message to the session.'
+  await page.route((url) => url.pathname.endsWith('/messages'), async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    await page.unroute((url) => url.pathname.endsWith('/messages'))
+    await route.fulfill({ status: 500, json: { error: reason } })
+  })
+  return reason
+}
+
+// #1059: an error is one more notice in the bar, after the connection and
+// before a refused move, in the error's colour, with its one action.
+test.describe('on a v2 desktop with an error', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('puts a failed send in the bar above a refused move and the update, keeping the draft', async ({ page }, testInfo) => {
+    const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, 'v2', withReviewsCategory)
+    await refuseCategoryMoves(page)
+    try {
+      await stackNotices(page, 'v2')
+      const reason = await refuseNextSend(page)
+      const message = page.getByRole('textbox', { name: 'Message', exact: true })
+      await message.fill('A synthetic message the hub refuses.')
+      await page.getByRole('button', { name: 'Send message', exact: true }).click()
+      const bar = page.locator('.bottom-notices')
+      const error = bar.locator('.update-toast--error').filter({ hasText: reason })
+      await expect(error).toHaveRole('alert')
+      await expect(error).toBeInViewport({ ratio: 1 })
+      const [shown, refusal, update] = await Promise.all([
+        bounds(error),
+        bounds(bar.locator('.category-refusal-toast')),
+        bounds(bar.locator('.update-toast').filter({ hasText: 'An Agentic Remote update is ready.' })),
+      ])
+      expect(shown.y, 'the error above the refused move').toBeLessThan(refusal.y)
+      expect(refusal.y, 'the refused move above the update').toBeLessThan(update.y)
+      await expect(page.locator('main .error-banner')).toHaveCount(0)
+      await expect(message).toHaveValue('A synthetic message the hub refuses.')
+      await screenshot(page, '1440x900-v2-error')
+      await bar.getByRole('button', { name: 'Dismiss error', exact: true }).click()
+      await expect(error).toHaveCount(0)
+      await expect(message).toBeFocused()
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+// With the keyboard open the bar waits, except for an error while the window
+// above the keyboard has room for the header, a one-line message box and a
+// notice (360 px): then the whole bar shows, so a failed Send says why at once.
+test.describe('with the on-screen keyboard open and an error', () => {
+  for (const { width, height, visible, shows } of [
+    { width: 402, height: 874, visible: 494, shows: true },
+    { width: 402, height: 874, visible: 360, shows: true },
+    { width: 874, height: 402, visible: 220, shows: false },
+  ] as const) test.describe(`${width}x${height}, ${visible} px above the keyboard`, () => {
+    test.use({ hasTouch: true, viewport: { width, height } })
+
+    test(shows ? 'shows the bar with the error, Send and the draft in sight' : 'holds the error back, announced, until the keyboard closes', async ({ page }, testInfo) => {
+      await emulateKeyboard(page)
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, 'v2')
+      try {
+        await showUpdate(page)
+        const message = page.getByRole('textbox', { name: 'Message', exact: true })
+        const send = page.getByRole('button', { name: 'Send message', exact: true })
+        await message.focus()
+        await message.fill('A synthetic message the hub refuses.')
+        await openKeyboard(page, visible)
+        const bar = page.locator('.bottom-notices')
+        await expect.poll(() => bar.evaluate((element) => element.getBoundingClientRect().height), 'the update waits').toBe(0)
+        const reason = await refuseNextSend(page)
+        await send.click()
+        const error = page.getByRole('alert').filter({ hasText: reason })
+        await expect(error, 'the error is in the tree').toHaveCount(1)
+        await expect(message).toHaveValue('A synthetic message the hub refuses.')
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--keyboard-open/)
+        if (shows) {
+          await expect(bar).toHaveClass(/bottom-notices--above-keyboard/)
+          await expect(bar.locator('.update-toast--error')).toBeInViewport({ ratio: 1 })
+          await expect(bar.getByRole('button', { name: 'Dismiss error', exact: true })).toBeVisible()
+          await screenshot(page, `${width}x${height}-${visible}-keyboard-error`)
+          await expectInSight(send, 'Send above the bar')
+          await expectInSight(message, 'the message box above the bar')
+        } else {
+          await expect(bar).not.toHaveClass(/bottom-notices--above-keyboard/)
+          await expect.poll(() => bar.evaluate((element) => element.getBoundingClientRect().height), 'the error waits').toBe(0)
+          await expectInSight(send, 'Send above the keyboard')
+          await closeKeyboard(page)
+          await expect(bar.locator('.update-toast--error')).toBeInViewport()
+        }
       } finally {
         fixture.assertHealthy()
       }

@@ -334,7 +334,7 @@ describe('session navigation', () => {
         />
       </DndContext>,
     )
-    expect(screen.getByText('Connection failed')).toBeVisible()
+    expect(screen.getByText('Not connected')).toBeVisible()
     expect(screen.queryByText('Loading sessions...')).toBeNull()
     expect(screen.queryByText('No sessions here.')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).toBeNull()

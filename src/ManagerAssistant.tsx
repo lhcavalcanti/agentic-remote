@@ -845,9 +845,12 @@ export function ManagerAssistant({
   focusRequest = 0,
   onRequestSessionFocus,
   scheduleProposalEpoch = 0,
+  causeShown = false,
 }: {
   /** Changes each time the event socket reconnects, so the snapshot is reread. */
   connectionEpoch: number
+  /** The app's notices already say why the hub isn't answering; Oracle then says only what failed. */
+  causeShown?: boolean
   subscribe: (listener: (event: ManagerEvent) => void) => () => void
   defaults: ManagerClientDefaults
   openSessions: number
@@ -1229,7 +1232,7 @@ export function ManagerAssistant({
     ? undefined
     : snapshot
       ? snapshot.unavailableReason || 'Oracle is not available on this hub.'
-      : loadError
+      : loadError && causeShown ? "Couldn't reach Oracle." : loadError
   const confirmedUnavailable = !available && Boolean(snapshot)
   useEffect(() => {
     indicatorRef.current({
@@ -1732,7 +1735,7 @@ export function ManagerAssistant({
         </p>
       ) : snapshotStale && loadError ? (
         <p aria-label="Oracle freshness" className="manager-panel__freshness form-error" role="alert">
-          <span>{loadError}. Showing the last loaded state.</span>
+          <span>{causeShown ? "Couldn't refresh Oracle" : loadError}. Showing the last loaded state.</span>
           <button
             className="secondary-button"
             onClick={() => setRefreshAttempt((current) => current + 1)}

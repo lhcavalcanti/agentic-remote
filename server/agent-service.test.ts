@@ -16417,6 +16417,34 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([])
       })
 
+      it('does not remember a steer whose text the transcript would hide', async () => {
+        const { service, sessionId, log } = await steering()
+        const hidden = '<skill-context>Synthetic context</skill-context>'
+        await service.sendMessage(sessionId, hidden)
+        const at = Date.now()
+        log('user.message', { content: hidden, delivery: 'steering' }, at + 10)
+        stop(log, at + 20)
+
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('tells of two unconfirmed steers, the first in place of the delivery notice under its ID', async () => {
+        const { service, sessionId, log } = await steering()
+        await service.sendMessage(sessionId, steer)
+        const first = service.store.terminalHandoff(sessionId)!.id
+        await service.sendMessage(sessionId, 'Second steer')
+        stop(log, Date.now())
+
+        await stopped(service, sessionId)
+
+        expect(notices(service, sessionId)).toEqual([
+          expect.objectContaining({ id: `terminal-handoff:${first}`, content: droppedText(steer) }),
+          dropped('Second steer'),
+        ])
+      })
+
       it('does not remember a shell command typed with !', async () => {
         const { service, sessionId, log } = await steering()
         await service.sendMessage(sessionId, '!echo synthetic')
@@ -16482,6 +16510,7 @@ describe('AgentService deletion', () => {
 
         expect(notices(service, sessionId)).toEqual([])
         expect(notices(service, after?.id ?? sessionId)).toEqual([])
+        expect(service['terminalSteers'].has(sessionId)).toBe(false)
       })
     })
   })

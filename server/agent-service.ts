@@ -5598,6 +5598,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.deletedSessionIds.add(id)
     this.deletedSessionIds.add(replacementId)
     this.forgetEventLog(id)
+    this.terminalSteers.delete(id)
     this.discoveryGeneration += 1
     this.pendingSessionMetadata.set(replacementId, [])
     let fresh: CopilotSessionLike | undefined
@@ -8873,7 +8874,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /** Remembers a steer once its Enter found the turn running (#1164). In memory only. */
   private async steerMemory(sessionId: string, id: string, content: string) {
-    const keyAfter = /^\s*[/!]/u.test(content) ? undefined
+    // A command, a shell line, or a text the transcript hides leaves no mark to judge by.
+    const keyAfter = /^\s*[/!]/u.test(content) || !visibleUserContent(content) ? undefined
       : (await this.sessionEventReader(sessionId).catch(() => undefined))?.at(-1)?.id
     return (working?: boolean) => {
       if (working !== true || !keyAfter) return
@@ -8911,17 +8913,20 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     })
     if (!dropped.length) return
     const updated = await this.store.updateTranscriptIfCurrent(sessionId, observed, (session) => {
-      const told = new Set(session.messages.map(({ id }) => id))
-      const fresh = dropped.filter(({ id }) => !told.has(`${terminalHandoffNoticePrefix}${id}`))
       const createdAt = new Date().toISOString()
-      for (const steer of fresh) {
-        session.messages.push({
-          id: `${terminalHandoffNoticePrefix}${steer.id}`, role: 'notice', createdAt,
-          content: `Stopped before Copilot took this message in, so it was not sent. Its text:\n\n${steer.content}`,
-        })
+      let changed = false
+      for (const steer of dropped) {
+        const id = `${terminalHandoffNoticePrefix}${steer.id}`
+        const content = `Stopped before Copilot took this message in, so it was not sent. Its text:\n\n${steer.content}`
+        // A later message's handoff may have said "start not confirmed" under this ID; this is surer.
+        const told = session.messages.find((message) => message.id === id)
+        if (told?.content === content) continue
+        if (told) told.content = content
+        else session.messages.push({ id, role: 'notice', createdAt, content })
+        changed = true
       }
-      if (fresh.length) session.updatedAt = createdAt
-      return fresh.length > 0
+      if (changed) session.updatedAt = createdAt
+      return changed
     })
     if (updated) this.publish(updated)
   }

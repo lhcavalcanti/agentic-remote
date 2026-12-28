@@ -33,6 +33,15 @@ import type {
   SessionRuntimeInfo,
 } from '../shared/contracts.js'
 
+// Refused before any key: nothing was typed, so the stale card is a conflict shown with its text (#1189).
+function inactivePermission(beforeKey: boolean) {
+  const error = new Error('The terminal permission request is no longer active')
+  return beforeKey ? Object.assign(error, { statusCode: 409 }) : error
+}
+
+/** tmux's guard answered "changed": it sent none of the keys. */
+class TerminalKeysNotSent extends Error {}
+
 const execFileAsync = promisify(execFile)
 
 /**
@@ -1450,7 +1459,8 @@ export class TmuxTerminalSessionController
     }
     if (result === 'sent') return
     if (result !== 'changed' && providerRequestId) throw new TerminalApprovalDeliveryUncertain(providerRequestId)
-    throw new Error('The terminal changed or entered copy mode before keyboard input')
+    const text = 'The terminal changed or entered copy mode before keyboard input'
+    throw result === 'changed' ? new TerminalKeysNotSent(text) : new Error(text)
   }
 
   private async folderTrustInPane(pane: string, owner: TerminalOwner) {
@@ -1504,23 +1514,29 @@ export class TmuxTerminalSessionController
       if (isEventBackedTerminalPermission(request)) {
         const native = isNativeTerminalApproval(request)
         const expected = this.approvalBindings.get(sessionId)
-        const recheck = async () => {
+        const recheck = async (beforeKey = false) => {
           const requests = await readApprovals?.() ?? []
           if (!(await this.sameOwner(sessionId, owner))) {
-            throw new Error('The terminal permission request is no longer active')
+            throw inactivePermission(beforeKey)
           }
           const active = this.bindTerminalApproval(sessionId, await this.captureApprovalInput(owner), owner, requests)
           if (!active || active.permission.requestId !== request.requestId ||
               (native && (!expected?.advertisedFrame || expected.advertisedFrame !== active.binding.advertisedFrame ||
                 expected.providerId !== active.binding.providerId || !matchesTerminalOwner(expected.owner, active.binding.owner)))) {
-            throw new Error('The terminal permission request is no longer active')
+            throw inactivePermission(beforeKey)
           }
           return active
         }
-        const active = await recheck()
+        const active = await recheck(true)
+        let typed = false
+        const send = (keys: Array<'Up' | 'Down' | 'Escape' | 'Enter'>, guard: string, providerId?: string) =>
+          this.sendApprovalKeys(owner, keys, guard, providerId).then(() => { typed = true }, (error: unknown) => {
+            // Refused before the first key went out: nothing was typed (#1189).
+            throw !typed && error instanceof TerminalKeysNotSent ? Object.assign(error, { statusCode: 409 }) : error
+          })
         if (!active.keyGuard) throw new Error('The active terminal permission menu could not be verified immediately before input')
         if (optionId === 'terminal:stop') {
-          await this.sendApprovalKeys(owner, ['Escape'], active.keyGuard, active.binding.providerId)
+          await send(['Escape'], active.keyGuard, active.binding.providerId)
           return { providerRequestId: active.binding.providerId }
         }
         if (optionId !== 'terminal:allow' || active.allow === undefined) throw new Error('The selected permission option is not available')
@@ -1528,7 +1544,7 @@ export class TmuxTerminalSessionController
         let selected = active
         if (offset) {
           const keys = Array<'Down' | 'Up'>(Math.abs(offset)).fill(offset > 0 ? 'Down' : 'Up')
-          await this.sendApprovalKeys(owner, keys, active.keyGuard)
+          await send(keys, active.keyGuard)
           // A redraw or ignored arrow must not submit a broader approval.
           for (let attempt = 0; ; attempt += 1) {
             selected = await recheck()
@@ -1540,14 +1556,14 @@ export class TmuxTerminalSessionController
         if (!selected.keyGuard || !selected.selectedPlainYes) {
           throw new Error('The plain Yes row could not be verified immediately before input')
         }
-        await this.sendApprovalKeys(owner, ['Enter'], selected.keyGuard, selected.binding.providerId)
+        await send(['Enter'], selected.keyGuard, selected.binding.providerId)
         return { providerRequestId: active.binding.providerId }
       }
       const pane = await capture()
       const folderTrust = await this.folderTrustInPane(pane, owner)
       const current = folderTrust?.permission ?? parseNonMcpTerminalPermission(pane)
       if (!current || current.requestId !== request.requestId) {
-        throw new Error('The terminal permission request is no longer active')
+        throw inactivePermission(true)
       }
       if (optionId === 'terminal:stop') {
         await execTmux(['send-keys', '-t', owner.target, 'Escape'])
@@ -1610,7 +1626,7 @@ export class TmuxTerminalSessionController
       ).stdout
       const current = parseTerminalQuestion(await captureQuestion(), reference)
       if (!current || (current.request.requestId !== request.requestId && current.paneRequest?.requestId !== request.requestId)) {
-        throw new Error('The terminal question is no longer active')
+        throw Object.assign(new Error('The terminal question is no longer active'), { statusCode: 409 })
       }
       const paneOnly = current.request.requestId !== request.requestId
       const rows = paneOnly ? current.paneRows : current.rows

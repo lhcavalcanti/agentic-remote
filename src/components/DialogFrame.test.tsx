@@ -75,12 +75,18 @@ describe('DialogFrame', () => {
     },
   )
 
-  it('keeps focus on the settings page when its sign-in link goes away while focused', () => {
-    render(<DialogFrame onClose={() => undefined} page title="Settings"><p>Profile</p></DialogFrame>)
+  it('carries the sign-in notice in a dialog and leaves it to the bottom row on the settings page', () => {
+    const page = render(<DialogFrame onClose={() => undefined} page title="Settings"><p>Profile</p></DialogFrame>)
     act(() => setHubSignInExpired(true))
-    screen.getByRole('link', { name: 'Sign in' }).focus()
+    expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
+    page.unmount()
+
+    render(<DialogFrame onClose={() => undefined} title="Tasks"><p>Tasks</p></DialogFrame>)
+    const signIn = within(screen.getByRole('dialog', { name: 'Tasks' })).getByRole('link', { name: 'Sign in' })
+    expect(signIn.closest('.update-toast')).not.toBeNull()
+    signIn.focus()
     act(() => setHubSignInExpired(false))
-    expect(screen.getByRole('main', { name: 'Settings' })).toHaveFocus()
+    expect(screen.getByRole('dialog', { name: 'Tasks' })).toHaveFocus()
   })
 
   it('leaves a workspace drawn after its own was removed alone', async () => {

@@ -1077,9 +1077,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 362,
+  "communities": 360,
   "community_algorithm": "louvain-seed-42",
-  "edges": 47501,
+  "edges": 47503,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1175,7 +1175,7 @@
     "apple/Sources/AgenticKit/SideQuestions.swift": "b34b87d71b0a8ab64a0265e0200284092804a580209fcce92bd5b19063e030ff",
     "apple/Sources/AgenticKit/SidebarRows.swift": "dd4593934a6b76772a44cbbc38d33766e1ad93bb216a554f47df7cbcd61c8395",
     "apple/Sources/AgenticKit/TranscriptAutoscroll.swift": "ed2a7827bdc82a92d9bd2ec435a009bb6e1b3876d7f2ab3e25b3809a492ed4bc",
-    "apple/Sources/AgenticKit/TranscriptSnapshot.swift": "8b76d2e35f1f4f43181d3e0ca3f42bc92deef3d82be682fbebc3a725209d6abc",
+    "apple/Sources/AgenticKit/TranscriptSnapshot.swift": "0756ef76f2b0af2675ee0c1cb25e65e94aef995ee54d791e8659a381058d6f6c",
     "apple/Sources/AgenticKit/VoiceDraft.swift": "ff5d00563281bb76707d2e9b2cec555b96fa0aff58589df9790d800ec8a7c38f",
     "apple/Sources/AgenticKit/Workspace.swift": "a00b3fe8486e7125f3bd975921a13d744596bad0cc862d2fc3bba14fc52d5615",
     "apple/Sources/AgenticRemote/ASRSettings.swift": "331750535e588bdc8698cc6e6fe2c7ea344c52aaf2f6ef2cc555586f51aedd6d",
@@ -1284,7 +1284,7 @@
     "apple/Tests/Checks/ProfileSwitches.swift": "c3fc6ded92d8884a82687db38b2a6549dee24e0f3cf55c16b713ab5d9c037081",
     "apple/Tests/Checks/QueueRecovery.swift": "8de20581b1f0125dc93d20405d0832a624477a0d54aaa491175b0a565f193537",
     "apple/Tests/Checks/Reading.swift": "1c435b55737afb44fcc766473cacf74683649d6fa41eb442a64b1cfca805031f",
-    "apple/Tests/Checks/TranscriptSelectionChecks.swift": "980b18df46e060d4fe39d66397e6bdd75d35abc16e0e26516c5e29c6b97b6d74",
+    "apple/Tests/Checks/TranscriptSelectionChecks.swift": "6b151e43e5ddb779987a7aa337ce927d0ddf90106d8561a66776b8e2b577d780",
     "apple/Tests/Checks/VisitChecks.swift": "72d0e1eb294fbe9118d80ac44c62c5d89b4845b783d5a93ea035dc814e371a59",
     "apple/Tests/Checks/Voice.swift": "5f9f18f0d317a13d34cb0a3049ab6b9f8147b6008b8ae66a5c8153e862a4fa79",
     "apple/Tests/Checks/WorkspaceLayout.swift": "41e2d1c2e881b5e6e46d3d301b6af4c8e343182f4e1adf97c2cf1481d0d2993e",
@@ -2602,7 +2602,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 16344,
+  "nodes": 16345,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -3047,21 +3047,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "7aa09a60939d4ae0103d8e663e1a9a4344332f693bc50898a4552a9ac95f0c58",
-    "communities.json": "3de68945aacfe744bd7e9268f204021dde16bed82376e82fd96a08964f400d67",
-    "graph.html": "cc65d537bf143afee5c6096f8831c1692f45df33f84c98cf56d182c7af43565e",
-    "graph.json": "c0bebff7698279756428697094f6b3d2de63affe8b0e5dfc19ba5137f74e5828"
+    "GRAPH_REPORT.md": "cbe6d8a4140c553b58b0b1beaf45a2d6d2688204ed91aa1fde19068d93859438",
+    "communities.json": "c7e66ad5d5866f4d5558cd4daa7107decf19415ab31d4537ddffc19c842db791",
+    "graph.html": "4b1172fab101b5ed5f7e4c5046015c3bda8e1f5dbe0b8f023b5ef9b0ddf864c5",
+    "graph.json": "1c2d4f0a509faf62f477e5a87b09b17304a8707496060d18d38d86a2d0abc956"
   },
   "schema_version": 1,
-  "source_commit": "aa77ef31c0fb68e4294ee46d02f008657906f1f5",
-  "source_fingerprint": "fd073db6cbd34e21676d43ae0dff0ffc1f2666d432926f6ede3ae31099335f94",
+  "source_commit": "7bca42fa7b2a1cb488fc638ee8bfc30147b370a7",
+  "source_fingerprint": "ee211718186d368eff7ca8432ce51165e9b620fab25f0410592d8f1b0fd5cf66",
   "working_tree_changes": [
-    "apple/README.md",
     "apple/Sources/AgenticKit/TranscriptSnapshot.swift",
-    "apple/Sources/AgenticKit/Workspace.swift",
-    "apple/Sources/AgenticRemote/SelectionSweep.swift",
-    "apple/Sources/AgenticRemote/TranscriptSelection.swift",
-    "apple/Tests/Checks/TranscriptSelectionChecks.swift",
-    "apple/Tests/Checks/WorkspaceLayout.swift"
+    "apple/Tests/Checks/TranscriptSelectionChecks.swift"
   ]
 }

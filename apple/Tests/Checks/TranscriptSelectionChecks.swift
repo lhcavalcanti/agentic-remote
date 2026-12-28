@@ -179,6 +179,11 @@ func transcriptSelectionChecks() throws {
     var previewAll = try TranscriptExcerpt.all(in: previewing).unwrap()
     try check(!byline.survive(edited) && !previewAll.survive(edited),
               "an edit to a parsing reply clears a selection of its byline and Select All")
+    // A divider-only reply has no fields either way, but its preview turning into a divider changes what's shown.
+    var divider = try select(try live(base(["m1": ["content": "---"]]), parsingSlot),
+                             (key("m0"), 6, "Check the Cedar Loop route before departure."), (routeLabel.0, 4, routeLabel.2))
+    try check(!divider.survive(try live(base(["m1": ["content": "---"]]))),
+              "a parsing reply's preview turning into its divider clears the selection")
     // A long collapsed HTML prompt shows its text preview, not a card: a hidden line isn't shown.
     let page = { (hidden: String) in "<html>\n" + (1...40).map { $0 == 30 ? hidden : "<p>line \($0)</p>" }.joined(separator: "\n") + "\n</html>" }
     let htmlRows = try live([turn("page", "user", page("<p>line 30</p>"))])

@@ -148,6 +148,8 @@ package struct TranscriptRowSource: Hashable, Sendable {
         guard let message, !["activity", "notice"].contains(message.role) else { return nil }
         return message.role != "user" || card ? message : nil
     }
+    /// A reply showing its parsing preview, which isn't a field (rule 5) but is on screen.
+    var previewing: Bool { presentation[.primary]?.parsing == true }
     /// A prompt longer than its collapsed preview.
     static func long(_ text: String) -> Bool {
         text.prefix(2_001).count > 2_000 || text.prefix(2_000).count(where: \.isNewline) >= 30
@@ -334,7 +336,7 @@ package struct TranscriptExcerpt {
     private var position = [String: Int]()
     /// Replies this snapshot skipped because they showed their parsing preview (rule 5).
     package var parsing: Set<String> {
-        Set(rows.lazy.filter { $0.source.presentation[.primary]?.parsing == true }.map(\.source.id))
+        Set(rows.lazy.filter(\.source.previewing).map(\.source.id))
     }
 
     package init?(at key: TranscriptKey, offset: Int, text: String, in live: TranscriptLive) {
@@ -380,6 +382,7 @@ package struct TranscriptExcerpt {
             if source != frozen.source {
                 guard source.grouping == frozen.source.grouping, source.disclosure == frozen.source.disclosure,
                       source.badges.elementsEqual(frozen.source.badges, by: exact), source.styled == frozen.source.styled,
+                      source.previewing == frozen.source.previewing,
                       live.fields(row) == frozen.fields else { return false }
                 let kept = Frozen(live, row)
                 _ = kept.fields // already derived above; reading it lets go of this revision

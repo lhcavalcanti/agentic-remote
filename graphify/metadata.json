@@ -1326,7 +1326,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "e0a85ab7fe0c255e567e57594eaaea8902d9faba90645439f42dc08c4fc5b431",
+    "docs/app-spec.md": "fb84c083f816f3ce4c8dbd5a1b7ae52dc4c51201e63a95a5f6b00ee2fd0b5a96",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -2247,8 +2247,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "ae7e01231978669d20ff458aee99ebcaad7f35accc6f607d7216b5f9e520943d",
-    "src/App.tsx": "075fc51d8a65520e431a8819e93e11f74f10f9990209167d4eae39c09033d1cc",
+    "src/App.test.tsx": "4f52b0a3f81ddac9ab9aa813ea3048cd4a06f1d4c3997d8c56601b94f7becac9",
+    "src/App.tsx": "f4e6b9e8890bf494890c7ad763b58851e9d769d91d36dd8eddb2b1ff11e1f370",
     "src/ConnectionNotice.tsx": "0cff470a4b325fb02f813597b1ec2f046d8afe56fbf26e63825e9075f5d073b1",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2292,8 +2292,8 @@
     "src/SessionCategoryDialogs.test.tsx": "d7f6008c599a95cc58946c003b3ec6ebf9a5e57562ea240f38cdf2221a5d45cc",
     "src/SessionCategoryDialogs.tsx": "0bc9b1d70561624fcf6fad3d0d986cb464395bcc7404f60bd661fdf7e8d48ec5",
     "src/SessionForkRows.tsx": "58f86ed5d7b379f7f9af311792364051e55ef37fada66cb76aa5095d7f2def43",
-    "src/SessionNavigation.test.tsx": "25c738fcdd10c99bd53221005293bfb289e3233d196db558900f4751cdd8e102",
-    "src/SessionNavigation.tsx": "f5f7971342fb1514f82e75252981a6de41eb39cc80c04215632df39164e71fec",
+    "src/SessionNavigation.test.tsx": "0e39e22c3c7ac28e4e39e5a7554bbdcf91567f59b4aff7f4a8aaac9d51f3f760",
+    "src/SessionNavigation.tsx": "6914374f82e70482069231730f7d2481a6579fb4f3ffc904393c912c1cac4162",
     "src/SessionOriginBadge.test.tsx": "11f9cd1481d821772101ee5a12b33a2dfbd841ffe270edd764244c43e4f6f2a9",
     "src/SessionOriginBadge.tsx": "5985e78b4723f5591d321a6a89181d4ad61d948d715eae3c2684fc55a10a85a9",
     "src/SessionOriginRunLink.tsx": "3150cba020f5a1624079cf515ed6b1034d9f8c7946308f5b18dd97240ac90170",
@@ -3037,17 +3037,19 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "a31a099fdf4cd870afe7d0d5c659159caface43d53f0b9d5626a2f9c33154f5f",
+    "GRAPH_REPORT.md": "dfb9543d28409e18bff7bcca8fa1088713c784b50979c9b4f545fc3882d207fe",
     "communities.json": "88534972e7724c7967a9f8b7795a8c7d7f0403aa2ff04880db6b62ef8172ac1d",
-    "graph.html": "8d659c219179eeef6975afe4ef1c105efea6adf6ff83600787565365b2a8861b",
-    "graph.json": "1632e46ec8f2812ad76cacb9ce6ef08373117560ff4a9e5be91120bc79942d68"
+    "graph.html": "c36267d8029889c4ca56cf6af222b02e1912d56a579bceeca31ef35abb57e744",
+    "graph.json": "01ca810342657ee5a7dc2055d3fd947f108605045ef7765306e938be00a67c10"
   },
   "schema_version": 1,
-  "source_commit": "b3ca6d063b0f12cf03433df4dffa23d9a4e2eec6",
-  "source_fingerprint": "d6b8cfdd247ca109bb4064aa00076462a6a289b1c8176c7a0efc7fa898abd31b",
+  "source_commit": "499662e358af33a196523d0f964488c41727f19a",
+  "source_fingerprint": "d93e305c60ceb817f717a2b92917c3476842a6681ff187e8ed7627af22f25627",
   "working_tree_changes": [
     "docs/app-spec.md",
     "src/App.test.tsx",
-    "src/App.tsx"
+    "src/App.tsx",
+    "src/SessionNavigation.test.tsx",
+    "src/SessionNavigation.tsx"
   ]
 }

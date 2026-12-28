@@ -5431,14 +5431,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // the visible height still fits it under the message box.
   const errorsAboveKeyboard = keyboardOpen && viewportHeight >= KEYBOARD_ERROR_MIN_HEIGHT
     && Boolean(loadErrorShown || errorShown || creationErrorShown)
-  // An error's token carries its text, so one that replaces another arrives too.
+  // A token carries what the notice is about and its words, so one that
+  // replaces another arrives too, even in the same words.
   const shownNotices = [
     signInExpired && 'sign-in',
-    shownConnectionNotice && 'connection',
+    shownConnectionNotice && `connection ${shownConnectionNotice.kind}`,
     loadErrorShown && `load-error ${loadErrorShown}`,
     errorShown && `error ${errorShown}`,
-    creationErrorShown && `creation-error ${creationErrorShown}`,
-    refusedCategoryMove && !signInExpired && 'refused-move',
+    creationErrorShown && `creation-error ${sessionCreationError?.id} ${creationErrorShown}`,
+    refusedCategoryMove && !signInExpired
+      && `refused-move ${refusedCategoryMove.key} ${refusedCategoryMove.categoryId ?? ''} ${refusedCategoryMove.message}`,
     noticeToast,
   ].filter((notice): notice is string => Boolean(notice))
   const bottomNotices = shownNotices.length > 0

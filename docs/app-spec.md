@@ -2484,11 +2484,14 @@ Stop answer, such a Stop MUST mark every waiting message, and one already
 claimed for delivery, with that Stop's time; a claimed message whose delivery
 is then refused comes back to the head still held. A card's Stop whose key
 went out counts as gone through even when Copilot does not confirm it in time:
-the error is shown and the queue is held. A Stop on a card whose Allow is
+the error is shown and the queue is held. When the turn ends without Copilot
+confirming the card's answer, its Stop succeeds, as the composer's Stop does,
+and holds; an Allow keeps its error (#1189). A Stop on a card whose Allow is
 still awaiting confirmation holds nothing, and neither does a second Stop on
 a card whose first Stop is still awaiting confirmation: only the answer that
 Stop sent counts. A stale card's Stop is refused as any stale reply, before
-anything is typed, and holds nothing. A message whose text is already in
+anything is typed, and holds nothing: a 409 "Permission request is no longer
+pending", shown with its text (#1189). A message whose text is already in
 Copilot's box when Stop is pressed is in delivery, not waiting: it goes out,
 and that Stop waits up to 1.5 s for its turn to show and stops it. Any Stop
 within 2 s of a submit (a direct Send's too) waits like this.

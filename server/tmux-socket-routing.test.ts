@@ -1265,7 +1265,7 @@ it.each([
   'continuation read sees newer successor', 'background agent outlives the foreground turn',
   'reply arrives during poll persistence', 'held card Stop', 'card Stop without hold', 'held Stop without acknowledgment',
   'held Stop after an unconfirmed Allow', 'second held Stop while the first is refused',
-  'held card Stop ended the turn',
+  'held card Stop ended the turn', 'card Stop ended the turn', 'Allow ended the turn',
 ] as const)('handles MCP event and card lifecycle (%s)', async (scenario) => {
   const { controller, keys, setPane } = await fakePermission(readyComposer())
   const root = roots.at(-1)!
@@ -1343,7 +1343,7 @@ it.each([
         expect(enter).not.toHaveBeenCalled()
         commit()
         await poll
-        expect(await reply).toMatchObject({ message: 'Permission request is no longer pending' })
+        expect(await reply).toMatchObject({ message: 'Permission request is no longer pending', statusCode: 409 })
         expect(await keys()).toEqual([])
       } finally {
         commit()
@@ -1480,25 +1480,41 @@ it.each([
       expect(await keys()).toEqual([[allowFirst ? 'Enter' : 'Escape']])
       return
     }
-    // The turn ends without Copilot confirming the card's Stop: main's error, and the key went out, so it holds.
-    if (scenario === 'held card Stop ended the turn') {
+    // The turn ends without Copilot confirming the card's answer: a Stop did its job, as the
+    // composer's Stop counts it, and holds if asked; an Allow keeps the error (#1189).
+    if (scenario === 'held card Stop ended the turn' || scenario === 'card Stop ended the turn' ||
+        scenario === 'Allow ended the turn') {
       const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
       await service.store.update(sessionId, (session) => {
         session.queuedPrompts = [{ id: 'waiting', content: 'Synthetic waiting message', createdAt: new Date().toISOString() }]
       })
-      const reply = service.replyPermission(sessionId, requestId, 'terminal:stop', { hold: true })
+      const allow = scenario === 'Allow ended the turn'
+      const hold = scenario === 'held card Stop ended the turn'
+      const reply = (allow
+        ? service.replyPermission(sessionId, requestId, 'terminal:allow')
+        : service.replyPermission(sessionId, requestId, 'terminal:stop', { hold }))
         .catch((error: unknown) => error)
-      await vi.waitFor(async () => expect(await keys()).toEqual([['Escape']]), { timeout: 10_000 })
+      const key = allow ? 'Enter' : 'Escape'
+      await vi.waitFor(async () => expect(await keys()).toEqual([[key]]), { timeout: 10_000 })
       await setPane(readyComposer())
       events.push({
         type: 'assistant.turn_end', id: 'stopped', parentId: events.at(-1)!.id, timestamp: new Date().toISOString(),
         data: { turnId: 'fixture-turn' },
       })
-      expect(await reply).toMatchObject({ message: 'Copilot ended the turn without confirming the permission response.' })
-      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([
-        expect.objectContaining({ id: 'waiting', stoppedAt: expect.any(String) }),
-      ])
-      expect(await keys()).toEqual([['Escape']])
+      const answered = await reply
+      if (allow) {
+        expect(answered).toMatchObject({
+          message: 'Copilot ended the turn without confirming the permission response.', statusCode: 409,
+        })
+      } else {
+        expect(answered).not.toBeInstanceOf(Error)
+        expect(answered).toMatchObject({ id: sessionId })
+        expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+      }
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([hold
+        ? expect.objectContaining({ id: 'waiting', stoppedAt: expect.any(String) })
+        : expect.not.objectContaining({ stoppedAt: expect.anything() })])
+      expect(await keys()).toEqual([[key]])
       return
     }
     // A second Stop on the same card does not count the first one's answer as its own.

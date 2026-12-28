@@ -1693,7 +1693,7 @@ export class ClaudeAgentService
     const pending = this.permissions.get(requestId)
     if (!pending || pending.sessionId !== sessionId ||
         this.store.get(sessionId)?.pendingPermission?.requestId !== requestId) {
-      throw new Error('Permission request is no longer pending')
+      throw queueConflict('Permission request is no longer pending')
     }
     if (!['allow-once', 'deny'].includes(optionId)) {
       throw new Error('The selected permission option is not available')

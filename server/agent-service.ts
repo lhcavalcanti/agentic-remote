@@ -9749,7 +9749,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return this.settleSdkReply(sessionId, requestId, { kind: 'permission', optionId })
     }
     if (!request || request.requestId !== requestId) {
-      throw new Error('Permission request is no longer pending')
+      throw queueConflict('Permission request is no longer pending')
     }
     if (request.stale) {
       throw Object.assign(
@@ -9816,7 +9816,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             if (this.stopped || this.deletingSessions.has(sessionId)) throw new Error('Session is no longer available')
             const current = latest.pendingPermission
             if (current?.requestId !== requestId || !isEventBackedTerminalPermission(current) || current.stale) {
-              throw new Error('Permission request is no longer pending')
+              throw queueConflict('Permission request is no longer pending')
             }
             if (latest.launchStopping && !cancellingApproval) throw queueConflict('The launch is stopping; no input can resume it.')
             if (current.answerInTerminal) throw queueConflict('This permission must be answered in the Copilot terminal.')
@@ -9866,7 +9866,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           throw error
         }
         if (outcome === 'turn-ended') {
-          if (terminalStop) return updated
+          // The turn is over, so a Stop did its job; an Allow may not have.
+          if (terminalStop || optionId === 'terminal:stop') return updated
           throw queueConflict('Copilot ended the turn without confirming the permission response.')
         }
         const expected = optionId === 'terminal:allow'

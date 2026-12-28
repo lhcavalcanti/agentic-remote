@@ -338,8 +338,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   transcript and task caches, whether first reported by HTTP or the socket.
   See [pairing replacement](design/pairing-replacement.md).
 - When the hub's sign-in gateway refuses requests because its session lapsed,
-  the app MUST show one sign-in-expired notice above every pane, covering none
-  of their controls, or inside an open modal, which keeps focus within itself.
+  the app MUST show one sign-in-expired notice, the first entry of the bottom
+  notices row (also beside the v2 Settings page), or, in the row's look,
+  inside an open modal, which keeps focus within itself (#1190).
   It replaces the app-wide error banners and the session list's stale or failed
   connection state that refusal causes, and MUST say **Your sign-in
   expired.** Drafts stay on this device. with **Sign in**, a
@@ -383,8 +384,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   While a notice or that banner names the cause, a Knowledge folder that fails
   to load says only "Couldn't load this folder." with **Retry**. Focus on a
   notice's button when it goes moves where the held queue's line sends it, or
-  to the dialog or settings page it sat in; one in the bottom notices row
-  behind the desktop v2 Settings page, or behind the phone's Sessions drawer
+  to the dialog it sat in or the v2 Settings page it sat beside; one in the
+  bottom notices row behind the phone's Sessions drawer
   covering the workspace, leaves focus where main leaves it for every bottom
   notice. A cause that appears behind an open dialog waits there,
   visible and unannounced, as every bottom notice does (#1160). As before this, a 403, a read that
@@ -436,7 +437,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   errors, including queued delivery that requires confirmation. Pending actions
   MUST take precedence over passive runtime status.
   Working MUST include running background tasks, but MUST NOT represent a
-  disconnected computer's last-known activity as live work.
+  disconnected computer's last-known activity as live work. A shell left
+  running detached, such as a server, MUST NOT count as Working: it is
+  something the model doesn't wait for (#1192).
 - The New session provider selector MUST show the selected computer's available
   and unavailable providers before creation.
 - Computer-group headers MUST NOT show provider tags; provider identity belongs
@@ -614,8 +617,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   even while background tasks run. A separate Tasks status action MUST retain
   touch and keyboard access to the task panel without replacing the session's
   activity time. An idle foreground with running background tasks MUST still
-  show Tasks; attention, suspension, and offline states retain their existing
-  precedence.
+  show Tasks, unless every one of them is a shell left running detached: that
+  session is Idle, and its Tasks button still lists them (#1192); attention,
+  suspension, and offline states retain their existing precedence.
 - A Copilot turn that ends with exactly `No response was returned. Send your
   message again to retry.` while background work is in flight, as after a
   steer moves a foreground command to the background, MUST read as idle with
@@ -2484,14 +2488,24 @@ Stop answer, such a Stop MUST mark every waiting message, and one already
 claimed for delivery, with that Stop's time; a claimed message whose delivery
 is then refused comes back to the head still held. A card's Stop whose key
 went out counts as gone through even when Copilot does not confirm it in time:
-the error is shown and the queue is held. A Stop on a card whose Allow is
+the error is shown and the queue is held. When the turn ends without Copilot
+confirming the card's answer, its Stop succeeds, as the composer's Stop does,
+and holds; an Allow keeps its error (#1189). A Stop on a card whose Allow is
 still awaiting confirmation holds nothing, and neither does a second Stop on
 a card whose first Stop is still awaiting confirmation: only the answer that
 Stop sent counts. A stale card's Stop is refused as any stale reply, before
-anything is typed, and holds nothing. A message whose text is already in
-Copilot's box when Stop is pressed is in delivery, not waiting: it goes out,
-and that Stop waits up to 1.5 s for its turn to show and stops it. Any Stop
-within 2 s of a submit (a direct Send's too) waits like this.
+anything is typed, and holds nothing: a 409 "Permission request is no longer
+pending", shown with its text, or, when the terminal no longer shows that
+card, a 409 "The terminal permission request is no longer active", or, when
+it changes as the first key is sent and tmux sends nothing, a 409 "The
+terminal changed or entered copy mode before keyboard input" (#1189). The
+same check of another card's answer, when it starts, is a 409 with its text
+too: a newer card stored ahead of it, or a question the terminal no longer
+shows. A
+message whose text is already in Copilot's box when Stop is pressed is in
+delivery, not waiting: it goes out, and that Stop waits up to 1.5 s for its
+turn to show and stops it. Any Stop within 2 s of a submit (a direct Send's
+too) waits like this.
 While any of several overlapping Stops is still being decided, the drain types
 nothing. A Stop pressed just as the
 turn ended still holds, so the next message does not start by itself. The
@@ -3940,20 +3954,24 @@ Priority order:
 - Update checks SHOULD run at startup, foreground return, and on demand.
 - Update now MUST activate/reload the deployed release.
 - The prompt MAY be dismissed without discarding update availability.
-- The update prompt, a settings notice, and a refused category move's notice
-  MUST show in a bar of the app's own layout, never over its panes, so they
-  cover none of their controls and never hide the keyboard focus. A refused
-  move's notice comes first, in reading and Tab order. On a phone (960 px and
+- An expired sign-in's notice, the update prompt, a settings notice, and a
+  refused category move's notice MUST show in a bar of the app's own layout,
+  never over its panes, so they cover none of their controls and never hide
+  the keyboard focus. The sign-in notice comes first, then a refused move's
+  notice, in reading and Tab order. On a phone (960 px and
   narrower) the bar takes the screen's width at the bottom, above the v2 phone
   navigation, and the app lays out in the height above it. On a desktop it lies under the workspace (the conversation and any
   docked side panel) alone: the rail and session list keep their full height,
   and floating Oracle ends above it. The bar is at most 40% of the window's
-  height and scrolls its notices beyond that.
+  height and scrolls its notices beyond that; when a notice arrives the bar
+  goes back to its top, so a bar scrolled down shows the first one, unless the
+  focus is in the bar: then that stays in sight.
 - While the on-screen keyboard is open the bar waits at no height, as main's
   notices were behind it, at every size and in both UIs: a notice's text stays
   in the accessibility tree and is announced as it is anywhere else, its
   actions wait out of the tab order, and the bar MUST return when the keyboard
-  closes.
+  closes. An expired sign-in waits there too: its notice is announced at once,
+  and drafts stay.
 - In a short window with the keyboard closed, at every width, the bar MUST
   leave a one-line message box with nothing above it (no fork strip or held
   queue's line) and Send in sight as long as the window also fits one notice

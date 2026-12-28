@@ -324,6 +324,33 @@ describe('session presentation', () => {
     })
   })
 
+  it('does not count a detached shell left running as Working (#1192)', () => {
+    const shell = (id: string, attachmentMode?: 'attached' | 'detached') => ({
+      id, type: 'shell' as const, description: 'Serve the lab', status: 'running' as const,
+      startedAt: '2026-09-01T00:00:00Z', executionMode: 'background' as const, canCancel: false,
+      ...(attachmentMode ? { attachmentMode } : {}),
+    })
+    const snapshot = (...running: BackgroundTaskSnapshot['tasks']) =>
+      ({ tasks: running, runningCount: running.length, supported: true })
+    const detached = snapshot(shell('server', 'detached'))
+    expect(sessionPresentation(session, detached)).toMatchObject({ state: 'idle', label: 'Idle', working: false })
+    expect(sessionPresentation(session, snapshot(shell('server', 'detached'), shell('build', 'attached'))))
+      .toMatchObject({ state: 'tasks', working: true })
+    // A missing attachment mode counts as attached.
+    expect(sessionPresentation(session, snapshot(shell('build')))).toMatchObject({ state: 'tasks', working: true })
+    // Only shells are left running on purpose: an agent still counts.
+    expect(sessionPresentation(session, snapshot({
+      ...shell('helper', 'detached'), type: 'agent', agentType: 'explore',
+    }))).toMatchObject({ state: 'tasks', working: true })
+    // A running task the list doesn't carry still counts.
+    expect(sessionPresentation(session, { ...detached, runningCount: 2 })).toMatchObject({ state: 'tasks' })
+    // So does a running agent the list doesn't show.
+    expect(sessionPresentation(session, { ...detached, hasRunningBackgroundAgent: true }))
+      .toMatchObject({ state: 'tasks', working: true })
+    expect(sessionPresentation({ ...session, status: 'running' }, detached))
+      .toMatchObject({ state: 'running', label: 'Working', working: true })
+  })
+
   it('does not advertise cached offline work as live, but keeps its attention discoverable', () => {
     expect(sessionPresentation({ ...session, status: 'running' }, tasks, false))
       .toMatchObject({

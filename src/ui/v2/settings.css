@@ -42,10 +42,6 @@
   color: var(--text);
 }
 
-:root[data-ui="v2"] .app-shell--signed-out .v2-settings-page {
-  --settings-top: var(--app-safe-area-top);
-}
-
 :root[data-ui="v2"] .app-shell--keyboard-open .v2-settings-page {
   --settings-top: 0px;
 }
@@ -58,11 +54,6 @@
   width: var(--target-min);
   height: var(--target-min);
   border-radius: var(--radius-sm);
-}
-
-:root[data-ui="v2"] .v2-settings-page > .sign-in-notice {
-  flex: none;
-  margin: var(--space-2) calc(var(--settings-inline-end) + var(--target-min) + var(--space-2)) 0 var(--settings-inline-start);
 }
 
 :root[data-ui="v2"] .v2-settings-page .settings-navigation {
@@ -246,14 +237,13 @@
 
 :root[data-ui="v2"] .v2-settings-page :is(
   button, summary, .appearance-option, .accent-theme-option, .notification-scope-option,
-  .statusline-toggle, .statusline-options label, .push-device__generic, .scheduler-permission-setting,
-  .sign-in-notice a
+  .statusline-toggle, .statusline-options label, .push-device__generic, .scheduler-permission-setting
 ) {
   min-width: var(--target-min);
   min-height: var(--target-min);
 }
 
-:root[data-ui="v2"] .v2-settings-page :is(.scheduler-permission-setting, .sign-in-notice a) {
+:root[data-ui="v2"] .v2-settings-page .scheduler-permission-setting {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);

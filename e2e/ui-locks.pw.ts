@@ -1885,7 +1885,7 @@ for (const viewport of uiViewports) {
 
 test.describe('v2-oracle with expired sign-in on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
-  test('keeps the header and close control outside the sign-in notice', async ({ page, baseURL }) => {
+  test('ends Oracle above the sign-in notice in the bottom row', async ({ page, baseURL }) => {
     const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
     try {
       await page.route('**/api/manager/messages', (route) => route.fulfill({
@@ -1894,11 +1894,12 @@ test.describe('v2-oracle with expired sign-in on a phone', () => {
       const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
       await panel.getByRole('textbox', { name: 'Message Oracle', exact: true }).fill('Synthetic sign-in check')
       await panel.getByRole('button', { name: 'Send message', exact: true }).click()
-      const notice = page.locator('.sign-in-notice--floating')
-      await expect(notice).toBeVisible()
+      const notice = page.locator('.bottom-notices > .sign-in-notice')
+      await expect(notice).toBeInViewport({ ratio: 1 })
+      const box = (await panel.boundingBox())!
+      expect(box.y + box.height).toBeLessThanOrEqual((await notice.boundingBox())!.y + 0.5)
       const close = panel.getByRole('button', { name: 'Close Oracle', exact: true })
-      const band = (await notice.boundingBox())!
-      expect((await close.boundingBox())!.y).toBeGreaterThanOrEqual(band.y + band.height)
+      await expect(close).toBeInViewport({ ratio: 1 })
       await close.click()
       await expect(panel).toHaveCount(0)
     } finally {

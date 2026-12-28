@@ -2029,7 +2029,7 @@ export class SessionStore {
         currentRequestId &&
         providerOwnsRequest(currentRequestId)
       ) {
-        throw new Error('Provider request is no longer pending')
+        throw Object.assign(new Error('Provider request is no longer pending'), { statusCode: 409 })
       }
       if (existing.sdkAcceptedReply) {
         throw Object.assign(new Error('Another SDK reply is waiting for confirmation'), {

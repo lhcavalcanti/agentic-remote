@@ -184,6 +184,13 @@ export type TerminalQueueOutcome =
   | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string; keyAfter?: string; submitKey?: 'Enter' | 'queue' }
   | { kind: 'failed'; uncertain: boolean; queueState?: QueueState }
 
+/** A message typed with Enter into a running turn, and the last event logged before it (#1164). */
+export interface TerminalSteer {
+  id: string
+  content: string
+  keyAfter: string
+}
+
 export interface TerminalHandoff {
   id: string
   dispatchedAt: string
@@ -272,6 +279,7 @@ interface StoredSession extends SessionDetail {
   customTitle?: boolean
   queueDispatchAt?: string
   terminalHandoff?: TerminalHandoff
+  terminalSteers?: TerminalSteer[]
   terminalPlanDeliveries?: TerminalPlanDelivery[]
   contextCwd?: boolean
   workspaceTitle?: boolean
@@ -494,7 +502,9 @@ function steerBehindDelivery(session: StoredSession, handoff?: TerminalHandoff):
 
 function recordTerminalHandoff(session: StoredSession, handoff: TerminalHandoff): void {
   const previous = session.terminalHandoff
-  if (previous && previous.id !== handoff.id && previous.startedEventId === undefined) {
+  // A listed steer is told of by its own outcome.
+  if (previous && previous.id !== handoff.id && previous.startedEventId === undefined &&
+      !session.terminalSteers?.some((steer) => steer.id === previous.id)) {
     session.messages.push({
       id: `${terminalHandoffNoticePrefix}${previous.id}`, role: 'notice',
       content: `The previous message was delivered, but its start had not been confirmed when another message was sent. Check the conversation before sending it again.\n\n${previous.content}`,
@@ -532,6 +542,7 @@ function recordClosure(session: StoredSession, closedAt: string, keepWork = fals
   session.pendingUserInput = undefined
   session.queueDispatchAt = undefined
   session.terminalHandoff = undefined
+  session.terminalSteers = undefined
   if (!keepWork) {
     session.queuedPrompts = []
     session.queuedCount = 0
@@ -703,6 +714,7 @@ function cloneSession(session: StoredSession): SessionDetail {
     forkCopiedThrough: _forkCopiedThrough,
     queueDispatchAt: _queueDispatchAt,
     terminalHandoff: _terminalHandoff,
+    terminalSteers: _terminalSteers,
     terminalPlanDeliveries: _terminalPlanDeliveries,
     terminalQueueDispatch,
     queuedPromptReservation: _queuedPromptReservation,
@@ -3431,6 +3443,40 @@ export class SessionStore {
     const claim = stored?.terminalQueueDispatch
     return stored?.terminalHandoff?.dispatchedAt === dispatchedAt ||
       (claim?.startedAt === dispatchedAt && !claim.prompt.command)
+  }
+
+  terminalSteers(sessionId: string): TerminalSteer[] {
+    return (this.state.sessions[sessionId]?.terminalSteers ?? []).map((steer) => ({ ...steer }))
+  }
+
+  async recordTerminalSteer(sessionId: string, steer: TerminalSteer): Promise<void> {
+    await this.mutate(sessionId, (session) => {
+      session.terminalSteers = [...(session.terminalSteers ?? []), steer]
+    }, (session) => !session.closedAt)
+  }
+
+  /** Decided steers leave the list; a dropped one leaves a notice, and its handoff ends with it. */
+  async settleTerminalSteers(
+    sessionId: string, observation: TranscriptObservation, dropped: ReadonlyMap<string, boolean>,
+  ): Promise<SessionDetail | undefined> {
+    return this.installTranscript(sessionId, observation, (session) => {
+      const steers = session.terminalSteers ?? []
+      if (!steers.some((steer) => dropped.has(steer.id))) return false
+      const createdAt = new Date(this.now()).toISOString()
+      for (const steer of steers.filter((one) => dropped.get(one.id))) {
+        const id = `${terminalHandoffNoticePrefix}${steer.id}`
+        if (session.messages.some((message) => message.id === id)) continue
+        session.messages.push({
+          id, role: 'notice', createdAt,
+          content: `Stopped before Copilot took this message in, so it was not sent. Its text:\n\n${steer.content}`,
+        })
+        if (session.terminalHandoff?.id === steer.id) session.terminalHandoff = undefined
+        session.updatedAt = createdAt
+      }
+      const left = steers.filter((steer) => !dropped.has(steer.id))
+      session.terminalSteers = left.length ? left : undefined
+      return true
+    })
   }
 
   terminalHandoff(sessionId: string): TerminalHandoff | undefined {

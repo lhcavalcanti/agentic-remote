@@ -113,6 +113,7 @@ import {
   type TranscriptObservation,
   type QueuedPromptReservation,
   type TerminalHandoff,
+  type TerminalSteer,
   type TerminalQueueOutcome,
 } from './session-store.js'
 import { retryPromptSettlement } from './prompt-settlement.js'
@@ -1503,6 +1504,55 @@ function deliveredTextDigest(content: string): string {
     .replace(/\s+/gu, (run) => run.includes('\n') ? run : ' ')
     .trim()
   return createHash('sha256').update(text).digest('base64')
+}
+
+/** A message's text as Copilot logs it, blank lines kept: it joins the messages it held with one (#1164). */
+function steerText(content: string): string {
+  const text = asDrawn(typedText(content)).normalize('NFC')
+    .replace(/(?![\t\n])[\p{Cc}\p{Cf}\p{Variation_Selector}]/gu, '')
+    .split('\n').map((line) => line.replace(/\s+/gu, ' ').trim()).join('\n')
+    .replace(/\n{3,}/gu, '\n\n').trim()
+  return `\n\n${text}\n\n`
+}
+
+/**
+ * Listed steers' outcomes (#1164), oldest first. Taken in: a message after
+ * its key holds its text between blank lines, a part that counts once.
+ * Undecided while no stop follows its key and the turn runs, or while that
+ * stop is younger than `settledAt`, as Copilot can log a message after it. Forgotten: the
+ * turn ended without a stop, its key is gone, or a message before the stop
+ * holds none of the listed texts (logged in a form not known here).
+ * Otherwise dropped. Every doubt ends in silence.
+ */
+function steerOutcomes(
+  steers: readonly TerminalSteer[],
+  projection: SessionEventProjection,
+  events: readonly SessionEvent[],
+  turnOver: boolean,
+  settledAt: number,
+): { dropped: Map<string, boolean>; young: boolean } {
+  const texts = steers.map((steer) => steerText(steer.content))
+  // What is left of each message once the steers it held took their part.
+  const left = new Map<number, string>()
+  const original = (mark: KeyMark): string | undefined => {
+    const event = events[mark.index]
+    return mark.kind === 'message' && !mark.continuation && event?.type === 'user.message' &&
+      transcriptUserContent(event) ? steerText(event.data.content) : undefined
+  }
+  const dropped = new Map<string, boolean>()
+  for (const [at, steer] of steers.entries()) {
+    const place = projection.placeOf(steer.keyAfter, events)
+    const marks = place === undefined ? [] : projection.marksAfter(place)
+    const stop = marks.findIndex((mark) => mark.kind === 'stop')
+    if (place !== undefined && stop === -1 && !turnOver) break
+    if (stop !== -1 && Date.parse(events[marks[stop].index]?.timestamp ?? '') > settledAt) return { dropped, young: true }
+    const taken = marks.find((mark) => (left.get(mark.index) ?? original(mark))?.includes(texts[at]))
+    if (taken) left.set(taken.index, (left.get(taken.index) ?? original(taken))!.replace(texts[at], '\n\n'))
+    const unclear = marks.slice(0, stop).map(original)
+      .some((text) => text !== undefined && !texts.some((own) => text.includes(own)))
+    dropped.set(steer.id, !taken && stop !== -1 && !unclear)
+  }
+  return { dropped, young: false }
 }
 
 /**
@@ -3123,6 +3173,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   // By session: the stop that decides its handoff, and when, in monotonic
   // time, it was first read. Kept in memory only: a restart waits again.
   private readonly terminalDropsSeen = new Map<string, { key: string; at: number }>()
+  // Listed steers (#1164): one decision a settle wait away per session, and
+  // the sessions a pass has looked at since this hub started.
+  private readonly terminalSteerDecisions = new Map<string, NodeJS.Timeout>()
+  private readonly terminalSteersLookedAt = new Set<string>()
   // By session: since when, in monotonic time, nothing was seen holding its
   // handoff, and whether the last pass saw the log, or the last look the
   // pane, hold it, and whether the log showed Copilot holding a Ctrl+Q one not
@@ -4187,6 +4241,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.pendingTerminalQueueClaims.clear()
     for (const timer of this.terminalQueueRetryTimers.values()) clearTimeout(timer)
     this.terminalQueueRetryTimers.clear()
+    for (const timer of this.terminalSteerDecisions.values()) clearTimeout(timer)
+    this.terminalSteerDecisions.clear()
     this.terminalQueueStates.clear()
     this.terminalQueueWaits.clear()
     this.terminalQueueUnreadable.clear()
@@ -6765,6 +6821,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         : replaceTerminalDraft
           ? { replaceExistingInput: true }
           : undefined
+    const steerKey = steer && !besideBackgroundShells && !answerDelivery && !nativeEnqueue
+      ? await this.terminalSteerKey(sessionId, content)
+      : undefined
     let terminalSent: boolean
     try {
       terminalSent = await this.sendTerminalInput(
@@ -6835,6 +6894,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const accepted = this.store.get(sessionId)
       if (accepted) this.publish(accepted)
       const delivered = await this.persistTerminalPromptDispatch(sessionId, dispatch)
+      if (handoff) await this.recordTerminalSteer(sessionId, handoff.id, content, steerKey)
       await this.recordDelivery(sessionId, answers, delivery)
       this.publish(delivered)
       if (await this.waitForTerminalEventLog(sessionId)) {
@@ -7595,6 +7655,51 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         this.terminalAdmissionDispatched.has(sessionId) ||
         this.drainingSessions.has(sessionId))
     )
+  }
+
+  /** A steer's key (#1164): the last event logged before it is typed; none for a command, a shell line or an empty log. */
+  private async terminalSteerKey(sessionId: string, content: string): Promise<string | undefined> {
+    if (/^\s*[/!]/u.test(content)) return undefined
+    return (await this.sessionEventReader(sessionId).catch(() => undefined))?.at(-1)?.id || undefined
+  }
+
+  private async recordTerminalSteer(sessionId: string, id: string, content: string, keyAfter?: string): Promise<void> {
+    if (keyAfter === undefined) return
+    await this.store.recordTerminalSteer(sessionId, { id, content, keyAfter }).catch(() => undefined)
+    this.armTerminalSteerDecision(sessionId)
+  }
+
+  /** Steers are decided only once a pass saw a stop after the oldest key or no turn open, or after a restart. */
+  private armTerminalSteersIfDue(sessionId: string, projection: SessionEventProjection, events: readonly SessionEvent[]): void {
+    const oldest = this.store.terminalSteers(sessionId)[0]
+    if (!oldest) return
+    const first = !this.terminalSteersLookedAt.has(sessionId)
+    this.terminalSteersLookedAt.add(sessionId)
+    const place = projection.placeOf(oldest.keyAfter, events)
+    if (first || place === undefined || !foregroundTurnOpen(events, projection.metadataStart) ||
+        projection.marksAfter(place).some((mark) => mark.kind === 'stop')) this.armTerminalSteerDecision(sessionId)
+  }
+
+  private armTerminalSteerDecision(sessionId: string): void {
+    if (this.stopped || this.terminalSteerDecisions.has(sessionId)) return
+    this.terminalSteerDecisions.set(sessionId, setTimeout(() => {
+      this.terminalSteerDecisions.delete(sessionId)
+      this.decideTerminalSteers(sessionId).catch(() => this.armTerminalSteerDecision(sessionId))
+    }, TERMINAL_DROP_SETTLE_MS).unref())
+  }
+
+  /** Reads the log once and records what it says of the listed steers. */
+  private async decideTerminalSteers(sessionId: string): Promise<void> {
+    const steers = this.store.terminalSteers(sessionId)
+    if (!steers.length) return
+    const observed = this.store.observeTranscript(sessionId)
+    const events = await this.sessionEventReader(sessionId)
+    const projection = this.eventProjection(sessionId, events)
+    const turnOver = projection.status() === 'idle' && !foregroundTurnOpen(events, projection.metadataStart)
+    const { dropped, young } = steerOutcomes(steers, projection, events, turnOver, Date.now() - TERMINAL_DROP_SETTLE_MS)
+    const settled = dropped.size ? await this.store.settleTerminalSteers(sessionId, observed, dropped) : undefined
+    if (settled) this.publish(settled)
+    if (young || (dropped.size && !settled)) this.armTerminalSteerDecision(sessionId)
   }
 
   private async waitForTerminalEventLog(sessionId: string): Promise<boolean> {
@@ -9284,6 +9389,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.terminalHandoffRechecks.delete(sessionId)
     this.terminalDropsSeen.delete(sessionId)
     this.terminalHandoffQuiet.delete(sessionId)
+    clearTimeout(this.terminalSteerDecisions.get(sessionId))
+    this.terminalSteerDecisions.delete(sessionId)
+    this.terminalSteersLookedAt.delete(sessionId)
     this.backgroundTaskSyncs.delete(sessionId)
     this.backgroundTaskTracker.remove(sessionId)
     this.liveActivityEvents.delete(sessionId)
@@ -11607,6 +11715,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ? this.eventProjection(sessionId, events)
       : undefined
     if (projection && this.modelPromptLimits.size === 0) this.takenInWithoutCatalog.add(sessionId)
+    if (projection) this.armTerminalSteersIfDue(sessionId, projection, events)
     const metadataStart = projection?.metadataStart ?? this.forkMetadataStart(sessionId, events)
     const metadata = !projection && metadataStart ? events.slice(metadataStart) : events
     if (projection) {
@@ -14066,6 +14175,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         },
       }
       try {
+        const steerKey = midTurnSteer ? await this.terminalSteerKey(sessionId, next.content) : undefined
         const handedAt = Date.now()
         const sent = midTurnSteer
           ? await this.terminalController.send(sessionId, next.content, false, { allowDuringAgentExecution: true })
@@ -14086,6 +14196,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         if (!sent) {
           throw new Error('External terminal is no longer available')
         }
+        await this.recordTerminalSteer(sessionId, next.id, next.content, steerKey)
         this.awaitTranscriptEcho(sessionId, handedAt)
         // Use the confirmed handoff, not FIFO acceptance or a pre-readiness timestamp.
         const confirmedAt = new Date().toISOString()

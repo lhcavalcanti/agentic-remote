@@ -2447,6 +2447,50 @@ describe('SessionStore', () => {
     expect(store.get('session-late')?.title).toBe('Project')
     expect(existsSync(directory)).toBe(false)
   })
+
+  // Steers typed into a running turn, waiting on their own logged message (#1164).
+  describe('steers waiting on their message', () => {
+    const steered = async () => {
+      const { directory, store } = await createStore()
+      await store.create({
+        id: 'steered', cwd: directory, title: 'Steered', status: 'running',
+        updatedAt: new Date().toISOString(), messages: [],
+      })
+      await store.recordTerminalSteer('steered', { id: 'steer-1', content: 'Synthetic steer', keyAfter: 'event-1' })
+      return { directory, store }
+    }
+
+    it('are forgotten when the session closes', async () => {
+      const { store } = await steered()
+      expect(store.terminalSteers('steered')).toHaveLength(1)
+
+      await store.closeSession('steered')
+
+      expect(store.terminalSteers('steered')).toEqual([])
+      await store.close()
+    })
+
+    it('survive a release that does not know them, which saves the session as it is', async () => {
+      const { directory, store } = await steered()
+      await store.close()
+      const filename = path.join(directory, 'state.json')
+      const saved = JSON.parse(await readFile(filename, 'utf8'))
+      expect(saved.sessions.steered.terminalSteers).toEqual([
+        { id: 'steer-1', content: 'Synthetic steer', keyAfter: 'event-1' },
+      ])
+      // 3.19.0 renames the session and writes it back with the field it ignores.
+      saved.sessions.steered.title = 'Renamed by an older release'
+      await writeFile(filename, JSON.stringify(saved))
+
+      const reopened = new SessionStore(directory)
+      await reopened.initialize()
+      expect(reopened.get('steered')?.title).toBe('Renamed by an older release')
+      expect(reopened.terminalSteers('steered')).toEqual([
+        { id: 'steer-1', content: 'Synthetic steer', keyAfter: 'event-1' },
+      ])
+      await reopened.close()
+    })
+  })
 })
 
 describe('SessionStore transcript windows', () => {

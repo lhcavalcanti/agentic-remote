@@ -17432,6 +17432,25 @@ describe('App', () => {
     await waitFor(() => expect(inRow()).toBe(true))
   })
 
+  it('does not say again a failed start already read in its own view', async () => {
+    vi.mocked(createSession).mockRejectedValueOnce(new Error('Folder is not available'))
+    render(<App />)
+    await screen.findAllByText('Project chat')
+    fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
+    expect(await within(screen.getByRole('main')).findByRole('alert')).toHaveTextContent('Folder is not available')
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0])
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a folder' })
+    expect(within(dialog).queryByText('Folder is not available')).toBeNull()
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Choose a folder' })).toBeNull())
+
+    fireEvent.click(screen.getByRole('button', { name: /^Project chat,/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page'))
+    expect(document.querySelector('.bottom-notices')?.textContent ?? '').not.toContain('Folder is not available')
+  })
+
   it('says a failed start in the row while expanded Knowledge covers its view', async () => {
     localStorage.setItem('agentic-remote:knowledge-mode', JSON.stringify('expanded'))
     vi.mocked(createSession).mockRejectedValueOnce(new Error('Folder is not available'))

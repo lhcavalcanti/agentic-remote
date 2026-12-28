@@ -5408,6 +5408,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     || (connectionCauseShown && (isNoAnswerText(text) || text === HUB_RECONNECTING_MESSAGE))
   const errorShown = error && !repeatsNotice(error) ? error : undefined
   // A failed start, unless the new-session dialog or that start's own view on screen says it.
+  // Once that start's own view has said it, it has been read.
+  useEffect(() => {
+    if (sessionCreationError && !newSessionOpen && selectedKey === sessionCreationError.id
+      && workspaceMode !== 'expanded') clearSessionCreationError(sessionCreationError.id)
+  }, [newSessionOpen, selectedKey, sessionCreationError, workspaceMode])
   const creationErrorShown = sessionCreationError && !newSessionOpen
     && !(selectedKey === sessionCreationError.id && workspaceMode !== 'expanded')
     && !repeatsNotice(sessionCreationError.message)
@@ -7025,6 +7030,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     [],
   )
 
+  // A failure goes into the dialog while it is open for that session, otherwise to the app.
+  const backgroundTasksFailed = useCallback((caught: unknown, ownerKey: string) => {
+    const message = caught instanceof Error ? caught.message : String(caught)
+    if (backgroundTasksOpenRef.current && selectedKeyStateRef.current === ownerKey) setBackgroundTasksError(message)
+    else setError(message)
+  }, [])
   const loadBackgroundTasks = useCallback(
     async (session: ManagedSession, force = false, reportFailure = true): Promise<void> => {
       const key = sessionKey(session)
@@ -7070,10 +7081,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           failure = caught
           // While the page recovers from a return, unreachability is retried, not shown.
           if (request.reportFailure && !(resumeRecoveringRef.current && isHubUnreachable(caught))) {
-            // Into the dialog while it is open for this session, otherwise to the app.
-            const message = caught instanceof Error ? caught.message : String(caught)
-            if (backgroundTasksOpenRef.current && selectedKeyStateRef.current === key) setBackgroundTasksError(message)
-            else setError(message)
+            backgroundTasksFailed(caught, key)
           }
         } finally {
           backgroundTaskRequestsRef.current.delete(key)
@@ -7092,7 +7100,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       backgroundTaskRequestsRef.current.set(key, request)
       return request.work
     },
-    [applyBackgroundTaskSnapshot],
+    [applyBackgroundTaskSnapshot, backgroundTasksFailed],
   )
 
   useEffect(() => {
@@ -12822,16 +12830,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!selected || !selectedSupportsBackgroundTasks) {
       return
     }
-    setBackgroundTasksError(undefined)
     setBackgroundTasksOpen(true)
     refreshBackgroundTasks(selected)
-  }
-
-  // A failure goes into the dialog while it is open for that session, otherwise to the app.
-  function backgroundTasksFailed(caught: unknown, ownerKey: string) {
-    const message = caught instanceof Error ? caught.message : String(caught)
-    if (backgroundTasksOpenRef.current && selectedKeyStateRef.current === ownerKey) setBackgroundTasksError(message)
-    else setError(message)
   }
 
   function refreshBackgroundTasks(session: ManagedSession) {
@@ -12845,7 +12845,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // line happens to be configured to show.
   function openTasksForSession(session: ManagedSession) {
     selectSession(session)
-    setBackgroundTasksError(undefined)
     setBackgroundTasksOpen(true)
     refreshBackgroundTasks(session)
   }
@@ -12979,8 +12978,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   function selectPendingCreation(id: string) {
     const start = pendingSessionCreationsRef.current.find((entry) => entry.id === id)
     if (!start) return
-    // Its own view says why it did not start.
-    clearSessionCreationError(id)
     openPendingSession(id)
   }
 

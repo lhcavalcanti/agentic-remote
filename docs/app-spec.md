@@ -3973,8 +3973,9 @@ Priority order:
   for a failed Refresh or Stop (a failure that arrives once it is closed goes
   to the bar). A failed start is known by its session: the bar says it
   except while the new-session dialog is open or that start's own view is on
-  screen (not covered by expanded Knowledge); selecting, retrying or
-  discarding a start clears only its own. On a phone (960 px and
+  screen (not covered by expanded Knowledge). Once that view has said it, it
+  has been read and is cleared; retrying or discarding a start also clears
+  only its own. On a phone (960 px and
   narrower) the bar takes the screen's width at the bottom, above the v2 phone
   navigation, and the app lays out in the height above it. On a desktop it lies under the workspace (the conversation and any
   docked side panel) alone: the rail and session list keep their full height,

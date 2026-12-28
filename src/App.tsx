@@ -5390,6 +5390,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const connectionCauseShown = Boolean(signInExpired || shownConnectionNotice || loadNoAnswer)
   const errorShown = error && !signInExpired && !(connectionCauseShown && isNoAnswerText(error)) ? error : undefined
   const bottomNotices = Boolean(signInExpired || noticeToast || refusedCategoryMove || shownConnectionNotice)
+  const shownNotices = [
+    signInExpired && 'sign-in',
+    shownConnectionNotice && 'connection',
+    refusedCategoryMove && !signInExpired && 'refused-move',
+    noticeToast,
+  ].filter(Boolean).join(' ')
+  const shownNoticesBefore = useRef('')
+  // A notice that arrives goes to the row's top, so a row scrolled down to a
+  // later one shows it; one that goes leaves the row where it is.
+  useLayoutEffect(() => {
+    const before = shownNoticesBefore.current.split(' ')
+    shownNoticesBefore.current = shownNotices
+    const bar = bottomNoticesRef.current
+    if (bar && shownNotices.split(' ').some((notice) => notice && !before.includes(notice))) bar.scrollTop = 0
+  }, [shownNotices])
   const [bottomNoticeHeight, setBottomNoticeHeight] = useState(0)
   useLayoutEffect(() => {
     const bar = bottomNotices ? bottomNoticesRef.current : null

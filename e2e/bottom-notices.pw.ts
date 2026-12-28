@@ -797,6 +797,29 @@ test.describe('on a v2 phone on its side, 460 px high', () => {
       fixture.assertHealthy()
     }
   })
+
+  test('goes back to the top of the bar when the sign-in expires with the bar scrolled down', async ({ page }, testInfo) => {
+    const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, 'v2', withReviewsCategory)
+    await refuseCategoryMoves(page)
+    try {
+      await stackNotices(page, 'v2')
+      const bar = page.locator('.bottom-notices')
+      expect(await bar.evaluate((element) => element.scrollHeight > element.clientHeight), 'the bar scrolls').toBe(true)
+      await bar.evaluate((element) => { element.scrollTop = element.scrollHeight })
+      await expect.poll(() => bar.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+      await page.route('**/api/**', (route) => route.fulfill({
+        status: 401, headers: { 'www-authenticate': 'Cloudflare-Access resource_metadata="https://hub.example/x"' },
+      }))
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      const signIn = bar.getByRole('link', { name: 'Sign in', exact: true })
+      await expect(signIn).toBeVisible()
+      const [link, shown] = await Promise.all([bounds(signIn), bounds(bar)])
+      expect(link.y, 'Sign in below the bar\'s top').toBeGreaterThanOrEqual(shown.y)
+      expect(link.y + link.height, 'Sign in above the bar\'s bottom').toBeLessThanOrEqual(shown.y + shown.height)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
 })
 
 // A short v2 window has no room for both, so the bar takes the status row's

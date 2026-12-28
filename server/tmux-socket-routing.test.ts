@@ -1263,7 +1263,7 @@ it.each([
   'confirmed reply store failure', 'poll raced with a reply', 'fenced Stop ended the turn',
   'tmux timed out after Escape', 'successor ended during cleanup', 'fenced Stop joins an awaiting Escape',
   'continuation read sees newer successor', 'background agent outlives the foreground turn',
-  'reply arrives during poll persistence',
+  'reply arrives during poll persistence', 'held Stop without acknowledgment', 'held Stop after an unconfirmed Allow',
 ] as const)('handles MCP event and card lifecycle (%s)', async (scenario) => {
   const { controller, keys, setPane } = await fakePermission(readyComposer())
   const root = roots.at(-1)!
@@ -1432,6 +1432,24 @@ it.each([
       } finally {
         await escape
       }
+      return
+    }
+    // The card's Stop holds the queue once its key went out, confirmed or not (#1170).
+    if (scenario === 'held Stop without acknowledgment' || scenario === 'held Stop after an unconfirmed Allow') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      await service.store.update(sessionId, (session) => {
+        session.queuedPrompts = [{ id: 'waiting', content: 'Synthetic waiting message', createdAt: new Date().toISOString() }]
+      })
+      const allowFirst = scenario === 'held Stop after an unconfirmed Allow'
+      if (allowFirst) {
+        await expect(service.replyPermission(sessionId, requestId, 'terminal:allow')).rejects.toThrow(/has not confirmed/u)
+      }
+      await expect(service.cancel(sessionId, { hold: true }))
+        .rejects.toThrow(allowFirst ? /already awaiting/u : /has not confirmed/u)
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([allowFirst
+        ? expect.not.objectContaining({ stoppedAt: expect.anything() })
+        : expect.objectContaining({ id: 'waiting', stoppedAt: expect.any(String) })])
+      expect(await keys()).toEqual([[allowFirst ? 'Enter' : 'Escape']])
       return
     }
     if (scenario !== 'clipped and replaced' && scenario !== 'fenced Stop' && scenario !== 'fenced Stop ended the turn') {

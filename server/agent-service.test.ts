@@ -16528,7 +16528,7 @@ describe('AgentService deletion', () => {
           vi.spyOn(service as never as { replyTerminalPlan: () => Promise<void> }, 'replyTerminalPlan').mockRejectedValueOnce(refusal)
         } else {
           vi.spyOn(service as never as { terminalEventCard: () => unknown }, 'terminalEventCard')
-            .mockReturnValueOnce({ requestId: 'synthetic-permission' })
+            .mockReturnValue({ requestId: 'synthetic-permission' })
           vi.spyOn(service as never as { replyPermissionInternal: () => Promise<void> }, 'replyPermissionInternal')
             .mockRejectedValueOnce(refusal)
         }

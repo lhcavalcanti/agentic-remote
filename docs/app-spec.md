@@ -2389,7 +2389,10 @@ from the queue: a message it claimed meanwhile goes back to the head. Only
 after the terminal has taken the interrupt, or the plan or permission card its
 Stop answer, such a Stop MUST mark every waiting message, and one already
 claimed for delivery, with that Stop's time; a claimed message whose delivery
-is then refused comes back to the head still held. A Stop pressed just as the
+is then refused comes back to the head still held. A card's Stop whose key
+went out counts as gone through even when Copilot does not confirm it in time:
+the error is shown and the queue is held. A Stop on a card whose Allow is
+still awaiting confirmation holds nothing. A Stop pressed just as the
 turn ended still holds, so the next message does not start by itself. The
 drain MUST NOT deliver a held head, nor poll it. A Send
 meanwhile goes out at once and the held messages stay; a Queue joins the held
@@ -2408,7 +2411,10 @@ head does not make the queue read **Steering when ready**. As on main, a touch
 composer offers no Queue at idle. Best effort: a hub restart while the Stop is
 decided, or a failed write of the marks, leaves the queue going on as before; a
 stop typed in the terminal holds nothing; a message queued later, Oracle's
-too, joins the held queue. Edit, remove, reorder, Close,
+or a scheduled one too, joins the held queue; a message already in Copilot's
+own queue (behind background commands, or a slash command) is dropped by Stop
+as before, not held; a second Stop within 5 seconds sends no key, as before,
+but still holds. Edit, remove, reorder, Close,
 Delete, and Clear treat a held message as any other.
 
 The queue region MUST say **Steering when ready** only while a tmux session is

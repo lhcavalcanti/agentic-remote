@@ -8814,24 +8814,28 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * failing to hold, it still stops (#1170).
    */
   async cancel(sessionId: string, { hold = false }: { hold?: boolean } = {}): Promise<void> {
-    if (!hold) {
-      await this.stopTurn(sessionId)
-      return
-    }
-    this.stopping.add(sessionId)
+    const card = this.terminalEventCard(sessionId)?.requestId
+    let through = false
+    if (hold) this.stopping.add(sessionId)
     try {
-      if (await this.stopTurn(sessionId)) {
+      through = (await this.stopTurn(sessionId)) === true
+    } catch (error) {
+      // The card's key went out; only its confirmation is missing.
+      const reply = this.answeredTerminalPermissions.get(sessionId)
+      through = card !== undefined && reply?.requestId === card && reply.eventBackedStop === true
+      throw error
+    } finally {
+      if (through && hold) {
         await this.store.holdQueueAtStop(sessionId)
           .then((held) => { if (held) this.publish(held) })
           .catch((error: unknown) => console.warn('Stop could not hold the queue:', error))
       }
-    } finally {
-      this.stopping.delete(sessionId)
+      if (hold) this.stopping.delete(sessionId)
     }
   }
 
   /** Stops the turn; true when a terminal's Stop went through. */
-  private async stopTurn(sessionId: string): Promise<boolean> {
+  private async stopTurn(sessionId: string): Promise<true | void> {
     const pendingPlan = this.store.inspect(sessionId, ({ pendingUserInput }) =>
       pendingUserInput?.requestId.startsWith(TERMINAL_PLAN_REQUEST_PREFIX) ? pendingUserInput.requestId : undefined)
     if (pendingPlan) {
@@ -8861,23 +8865,23 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const session = this.sessions.get(sessionId)
     if (!session) {
       await this.settleCompletedSdkCancellation(sessionId)
-      return false
+      return
     }
     const recovery = this.store.sdkRecovery(sessionId)
     if (recovery) {
-      if (!this.isCurrentSdkOwner(sessionId, session, recovery.generation)) return false
+      if (!this.isCurrentSdkOwner(sessionId, session, recovery.generation)) return
       const cancelled = await this.store.cancelSdkRecovery(
         sessionId,
         recovery.generation,
       )
-      if (!cancelled) return false
+      if (!cancelled) return
       this.publish(cancelled)
       await session.abort()
-      return false
+      return
     }
     if (!hadPlan && !this.activePrompts.has(sessionId)) {
       await this.settleCompletedSdkCancellation(sessionId)
-      return false
+      return
     }
     // Marked before the abort, so an idle that arrives straight after it
     // cannot reach the tracker while it is still waiting for output. A
@@ -8887,7 +8891,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (pendingFollowUp) pendingFollowUp.stopped = true
     this.sdkFollowUpTrackers.get(sessionId)?.settleWhenIdle()
     await session.abort()
-    return false
   }
 
   async reconcileLaunch(launchId: string) {

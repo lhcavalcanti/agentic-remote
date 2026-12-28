@@ -11056,7 +11056,7 @@ describe('AgentService deletion', () => {
     }
 
     const steerSend = (sessionId: string, content: string) =>
-      [sessionId, content, false, { allowDuringAgentExecution: true }]
+      [sessionId, content, false, { allowDuringAgentExecution: true, onSubmitted: expect.any(Function) }]
 
     // A runnable steer re-arms its look in 250 ms; anything else waits 750 ms
     // or for the watcher. Tests read the delay of the retry timer the service
@@ -11450,7 +11450,7 @@ describe('AgentService deletion', () => {
             sessionId,
             action === 'edit' ? 'Edited steer' : 'Retained steer',
             false,
-            { allowDuringAgentExecution: true },
+            { allowDuringAgentExecution: true, onSubmitted: expect.any(Function) },
           ), delivered)
         } finally {
           await service.stop()
@@ -11682,7 +11682,7 @@ describe('AgentService deletion', () => {
             sessionId,
             'Retained across restart',
             false,
-            { allowDuringAgentExecution: true },
+            { allowDuringAgentExecution: true, onSubmitted: expect.any(Function) },
           ),
           delivered,
         )
@@ -16289,7 +16289,7 @@ describe('AgentService deletion', () => {
       }
       // A running turn with nothing queued, its timers faked from here on, and
       // a terminal that reports whether the turn still ran at each Enter.
-      const steering = async (working: boolean | undefined = true) => {
+      const steering = async ({ working }: { working?: boolean } = { working: true }) => {
         const harness = await queuedForPrompt(busy, false)
         vi.useRealTimers()
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
@@ -16398,7 +16398,7 @@ describe('AgentService deletion', () => {
       })
 
       it.each([false, undefined])('does not remember a steer whose Enter found the turn running: %s', async (working) => {
-        const { service, sessionId, log } = await steering(working)
+        const { service, sessionId, log } = await steering({ working })
         await service.sendMessage(sessionId, steer)
         stop(log, Date.now())
 
@@ -16408,7 +16408,7 @@ describe('AgentService deletion', () => {
       })
 
       it('does not remember a queued steer whose Enter found an idle prompt', async () => {
-        const { service, sessionId, log } = await steering(false)
+        const { service, sessionId, log } = await steering({ working: false })
         await queueSteer(service, sessionId, steer)
         stop(log, Date.now())
 
@@ -16435,6 +16435,7 @@ describe('AgentService deletion', () => {
         await stopped(service, sessionId)
         expect(notices(service, sessionId)).toEqual([])
 
+        await service.refreshTranscripts()
         await vi.advanceTimersByTimeAsync(61_000)
         await service.refreshTranscripts()
         expect(notices(service, sessionId)).toEqual([
@@ -16468,15 +16469,19 @@ describe('AgentService deletion', () => {
       })
 
       it.each(['closed', 'cleared'])('writes nothing when the session is %s within the 2 s', async (action) => {
-        const { service, sessionId, log } = await steering()
+        const { service, terminal, sessionId, log } = await steering()
+        Object.assign(terminal, {
+          reset: vi.fn(async (...args: unknown[]) => { await (args[4] as () => Promise<void>)(); return true }),
+        })
         await service.sendMessage(sessionId, steer)
         stop(log, Date.now())
 
         await service.cancel(sessionId)
-        await (action === 'closed' ? service.closeSession(sessionId) : service.clearConversation(sessionId))
+        const after = action === 'closed' ? await service.closeSession(sessionId) : await service.clearConversation(sessionId)
         await settled(service)
 
         expect(notices(service, sessionId)).toEqual([])
+        expect(notices(service, after?.id ?? sessionId)).toEqual([])
       })
     })
   })

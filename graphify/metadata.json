@@ -1769,7 +1769,7 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "3963911633f4ed28ecacacd841f84580fc26135b256252a0ea1f089d1ff953ab",
     "server/agent-service-side-question.test.ts": "89f5c3ae391f010adcec80982de8749df2133b20243d016c8472224207ab7dec",
-    "server/agent-service.test.ts": "47a7dffc954fec4de191ea5cc48ea593c7473539cadcc574845223d2560b0dad",
+    "server/agent-service.test.ts": "33b996272bd4234b4975306d7ad372cd90de484fd725ef1459b299fe11a1da69",
     "server/agent-service.ts": "0d660aba0f5ee585aa33566a6cf6a6700a2eff3bff54e8c8796fe5272ab759fc",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
@@ -3017,18 +3017,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "81a438dec6e2069827406a40db61009d013355e8eb66738d8b93f67d7ae2ee0b",
+    "GRAPH_REPORT.md": "19e23a79901ce8e8065682ffd0720b1f0ac9c7c2afbb114775925cfc03cfb63d",
     "communities.json": "e94f6c0246ad25f3c9ff7cac7da8b1acb5ff226606563f275f848e909ebbd2b0",
-    "graph.html": "d03eb75081640235535659f23caa30b5740b36412e10adcfb8133e0a902f9e06",
-    "graph.json": "a5e6c4c4c6d81e77587c09b2406c044f98af6e58fa1631732756a52eb4c87430"
+    "graph.html": "cafbfc439ea8c0f4703292a6d324005752bebb10edb755e994e6275db890e41d",
+    "graph.json": "7f8ef51304f9a9f92cec999fc40fb93ee9fdd0eba347f9dd6a14cc2042a74276"
   },
   "schema_version": 1,
-  "source_commit": "950e4533b3be43dca6279990ae5324ebe456a072",
-  "source_fingerprint": "5b85422650bc9481746516edb59d433372bfa42d79f147da977596996bd56cea",
+  "source_commit": "71a8f7196f06aa7cae3b21e746c30b0b205218ca",
+  "source_fingerprint": "0219f183d03dd757597619aed1c0ac9c37bbc49547df5c4b54413ab0440e55fd",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/agent-service.test.ts",
-    "server/agent-service.ts",
-    "server/session-store.ts"
+    "server/agent-service.test.ts"
   ]
 }

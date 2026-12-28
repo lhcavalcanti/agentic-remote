@@ -6959,8 +6959,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // it, since the store marks it stale in the same write that stops the session.
   const selectedExpiredRequest = selectedHasStaleInteraction
     ? selected?.pendingPermission?.title || selected?.pendingUserInput?.question : undefined
-  // The recovering or stopped line's own words. The hub mirrors them into the
-  // session's activity, which the timeline then leaves out.
+  // The recovering or stopped line's own words.
   const sessionLineText = !selected ? undefined
     : sessionLine === 'recovering'
       ? selected.restartRecovery?.message || 'Recovering the SDK session. Queued work will wait until recovery finishes.'
@@ -17866,7 +17865,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             )
           ) : null}
           {selected?.activity &&
-          selected.activity !== sessionLineText &&
+          // Nothing runs while the line says recovering or stopped, so the
+          // activity is that state again; only a recovery brief's own words differ.
+          !((sessionLine === 'recovering' || sessionLine === 'stopped') && !selected.recoverySeedState) &&
           !selected.pendingPermission &&
           !selected.pendingUserInput &&
           !hasRunningTool ? (

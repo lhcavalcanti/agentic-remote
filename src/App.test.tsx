@@ -16818,26 +16818,41 @@ describe('App', () => {
     expect(screen.getByText('Recovering')).toBeInTheDocument()
   })
 
-  it('says a stopped session’s words once, in its line, not again as the timeline’s activity', async () => {
+  it.each([
+    ['', { message: 'The node restarted while this turn ran.' }, 'The node restarted while this turn ran.'],
+    ['in the hub’s other words', {}, 'Session process stopped. History and queued work are retained. Reopen to continue.'],
+  ])('says a stopped session’s state once, in its line, not again as the timeline’s activity %s', async (_case, recovery, activity) => {
     const stopped = {
       ...session,
       status: 'error' as const,
-      activity: 'The node restarted while this turn ran.',
+      activity,
       interruption: { detectedAt: '2026-10-24T00:00:00Z', previousStatus: 'running' as const },
-      restartRecovery: {
-        state: 'interrupted' as const,
-        detectedAt: '2026-10-24T00:00:00Z',
-        message: 'The node restarted while this turn ran.',
-      },
+      restartRecovery: { state: 'interrupted' as const, detectedAt: '2026-10-24T00:00:00Z', ...recovery },
     }
     vi.mocked(listSessions).mockResolvedValue([stopped])
     vi.mocked(getSession).mockResolvedValue(stopped)
     render(<App />)
 
-    expect((await screen.findByRole('button', { name: 'Reopen session' })).closest('.session-line'))
-      .toHaveTextContent('The node restarted while this turn ran.')
-    expect(screen.getAllByText('The node restarted while this turn ran.')).toHaveLength(1)
+    expect(await screen.findByRole('button', { name: 'Reopen session' })).toBeInTheDocument()
+    expect(document.querySelectorAll('.session-line')).toHaveLength(1)
     expect(document.querySelector('.activity-line')).toBeNull()
+  })
+
+  it('still says a stopped session’s failed recovery brief, which its line doesn’t', async () => {
+    const brief = 'Recovery brief delivery was interrupted after dispatch began; delivery is uncertain and was not retried.'
+    const stopped = {
+      ...session,
+      status: 'error' as const,
+      activity: brief,
+      recoverySeedState: 'failed' as const,
+      interruption: { detectedAt: '2026-10-24T00:00:00Z', previousStatus: 'running' as const },
+    }
+    vi.mocked(listSessions).mockResolvedValue([stopped])
+    vi.mocked(getSession).mockResolvedValue(stopped)
+    render(<App />)
+
+    expect(await screen.findByRole('button', { name: 'Reopen session' })).toBeInTheDocument()
+    expect(document.querySelector('.activity-line')).toHaveTextContent(brief)
   })
 
   it('refreshes recovered SDK state on reconnect and visibility without issuing resume requests', async () => {

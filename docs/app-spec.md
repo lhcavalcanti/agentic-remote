@@ -873,6 +873,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   open a line is said when the keyboard closes. In a window 420 px high or
   less, the retained queue's list waits while a stopped session's line shows,
   so Reopen session stays in sight; the list's buttons wait for it anyway.
+  While a recovering or stopped line shows, the timeline draws no activity
+  line, since nothing runs then; only a recovery brief's own words still show
+  there. An already expired request is not a required action, so it doesn't
+  bring the timeline's end into view.
   Errors inside dialogs and forms, and the message box's own delivery
   warnings, stay where they are.
 

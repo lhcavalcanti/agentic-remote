@@ -1072,9 +1072,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 366,
+  "communities": 368,
   "community_algorithm": "louvain-seed-42",
-  "edges": 46850,
+  "edges": 46852,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1325,7 +1325,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "f35edc2621367fc18920485eee0df11b128b6294216e4d803c2bfe775ff81fe3",
+    "docs/app-spec.md": "ce68ecb8cb0403d7f68535146371cbb0398b2d3ffc7c1221717c1b49fda97a8b",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1352,7 +1352,6 @@
     "docs/design/session-provenance.md": "6cca362faa1a4b27688ea9257e365999359494f8bdee28222c1ab4b06f66b866",
     "docs/design/settings-profile.md": "622115894fc0765e0b80831050130add9c6e99bca2683e4cdced2d15949bf379",
     "docs/design/speech-to-text-models.md": "f293f5f7756dda49af84810304c5d19c713f82348ca3754c34739e6b26d0a970",
-    "docs/design/stable-connections.md": "036977be5a0135c77acceb280719cb369ae3a3f69971ff8a7bfaf0e70c3048c7",
     "docs/design/ui-v2.md": "a32565bc18b605b820bbe2f35a930aa0b1e3c6cffc4274727c60e81c4a970098",
     "docs/development.md": "e6c3e04e2613a878cad335a8972d62830ce6b60437ee6148931b2c45923c9434",
     "docs/images/desktop-composer-busy-queue-light.png": "09242d00ec3237c832c1dbdc02be5ccede923fede7d4088dccf2b88bf0310337",
@@ -1780,8 +1779,8 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "644299b85043ea7d7264c4f4190d4c45f8470b0164a88be37f7cd319abf724eb",
     "server/agent-service-side-question.test.ts": "89f5c3ae391f010adcec80982de8749df2133b20243d016c8472224207ab7dec",
-    "server/agent-service.test.ts": "06740020f224b3cbe4c8e5dd784eada240a9652184122f199fcbcdda90aef0ed",
-    "server/agent-service.ts": "98f77ba822fe646eb873b2c88ff7536854d350739a38fb6274f609ec6ba47fb7",
+    "server/agent-service.test.ts": "4ea33980554f956015094d5448f89c1ba83bd5d8e1e0dbe833bf44df9daed893",
+    "server/agent-service.ts": "ff1c578dd0746b1316833e944eecac35265a97764c906d7353c5624acd558798",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -1794,8 +1793,8 @@
     "server/background-task-stop.test.ts": "590635785010a0739afc00a129242c08c8e92af2f7555b27e36f67e859d360a3",
     "server/background-task-tracker.test.ts": "50154bcfeb4996dd6a4129fc16c10696da63ff73b439249f28d6aa1864c63137",
     "server/background-task-tracker.ts": "2088a8018b6452f3b3fda96a9bc2eb8bc8b76a89d64f30d72e9bc6f388a2fd77",
-    "server/claude-agent-service.test.ts": "1c9439dbb94fa40ae13131bb333ae13a0fa901c138c67a81ce71e406bce13d2d",
-    "server/claude-agent-service.ts": "c8cbb699043b312af917f76cf20d23eff863f8abac13906b184822bb1bf3995b",
+    "server/claude-agent-service.test.ts": "0d62778026ff5675c20f99e71225283dc03464edd595976a89b3d7ed583c4bc0",
+    "server/claude-agent-service.ts": "039b6b325860d6042f13bb5827726322861ffd5939ea409c3ec7df5561967100",
     "server/claude-recovery-admission.test.ts": "01cfc5461839bd4c9e764be6ddacdd3bd1c65da396032682d1d0dfafc45195f1",
     "server/cli-canary.test.ts": "2bc909f0e0ef9a2d43c277ab3b9661cd3e6596a229a28362406904e832e8f7bc",
     "server/cli-canary.ts": "1ab306ea62e008f9cff86beec56da20a3cd97d9c635a1bf93872f495c8589aad",
@@ -2124,8 +2123,8 @@
     "server/terminal-question.test.ts": "e4bf8e38b3659a4688d772e0f83170c10c057acb9a5a5a1feb1a07a4c7ebf49a",
     "server/terminal-queue-delivery.test.ts": "135b2fad6419ae1c8399cc437d9ee304808370940840f7d351eb4ec008c2e54e",
     "server/terminal-send-uncertainty.test.ts": "d77710dc918ad312a3d507435a6c5e31bdddc2d60f405860cd261aee93719d78",
-    "server/terminal-session.test.ts": "7f0b2dfba33906c12a3e6d08a44cf7fc74e8f5896703c8b1ce7bbc2837c2e913",
-    "server/terminal-session.ts": "7f61093cd579e2e084c7e94084f05bd0d5a23c9195018a4c038a3297ae4463bc",
+    "server/terminal-session.test.ts": "43a5ce7e9e3334a8d6e75528103237ca4e5ddfce59246f4050233c2e68b99cf1",
+    "server/terminal-session.ts": "bda8f1e8d0849e1fa9851a1583a0478d48fd2616f5744470414f1aac56eea7ba",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "a7b4a9f85293e3340bdbae8c4d7ca4bcb2688a2b765889580d6a5ef4ceaaafd2",
     "server/terminal-test-fixtures.ts": "4cdf35b6a303104cbec608edebb9fa8fcbdc912dbb1bfb5ab1a5cd3038402576",
@@ -2134,7 +2133,7 @@
     "server/tmux-errors.ts": "355e3b3918a38742b2dfcd3700043b47a8ae75a3d9ce42d6a79489a22411e572",
     "server/tmux-fixture-root.test.ts": "52921a40b8187b0264eb3aa446a7fb681cd8c5dfb038fab2465060729fd44f3c",
     "server/tmux-fixture-watchdog.ts": "50513930f5e5e3daa4da38389788f24476102fa1a1a8d4938e3de69e33edfa4b",
-    "server/tmux-socket-routing.test.ts": "469ca9e36c174f0e68519fdc92239b4a85ceb106a12472ff98b866b6e331c428",
+    "server/tmux-socket-routing.test.ts": "5d41da1165f04eae5be42a1ddbe8b7a2934d0324106430783b93bba95b9f2181",
     "server/tmux-socket-routing.ts": "c08a2185ae4dd53c549c28ab7fe5800426cff446ddfa99c54cbef3e55b50dd6f",
     "server/tmux-test-helpers.integration.test.ts": "c2bb283282aee66997c19a82f8e5d96d2a7714e6fa991e3373edfbada183361c",
     "server/tmux-test-helpers.test.ts": "ba5fe30b76211ca42c002740552cc79efa73a627cdc0d1269f132af1ed532cf7",
@@ -2592,7 +2591,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 16158,
+  "nodes": 16159,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2667,7 +2666,6 @@
     "docs/design/session-provenance.md",
     "docs/design/settings-profile.md",
     "docs/design/speech-to-text-models.md",
-    "docs/design/stable-connections.md",
     "docs/design/ui-v2.md",
     "docs/development.md",
     "docs/images/desktop-composer-busy-queue-light.png",
@@ -3037,15 +3035,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "431310aaceb223d1d17c296f8bd519d109a61813d3c610f8330acede7bc43f45",
-    "communities.json": "4277d2482c7e1539cbe829664feec9d5ce2254c1e2e63ac9eb7e2c076bb140c4",
-    "graph.html": "eb2a307bcdc85a5ef6be35b8507089cb8a8fa085f2e4832c344d5b23662c6e35",
-    "graph.json": "2a485fafcd798b70101f8cdc1a025f3390f2cafdce22e844102203f40cd30ef7"
+    "GRAPH_REPORT.md": "66d214a7c2af9f7d73735248eba2d2cb0e263f16c82e0a49a2670353a7561318",
+    "communities.json": "052d4eb60b357c4b3e2b00c8c546236fe2d0da0b3c9cc269cc8f9c02638abe50",
+    "graph.html": "79c9b460327c66a4874d69580c807942792efb9ae39988e76fa1a022ac432bba",
+    "graph.json": "faa86abbaa3b967b93d2ffa920e6523b8c07e8d0cb1824c51293c006bf6866fa"
   },
   "schema_version": 1,
-  "source_commit": "aaf1a30a18eeb7be73f6b2d0424eb45fd35f4ee4",
-  "source_fingerprint": "1d2a6181708a89593a7d1faa931f75d1a6897084aa5ccc43f158193d23d2659c",
-  "working_tree_changes": [
-    "docs/design/stable-connections.md"
-  ]
+  "source_commit": "8490e4efba04f2e965fcac3fef74681edd2b7807",
+  "source_fingerprint": "1eb9b92d514eea27e7f983deac5734ce2bab1c2e32ededf5f5e932e60694cc26",
+  "working_tree_changes": []
 }

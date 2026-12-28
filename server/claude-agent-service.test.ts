@@ -985,6 +985,8 @@ describe('ClaudeAgentService', () => {
           ? service.replyPermission(id, promptId, 'allow-once')
           : service.replyUserInput(id, promptId, { answer: 'Text', wasFreeform: false })
         await expect(reply).rejects.toThrow('no longer pending')
+        // A stale permission card is a conflict, shown with its text, not a server error (#1189).
+        if (tool === 'Bash') await expect(reply).rejects.toMatchObject({ statusCode: 409 })
       } finally {
         finish()
       }

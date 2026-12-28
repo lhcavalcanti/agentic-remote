@@ -950,7 +950,8 @@ it.each(['pane', 'choices'] as const)('does not reuse a native card after its %s
   } else {
     await setPane(terminalApprovalPane({ ...fixture, choices: [fixture.choices[1], fixture.choices[0], fixture.choices[2]] }))
   }
-  await expect(controller.replyPermission('fixture', request!, 'terminal:stop', read)).rejects.toThrow(/no longer active/u)
+  // Refused before any key: a conflict, shown with its text (#1189).
+  await expect(controller.replyPermission('fixture', request!, 'terminal:stop', read)).rejects.toMatchObject({ message: 'The terminal permission request is no longer active', statusCode: 409 })
   expect(await keys()).toEqual([])
 })
 
@@ -987,7 +988,7 @@ it('denies a verified URL request only after the pane and event are rechecked', 
     const request = service.getSession(id)?.pendingPermission
     expect(request?.options.length).toBe(2)
     await setPane(terminalApprovalPane(fixture).replace('https://example.invalid/report', 'https://example.invalid/other'))
-    await expect(service.replyPermission(id, request!.requestId, 'terminal:stop')).rejects.toThrow(/no longer active/u)
+    await expect(service.replyPermission(id, request!.requestId, 'terminal:stop')).rejects.toMatchObject({ message: 'The terminal permission request is no longer active', statusCode: 409 })
     expect(await keys()).toEqual([])
     await setPane(terminalApprovalPane(fixture))
     const stop = service.replyPermission(id, request!.requestId, 'terminal:stop')

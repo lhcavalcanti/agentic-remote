@@ -33,6 +33,12 @@ import type {
   SessionRuntimeInfo,
 } from '../shared/contracts.js'
 
+// Refused before any key: nothing was typed, so the stale card is a conflict shown with its text (#1189).
+function inactivePermission(beforeKey: boolean) {
+  const error = new Error('The terminal permission request is no longer active')
+  return beforeKey ? Object.assign(error, { statusCode: 409 }) : error
+}
+
 const execFileAsync = promisify(execFile)
 
 /**
@@ -1504,20 +1510,20 @@ export class TmuxTerminalSessionController
       if (isEventBackedTerminalPermission(request)) {
         const native = isNativeTerminalApproval(request)
         const expected = this.approvalBindings.get(sessionId)
-        const recheck = async () => {
+        const recheck = async (beforeKey = false) => {
           const requests = await readApprovals?.() ?? []
           if (!(await this.sameOwner(sessionId, owner))) {
-            throw new Error('The terminal permission request is no longer active')
+            throw inactivePermission(beforeKey)
           }
           const active = this.bindTerminalApproval(sessionId, await this.captureApprovalInput(owner), owner, requests)
           if (!active || active.permission.requestId !== request.requestId ||
               (native && (!expected?.advertisedFrame || expected.advertisedFrame !== active.binding.advertisedFrame ||
                 expected.providerId !== active.binding.providerId || !matchesTerminalOwner(expected.owner, active.binding.owner)))) {
-            throw new Error('The terminal permission request is no longer active')
+            throw inactivePermission(beforeKey)
           }
           return active
         }
-        const active = await recheck()
+        const active = await recheck(true)
         if (!active.keyGuard) throw new Error('The active terminal permission menu could not be verified immediately before input')
         if (optionId === 'terminal:stop') {
           await this.sendApprovalKeys(owner, ['Escape'], active.keyGuard, active.binding.providerId)
@@ -1547,7 +1553,7 @@ export class TmuxTerminalSessionController
       const folderTrust = await this.folderTrustInPane(pane, owner)
       const current = folderTrust?.permission ?? parseNonMcpTerminalPermission(pane)
       if (!current || current.requestId !== request.requestId) {
-        throw new Error('The terminal permission request is no longer active')
+        throw inactivePermission(true)
       }
       if (optionId === 'terminal:stop') {
         await execTmux(['send-keys', '-t', owner.target, 'Escape'])

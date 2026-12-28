@@ -2491,10 +2491,12 @@ still awaiting confirmation holds nothing, and neither does a second Stop on
 a card whose first Stop is still awaiting confirmation: only the answer that
 Stop sent counts. A stale card's Stop is refused as any stale reply, before
 anything is typed, and holds nothing: a 409 "Permission request is no longer
-pending", shown with its text (#1189). A message whose text is already in
-Copilot's box when Stop is pressed is in delivery, not waiting: it goes out,
-and that Stop waits up to 1.5 s for its turn to show and stops it. Any Stop
-within 2 s of a submit (a direct Send's too) waits like this.
+pending", shown with its text, or, when the terminal no longer shows that
+card, a 409 "The terminal permission request is no longer active" (#1189). A
+message whose text is already in Copilot's box when Stop is pressed is in
+delivery, not waiting: it goes out, and that Stop waits up to 1.5 s for its
+turn to show and stops it. Any Stop within 2 s of a submit (a direct Send's
+too) waits like this.
 While any of several overlapping Stops is still being decided, the drain types
 nothing. A Stop pressed just as the
 turn ended still holds, so the next message does not start by itself. The

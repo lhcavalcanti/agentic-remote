@@ -735,7 +735,7 @@ export class ClaudeAgentService
     const replying = this.pendingReplies.get(requestId)
     if (replying) {
       if (replying.kind !== 'pendingUserInput' || !replying.question) {
-        throw new Error('User input request is no longer pending')
+        throw queueConflict('User input request is no longer pending')
       }
       return this.retryClaudeReply(
         sessionId, requestId, 'pendingUserInput',
@@ -745,7 +745,7 @@ export class ClaudeAgentService
     const pending = this.userInputs.get(requestId)
     if (!pending || pending.sessionId !== sessionId ||
         this.store.get(sessionId)?.pendingUserInput?.requestId !== requestId) {
-      throw new Error('User input request is no longer pending')
+      throw queueConflict('User input request is no longer pending')
     }
     const question = pending.questions[pending.index]
     if (!question) {

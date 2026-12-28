@@ -1626,7 +1626,7 @@ export class TmuxTerminalSessionController
       ).stdout
       const current = parseTerminalQuestion(await captureQuestion(), reference)
       if (!current || (current.request.requestId !== request.requestId && current.paneRequest?.requestId !== request.requestId)) {
-        throw new Error('The terminal question is no longer active')
+        throw Object.assign(new Error('The terminal question is no longer active'), { statusCode: 409 })
       }
       const paneOnly = current.request.requestId !== request.requestId
       const rows = paneOnly ? current.paneRows : current.rows

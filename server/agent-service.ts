@@ -10390,7 +10390,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const accepted = this.acceptedSdkReplies.get(requestId)
     if (accepted) {
       if (accepted.choice.kind === 'permission') {
-        throw new Error('User input request is no longer pending')
+        throw queueConflict('User input request is no longer pending')
       }
       return this.settleSdkReply(
         sessionId, requestId, this.sdkInputChoice(input, accepted.choice.kind),
@@ -10415,7 +10415,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const stored = this.store.get(sessionId)
     const request = stored?.pendingUserInput
     if (!stored || !request || request.requestId !== requestId) {
-      throw new Error('User input request is no longer pending')
+      throw queueConflict('User input request is no longer pending')
     }
     if (request.stale) {
       throw Object.assign(

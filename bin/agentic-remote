@@ -1826,15 +1826,18 @@ append_preserved_voice_configuration() {
       value="${line#*=}"
       case "$key" in
         AGENTIC_REMOTE_ORACLE_VOICE | AGENTIC_REMOTE_VOICE_* | AGENTIC_REMOTE_FEATURE_* | AGENTIC_REMOTE_SCHEDULE_WORKTREE_ROOTS | AGENTIC_REMOTE_SESSION_SCOPE | \
+          AGENTIC_REMOTE_TMUX_* | TMUX_TMPDIR | \
           AGENTIC_REMOTE_TRANSCRIPTION_ENGINE | AGENTIC_REMOTE_PARAKEET_MODEL_DIR | AGENTIC_REMOTE_PARAKEET_THREADS)
           voice_configuration["$key"]="$value"
           ;;
       esac
     done <"$ENV_FILE"
   fi
+  # TMUX_TMPDIR is kept from the file only: the caller's own may be a scratch one.
   while IFS= read -r key; do
     case "$key" in
       AGENTIC_REMOTE_ORACLE_VOICE | AGENTIC_REMOTE_VOICE_* | AGENTIC_REMOTE_FEATURE_* | AGENTIC_REMOTE_SCHEDULE_WORKTREE_ROOTS | AGENTIC_REMOTE_SESSION_SCOPE | \
+        AGENTIC_REMOTE_TMUX_* | \
         AGENTIC_REMOTE_TRANSCRIPTION_ENGINE | AGENTIC_REMOTE_PARAKEET_MODEL_DIR | AGENTIC_REMOTE_PARAKEET_THREADS)
         voice_configuration["$key"]="${!key}"
         ;;

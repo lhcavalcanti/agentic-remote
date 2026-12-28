@@ -778,6 +778,13 @@ socket) and makes rollback to an older release safe.
 Do not activate the setting until both the current release and every release
 eligible for automatic or manual rollback contain dual-socket discovery.
 
+`setup` and `update` keep `AGENTIC_REMOTE_TMUX_*` and `TMUX_TMPDIR` from the
+service environment file. Releases up to 3.19.1 drop them, and a hub without
+the label no longer sees its dedicated panes. Every promotion runs `setup`, and
+a failed promotion of a downstream host runs the previous release's `setup`
+again. So activate the setting on a host only when its current release keeps
+it, and on a downstream host only when the release before that does too.
+
 After rollout approval, set `AGENTIC_REMOTE_TMUX_SOCKET=agentic-remote` in the
 service environment on the computer that owns the panes. New panes and probes
 use that socket; existing legacy panes remain discoverable on the default or

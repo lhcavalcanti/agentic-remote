@@ -110,6 +110,7 @@ import {
   SessionReplacementCleanupError,
   SessionStore,
   StaleQueuedPromptReservationError,
+  terminalHandoffNoticePrefix,
   type TranscriptObservation,
   type QueuedPromptReservation,
   type TerminalHandoff,
@@ -3123,6 +3124,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   // By session: the stop that decides its handoff, and when, in monotonic
   // time, it was first read. Kept in memory only: a restart waits again.
   private readonly terminalDropsSeen = new Map<string, { key: string; at: number }>()
+  // By session: the last steers typed into a running turn, each with the last
+  // event logged before it (#1164). In memory only, never taken or emptied.
+  private readonly terminalSteers = new Map<string, { id: string; content: string; keyAfter: string }[]>()
   // By session: since when, in monotonic time, nothing was seen holding its
   // handoff, and whether the last pass saw the log, or the last look the
   // pane, hold it, and whether the log showed Copilot holding a Ctrl+Q one not
@@ -6752,6 +6756,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const confirm = terminalBacked ? () => this.assertSendNotHeld(sessionId) : undefined
     confirm?.()
     let workingAtSubmit = steer && !besideBackgroundShells
+    const handoffId = randomUUID()
+    const remember = workingAtSubmit ? await this.steerMemory(sessionId, handoffId, content) : undefined
     const sendOptions: TerminalSendOptions | undefined = answerDelivery
       ? { idleOnly: true }
       : steer
@@ -6760,7 +6766,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             ...(replaceTerminalDraft ? { replaceExistingInput: true } : {}),
             ...(besideBackgroundShells
               ? { backgroundShellsOnly: { eventLog: () => this.readBackgroundShellsEvidence(sessionId) } }
-              : { onSubmitted: (working) => { if (working !== undefined) workingAtSubmit = working } }),
+              : { onSubmitted: (working) => { remember?.(working); if (working !== undefined) workingAtSubmit = working } }),
           }
         : replaceTerminalDraft
           ? { replaceExistingInput: true }
@@ -6826,7 +6832,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const preceding = workingAtSubmit ? this.store.terminalHandoff(sessionId) : undefined
       const handoff = !answerDelivery
         ? {
-            id: randomUUID(), dispatchedAt, content, handedAt: new Date().toISOString(), workingAtSubmit,
+            id: handoffId, dispatchedAt, content, handedAt: new Date().toISOString(), workingAtSubmit,
             precedingDispatchAt: preceding?.precedingDispatchAt ?? preceding?.dispatchedAt,
           }
         : undefined
@@ -8809,6 +8815,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       pendingUserInput?.requestId.startsWith(TERMINAL_PLAN_REQUEST_PREFIX) ? pendingUserInput.requestId : undefined)
     if (pendingPlan) {
       await this.replyTerminalPlan(sessionId, pendingPlan, { action: 'cancel', answer: '', wasFreeform: false })
+      void this.tellDroppedSteers(sessionId).catch(() => undefined)
       return
     }
     const hadPlan = this.planApprovals.has(sessionId)
@@ -8817,6 +8824,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (permission) {
       if (permission.answerInTerminal) throw queueConflict('This permission must be answered in the Copilot terminal.')
       await this.replyPermissionInternal(sessionId, permission.requestId, 'terminal:stop', true)
+      void this.tellDroppedSteers(sessionId).catch(() => undefined)
       return
     }
     if (this.externalSessionIds.has(sessionId) &&
@@ -8828,6 +8836,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         turnOpen: () => this.terminalTurnOpen(sessionId),
       })
     ) {
+      void this.tellDroppedSteers(sessionId).catch(() => undefined)
       return
     }
 
@@ -8860,6 +8869,61 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (pendingFollowUp) pendingFollowUp.stopped = true
     this.sdkFollowUpTrackers.get(sessionId)?.settleWhenIdle()
     await session.abort()
+  }
+
+  /** Remembers a steer once its Enter found the turn running (#1164). In memory only. */
+  private async steerMemory(sessionId: string, id: string, content: string) {
+    const keyAfter = /^\s*[/!]/u.test(content) ? undefined
+      : (await this.sessionEventReader(sessionId).catch(() => undefined))?.at(-1)?.id
+    return (working?: boolean) => {
+      if (working !== true || !keyAfter) return
+      this.terminalSteers.set(sessionId,
+        [...(this.terminalSteers.get(sessionId) ?? []), { id, content, keyAfter }].slice(-10))
+    }
+  }
+
+  /**
+   * After the app's Stop: tells of the steers Copilot never took in, by place
+   * in the log, not by text (#1164). One it took in always has a message after
+   * its key, whatever its form. Best effort, and every doubt is silent.
+   */
+  private async tellDroppedSteers(sessionId: string): Promise<void> {
+    if (!this.terminalSteers.has(sessionId)) return
+    const observed = this.store.observeTranscript(sessionId)
+    await new Promise((resolve) => setTimeout(resolve, TERMINAL_DROP_SETTLE_MS).unref())
+    const events = await this.sessionEventReader(sessionId)
+    const projection = this.eventProjection(sessionId, events)
+    const handoff = this.store.terminalHandoff(sessionId)
+    const isMessage = (mark: KeyMark) => {
+      const event = events[mark.index]
+      return event?.type === 'user.message' && !mark.continuation && Boolean(transcriptUserContent(event))
+    }
+    const dropped = (this.terminalSteers.get(sessionId) ?? []).filter((steer) => {
+      const place = projection.placeOf(steer.keyAfter, events)
+      const marks = place === undefined ? [] : projection.marksAfter(place)
+      const stop = marks.findIndex((mark) => mark.kind === 'stop')
+      const text = deliveredTextDigest(steer.content)
+      // While the steer still owns its handoff and the log shows no start,
+      // the handoff's own notice follows.
+      return stop !== -1 && !marks.slice(0, stop).some(isMessage) &&
+        !marks.slice(stop).some((mark) => mark.text === text) &&
+        (handoff?.id !== steer.id || handoffStarted(projection, handoff, events))
+    })
+    if (!dropped.length) return
+    const updated = await this.store.updateTranscriptIfCurrent(sessionId, observed, (session) => {
+      const told = new Set(session.messages.map(({ id }) => id))
+      const fresh = dropped.filter(({ id }) => !told.has(`${terminalHandoffNoticePrefix}${id}`))
+      const createdAt = new Date().toISOString()
+      for (const steer of fresh) {
+        session.messages.push({
+          id: `${terminalHandoffNoticePrefix}${steer.id}`, role: 'notice', createdAt,
+          content: `Stopped before Copilot took this message in, so it was not sent. Its text:\n\n${steer.content}`,
+        })
+      }
+      if (fresh.length) session.updatedAt = createdAt
+      return fresh.length > 0
+    })
+    if (updated) this.publish(updated)
   }
 
   async reconcileLaunch(launchId: string) {
@@ -9283,6 +9347,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.transcriptTakeInCosts.delete(sessionId)
     this.terminalHandoffRechecks.delete(sessionId)
     this.terminalDropsSeen.delete(sessionId)
+    this.terminalSteers.delete(sessionId)
     this.terminalHandoffQuiet.delete(sessionId)
     this.backgroundTaskSyncs.delete(sessionId)
     this.backgroundTaskTracker.remove(sessionId)
@@ -14067,8 +14132,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       try {
         const handedAt = Date.now()
+        const remember = midTurnSteer ? await this.steerMemory(sessionId, next.id, next.content) : undefined
         const sent = midTurnSteer
-          ? await this.terminalController.send(sessionId, next.content, false, { allowDuringAgentExecution: true })
+          ? await this.terminalController.send(sessionId, next.content, false, { allowDuringAgentExecution: true, onSubmitted: remember })
           : besideBackgroundShells
             // Typed in as a steer is, but only while the pane and the event
             // log still agree under the send lock, before the paste and again

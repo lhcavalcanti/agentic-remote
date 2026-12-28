@@ -470,7 +470,7 @@ function requiresExplicitTerminalReopen(session: StoredSession): boolean {
   return session.managedOpen !== true && Boolean(session.queuedPrompts?.length)
 }
 
-const terminalHandoffNoticePrefix = 'terminal-handoff:'
+export const terminalHandoffNoticePrefix = 'terminal-handoff:'
 /** Notices the app wrote itself, kept when provider history replaces a transcript. */
 const retainedNoticePrefixes = [terminalHandoffNoticePrefix, skippedMessageNoticePrefix]
 

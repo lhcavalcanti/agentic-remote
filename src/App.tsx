@@ -5405,7 +5405,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // A text is hidden only when it repeats the row: an expired sign-in, or a read
   // the hub never answered while the row names why. Any other refusal says why.
   const repeatsNotice = (text: string) => (signInExpired && text === HUB_SIGN_IN_EXPIRED_MESSAGE)
-    || (connectionCauseShown && isNoAnswerText(text))
+    || (connectionCauseShown && (isNoAnswerText(text) || text === HUB_RECONNECTING_MESSAGE))
   const errorShown = error && !repeatsNotice(error) ? error : undefined
   // A failed start, unless the new-session dialog or that start's own view on screen says it.
   const creationErrorShown = sessionCreationError && !newSessionOpen
@@ -7062,7 +7062,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           failure = caught
           // While the page recovers from a return, unreachability is retried, not shown.
           if (request.reportFailure && !(resumeRecoveringRef.current && isHubUnreachable(caught))) {
-            setError(caught instanceof Error ? caught.message : String(caught))
+            // Into the dialog while it is open, and to the app once it is closed.
+            const message = caught instanceof Error ? caught.message : String(caught)
+            if (backgroundTasksOpenRef.current) setBackgroundTasksError(message)
+            else setError(message)
           }
         } finally {
           backgroundTaskRequestsRef.current.delete(key)
@@ -12825,10 +12828,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   function refreshBackgroundTasks(session: ManagedSession) {
     setBackgroundTasksError(undefined)
-    loadBackgroundTasks(session, true, false).catch((caught: unknown) => {
-      // While the page recovers from a return, unreachability is retried, not shown.
-      if (!(resumeRecoveringRef.current && isHubUnreachable(caught))) backgroundTasksFailed(caught)
-    })
+    // The read says its own failure, and still runs a refresh queued behind it.
+    void loadBackgroundTasks(session, true).catch(() => undefined)
   }
 
   // Reaching the panel from the sidebar count keeps it available by touch,

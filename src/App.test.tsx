@@ -17513,7 +17513,6 @@ describe('App', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
       await screen.findByRole('status', { name: label })
     }
-    await waitFor(() => expect(createSession).toHaveBeenCalledTimes(2))
     // Neither start's view is on screen, so the row says each failure.
     fireEvent.click(screen.getByRole('button', { name: /^Project chat,/ }))
     await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page'))
@@ -17525,6 +17524,8 @@ describe('App', () => {
     const bar = document.querySelector<HTMLElement>('.bottom-notices')!
     bar.scrollTop = 40
 
+    // The second start on the same computer waits for the first to settle.
+    await waitFor(() => expect(createSession).toHaveBeenCalledTimes(2))
     await act(async () => {
       failSecond(new Error('Folder is not available'))
       await Promise.resolve()

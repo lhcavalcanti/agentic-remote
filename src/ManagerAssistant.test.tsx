@@ -1113,6 +1113,11 @@ describe('ManagerAssistant', () => {
     ))
     // A failed load is no answer about Oracle, so a retry may still find it.
     expect(onIndicatorChange.mock.lastCall![0]).not.toHaveProperty('confirmedUnavailable')
+    // A failure of Oracle's own says why even while a notice names another cause.
+    view.rerender(<ManagerAssistant {...props} repeatsNotice={(text) => text === 'Failed to fetch'} />)
+    expect(onIndicatorChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ available: false, unavailableReason: 'Oracle could not be reached: offline' }),
+    )
     vi.mocked(getManager).mockResolvedValueOnce({ ...empty, available: false, unavailableReason: 'Oracle is turned off.' })
     view.rerender(<ManagerAssistant {...props} connectionEpoch={2} />)
     await waitFor(() => expect(onIndicatorChange).toHaveBeenLastCalledWith(
@@ -1145,6 +1150,18 @@ describe('ManagerAssistant', () => {
       expect(screen.queryByRole('alert', { name: 'Oracle freshness' }))
         .not.toBeInTheDocument(),
     )
+  })
+
+  it('says only that the refresh failed while a notice names why the hub never answered', async () => {
+    const view = setup({ ...empty, messages: [{ id: 'existing', role: 'assistant' as const, content: 'Last state', createdAt: 't' }] })
+    await openPanel()
+    vi.mocked(getManager).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+
+    view.rerender(<Harness {...view.props} connectionEpoch={2} repeatsNotice={(text) => text === 'Failed to fetch'} />)
+
+    expect(await screen.findByRole('alert', { name: 'Oracle freshness' }))
+      .toHaveTextContent("Couldn't refresh Oracle. Showing the last loaded state.")
+    expect(screen.queryByText(/Failed to fetch/)).not.toBeInTheDocument()
   })
 
   it('does not let an older refresh erase a newer Oracle socket event', async () => {

@@ -6684,7 +6684,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (
       enqueue &&
       startupLocked &&
-      (terminalWorking || this.terminalAdmissionDispatched.has(sessionId)) &&
+      // Only a startup message's handoff settles or expires on its own; a
+      // command leaves none, and nothing resets `running` without a log.
+      this.terminalAdmissionDispatched.has(sessionId) &&
+      this.store.terminalHandoff(sessionId) &&
       this.store.get(sessionId)?.status === 'idle'
     ) {
       const running = await this.store.update(sessionId, (session) => {
@@ -6700,18 +6703,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       return this.enqueueTerminalPrompt(sessionId, content, false, answers, delivery)
     }
+    // Running with no log for anything but a message the hub sent, a Queue goes
+    // to Copilot's own queue as on main (#1169): nothing would reset that `running` for the hub's.
+    const nativeEnqueue = enqueue && !startupReady && terminalBacked &&
+      (await this.behindUnloggedCommand(sessionId))
     if (
       enqueue &&
       !startupReady &&
       terminalBacked &&
-      (await this.shouldEnqueueTerminalPrompt(sessionId))
+      !nativeEnqueue &&
+      (await this.shouldEnqueueTerminalMessage(sessionId, terminalWorking))
     ) {
       return this.enqueueTerminalPrompt(sessionId, content, false, answers, delivery)
     }
-    const nativeEnqueue = this.shouldUseNativeTerminalQueue(
-      sessionId,
-      enqueue && !startupReady,
-    )
     const dispatchedAt = new Date().toISOString()
     const steer =
       terminalBacked && !answerDelivery && !nativeEnqueue && terminalWorking
@@ -6719,7 +6723,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       steer &&
       current.queuedPrompts?.length &&
       (answers === undefined || current.failedPrompt?.failedAt !== answers) &&
-      (await this.shouldEnqueueTerminalPrompt(sessionId))
+      (await this.shouldEnqueueTerminalMessage(sessionId))
     ) {
       if (
         replaceTerminalDraft &&
@@ -6778,8 +6782,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         !replaceTerminalDraft &&
         !delivery?.accepted &&
         isTerminalNotReadyRefusal(error) &&
-        this.canQueueRefusedSteer(sessionId) &&
-        (await this.shouldEnqueueTerminalPrompt(sessionId))
+        this.canQueueRefusedSteer(sessionId)
       ) {
         console.warn('A steer found the terminal not ready, so it waits for the composer')
         const priorityRecovery =
@@ -7221,6 +7224,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async sendTerminalInput(
     sessionId: string,
     content: string,
+    // Copilot's own queue (Ctrl+Q): queued slash commands, and a message in an unlogged session running for another reason (#1169).
     enqueue: boolean,
     options?: TerminalSendOptions,
   ): Promise<boolean> {
@@ -7514,6 +7518,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     )
   }
 
+  /** Queued slash commands only, as on main; messages use shouldEnqueueTerminalMessage. */
   private async shouldEnqueueTerminalPrompt(
     sessionId: string,
   ): Promise<boolean> {
@@ -7534,6 +7539,48 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return true
     }
     return Boolean(await this.sessionEventVersion(sessionId))
+  }
+
+  /**
+   * Whether a Queue joins the hub's queue rather than going out now. A busy
+   * session holds it there, log or no log: the drain waits for a free prompt
+   * and Stop never touches it. Any other non-idle status (`error`) sends at
+   * once, as the drain takes only an idle session. Only an idle, free prompt
+   * asks the log, since a session without one is sent to directly.
+   */
+  private async shouldEnqueueTerminalMessage(
+    sessionId: string,
+    terminalWorking = false,
+  ): Promise<boolean> {
+    const stored = this.store.get(sessionId)
+    const status = stored?.status
+    if (
+      status === 'running' ||
+      status === 'waiting' ||
+      this.drainingSessions.has(sessionId)
+    ) {
+      return true
+    }
+    if (status !== 'idle') return false
+    // Anything already waiting goes first. Sending straight out past a queue
+    // that a failed drain left behind would put this message in front of one
+    // written before it.
+    if (terminalWorking || this.terminalAdmissionDispatched.has(sessionId) || stored?.queuedPrompts?.length) return true
+    return Boolean(await this.sessionEventVersion(sessionId))
+  }
+
+  /**
+   * Running with no log, no handoff and nothing queued: for anything but a
+   * message the hub sent, such as a slash command or a folder-trust card
+   * answered in the terminal. Nothing resets that `running` for the hub's
+   * queue, so a message queued here takes main's path, Copilot's own queue.
+   */
+  private async behindUnloggedCommand(sessionId: string): Promise<boolean> {
+    const stored = this.store.get(sessionId)
+    return stored?.status === 'running' &&
+      !this.store.terminalHandoff(sessionId) &&
+      !stored.queuedPrompts?.length &&
+      !(await this.sessionEventVersion(sessionId))
   }
 
   private shouldUseNativeTerminalQueue(

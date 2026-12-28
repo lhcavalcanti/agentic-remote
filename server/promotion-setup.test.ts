@@ -52,6 +52,11 @@ async function setupFixture() {
       'AGENTIC_REMOTE_FEATURE_FUTURE_PREVIEW=off',
       'AGENTIC_REMOTE_SCHEDULE_WORKTREE_ROOTS=/fictional/allowed-worktrees',
       'AGENTIC_REMOTE_SESSION_SCOPE=off',
+      '  AGENTIC_REMOTE_TMUX_SOCKET=fixture-socket',
+      'AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH=1',
+      'AGENTIC_REMOTE_TMUX_SESSION=fixture-session',
+      'TMUX=/fictional/tmux/legacy,1,0',
+      'TMUX_TMPDIR=/fictional/tmux',
       'AGENTIC_REMOTE_DEVTUNNEL_ID=fixture.usw2',
       'AGENTIC_REMOTE_ORACLE_VOICE=on',
       'AGENTIC_REMOTE_VOICE_COMPUTER=',
@@ -351,6 +356,30 @@ describe('reproducible promotion setup', () => {
     const result = await fixture.run()
     expect(await readFile(fixture.environment, 'utf8')).toContain('AGENTIC_REMOTE_DEVTUNNEL_ID=fixture.usw2\n')
     expect(result.stdout).not.toContain('fixture.usw2')
+  })
+
+  // Without the label, the hub looks for its sessions on the wrong tmux server.
+  it.each(['setup_service', 'update_service'])('preserves the tmux server selection across %s and later promotions', async (command) => {
+    const fixture = await setupFixture()
+    // A caller's own tmux server is not the service's.
+    const caller = {
+      AGENTIC_REMOTE_TMUX_SOCKET: 'scratch',
+      AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH: 'scratch',
+      AGENTIC_REMOTE_TMUX_SESSION: 'scratch',
+      TMUX: '/fictional/scratch,1,0',
+      TMUX_TMPDIR: '/fictional/scratch',
+    }
+    await fixture.run(caller, command)
+    await fixture.run(caller, command)
+    const environment = await readFile(fixture.environment, 'utf8')
+    for (const value of [
+      'AGENTIC_REMOTE_TMUX_SOCKET=fixture-socket',
+      'AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH=1',
+      'AGENTIC_REMOTE_TMUX_SESSION=fixture-session',
+      'TMUX=/fictional/tmux/legacy,1,0',
+      'TMUX_TMPDIR=/fictional/tmux',
+    ]) expect(environment.split('\n').filter((line) => line === value)).toHaveLength(1)
+    expect(environment).not.toContain('scratch')
   })
 
   it.each(['setup_service', 'update_service'])('preserves every feature variable across %s and later promotions', async (command) => {

@@ -798,7 +798,13 @@ describe('Durable recovery resend ownership', () => {
       expect(context.pastes).toEqual([])
       held.release()
       await Promise.all([first, second])
-      expect(context.pastes).toEqual([context.submitted, queued])
+      if (kind === 'message') {
+        // Behind the resent message's turn it waits in the hub's queue, never Copilot's.
+        expect(context.pastes).toEqual([context.submitted])
+        expect(context.service.store.get(sessionId)?.queuedPrompts).toMatchObject([{ content: queued }])
+      } else {
+        expect(context.pastes).toEqual([context.submitted, queued])
+      }
     },
   )
 

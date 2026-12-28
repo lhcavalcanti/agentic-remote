@@ -16557,7 +16557,7 @@ describe('AgentService deletion', () => {
           const reply = vi.spyOn(service as never as { replyPermissionInternal: () => Promise<void> }, 'replyPermissionInternal')
 
           await expect(service.replyPermission(sessionId, 'stale-permission', 'terminal:stop', { hold: true }))
-            .rejects.toThrow('Permission request is no longer pending')
+            .rejects.toMatchObject({ message: 'Permission request is no longer pending', statusCode: 409 })
 
           expect(terminal.cancel).not.toHaveBeenCalled()
           expect(reply).toHaveBeenCalledOnce()

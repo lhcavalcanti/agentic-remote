@@ -3403,7 +3403,7 @@ draw()
     if (optionId === 'terminal:trust-always') {
       process.kill(panePid, 'SIGUSR2')
       await eventually(() => controller.capture(sessionId), (screen) => Boolean(screen?.includes('another-folder')))
-      await expect(controller.replyPermission(sessionId, permission, optionId)).rejects.toThrow('no longer active')
+      await expect(controller.replyPermission(sessionId, permission, optionId)).rejects.toMatchObject({ message: 'The terminal permission request is no longer active', statusCode: 409 })
       expect(existsSync(receipt)).toBe(false)
     }
     process.kill(panePid, 'SIGUSR1')

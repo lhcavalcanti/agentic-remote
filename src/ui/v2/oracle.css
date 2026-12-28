@@ -109,12 +109,6 @@
     max(var(--space-4), var(--app-safe-area-left));
 }
 
-@media (max-width: 960px) {
-  :root[data-ui="v2"] .app-shell--signed-out .manager-panel__header {
-    padding-top: calc(var(--app-safe-area-top) + var(--sign-in-band));
-  }
-}
-
 :root[data-ui="v2"] .manager-panel__title h2 {
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);

@@ -780,10 +780,10 @@ eligible for automatic or manual rollback contain dual-socket discovery.
 
 `setup` and `update` keep `AGENTIC_REMOTE_TMUX_*` and `TMUX_TMPDIR` from the
 service environment file. Releases up to 3.19.1 drop them, and a hub without
-the label no longer sees its dedicated panes. Every promotion runs `setup`, and
-a failed promotion of a downstream host runs the previous release's `setup`
-again. So activate the setting on a host only when its current release keeps
-it, and on a downstream host only when the release before that does too.
+the label no longer sees its dedicated panes. Every promotion runs `setup`, so
+activate the setting on a host only once a release that keeps it has graduated
+there. A later promotion that fails then restores that release, whose `setup`
+keeps it too. Don't run an older release's `setup` while the setting is active.
 
 After rollout approval, set `AGENTIC_REMOTE_TMUX_SOCKET=agentic-remote` in the
 service environment on the computer that owns the panes. New panes and probes

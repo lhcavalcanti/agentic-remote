@@ -9858,7 +9858,7 @@ describe('App', () => {
       const box = screen.getByLabelText('Message')
       await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
       fireEvent.click(await within(line).findByRole('button', { name: 'Skip it' }))
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
+      await waitFor(() => expect(screen.getByRole('alert'))
         .toHaveTextContent('Somebody has already answered it.'))
       expect(box).toHaveValue('Ship the synthetic report')
       expect(buttons(line)).toEqual(['Skip it'])
@@ -9932,7 +9932,7 @@ describe('App', () => {
       const line = await screen.findByRole('group', { name: 'Queue on hold' })
       expect(line).toHaveTextContent('which may not have arrived')
       await waitFor(() => expect(within(line).getByRole('button', { name: 'Send again' })).toBeEnabled())
-      expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent('Check the conversation before trying again.')
+      expect(screen.getByRole('alert')).toHaveTextContent('Check the conversation before trying again.')
       expect(screen.getByLabelText('Message')).toHaveValue('Synthetic words of my own')
       expect(sendMessage).toHaveBeenCalledTimes(1)
     })
@@ -10000,8 +10000,7 @@ describe('App', () => {
       const line = await screen.findByRole('group', { name: 'Queue on hold' })
       expect(line).toHaveTextContent('Send it again to let the queue go on.')
       fireEvent.click(within(line).getByRole('button', { name: 'Send again' }))
-      // The hidden knowledge panel repeats the error; the alert is the shown one.
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
+      await waitFor(() => expect(screen.getByRole('alert'))
         .toHaveTextContent(/a command for this app, not for the session/))
       expect(sendMessage).not.toHaveBeenCalled()
       expect(executeCommand).not.toHaveBeenCalled()
@@ -10139,7 +10138,7 @@ describe('App', () => {
       await waitFor(() => expect(sendButton()).toBeEnabled())
       fireEvent.click(sendButton())
       await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent('Request failed (409)'))
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Request failed (409)'))
       expect(box).toHaveValue('Ship the edited synthetic report')
       expect(failures()).toHaveProperty(['computer-1:session-1'], 'failure-1')
     })
@@ -10165,7 +10164,7 @@ describe('App', () => {
       await waitFor(() => expect(box).toHaveValue(''))
       expect(screen.getByRole('group', { name: 'Queue on hold' })).toBeInTheDocument()
       await act(async () => { refuse() })
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
+      await waitFor(() => expect(screen.getByRole('alert'))
         .toHaveTextContent(spentTokenRefusal))
       await waitFor(() => expect(box).toHaveValue('Ship the edited synthetic report'))
       expect(failures()).not.toHaveProperty(['computer-1:session-1'])
@@ -10240,7 +10239,7 @@ describe('App', () => {
       fireEvent.click(sendButton())
       await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
       expect(vi.mocked(sendMessage).mock.calls[1][2]).toMatchObject({ content: text, acknowledgesFailure: 'failure-1' })
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent(sentAgainMeanwhile))
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(sentAgainMeanwhile))
       await waitFor(() => expect(box()).toHaveValue(text))
       expect(buttons(screen.getByRole('group', { name: 'Queue on hold' }))).toEqual(['Skip it'])
       vi.mocked(sendMessage).mockResolvedValueOnce({ ...renamed, failedPrompt: undefined, queuedPrompts: [] })
@@ -10336,7 +10335,7 @@ describe('App', () => {
       fireEvent.click(sendButton())
       await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
       expect(vi.mocked(sendMessage).mock.calls[1][2]).toMatchObject({ acknowledgesFailure: 'failure-1' })
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent('Reopen the interrupted session'))
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Reopen the interrupted session'))
       expect(box).toHaveValue('Ship the synthetic report, bound')
       expect(failures()).toHaveProperty(['computer-1:session-1'], 'failure-1')
       expect(buttons(screen.getByRole('group', { name: 'Queue on hold' }))).toEqual(['Skip it'])
@@ -10473,7 +10472,7 @@ describe('App', () => {
       fireEvent.click(sendButton())
       await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
       expect(vi.mocked(sendMessage).mock.calls[1][2]).toMatchObject({ acknowledgesFailure: 'failure-1' })
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
+      await waitFor(() => expect(screen.getByRole('alert'))
         .toHaveTextContent(spentTokenRefusal))
       await waitFor(() => expect(box).toHaveValue('Ship the edited synthetic report'))
       expect(failures()).not.toHaveProperty(['computer-1:session-1'])
@@ -10650,7 +10649,7 @@ describe('App', () => {
       fireEvent.click(sendButton())
       await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
       expect(vi.mocked(sendMessage).mock.calls[1][2].acknowledgesFailure).toBeUndefined()
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
+      await waitFor(() => expect(screen.getByRole('alert'))
         .toHaveTextContent(spentTokenRefusal))
       expect(failures()).toHaveProperty(['computer-1:session-1'], 'failure-1')
       // Main's restore puts the refused preview text back above the draft.
@@ -10826,7 +10825,7 @@ describe('App', () => {
       const skip = await within(line).findByRole('button', { name: 'Skip it' })
       skip.focus()
       fireEvent.click(skip)
-      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
+      await waitFor(() => expect(screen.getByRole('alert'))
         .toHaveTextContent('Somebody has already answered it.'))
       expect(screen.getByRole('group', { name: 'Queue on hold' })).toBe(line)
       expect(skip).toHaveFocus()
@@ -13231,7 +13230,7 @@ describe('App', () => {
         expect(getUserMedia).toHaveBeenCalledTimes(outcome === 'same owner' || outcome === 'unmount during permission' ? 1 : 0)
         expect(start).toHaveBeenCalledTimes(outcome === 'same owner' ? 1 : 0)
         if (outcome === 'reselected owner') {
-          expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent(/transcription computer changed/i)
+          expect(screen.getByRole('alert')).toHaveTextContent(/transcription computer changed/i)
         }
       },
     )
@@ -17867,7 +17866,7 @@ describe('App', () => {
       // Editing will not write over something else being written.
       write('Something else')
       fireEvent.click(screen.getByRole('button', { name: 'Edit held message 1' }))
-      expect(within(screen.getByRole('main')).getByRole('alert'))
+      expect(screen.getByRole('alert'))
         .toHaveTextContent('There is already something written here')
       expect(heldTexts()).toEqual(['Alpha', 'Charlie'])
       write('')
@@ -18074,7 +18073,7 @@ describe('App', () => {
 
       for (const command of ['/footer', '/clear']) {
         send(command)
-        expect(within(screen.getByRole('main')).getByRole('alert'))
+        expect(screen.getByRole('alert'))
           .toHaveTextContent(`Wait for the session to start before using ${command}.`)
         expect(message()).toHaveValue(command)
       }
@@ -18233,7 +18232,7 @@ describe('App', () => {
       fireEvent.paste(message(), {
         clipboardData: { files: [file], items: [], getData: () => '' },
       })
-      expect(within(screen.getByRole('main')).getByRole('alert'))
+      expect(screen.getByRole('alert'))
         .toHaveTextContent('Attach files once the session has started')
       expect(uploadSessionFile).not.toHaveBeenCalled()
 
@@ -18869,6 +18868,17 @@ describe('App', () => {
     await within(dialog).findByText('New folder is unavailable')
     expect(within(dialog).getByRole('button', { name: 'Create session' })).toBeDisabled()
     expect(createSession).not.toHaveBeenCalled()
+  })
+
+  it('says a failed refresh inside the Background tasks dialog, which covers the bottom notices', async () => {
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'View background tasks for Project chat' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })
+    vi.mocked(listBackgroundTasks).mockRejectedValueOnce(new Error('The tasks could not be read.'))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Refresh background tasks' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The tasks could not be read.')
   })
 
   it('includes native summary controls in modal Tab and Shift+Tab wrapping', async () => {
@@ -23566,6 +23576,31 @@ describe('App', () => {
       await act(async () => undefined)
       expect(screen.getByLabelText('Message')).toHaveValue('Draft across the drop')
       expect(sendMessage).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps the saved Knowledge root's own refusal beside a connection notice", async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.mocked(getSessionKnowledgeRoot).mockRejectedValue(
+      Object.assign(new Error('This session may not read that folder.'), { statusCode: 403 }),
+    )
+    const { unmount } = render(<App />)
+    act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+    fireEvent.click(await screen.findByRole('button', { name: 'Session knowledge' }))
+    expect(await screen.findByText('This session may not read that folder.')).toBeInTheDocument()
+    vi.mocked(probeHubConnection).mockResolvedValueOnce({ kind: 'hub-not-answering' })
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      act(() => MockWebSocket.instances.at(-1)!.onclose?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_100) })
+      expect(screen.getByRole('group', { name: 'Connection' })).toBeInTheDocument()
+      // The notice names the hub's absence, not this refusal, so it still says itself.
+      expect(screen.getByRole('heading', { name: 'Could not load the session root' })).toBeInTheDocument()
+      expect(screen.getByText('This session may not read that folder.')).toBeInTheDocument()
     } finally {
       unmount()
       vi.useRealTimers()

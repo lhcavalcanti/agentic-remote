@@ -134,7 +134,6 @@ import {
   Bookmark,
   BookOpen,
   Bot,
-  CircleAlert,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -5398,17 +5397,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const connectionCauseShown = Boolean(signInExpired || shownConnectionNotice || loadNoAnswer)
   const errorShown = error && !signInExpired && !(connectionCauseShown && isNoAnswerText(error)) ? error : undefined
   // A failed start that its own view or the new-session dialog doesn't already explain.
-  const creationErrorShown = sessionCreationError && !signInExpired && !newSessionOpen && !selectedStart?.failure
+  const creationErrorShown = sessionCreationError && !signInExpired && !newSessionOpen
+    && sessionCreationError !== selectedStart?.failure
     ? sessionCreationError
     : undefined
   // With the phone keyboard open the bar waits, unless it holds an error and
   // the visible height still fits it under the message box.
   const errorsAboveKeyboard = keyboardOpen && viewportHeight >= KEYBOARD_ERROR_MIN_HEIGHT
     && Boolean(loadErrorShown || errorShown || creationErrorShown)
-  const bottomNotices = Boolean(
-    signInExpired || noticeToast || refusedCategoryMove || shownConnectionNotice
-      || loadErrorShown || errorShown || creationErrorShown,
-  )
   const shownNotices = [
     signInExpired && 'sign-in',
     shownConnectionNotice && 'connection',
@@ -5418,6 +5414,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     refusedCategoryMove && !signInExpired && 'refused-move',
     noticeToast,
   ].filter(Boolean).join(' ')
+  const bottomNotices = shownNotices !== ''
   const shownNoticesBefore = useRef('')
   // A notice that arrives takes the row to its top, so a row scrolled down to
   // a later one shows it, unless the focus is in the row: then that stays in
@@ -13057,12 +13054,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         pending.id === id ? { ...pending, failure: message, pairingRetired } : pending,
       ),
     )
-    // Its own view says why; anywhere else it is said where the reader is.
+    // Its own view says why; anywhere else the bottom notices row says it.
     if (selectedKeyStateRef.current !== id || newSessionOpenRef.current) {
       setSessionCreationError(message)
-      if (!newSessionOpenRef.current) {
-        setSidebarView('sessions')
-      }
     }
   }
 
@@ -18217,8 +18211,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   : sessionKnowledgeRoot.error
                     ? 'Could not load the session root'
                     : 'Give this session a place to read'}</h3>
-                {/* A notice already says why the hub isn't answering; the heading says what failed. */}
-                {sessionKnowledgeRoot.error && connectionCauseShown && !sessionRootUnavailable ? null : (
+                {/* A notice already says why the hub didn't answer; the heading says what failed. */}
+                {sessionKnowledgeRoot.error && !sessionRootUnavailable && (signInExpired
+                  || (connectionCauseShown && isNoAnswerText(sessionKnowledgeRoot.error))) ? null : (
                   <p>{sessionRootUnavailable
                     ? 'The folder is no longer available in this library. Choose another root or retry without replacing its saved reference.'
                     : sessionKnowledgeRoot.error || 'Use the current working folder or choose a folder already in Knowledge.'}</p>
@@ -18462,6 +18457,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               ? cancellingBackgroundTask.taskId
               : undefined
           }
+          error={errorShown}
           loading={loadingBackgroundTasks}
           onAskToStop={askToStopBackgroundTask}
           onCancel={(taskId) => void cancelSelectedBackgroundTask(taskId)}
@@ -18610,16 +18606,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           ) : null}
           {errorShown ? (
             <ErrorNotice
-              action={(
-                <button
-                  aria-label="Dismiss error"
-                  className="update-toast__dismiss"
-                  onClick={() => setError(undefined)}
-                  type="button"
-                >
-                  <X size={16} />
-                </button>
-              )}
+              label="Dismiss error"
+              onDismiss={() => setError(undefined)}
               onFocusLost={refocusLostQueueHold}
             >
               {errorShown}
@@ -18627,16 +18615,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           ) : null}
           {creationErrorShown ? (
             <ErrorNotice
-              action={(
-                <button
-                  aria-label="Dismiss session creation error"
-                  className="update-toast__dismiss"
-                  onClick={() => setSessionCreationError(undefined)}
-                  type="button"
-                >
-                  <X size={16} />
-                </button>
-              )}
+              label="Dismiss session creation error"
+              onDismiss={() => setSessionCreationError(undefined)}
               onFocusLost={refocusLostQueueHold}
             >
               {creationErrorShown}
@@ -18644,18 +18624,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           ) : null}
           {refusedCategoryMove && !signInExpired ? (
             // An expired sign-in is the whole story, and its own notice says it.
-            <div className="update-toast update-toast--error category-refusal-toast" role="alert">
-              <CircleAlert aria-hidden="true" className="update-toast__icon" size={16} />
-              <span>{refusedCategoryMove.message}</span>
-              <button
-                aria-label="Dismiss category error"
-                className="update-toast__dismiss"
-                onClick={dismissCategoryRefusal}
-                type="button"
-              >
-                <X size={16} />
-              </button>
-            </div>
+            <ErrorNotice label="Dismiss category error" onDismiss={dismissCategoryRefusal}>
+              {refusedCategoryMove.message}
+            </ErrorNotice>
           ) : null}
           {noticeToast === 'settings' ? (
             <SettingsNotice message={settingsNotice(settingsProfile)!} onDismiss={() => settingsClient.dismissNotice()} />

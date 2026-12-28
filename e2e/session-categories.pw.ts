@@ -11,6 +11,9 @@ import {
   type WorkspaceFixtureState,
 } from './workspace-fixtures'
 
+// A refused move is the error with its own Dismiss.
+const refusalNotice = '.update-toast--error:has([aria-label="Dismiss category error"])'
+
 // A phone or touch screen gets 40px targets; a desktop with a mouse keeps
 // the smaller controls.
 const devices = [
@@ -357,8 +360,8 @@ for (const device of devices) {
           .filter({ hasText: 'Draft the weekly summary is over Review session recovery.' })
         // Reported in its own notice, the list staying open, and not as an error
         // beside it.
-        const report = page.locator('.category-refusal-toast')
-        const conversationErrors = page.locator('.update-toast--error:not(.category-refusal-toast), .error-banner')
+        const report = page.locator(refusalNotice)
+        const conversationErrors = page.locator('.update-toast--error:not(:has([aria-label="Dismiss category error"])), .error-banner')
 
         await refuseNextMove()
         await handle.focus()
@@ -436,7 +439,7 @@ for (const device of devices) {
         route.fulfill({ status: 500, json: { error: 'The hub could not save the categories.' } }))
       try {
         const list = await sessionList(page)
-        const report = page.locator('.category-refusal-toast')
+        const report = page.locator(refusalNotice)
         const dismiss = report.getByRole('button', { name: 'Dismiss category error' })
         const overReviews = page.getByRole('status')
           .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
@@ -491,7 +494,7 @@ for (const device of devices) {
       const inReviews = list.getByRole('region', { name: 'Category Reviews' }).getByRole('button', { name: draft })
       const inStudio = list.getByRole('region', { name: 'Studio', exact: true }).getByRole('button', { name: draft })
       const signInNotice = page.locator('.sign-in-notice')
-      const notice = page.locator('.category-refusal-toast')
+      const notice = page.locator(refusalNotice)
       const overReviews = page.getByRole('status')
         .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
       await list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true }).focus()
@@ -558,7 +561,7 @@ for (const device of devices) {
       try {
         const list = await sessionList(page)
         const handle = list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true })
-        const notice = page.locator('.category-refusal-toast')
+        const notice = page.locator(refusalNotice)
         const overRecovery = page.getByRole('status')
           .filter({ hasText: 'Draft the weekly summary is over Review session recovery.' })
         // Refused, a reorder inside Reviews leaves the row there.
@@ -603,7 +606,7 @@ for (const device of devices) {
       try {
         const list = await sessionList(page)
         const handle = list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true })
-        const notice = page.locator('.category-refusal-toast')
+        const notice = page.locator(refusalNotice)
         const overReviews = page.getByRole('status')
           .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
         await handle.focus()

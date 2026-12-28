@@ -10342,6 +10342,11 @@ button {
   visibility: hidden;
 }
 
+/* The keyboard covers the home indicator, so an error above it keeps no safe-area gap. */
+.app-shell--keyboard-open > .bottom-notices {
+  padding-bottom: 0;
+}
+
 @media (max-width: 500px) {
   .user-input-card {
     margin-top: 16px;

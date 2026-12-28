@@ -8,6 +8,9 @@ import {
   setupWorkspaceFixture,
 } from './workspace-fixtures'
 
+// A refused move is the error with its own Dismiss.
+const refusalNotice = '.update-toast--error:has([aria-label="Dismiss category error"])'
+
 // The sign-in, connection, error, refused-move, settings and update notices
 // share a bar in the app's own
 // layout: the full width of a phone, above its navigation, or the workspace's
@@ -119,7 +122,7 @@ async function moveIntoReviews(page: Page, list: Locator) {
   }
   await expect(overReviews).toHaveCount(1)
   await page.keyboard.press('Space')
-  await expect(page.locator('.category-refusal-toast')).toContainText('Could not move Draft the weekly summary to Reviews')
+  await expect(page.locator(refusalNotice)).toContainText('Could not move Draft the weekly summary to Reviews')
 }
 
 /** Opens the session list, a layer of its own on a phone; returns how to put it away. */
@@ -687,7 +690,7 @@ async function stackNotices(page: Page, ui: 'classic' | 'v2') {
   await close()
   await expect(page.locator('.update-toast')).toHaveCount(2)
   // The refusal, the newer and the more urgent, comes first.
-  const refusal = await bounds(page.locator('.category-refusal-toast'))
+  const refusal = await bounds(page.locator(refusalNotice))
   const update = await bounds(page.locator('.update-toast').filter({ hasText: 'An Agentic Remote update is ready.' }))
   expect(refusal.y, 'the refusal sits above the update').toBeLessThan(update.y)
 }
@@ -1062,7 +1065,7 @@ test.describe('on a v2 desktop with an error', () => {
       await expect(error).toBeInViewport({ ratio: 1 })
       const [shown, refusal, update] = await Promise.all([
         bounds(error),
-        bounds(bar.locator('.category-refusal-toast')),
+        bounds(bar.locator(refusalNotice)),
         bounds(bar.locator('.update-toast').filter({ hasText: 'An Agentic Remote update is ready.' })),
       ])
       expect(shown.y, 'the error above the refused move').toBeLessThan(refusal.y)

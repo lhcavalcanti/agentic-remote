@@ -47,6 +47,8 @@ import {
   retryManagerMessage,
   sendManagerMessage,
 } from './api'
+import { isNoAnswer } from './connection-cause'
+import { HubSignInExpiredError } from './hub-sign-in'
 import { phoneEnterCreatesNewline } from './enter-behavior'
 import { sessionLinkTarget } from './manager-links'
 import { MessageTime } from './MessageTime'
@@ -849,7 +851,7 @@ export function ManagerAssistant({
 }: {
   /** Changes each time the event socket reconnects, so the snapshot is reread. */
   connectionEpoch: number
-  /** The app's notices already say why the hub isn't answering; Oracle then says only what failed. */
+  /** The app's notices say why the hub isn't answering; a load it never answered then says only what failed. */
   causeShown?: boolean
   subscribe: (listener: (event: ManagerEvent) => void) => () => void
   defaults: ManagerClientDefaults
@@ -895,6 +897,8 @@ export function ManagerAssistant({
   const [busyMessage, setBusyMessage] = useState<string>()
   const [unread, setUnread] = useState(false)
   const [loadError, setLoadError] = useState<string>()
+  // An expired sign-in or a read the hub never answered, which a notice names.
+  const [loadUnanswered, setLoadUnanswered] = useState(false)
   const [refreshing, setRefreshing] = useState(true)
   const [snapshotStale, setSnapshotStale] = useState(false)
   const [refreshAttempt, setRefreshAttempt] = useState(0)
@@ -1181,6 +1185,7 @@ export function ManagerAssistant({
     } catch (caught) {
       if (managerRefreshGeneration.current === generation && !retryable?.(caught)) {
         const detail = caught instanceof Error ? caught.message : String(caught)
+        setLoadUnanswered(caught instanceof HubSignInExpiredError || isNoAnswer(caught))
         setLoadError(snapshotRef.current
           ? `Oracle refresh failed: ${detail}`
           : `Oracle could not be reached: ${detail}`)
@@ -1232,7 +1237,7 @@ export function ManagerAssistant({
     ? undefined
     : snapshot
       ? snapshot.unavailableReason || 'Oracle is not available on this hub.'
-      : loadError && causeShown ? "Couldn't reach Oracle." : loadError
+      : loadError && causeShown && loadUnanswered ? "Couldn't reach Oracle." : loadError
   const confirmedUnavailable = !available && Boolean(snapshot)
   useEffect(() => {
     indicatorRef.current({
@@ -1735,7 +1740,7 @@ export function ManagerAssistant({
         </p>
       ) : snapshotStale && loadError ? (
         <p aria-label="Oracle freshness" className="manager-panel__freshness form-error" role="alert">
-          <span>{causeShown ? "Couldn't refresh Oracle" : loadError}. Showing the last loaded state.</span>
+          <span>{causeShown && loadUnanswered ? "Couldn't refresh Oracle" : loadError}. Showing the last loaded state.</span>
           <button
             className="secondary-button"
             onClick={() => setRefreshAttempt((current) => current + 1)}

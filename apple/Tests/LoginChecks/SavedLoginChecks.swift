@@ -1,4 +1,5 @@
 import AgenticKit
+import PhoneUI
 import CryptoKit
 import Foundation
 import Synchronization
@@ -23,7 +24,8 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
     struct State {
         var direct = false, open = false, accessRedirect = false, sessions401 = false
         var challengeAll = false, noRefresh = false, refreshGrant = true, metadataDown = false
-        var refused = Set<String>()
+        var refused = Set<String>(), bare = Set<String>()
+        var expiresIn = 900, registrations = 0
         var roster: Int?
         var tunnelStatus: Int?
         var token = ""
@@ -82,6 +84,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
             if run.challengeAll || run.refused.contains(bearer) {
                 return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
             }
+            if run.bare.contains(bearer) { return reply("{}", 401) }
             if let status = run.roster { return reply("{}", status) }
         }
         if path == "/api/sessions", run.sessions401 { return reply("{}", 401) }
@@ -129,11 +132,13 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
             let grants = run.refreshGrant ? #"["authorization_code","refresh_token"]"# : #"["authorization_code"]"#
             reply(#"{"issuer":"\#(run.serverIssuer ?? savedTeam)","authorization_endpoint":"\#(savedTeam)/cdn-cgi/access/oauth/authorization","registration_endpoint":"\#(savedTeam)/cdn-cgi/access/oauth/registration","token_endpoint":"\#(savedTeam)/cdn-cgi/access/oauth/token","response_types_supported":["code"],"grant_types_supported":\#(grants),"code_challenge_methods_supported":["S256"],"token_endpoint_auth_methods_supported":["none"]}"#)
         case savedTeam + "/cdn-cgi/access/oauth/registration":
-            reply(#"{"client_id":"public","redirect_uris":["\#(savedCallback)"],"token_endpoint_auth_method":"none"}"#, 201)
+            let count = Self.state.withLock { $0.registrations += 1; return $0.registrations }
+            let client = count == 1 ? "public" : "public-\(count)"
+            reply(#"{"client_id":"\#(client)","redirect_uris":["\#(savedCallback)"],"token_endpoint_auth_method":"none"}"#, 201)
         case savedTeam + "/cdn-cgi/access/oauth/token":
             let form = URLComponents(string: "?" + String(decoding: body, as: UTF8.self))!.queryItems!
             let fields = Dictionary(uniqueKeysWithValues: form.map { ($0.name, $0.value!) })
-            precondition(fields["client_id"] == "public" && fields["resource"] == savedHub)
+            precondition(fields["client_id"]!.hasPrefix("public") && fields["resource"] == savedHub)
             if fields["grant_type"] == "refresh_token" {
                 Self.state.withLock { $0.exchanges += 1 }
                 switch run.token {
@@ -151,7 +156,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
                 }
                 guard let next else { return reply(#"{"error":"invalid_grant"}"#, 400) }
                 if run.token == "lost-after" { return fail(.networkConnectionLost) }
-                return reply(#"{"access_token":"oauth:\#(next)","token_type":"Bearer","expires_in":900,"refresh_token":"renew\#(next)"}"#)
+                return reply(#"{"access_token":"oauth:\#(next)","token_type":"Bearer","expires_in":\#(run.expiresIn),"refresh_token":"renew\#(next)"}"#)
             }
             precondition(fields["grant_type"] == "authorization_code" && fields["code"] == "safe+code")
             let hash = Data(SHA256.hash(data: Data(fields["code_verifier"]!.utf8))).base64EncodedString()
@@ -164,7 +169,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
                 return state.issued
             }
             let refresh = run.noRefresh ? "" : #","refresh_token":"renew\#(next)""#
-            reply(#"{"access_token":"oauth:\#(next)","token_type":"bearer","expires_in":900\#(refresh)}"#)
+            reply(#"{"access_token":"oauth:\#(next)","token_type":"bearer","expires_in":\#(run.expiresIn)\#(refresh)}"#)
         default: reply("", 404)
         }
     }
@@ -434,6 +439,26 @@ private extension Result where Success == Hub? {
     report.expect(session.warning == nil && !renewed.failed && SavedFixture.now.exchanges == 1,
                   "saved replacement could not rotate")
     bench.close()
+
+    // checks:427: a new registration whose save fails and whose bearer then expires is not exchanged.
+    SavedFixture.reset()
+    bench = try Bench()
+    saved = try await savedRecord(bench, report)
+    let expiring = bench.launch()
+    bench.vault.failSave = true
+    // 16 s outlives sign-in; a second later the bearer is within renewal's 15 s margin.
+    SavedFixture.state.withLock { $0.expiresIn = 16 }
+    let registered = try await bench.signIn(expiring)
+    report.expect(SavedFixture.now.registrations == 2 && expiring.warning != nil && bench.vault.records == saved,
+                  "checks:427: replacement did not use a new registration or changed the record")
+    try await Task.sleep(for: .milliseconds(1500))
+    let expired = await attempt { _ = try await registered.computers(); return nil }
+    report.expect(expired.failed && SavedFixture.now.exchanges == 0, "checks:427: unsaved replacement exchanged at expiry")
+    bench.vault.failSave = false
+    expiring.retryStorage()
+    let resumed = await attempt { _ = try await registered.computers(); return nil }
+    report.expect(!resumed.failed && SavedFixture.now.exchanges == 1, "checks:427: saved replacement did not renew at expiry")
+    bench.close()
 }
 
 // Hub orderings from the train 121 review (#1198).
@@ -472,6 +497,50 @@ private extension Result where Success == Hub? {
     let challenged = await attempt { _ = try await hub.computers(); return nil }
     report.expect(challenged.failed && SavedFixture.now.exchanges == 1, "Hub:217: fresh bearer started a second exchange")
     report.expect(!logins.hasLogin(bench.profile.id) && bench.vault.records.count == 1, "Hub:217: not refused or deleted")
+    bench.close()
+
+    // Hub:331: a late bare roster 401 of a superseded bearer cannot refuse the newer login.
+    SavedFixture.reset()
+    bench = try Bench()
+    logins = bench.launch()
+    hub = try await bench.signIn(logins)
+    SavedFixture.state.withLock { $0.holdBearer = "oauth:1" }
+    let bareHub = hub
+    let bareRoster = Task { _ = try await bareHub.computers() }
+    for _ in 0..<300 where SavedFixture.state.withLock({ $0.held == nil }) { try await Task.sleep(for: .milliseconds(10)) }
+    _ = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:1"); return nil }
+    let bareRelease = SavedFixture.state.withLock { state in
+        state.bare = ["oauth:1"]
+        defer { state.held = nil }
+        return state.held
+    }
+    bareRelease?()
+    let bareLate = await attempt { try await bareRoster.value; return nil }
+    report.expect(!bareLate.failed && logins.hasLogin(bench.profile.id), "Hub:331: superseded bare 401 refused the newer login")
+    bench.close()
+
+    // Hub:240: a late roster 200 of an older bearer cannot undo the newer bearer's acceptance.
+    SavedFixture.reset()
+    bench = try Bench()
+    logins = bench.launch()
+    hub = try await bench.signIn(logins)
+    SavedFixture.state.withLock { $0.holdBearer = "oauth:1" }
+    let oldHub = hub
+    let oldRoster = Task { _ = try await oldHub.computers() }
+    for _ in 0..<300 where SavedFixture.state.withLock({ $0.held == nil }) { try await Task.sleep(for: .milliseconds(10)) }
+    _ = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:1"); return nil }
+    let accepted = await attempt { _ = try await hub.computers(); return nil }
+    report.expect(!accepted.failed, "Hub:240: roster refused the renewed bearer")
+    let oldRelease = SavedFixture.state.withLock { state in
+        defer { state.held = nil }
+        return state.held
+    }
+    oldRelease?()
+    _ = await attempt { try await oldRoster.value; return nil }
+    SavedFixture.state.withLock { $0.refused = ["oauth:2"] }
+    let renewedAgain = await attempt { _ = try await hub.computers(); return nil }
+    report.expect(!renewedAgain.failed && logins.hasLogin(bench.profile.id) && SavedFixture.now.exchanges == 2,
+                  "Hub:240: a late older 200 turned the accepted bearer's challenge into a refusal")
     bench.close()
 
     // MA:321: losing refresh_token support during a session is a refusal, not an outage.
@@ -515,6 +584,16 @@ private extension Result where Success == Hub? {
     let gone = try await bench.reopen(bench.launch())
     report.expect(gone == nil, "disconnected login restored")
     bench.close()
+
+    // PhoneModel:57: iPhone Settings offers Disconnect for any saved login, connected or not.
+    let phoneLogins = bench.launch()
+    let phone = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: phoneLogins)
+    let active = phone.profiles.active.id
+    report.expect(!phone.canDisconnect, "PhoneModel:57: Disconnect offered with nothing saved")
+    bench.vault.records[active] = Data("synthetic".utf8)
+    report.expect(phone.canDisconnect, "PhoneModel:57: Disconnect hidden for a saved login while paused")
+    phone.disconnect()
+    report.expect(bench.vault.records[active] == nil && !phone.canDisconnect, "PhoneModel:57: Disconnect did not remove it")
 }
 
 // Direct HTTPS logins: a separate Sessions refusal is not the roster's; a new Access redirect is a refusal.

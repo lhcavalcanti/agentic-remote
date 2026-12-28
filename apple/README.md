@@ -69,46 +69,46 @@ Private HTTP still needs fresh approval. Trying the sample or a temporary
 Hub Web view does not disconnect the saved native login. WebKit and Safari
 stay separate.
 
-Each profile saves one login: its origin and sign-in method plus, for
-Managed OAuth, the issuer, public client ID and refresh token; for a Dev
-Tunnel, the CLI account fingerprint or the paired phone's grant. These
-rules decide what happens to it:
+Saved logins follow five rules, each with its reason:
 
-1. **The app never deletes a saved login by itself.** Only **Disconnect**
-   (the Mac profile menu or **Settings**), removing the profile, changing
-   its address, mode or provider, changing the phone pairing, or a completed
-   new sign-in for that profile replaces or removes it. No server answer,
-   failed read or lost reply does.
-2. **Using it:** the app checks that the hub challenge and the issuer's
-   public metadata still name the saved issuer, exchanges the refresh
-   token, saves the rotated one, then goes on. The new access token serves
-   requests at once. If the rotated token can't be saved, the app keeps it
-   in memory, stays connected, shows a warning and retries storage every 15
-   seconds; it does not renew again until the token is saved. Unlock the
-   device before quitting. A new sign-in whose save fails is accepted with
-   the same warning; the previous login may reopen next time.
-3. **A refusal stops the profile for this run.** The profile shows "Sign in
-   again" and the app stops using the saved login until it quits. A refusal
-   is what the issuer or hub says in so many words: `invalid_grant`,
-   `invalid_client` or `unauthorized_client`; another issuer, resource or
-   token endpoint; an issuer that no longer offers refresh; the roster
-   refusing a bearer it never accepted; a protected hub answering its roster
-   without sign-in (no silent downgrade to direct access); a direct hub now
-   redirecting to Cloudflare Access; and local checks of the origin, the
-   CLI account or the phone grant.
-4. **Anything else is retried:** no network, a gateway or rate-limit error,
-   an unknown error, a captive portal, a lost or garbled exchange reply, or
-   a refusal of a bearer that a newer renewal already replaced. A 403 or a
-   denied route says nothing about the login; a refused Sessions read
-   triggers one roster read to check it, never a replay of the request.
-   If a lost reply hid a successful rotation, the retry is refused and the
-   profile says "Sign in again"; otherwise you never notice.
+1. **One saved record per profile:** its origin and sign-in method plus, for
+   Managed OAuth, the issuer, public client ID and refresh token; for a Dev
+   Tunnel, the CLI account fingerprint or the paired phone's grant. *Reason:*
+   one record has one owner, so no order of events can leave two that
+   disagree.
+2. **The app never deletes a saved login by itself.** Only **Disconnect**,
+   removing the profile, changing its address, mode, provider or phone
+   pairing, or a completed new sign-in for that profile removes or replaces
+   it; no server answer, failed read or lost reply does. *Reason:* every
+   automatic deletion was a way to lose a good login in some order of
+   events.
+3. **Rotate, save, then go on.** The app checks that the hub and the issuer
+   still name the saved origin and issuer, exchanges the refresh token and
+   saves the rotated one. The new bearer is used at once; no further
+   exchange happens until the token is saved. If the save fails, the
+   connection stays, a warning asks you to unlock the device, and the app
+   writes the same token again every 15 seconds until it succeeds.
+   *Reason:* an issuer that rotates tokens spends the old one, so only a
+   saved token can be exchanged next.
+4. **A refusal stops the profile for this run; anything else is retried.**
+   A refusal is what a server says in so many words (`invalid_grant`,
+   `invalid_client`, `unauthorized_client`, another issuer, resource or
+   token endpoint, no refresh support, the roster refusing a bearer it
+   never accepted, a protected hub answering without sign-in, a direct hub
+   now redirecting to Access) or a local check (origin, CLI account, phone
+   grant). The profile then says "Sign in again" until the app quits; the
+   refusal is kept in memory only. Network failures, gateway errors, a 403,
+   a lost or garbled exchange reply, and a refusal of a bearer a newer
+   renewal already replaced are retried. *Reason:* if a lost reply hid a
+   rotation, the retry is refused and ends the same way; if it didn't, you
+   keep the login.
 5. **The next launch tries once more.** After a refusal, each launch makes
-   one attempt with the saved login before showing "Sign in again". Choose
-   **Connect** to sign in, or **Disconnect** to remove the saved login. If
-   **Disconnect** can't remove it (a locked device), the error shows, the
-   login isn't used for the rest of this run, and you can choose
-   **Disconnect** again.
+   one attempt before showing "Sign in again"; choose **Connect** to sign
+   in or **Disconnect** to remove the login. If **Disconnect** can't remove
+   it (a locked device), the error shows, the login isn't used for the rest
+   of this run, and you can choose **Disconnect** again. *Reason:* a mark on
+   disk could itself hide a good login; one useless exchange per launch
+   costs less.
 
 The iPhone uses non-synchronizing, device-only Keychain storage. On Mac the
 sandbox stores a Secure Enclave sealed record excluded from backup, like

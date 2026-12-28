@@ -132,7 +132,7 @@ import type {
 import { HubSignInExpiredError, hubFetch } from './hub-sign-in'
 import { HUB_ERROR_RESPONSE_HEADER, isTransientHubReadStatus } from '../shared/hub-read-failure'
 import { hubReadUnavailable, isHubReadTimeout, withinHubSnapshotTimeout } from './hub-reachability'
-import { type ConnectionCause, causeFromGatewayStatus, causeFromNoAnswer } from './connection-cause'
+import { type ConnectionCause, causeFromGatewayStatus, causeFromNoAnswer, rememberNoAnswerRead } from './connection-cause'
 import { currentSessionEventSequence, rememberSessionResponse } from './session-response-order'
 import {
   TRANSCRIPT_WINDOW,
@@ -218,20 +218,30 @@ export async function request<TResult>(
   ) {
     headers.set('content-type', 'application/json')
   }
-  const response = await hubFetch(path, {
-    ...init,
-    headers,
-  })
-  if (!response.ok) {
-    throw await responseError(response, definiteStatuses, !init?.method || init.method.toUpperCase() === 'GET')
+  const read = !init?.method || init.method.toUpperCase() === 'GET'
+  try {
+    const response = await hubFetch(path, {
+      ...init,
+      headers,
+    })
+    if (!response.ok) {
+      throw await responseError(response, definiteStatuses, read)
+    }
+    return rememberSessionResponse(await response.json() as TResult, startedAtSequence)
+  } catch (caught) {
+    if (read) rememberNoAnswerRead(caught)
+    throw caught
   }
-  return rememberSessionResponse(await response.json() as TResult, startedAtSequence)
 }
 
 export { HUB_SNAPSHOT_TIMEOUT_MS } from './hub-reachability'
 
 function hubSnapshotRequest<TResult>(path: string): Promise<TResult> {
-  return withinHubSnapshotTimeout((signal) => request<TResult>(path, { signal }))
+  // The deadline can reject before the aborted fetch reaches request's record.
+  return withinHubSnapshotTimeout((signal) => request<TResult>(path, { signal })).catch((caught: unknown) => {
+    rememberNoAnswerRead(caught)
+    throw caught
+  })
 }
 
 async function requestVoid(path: string, init: RequestInit): Promise<void> {
@@ -614,10 +624,9 @@ export async function probeHubConnection(): Promise<ConnectionCause | 'answered'
   try {
     return await withinHubSnapshotTimeout(async (signal) => {
       const response = await hubFetch('/api/version', { cache: 'no-store', signal })
-      if (response.ok || response.headers.has(HUB_ERROR_RESPONSE_HEADER)) return 'answered'
-      // Gateways answer in HTML; the hub, and every older hub, with a JSON `error`.
-      const payload = await response.json().catch(() => null) as { error?: unknown } | null
-      return typeof payload?.error === 'string' ? 'answered' : causeFromGatewayStatus(response.status)
+      // A gateway's 5xx can carry JSON too; only the hub marks its own.
+      if (response.status < 500 || response.headers.has(HUB_ERROR_RESPONSE_HEADER)) return 'answered'
+      return causeFromGatewayStatus(response.status)
     })
   } catch (caught) {
     return caught instanceof HubSignInExpiredError ? undefined : causeFromNoAnswer(isHubReadTimeout(caught))

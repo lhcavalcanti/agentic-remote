@@ -136,6 +136,7 @@ import {
 } from './api'
 import { speechModelFacts, type TranscriptionModels } from '../shared/transcription-models'
 import { HubSignInExpiredError, setHubSignInExpired } from './hub-sign-in'
+import { rememberNoAnswerRead } from './connection-cause'
 import { activityPresentation } from './activity-presentation'
 import { composerMaximumHeight } from './composer-sizing'
 import { DreamerApiError, getDreamer } from './dreamer-api'
@@ -23346,7 +23347,7 @@ describe('App', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
     vi.mocked(listSessions).mockResolvedValue([session, secondSession])
     vi.mocked(getSession).mockImplementation(async (_computerId, sessionId) => {
-      if (sessionId === secondSession.id) throw new TypeError('Failed to fetch')
+      if (sessionId === secondSession.id) throw unanswered(new TypeError('Failed to fetch'))
       return session
     })
     const { unmount } = render(<App />)
@@ -23399,7 +23400,7 @@ describe('App', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
-    vi.mocked(listSessionListing).mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.mocked(listSessionListing).mockRejectedValue(unanswered(new TypeError('Failed to fetch')))
     vi.mocked(probeHubConnection).mockResolvedValue({ kind: 'unreachable' })
     const { unmount } = render(<App />)
     const retryLoad = () => screen.queryByRole('button', { name: 'Retry loading sessions' })
@@ -23423,6 +23424,46 @@ describe('App', () => {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
       vi.mocked(probeHubConnection).mockResolvedValue('answered')
       vi.useRealTimers()
+    }
+  })
+
+  it('shows one red banner when the hub is down at first load, though other reads fail in their own words', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const gateway = () => unanswered(Object.assign(
+      new Error('The gateway could not reach Agentic Remote (502). Check the hub service and tunnel, then retry.'),
+      { hubReadUnavailable: true },
+    ))
+    vi.mocked(listSessionListing).mockRejectedValue(gateway())
+    vi.mocked(getPushSettings).mockRejectedValue(gateway())
+    const { unmount } = render(<App />)
+    try {
+      await waitFor(() => expect(getPushSettings).toHaveBeenCalled())
+      const retryLoad = await screen.findByRole('button', { name: 'Retry loading sessions' })
+      await act(async () => undefined)
+      expect(screen.getAllByRole('alert')).toEqual([retryLoad.closest('[role="alert"]')])
+      expect(retryLoad.closest('[role="alert"]')).toHaveTextContent("The hub isn't answering. It may be restarting.")
+      expect(screen.queryByText(/The gateway could not reach/)).not.toBeInTheDocument()
+    } finally {
+      unmount()
+    }
+  })
+
+  it('retries a list that failed offline as soon as the network returns', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    vi.mocked(listSessionListing).mockRejectedValueOnce(unanswered(new TypeError('Failed to fetch')))
+    const { unmount } = render(<App />)
+    try {
+      const retryLoad = await screen.findByRole('button', { name: 'Retry loading sessions' })
+      expect(retryLoad.closest('[role="alert"]')).toHaveTextContent("You're offline.")
+      onLine.mockReturnValue(true)
+      act(() => window.dispatchEvent(new Event('online')))
+      expect(await screen.findByLabelText('Message')).toBeInTheDocument()
+      expect(screen.queryByText("You're offline.")).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).not.toBeInTheDocument()
+    } finally {
+      unmount()
     }
   })
 
@@ -36829,3 +36870,9 @@ describe('App', () => {
   })
 
 })
+
+/** A read the hub never answered, recorded as api.ts's mocked request would. */
+function unanswered<E extends Error>(error: E): E {
+  rememberNoAnswerRead(error)
+  return error
+}

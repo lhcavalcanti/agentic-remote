@@ -356,26 +356,32 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   browser reports its network back); **Can't reach the hub.** Check your
   network, and that the hub's computer is on. (no answer at all while online:
   usually this device's network, or on the LAN a hub's computer that is off);
-  **The hub isn't answering.** It may be restarting. (502-504 or 520-524 not
-  sent by the hub, or no answer in 15 seconds); **Cloudflare can't reach the hub.** Check that the hub's computer
+  **The hub isn't answering.** It may be restarting. (502-504 or 520-524
+  without the hub's error header, even with a JSON body, or no answer in 15
+  seconds); **Cloudflare can't reach the hub.** Check that the hub's computer
   is on. (530); or **Live updates can't connect.** with **Try again** (the hub
   answered twice in a row while the socket failed). Any other answer names no
-  cause. The others wait 30 seconds from the loss, so a hub restart shows only
+  cause. The others wait 30 seconds from the loss, measured on the monotonic
+  clock so a device clock stepping back can't hold them off, so a hub restart shows only
   the session list's "reconnecting to the hub", which follows the socket; a
-  page shown again or a network returning starts the wait afresh. The notice
-  goes when the socket opens or receives. While it or the sign-in notice
-  shows, a red banner from a request that got no answer from the hub (opening
-  a session, the resume check) is hidden, as is one from another action with
-  the same text, which names the same cause; one that says something of its
-  own, such as an unconfirmed send, stays. A failed first load names the same
-  cause in its own banner; once the notice shows, it names the cause and a load
-  banner that got no answer (also one from a list that failed on resume) waits.
+  page shown again or a network returning starts the wait afresh, and a
+  returning network retries a session list that failed at once, as its
+  **Retry** would. The notice goes when the socket opens or receives. The
+  client records the words of every read (GET) the hub never answered, in the
+  one place every request fails; sends are never recorded. While the notice,
+  the sign-in notice or the first load's banner names the cause, a red banner
+  with such words, or with the same words from another action, is hidden, so
+  one red banner shows at a time; one that says something of its own, such as
+  an unconfirmed send, stays. A failed first load names the same cause in its
+  own banner; once the notice shows, it names the cause and a load banner that
+  got no answer (also one from a list that failed on resume) waits.
   While a notice or that banner names the cause, a Knowledge folder that fails
   to load says only "Couldn't load this folder." with **Retry**. Focus on a
   notice's button when it goes moves where the held queue's line sends it, or
   to the dialog or settings page it sat in; one in the bottom notices row
-  behind the desktop v2 Settings page leaves focus where main leaves it for
-  every bottom notice. A cause that appears behind an open dialog waits there,
+  behind the desktop v2 Settings page, or behind the phone's Sessions drawer
+  covering the workspace, leaves focus where main leaves it for every bottom
+  notice. A cause that appears behind an open dialog waits there,
   visible and unannounced, as every bottom notice does (#1160). As before this, a 403, a read that
   fails while live updates work, and a WebSocket refused only for its Origin
   say what they said; such a socket, or a 403 to the probe, reads as **Live

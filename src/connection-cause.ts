@@ -1,5 +1,5 @@
 import { SubmissionError } from '../shared/submission-error'
-import { isHubReadTimeout, isHubReadUnavailable } from './hub-reachability'
+import { hubReadErrorMessage, isHubReadTimeout, isHubReadUnavailable } from './hub-reachability'
 
 /** The most likely reason the event socket can't reach the hub. */
 export type ConnectionCause = { kind: 'offline' | 'unreachable' | 'hub-not-answering' | 'cloudflare' | 'live-updates' }
@@ -52,6 +52,21 @@ export function causeFromError(error: unknown): ConnectionCause | undefined {
 /** A request the hub itself never answered: a notice says why, its own banner adds nothing. */
 export function isNoAnswer(error: unknown): boolean {
   return causeFromError(error) !== undefined
+}
+
+const noAnswerTexts = new Set<string>()
+
+/**
+ * Records, for a read the hub never answered, each text it may be shown as, so
+ * a banner repeating the notice's cause can wait. Sends are never recorded.
+ */
+export function rememberNoAnswerRead(error: unknown): void {
+  if (!(error instanceof Error) || !isNoAnswer(error)) return
+  noAnswerTexts.add(error.message).add(hubReadErrorMessage(error)).add(firstLoadErrorMessage(error))
+}
+
+export function isNoAnswerMessage(text: string): boolean {
+  return noAnswerTexts.has(text)
 }
 
 /** A failed first load names the cause as the notice would; any other error says itself, as before. */

@@ -263,7 +263,7 @@ for (const viewport of [
           await expect(fork).toBeEnabled()
           // The parent keeps the outcome for when it is opened.
           await rowButton.click()
-          const status = page.locator('.fork-status')
+          const status = page.locator('.session-line')
           await expect(status).toContainText(`Forked as ${rowTitle} (fork).`)
           await status.getByRole('button', { name: 'Open', exact: true }).click()
           await expect(page.locator('.conversation-header')).toContainText(`${rowTitle} (fork)`)
@@ -290,7 +290,7 @@ for (const viewport of [
             await expect(row.locator('.session-state')).toHaveText(label)
             await expect(rowButton).toHaveAccessibleName(new RegExp(label))
             await rowButton.click()
-            const status = page.locator('.fork-status')
+            const status = page.locator('.session-line')
             await expect(status).toContainText(message)
             await expect(status.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(outcome === 'refused' ? 1 : 0)
           } finally { fixture.assertHealthy() }
@@ -363,7 +363,7 @@ for (const viewport of [
           if (ui === 'v2') await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
           else await expect(page.locator('.app-shell')).not.toHaveAttribute('data-ui', 'v2')
           const header = page.locator('.conversation-header')
-          const status = page.locator('.fork-status')
+          const status = page.locator('.session-line')
           const actions = page.getByRole('button', { name: 'Session actions', exact: true })
           await actions.click()
           await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
@@ -448,7 +448,7 @@ for (const viewport of [
         await page.goto(fixture.url)
         const actions = page.getByRole('button', { name: 'Session actions', exact: true })
         const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
-        const status = page.locator('.fork-status')
+        const status = page.locator('.session-line')
         const fork = async () => {
           await actions.click()
           await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
@@ -505,7 +505,7 @@ for (const viewport of [
           await route.fallback()
         })
         const timeline = page.locator('.timeline')
-        const status = page.locator('.fork-status')
+        const status = page.locator('.session-line')
         const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
         const fork = async (name: string) => {
           await page.getByRole('button', { name: 'Session actions', exact: true }).click()
@@ -539,7 +539,7 @@ for (const viewport of [
           expect(await textContrast(status.locator('span').first())).toBeGreaterThanOrEqual(4.5)
           // Directly above the message box, after the transcript in reading and tab order.
           const message = page.getByRole('textbox', { name: 'Message', exact: true })
-          await expect(page.locator('.composer-area .fork-status')).toBeVisible()
+          await expect(page.locator('.composer-area .session-line')).toBeVisible()
           expect((await status.boundingBox())!.y + (await status.boundingBox())!.height)
             .toBeLessThanOrEqual((await message.boundingBox())!.y)
           expect(await status.evaluate((strip) => {
@@ -616,7 +616,7 @@ for (const viewport of [
         const reason = 'The parent folder is busy with another checkout. '.repeat(5).trim()
         await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
           route.fulfill({ status: 409, json: { error: reason } }))
-        const status = page.locator('.fork-status')
+        const status = page.locator('.session-line')
         const shell = page.locator('.app-shell')
         const message = page.getByRole('textbox', { name: 'Message', exact: true })
         const send = page.getByRole('button', { name: 'Send message', exact: true })
@@ -681,7 +681,7 @@ for (const viewport of [
             expect([await box(message), await box(send)]).toEqual(withoutStrip[index])
             await closeKeyboard(width)
             await expect(status).toBeVisible()
-            await expect(status.locator('.fork-status__text')).toHaveText(`Couldn’t fork: ${reason}`)
+            await expect(status.locator('.session-line__text')).toHaveText(`Couldn’t fork: ${reason}`)
           }
 
           // A narrow phone of normal height puts the actions on their own row under the text.
@@ -689,8 +689,8 @@ for (const viewport of [
           await expect(shell).not.toHaveClass(/app-shell--keyboard-open/)
           await afterPaint(page)
           await actionsReachable()
-          const text = (await status.locator('.fork-status__text').boundingBox())!
-          const actions = (await status.locator('.fork-status__actions').boundingBox())!
+          const text = (await status.locator('.session-line__text').boundingBox())!
+          const actions = (await status.locator('.session-line__actions').boundingBox())!
           expect(actions.y).toBeGreaterThanOrEqual(text.y + text.height - 1)
           await dismiss()
 
@@ -716,7 +716,7 @@ for (const viewport of [
             if (ui === 'v2') await expect(statusRow).toBeVisible()
             await fork()
             await actionsReachable()
-            const strip = status.locator('.fork-status__text')
+            const strip = status.locator('.session-line__text')
             const line = await strip.evaluate((element) => parseFloat(getComputedStyle(element).lineHeight) || 18)
             const oneLine = (await strip.boundingBox())!
             expect(oneLine.height).toBeLessThanOrEqual(line * 1.5)
@@ -750,7 +750,7 @@ for (const viewport of [
         })
         await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
           route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
-        const status = page.locator('.fork-status')
+        const status = page.locator('.session-line')
         const statusRow = page.locator('.conversation > .phone-statusline')
         const timeline = page.locator('.timeline')
         const layout = async () => [
@@ -884,7 +884,7 @@ for (const viewport of [
             await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
             await page.getByRole('dialog', { name: 'Fork session', exact: true })
               .getByRole('button', { name: 'Fork', exact: true }).click()
-            await expect(page.locator('.fork-status')).toContainText('busy with another checkout')
+            await expect(page.locator('.session-line')).toContainText('busy with another checkout')
             await inReach()
           } finally { fixture.assertHealthy() }
         })
@@ -1012,7 +1012,7 @@ for (const viewport of [
         })
         await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
           route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
-        const status = page.locator('.fork-status')
+        const status = page.locator('.session-line')
         const statusRow = page.locator('.conversation > .web-statusline')
         const fillsRow = async () => {
           await afterPaint(page)
@@ -1059,7 +1059,7 @@ for (const viewport of [
         })
         await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
           route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
-        const status = page.locator('.fork-status')
+        const status = page.locator('.session-line')
         const statusRow = page.locator('.conversation > .web-statusline')
         const tasks = statusRow.locator('.web-statusline__tasks')
         try {
@@ -1180,7 +1180,7 @@ for (const viewport of [
         })
         await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
           route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
-        const status = page.locator('.fork-status')
+        const status = page.locator('.session-line')
         const statusRow = page.locator('.conversation > .phone-statusline')
         const fillsRow = async () => {
           await expect(status).toContainText('The parent folder is busy.')
@@ -1257,7 +1257,7 @@ for (const viewport of [
             title: `${parentTitle} (fork)`, workspace: 'same-folder', contextTier: 'default',
           })
           await expect(dialog).toBeHidden()
-          await expect(page.locator('.fork-status')).toContainText(`Forked as ${parentTitle} (fork).`)
+          await expect(page.locator('.session-line')).toContainText(`Forked as ${parentTitle} (fork).`)
         } finally { fixture.assertHealthy() }
       })
     }

@@ -16752,9 +16752,12 @@ describe('App', () => {
     vi.mocked(activateSession).mockResolvedValue(session)
     render(<App />)
     expect(await screen.findByText('Hello agent')).toBeInTheDocument()
-    expect(screen.getByText(
+    const line = screen.getByText(
       'Session interrupted: its terminal had stopped. History, folder, and queued work are retained.',
-    )).toBeInTheDocument()
+    ).closest<HTMLElement>('.session-line')!
+    // The session's own line, just above the message box, with its action.
+    expect(line.closest('.composer-context')).not.toBeNull()
+    expect(within(line).getByRole('button', { name: 'Reopen session' })).toBeEnabled()
     expect(screen.getByLabelText('Message')).toBeDisabled()
     expect(listCommands).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Reopen session' }))
@@ -16782,9 +16785,9 @@ describe('App', () => {
 
     render(<App />)
 
-    expect(await screen.findByText(
+    expect((await screen.findByText(
       'Restoring provider history before queued work can continue.',
-    )).toBeInTheDocument()
+    )).closest('.composer-context .session-line')).not.toBeNull()
     expect(screen.getByLabelText('Message')).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Reopen session' })).toBeNull()
     expect(screen.getByText('Recovering')).toBeInTheDocument()
@@ -23362,6 +23365,28 @@ describe('App', () => {
       expect(recoverConversation).not.toHaveBeenCalled()
     },
   )
+
+  it('says an expired request in the session line above the message box', async () => {
+    const stale: ManagedSession = {
+      ...session,
+      provider: 'claude',
+      pendingPermission: {
+        requestId: 'stale-permission',
+        title: 'Allow the expired tool request',
+        stale: true,
+        options: [{ optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' }],
+      },
+    }
+    vi.mocked(listSessions).mockResolvedValue([stale])
+    vi.mocked(getSession).mockResolvedValue(stale)
+    render(<App />)
+
+    const line = (await screen.findByText(/^Previous request expired: Allow the expired tool request\./))
+      .closest<HTMLElement>('.session-line')!
+    expect(line.closest('.composer-context')).not.toBeNull()
+    expect(document.querySelectorAll('.session-line')).toHaveLength(1)
+    expect(line.closest('.timeline')).toBeNull()
+  })
 
   it('replaces stale SDK prompt controls with an inline recovery card', async () => {
     const stale: ManagedSession = {
@@ -36574,7 +36599,7 @@ describe('App', () => {
       fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
     }
     const announcement = () => document.querySelector('.fork-announcement')
-    const forkStatus = () => document.querySelector<HTMLElement>('.fork-status')
+    const forkStatus = () => document.querySelector<HTMLElement>('.session-line')
 
     beforeEach(() => {
       vi.mocked(listComputers).mockResolvedValue([forkComputer])
@@ -36616,6 +36641,30 @@ describe('App', () => {
       expect(tasksAction()).toBeNull()
     })
 
+    it('lets a fork line give way to the stopped session, and come back unchanged once it is reopened', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      await fork.fail(new SubmissionError('The parent folder is busy.', 409))
+      expect(forkStatus()).toHaveTextContent('The parent folder is busy.')
+
+      const interrupted = {
+        ...session, status: 'error' as const, updatedAt: '2026-10-19T06:52:00Z',
+        interruption: { detectedAt: '2026-10-19T06:52:00Z', previousStatus: 'running' as const, cause: 'terminal-stopped' as const },
+      }
+      emit({ type: 'session.upserted', session: interrupted })
+      // One line at a time: the session's own state first.
+      await waitFor(() => expect(forkStatus()).toHaveTextContent('Session interrupted: its terminal had stopped.'))
+      expect(document.querySelectorAll('.session-line')).toHaveLength(1)
+      expect(within(forkStatus()!).getByRole('button', { name: 'Reopen session' })).toBeInTheDocument()
+      expect(screen.queryByText(/The parent folder is busy/)).toBeNull()
+
+      emit({ type: 'session.upserted', session: { ...session, updatedAt: '2026-10-19T07:00:00Z' } })
+      await waitFor(() => expect(forkStatus()).toHaveTextContent('The parent folder is busy.'))
+      expect(within(forkStatus()!).getByRole('button', { name: 'Dismiss fork status' })).toBeInTheDocument()
+    })
+
     it.each([false, true])('closes the dialog at once and says in the parent that it is forking (v2 %s)', async (uiV2) => {
       seedHubSettings({ previewFeatures: { uiV2 } })
       const fork = slowFork()
@@ -36630,7 +36679,7 @@ describe('App', () => {
       expect(forkStatus()).toHaveTextContent('Forking this session…')
       // Just above the message box, in the composer's stack, not over the transcript.
       expect(container.querySelector('.composer-context')?.firstElementChild).toBe(forkStatus())
-      expect(container.querySelectorAll('.fork-status')).toHaveLength(1)
+      expect(container.querySelectorAll('.session-line')).toHaveLength(1)
       const parentRow = screen.getByRole('button', { name: /^Project chat,/ })
       expect(parentRow).toHaveAttribute('aria-current', 'page')
       expect(parentRow).toHaveAccessibleName(expect.stringContaining('Forking…'))

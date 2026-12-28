@@ -521,7 +521,7 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   service restarted while it was working, its terminal could not be started
   again (with the error), queued work waits for Reopen, or a recovered turn
   was cancelled. The first cause stands, except that a failed relaunch
-  replaces it. The banner MUST name the cause beside Reopen; one recorded
+  replaces it. The session's line MUST name the cause beside Reopen; one recorded
   without a cause keeps the generic notice. The owning computer MUST log one
   `sessionLifecycle` line for each interruption it records and for each
   completed close, reopen of a closed session, and expiry.
@@ -860,6 +860,16 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   placed it by then. As the
   strip comes, changes and goes, a reader following the end MUST keep the end
   in view, and a reader scrolled up keeps the same text in the same place.
+- The open session's own lines (#1190) MUST use the fork strip's place and
+  look, one at a time, in this order: a recovery in progress (the hub's words, or
+  "Recovering the SDK session. Queued work will wait until recovery
+  finishes."); an interrupted or archived session's
+  cause with **Reopen session**; "Previous request expired: …"; then the
+  fork's strip. A fork's strip gives way to the session's own state and comes
+  back unchanged when that ends. They follow the strip's rules above for the
+  on-screen keyboard, short windows, the status row, Session actions and the
+  reader's scroll position. Errors inside dialogs and forms, and the message
+  box's own delivery warnings, stay where they are.
 
 ### 3.3 Rename, restart, recover, clear, and delete
 

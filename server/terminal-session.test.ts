@@ -773,6 +773,63 @@ describe('TmuxTerminalSessionController', () => {
     }
   }, 15_000)
 
+  // Stop pressed while a message is being delivered waits for the turn that
+  // message starts, if Copilot has not shown it yet.
+  async function justSubmitted() {
+    const fixture = await ownedStartupFixture()
+    Reflect.set(fixture.controller, 'settledOwnerAgeMs', 0)
+    const inspectable = fixture.controller as unknown as {
+      owner(id: string, target?: string, fresh?: boolean): Promise<{ pid: number } | undefined>
+    }
+    const owner = await inspectable.owner(fixture.sessionId, undefined, true)
+    expect(owner).toBeDefined()
+    expect(await fixture.controller.send(fixture.sessionId, 'Synthetic message in delivery', false)).toBe(true)
+    // Not awaited: the pane changes while Stop is already deciding.
+    const show = async (pane: string) => {
+      await writeFile(fixture.replacementPath, pane)
+      process.kill(owner!.pid, 'SIGUSR2')
+    }
+    return { ...fixture, show }
+  }
+  const interruptOffered = rewordedWorkingPane.replace('52.1 KiB · esc to stop', 'esc interrupt')
+
+  it('interrupts a just-submitted turn once it shows, within 1.5 s', async () => {
+    const { controller, sessionId, output, show } = await justSubmitted()
+    await show(readyComposer())
+    const working = new Promise((resolve) => setTimeout(resolve, 300)).then(() => show(interruptOffered))
+    const started = performance.now()
+
+    await expect(controller.cancel(sessionId)).resolves.toBe(true)
+    await working
+
+    expect(performance.now() - started).toBeGreaterThanOrEqual(250)
+    expect(JSON.parse(await readFile(output, 'utf8')).keys).toBe('\u0003')
+  }, 15_000)
+
+  it('presses nothing when a just-submitted turn does not show within 1.5 s', async () => {
+    const { controller, sessionId, output, show } = await justSubmitted()
+    await show(readyComposer())
+    const turnOpen = vi.fn(async () => false)
+    const started = performance.now()
+
+    await expect(controller.cancel(sessionId, { turnOpen })).resolves.toBe(true)
+
+    expect(performance.now() - started).toBeGreaterThanOrEqual(1_400)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(JSON.parse(await readFile(output, 'utf8')).keys).toBe('')
+  }, 15_000)
+
+  it('does not wait at an idle prompt when nothing was just submitted', async () => {
+    const { controller, sessionId, output, replacementPath } = await ownedStartupFixture()
+    await showPane(controller, sessionId, replacementPath, readyComposer())
+    const started = performance.now()
+
+    await expect(controller.cancel(sessionId)).resolves.toBe(true)
+
+    expect(performance.now() - started).toBeLessThan(1_000)
+    expect(JSON.parse(await readFile(output, 'utf8')).keys).toBe('')
+  }, 15_000)
+
   async function probeFixture(script: string) {
     const directory = await mkdtemp(path.join(tmpdir(), 'terminal-probe-'))
     directories.push(directory)

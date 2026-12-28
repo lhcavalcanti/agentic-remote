@@ -32,7 +32,7 @@ struct TranscriptFragment {
         return result
     }
 
-    func present(_ value: TranscriptPresentation, at call: TranscriptCall? = nil) {
+    @MainActor func present(_ value: TranscriptPresentation, at call: TranscriptCall? = nil) {
         selection.present(value, at: TranscriptSlot(block: block, call: call ?? self.call))
     }
 }
@@ -253,14 +253,14 @@ final class TranscriptSelection: NSView {
     }
 
     func restore(_ view: TranscriptTextView) {
-        guard view.selectable, view.window != nil, view.window === window else { view.highlight(nil); return }
+        guard view.participates, view.window != nil, view.window === window else { view.highlight(nil); return }
         let visible = NSRange(location: 0, length: view.visibleLength)
         if selectedAll { view.highlight(visible); return }
         view.highlight(excerpt?.range(for: view.key, text: view.string).map { NSIntersectionRange($0, visible) })
     }
 
     func begin(_ view: TranscriptTextView, offset: Int, clicks: Int, extending: Bool) {
-        guard view.selectable, session != nil, window?.makeFirstResponder(self) == true else { return }
+        guard view.participates, session != nil, window?.makeFirstResponder(self) == true else { return }
         // Move SwiftUI focus too, before the composer's deferred resignation can clear it.
         focus?.wrappedValue = .transcript
         if extending, excerpt != nil {
@@ -284,7 +284,7 @@ final class TranscriptSelection: NSView {
         let point = event.locationInWindow
         var nearest: TranscriptTextView?
         var distance = CGFloat.infinity
-        for view in views.allObjects where view.selectable && view.window === window {
+        for view in views.allObjects where view.participates && view.window === window {
             if let scroll, view.enclosingScrollView !== scroll { continue }
             let visible = view.bounds.intersection(view.visibleRect)
             guard !visible.isEmpty else { continue }
@@ -479,7 +479,7 @@ final class TranscriptSelection: NSView {
 final class TranscriptTextView: NSTextView {
     weak var selection: TranscriptSelection?
     var key = TranscriptKey(block: .init(message: "", block: 0), path: [])
-    var selectable = true
+    var participates = true
     var tap: (() -> Void)?
     var open: ((URL) -> Void)?
     private var highlightRange: NSRange?

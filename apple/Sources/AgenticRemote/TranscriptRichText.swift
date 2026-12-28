@@ -37,7 +37,7 @@ struct TranscriptText: NSViewRepresentable {
             group.views.add(view)
         }
         view.key = TranscriptKey(block: fragment.block, call: fragment.call, path: path)
-        view.selectable = fragment.selectable
+        view.participates = fragment.selectable
         view.tap = tap
         view.open = { [openURL] url in openURL(url) }
         view.textContainer?.maximumNumberOfLines = lines

@@ -23632,6 +23632,28 @@ describe('App', () => {
     }
   })
 
+  it('sends an expired sign-in renewed while the socket stayed open, so the next outage starts afresh', async () => {
+    localStorage.removeItem(CONNECTION_DROP_KEY)
+    vi.mocked(postConnectionDrop).mockClear()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const { unmount } = render(<App />)
+    await screen.findByLabelText('Message')
+    act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      act(() => setHubSignInExpired(true))
+      await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
+      act(() => setHubSignInExpired(false))
+      expect(postConnectionDrop).toHaveBeenCalledExactlyOnceWith({ cause: 'sign-in', seconds: 3, samePage: true })
+      expect(localStorage.getItem(CONNECTION_DROP_KEY)).toBeNull()
+    } finally {
+      unmount()
+      setHubSignInExpired(false)
+      vi.useRealTimers()
+    }
+  })
+
   it('sends a loss another page noted as not seen by this page', async () => {
     localStorage.removeItem(CONNECTION_DROP_KEY)
     vi.mocked(postConnectionDrop).mockClear()

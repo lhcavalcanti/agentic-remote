@@ -157,7 +157,8 @@ and the (upper) median time back for each cause:
 journalctl --user -u agentic-remote -o cat --since -30d --grep '"event":"connection\.drop"' | jq -rs 'group_by(.cause)[] | "\(.[0].cause)\t\(length)\t\(map(.seconds)|sort|.[length/2|floor])s"'
 ```
 
-A page posts each loss once, when its event socket opens again; `samePage:
+A page posts each loss once, when its event socket opens again or a sign-in is
+renewed while it stayed open; `samePage:
 false` means another page or an earlier load noted it, so its seconds are only
 an upper limit. It is a rough count: two tabs may log one outage twice,
 `samePage` may be wrong across tabs, and seconds come from the device clock.

@@ -9631,6 +9631,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         reconnectDelay = 1_000
         connect()
       } else {
+        // Renewed while the socket stayed open: the loss ends here, not with the next outage.
+        if (socket && openings > 0 && lostAt === undefined) sendConnectionDrop()
         void refreshAllAuthoritativeState(setSessionLoadError).catch(() => undefined)
       }
     }

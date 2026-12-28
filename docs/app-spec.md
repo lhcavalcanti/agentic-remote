@@ -400,7 +400,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   without naming one; nothing for a probe that found the hub answering once),
   or `sign-in` when the sign-in expired while the page was visible, even with
   the socket still open. When
-  a socket opens, the page empties the slot and posts the loss once, best
+  a socket opens, or a sign-in is renewed while it stayed open, the page
+  empties the slot and posts the loss once, best
   effort: its cause, whole seconds since it was noted (at most 30 days; only
   an upper limit when another page noted it), and whether this page noted it.
   The hub logs each as one `connection.drop` line with whether the page was

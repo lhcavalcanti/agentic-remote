@@ -381,12 +381,13 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   such no-answer words; any other refusal, such as a 403 or the hub's own
   500, says why everywhere. The app's error, a failed start, the session
   list's freshness line (signed out, it shows only with such a reason of its
-  own), a Knowledge folder ("Couldn't load this folder."
+  own; its own reason comes before the lost socket's "reconnecting to the
+  hub"), a Knowledge folder ("Couldn't load this folder."
   with **Retry**), the session root (its heading) and Oracle ("Couldn't
   refresh Oracle.", or "Couldn't reach Oracle." before its first load) all
   ask this one question of their own text. A failed first load names the
-  same cause in its own banner; once the notice shows, it names the cause and
-  a load banner that got no answer (also one from a list that failed on
+  same cause in its own banner; once the notice or the sign-in notice shows,
+  it names the cause and a load banner that got no answer (also one from a list that failed on
   resume) waits. The session list's heading
   says "Not connected" for an expired sign-in or a first load the hub never
   answered, and "Not loaded" for a first load it did answer (a refusal or its
@@ -399,8 +400,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   visible and unannounced, as every bottom notice does (#1160). As before this, a 403, a read that
   fails while live updates work, and a WebSocket refused only for its Origin
   say what they said; such a socket, or a 403 to the probe, reads as **Live
-  updates can't connect.**, which is true there. As before, an expired sign-in
-  hides other errors, and a 401 that lands after the socket reopened still
+  updates can't connect.**, which is true there. An expired sign-in
+  hides only what repeats it; a refusal in its own words stays. A 401 that lands after the socket reopened still
   shows the sign-in notice. Nothing is resent, no draft is touched, and the
   page never reloads itself.
 - A page MUST keep the current loss of the event socket in one local-storage

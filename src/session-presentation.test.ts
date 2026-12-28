@@ -344,6 +344,9 @@ describe('session presentation', () => {
     }))).toMatchObject({ state: 'tasks', working: true })
     // A running task the list doesn't carry still counts.
     expect(sessionPresentation(session, { ...detached, runningCount: 2 })).toMatchObject({ state: 'tasks' })
+    // So does a running agent the list doesn't show.
+    expect(sessionPresentation(session, { ...detached, hasRunningBackgroundAgent: true }))
+      .toMatchObject({ state: 'tasks', working: true })
     expect(sessionPresentation({ ...session, status: 'running' }, detached))
       .toMatchObject({ state: 'running', label: 'Working', working: true })
   })

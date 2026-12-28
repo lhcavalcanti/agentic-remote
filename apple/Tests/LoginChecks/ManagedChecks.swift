@@ -2280,6 +2280,25 @@ import SwiftUI
         if !logins.hasLogin(savedProfile.id) { issues.append("unsaved \(step) erased login") }
         client.close()
     }
+    func diagnose(_ step: String, _ work: () async throws -> Hub?) async -> Hub? {
+        do { return try await work() } catch { issues.append("\(step) failed: \(error)"); return nil }
+    }
+    _ = await login()
+    let firstRead = NativeLogins(defaults: defaults, vault: vault)
+    AccessFixture.run.withLock { $0 = .init(scenario: "held-restored") }
+    if let client = await diagnose("first-read restore", {
+        try await firstRead.restore(savedProfile, policy: .phone, transport: AccessFixture.self)
+    }) {
+        let reading = Task { try await client.snapshot() }
+        try await releaseUnsaved()
+        do { _ = try await reading.value; issues.append("unsaved first-read renewal completed the reconnect") }
+        catch HubError.offline {}
+        catch { issues.append("unsaved first-read renewal ended the reconnect: \(error)") }
+        await completeAfterSave(firstRead, client, "first-read renewal")
+    } else {
+        issues.append("first-read renewal did not resume")
+    }
+    firstRead.forget(savedProfile.id)
     _ = await login()
     let unsaved = NativeLogins(defaults: defaults, vault: vault)
     AccessFixture.run.withLock { $0 = .init(scenario: "held-renewal") }
@@ -2296,21 +2315,6 @@ import SwiftUI
         issues.append("saved rotation required another sign-in")
     }
     relaunched.forget(savedProfile.id)
-    unsaved.forget(savedProfile.id)
-    _ = await login()
-    let firstRead = NativeLogins(defaults: defaults, vault: vault)
-    AccessFixture.run.withLock { $0 = .init(scenario: "held-restored") }
-    if let client = try await firstRead.restore(savedProfile, policy: .phone, transport: AccessFixture.self) {
-        let reading = Task { try await client.snapshot() }
-        try await releaseUnsaved()
-        do { _ = try await reading.value; issues.append("unsaved first-read renewal completed the reconnect") }
-        catch HubError.offline {}
-        catch { issues.append("unsaved first-read renewal ended the reconnect: \(error)") }
-        await completeAfterSave(firstRead, client, "first-read renewal")
-    } else {
-        issues.append("first-read renewal did not resume")
-    }
-    firstRead.forget(savedProfile.id)
     for action in [ProfileSession.Action.sample, .openWeb, .signIn] {
         let sessions = NativeLogins(defaults: defaults, vault: vault)
         let mac = ProfileSession(defaults: defaults, transport: AccessFixture.self, logins: sessions)

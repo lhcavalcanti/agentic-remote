@@ -3305,7 +3305,7 @@ describe('A steer persisted across a restart', () => {
     await f.drainNow()
 
     expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith(
-      'pending', 'Steer after restart', false, { allowDuringAgentExecution: true },
+      'pending', 'Steer after restart', false, { allowDuringAgentExecution: true, onSubmitted: expect.any(Function) },
     )
     expect(f.store.get('pending')).toMatchObject({ status: 'running', queuedCount: 0 })
     expect(f.store.get('pending')?.failedPrompt).toBeUndefined()

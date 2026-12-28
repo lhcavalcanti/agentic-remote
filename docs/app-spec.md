@@ -2498,9 +2498,10 @@ anything is typed, and holds nothing: a 409 "Permission request is no longer
 pending", shown with its text, or, when the terminal no longer shows that
 card, a 409 "The terminal permission request is no longer active", or, when
 it changes as the first key is sent and tmux sends nothing, a 409 "The
-terminal changed or entered copy mode before keyboard input" (#1189). Any
-other card answer refused before it goes out (a newer card stored ahead of it,
-a question the terminal no longer shows) is a 409 with its text too. A
+terminal changed or entered copy mode before keyboard input" (#1189). The
+same check of another card's answer, when it starts, is a 409 with its text
+too: a newer card stored ahead of it, or a question the terminal no longer
+shows. A
 message whose text is already in Copilot's box when Stop is pressed is in
 delivery, not waiting: it goes out, and that Stop waits up to 1.5 s for its
 turn to show and stops it. Any Stop within 2 s of a submit (a direct Send's

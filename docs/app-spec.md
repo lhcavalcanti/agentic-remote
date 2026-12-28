@@ -3517,7 +3517,10 @@ people sharing a hub share its profile. See
   the existing interface and interaction requirements still apply.
 - In the redesigned surfaces, v2 uses at least 44 × 44 CSS px targets for
   coarse pointers and 32 × 32 CSS px for fine pointers instead of the usual
-  40 px target (§11). Phone layout still applies through 960 px.
+  40 px target (§11). The one exception is the Sessions row overlay a mouse
+  reaches above 960 px: its actions are 24 × 24 CSS px side by side (WCAG
+  2.5.8's minimum) in every row, with or without **Fork**. Phone layout still
+  applies through 960 px.
 - V2 Sessions rows show one written primary status. Background-only work
   reads **Working**; the Tasks action is in the session status line rather
   than the row. The status line's task count and **View background tasks**
@@ -3541,9 +3544,10 @@ people sharing a hub share its profile. See
   stays in the list, the open session stays open, and the parent keeps its
   strip for when it is opened. The disclosure says why Fork is unavailable,
   since a touch screen shows no tooltip, and its targets wrap rather than clip
-  in a narrow list. In the overlay, a held Fork's tooltip says why, and all
-  four actions are 24 px targets side by side (WCAG 2.5.8's minimum): they take
-  the width three 32 px ones took, so Fork covers nothing the overlay didn't.
+  in a narrow list. In the overlay, a held Fork's tooltip says why. Every
+  desktop row overlay uses 24 px targets side by side (WCAG 2.5.8's minimum),
+  four with Fork and three in a row without it: four take the width three
+  32 px ones took, so Fork covers nothing the overlay didn't.
 - The v2 phone bottom bar opens Sessions, Oracle, and Settings, replacing
   swipe-to-open Sessions and the floating Oracle bubble on phones. The
   adjacent **+** opens New session; it does not send or record anything.

@@ -335,6 +335,7 @@ for (const viewport of [
             await page.screenshot({ animations: 'disabled', path: `${process.env.FORK_SCREENSHOT}-${viewport.name}-held.png` })
           }
           release()
+          await expect(page.locator('.fork-announcement')).toHaveText(`Forked ${rowTitle} as ${rowTitle} (fork).`)
           await expect(fork).toBeEnabled()
         } finally {
           release()

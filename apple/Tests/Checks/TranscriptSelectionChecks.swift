@@ -175,6 +175,15 @@ func transcriptSelectionChecks() throws {
     try check(whole.range(for: key("r25"), text: "Reply 25.") == NSRange(location: 0, length: 9) && parsed <= 3,
               "highlighting a mounted reply parses only that reply: \(parsed)")
 
+    let pane = CGRect(x: 0, y: 0, width: 400, height: 300)
+    try check(TranscriptAutoscroll.step(CGPoint(x: 200, y: 150), in: pane) == .zero, "a drag mid-pane doesn't scroll")
+    try check(TranscriptAutoscroll.step(CGPoint(x: 200, y: 292), in: pane) == CGPoint(x: 0, y: 8) &&
+              TranscriptAutoscroll.step(CGPoint(x: 200, y: 5), in: pane) == CGPoint(x: 0, y: -11),
+              "a drag at the visible edge scrolls before the pointer leaves the pane")
+    try check(TranscriptAutoscroll.step(CGPoint(x: 450, y: 400), in: pane) == CGPoint(x: 32, y: 32) &&
+              TranscriptAutoscroll.step(CGPoint(x: 10, y: 30), in: CGRect(x: 0, y: 0, width: 40, height: 40)) == CGPoint(x: 0, y: 0),
+              "autoscroll steps at most 32 points, with a band at most a quarter of a small viewport")
+
     let fold = try live([turn("tool:a", "activity", "Read · A", ["activityKind": "tool"]),
                          turn("tool:b", "activity", "Read · B", ["activityKind": "tool", "activityStatus": "running"])],
                         [TranscriptSlot(block: .init(message: "tool:a", block: 0), call: .summary): TranscriptPresentation(expanded: true)])

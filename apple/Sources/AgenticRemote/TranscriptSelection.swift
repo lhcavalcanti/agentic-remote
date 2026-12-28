@@ -336,32 +336,36 @@ final class TranscriptSelection: NSView {
         }
         let inner = inside ? nested ?? start : nil
         drag(event, within: inner)
-        guard !inside || inner != nil else { return }
-        draggingUp = point.y > outer.convert(outer.bounds, to: nil).maxY
-        let scroll = inner ?? outer
+        let pane = outer.convert(outer.visibleRect, to: nil)
+        draggingUp = point.y > pane.maxY - min(16, pane.height / 4)
+        // Each viewport scrolls toward its visible edge, so a diff clipped by the chat
+        // hands over to the chat once it can't move, before the pointer leaves the pane.
+        let candidates = [inner, outer].compactMap { $0 }
         scrolling = Task { [weak self] in
             defer { if !Task.isCancelled { self?.draggingUp = false } }
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(35)) } catch { return }
                 guard let self, let window, window.firstResponder === self, session != nil else { return }
-                guard scroll.window === window else { return }
-                let clip = scroll.contentView
-                let p = clip.convert(point, from: nil)
-                var next = clip.bounds
-                func step(_ coordinate: CGFloat, _ start: CGFloat, _ end: CGFloat) -> CGFloat {
-                    let edge = scroll === outer ? 0 : min(16, (end - start) / 4)
-                    return max(-32, min(32, coordinate - min(end - edge, max(start + edge, coordinate))))
+                var moved = false
+                for scroll in candidates where scroll.window === window {
+                    let clip = scroll.contentView
+                    let step = TranscriptAutoscroll.step(clip.convert(point, from: nil), in: clip.visibleRect)
+                    guard step != .zero else { continue }
+                    var next = clip.bounds
+                    next.origin.x += step.x
+                    next.origin.y += step.y
+                    let destination = clip.constrainBoundsRect(next).origin
+                    guard destination != clip.bounds.origin else { continue }
+                    if scroll === outer {
+                        position?.wrappedValue.scrollTo(y: destination.y)
+                    } else {
+                        clip.scroll(to: destination)
+                        scroll.reflectScrolledClipView(clip)
+                    }
+                    moved = true
+                    break
                 }
-                next.origin.x += step(p.x, next.minX, next.maxX)
-                next.origin.y += step(p.y, next.minY, next.maxY)
-                let destination = clip.constrainBoundsRect(next).origin
-                guard destination != clip.bounds.origin else { return }
-                if scroll === outer {
-                    position?.wrappedValue.scrollTo(y: destination.y)
-                } else {
-                    clip.scroll(to: destination)
-                    scroll.reflectScrolledClipView(clip)
-                }
+                guard moved else { return }
                 drag(event, within: inner)
             }
         }

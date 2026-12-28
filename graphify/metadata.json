@@ -1771,7 +1771,7 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "3963911633f4ed28ecacacd841f84580fc26135b256252a0ea1f089d1ff953ab",
     "server/agent-service-side-question.test.ts": "89f5c3ae391f010adcec80982de8749df2133b20243d016c8472224207ab7dec",
-    "server/agent-service.test.ts": "5f24c68277d6d0d919a064c79c2e65713e4e2f01ce621342bb8ad30d11b9d7ed",
+    "server/agent-service.test.ts": "95c1617f2185bb4afa5916096335fbf4d81a7fa13eea9e5dd7851057a8e00fcc",
     "server/agent-service.ts": "05d095b1c82b4dc994656accb2e45add0e5d0355d8e279a16eab8c7e241831a2",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
@@ -2429,7 +2429,7 @@
     "src/preview-features.ts": "6f3c6656229465a0538db5cd57a360a4823552fd904e8ba467633c45975d725d",
     "src/pwa.test.ts": "376cb5f6754dd626bf1dc7771544d4b4273d76c436fd5525d45fa3a035fc205f",
     "src/pwa.ts": "7d82a294d071373599fbfecbe1214ad825326d473b3460297d678da923cda614",
-    "src/queue-hold.test.ts": "d86f6c0e8f761870c7b5b864109980b8f6745bc3e0bc464249fc4e4462652491",
+    "src/queue-hold.test.ts": "3ed553d59f963552451eeeba6104f36f4a232d54743875c7fb3b03fd605a8f30",
     "src/queue-hold.ts": "6d78bf0e27b91e9aa55d029831b493dcfd1bc09b475c19e6a5db224eb47539de",
     "src/rail/DisplayNameSetting.tsx": "76e5a4af53c22f3e5ddaedd77b43203f8ce8386e1b2c8f7457b97943097aaed6",
     "src/rail/ShellNavigation.test.tsx": "2db41146218c17f9a81c849cb1ac586bafda034b65d0616cc2f725c034b30936",
@@ -3019,28 +3019,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "8ca8c2a3c27b54b3cccf9ce7a208296321933e0fcfbd22f72bbfd405481ce0b2",
+    "GRAPH_REPORT.md": "b328bbafa18f301c6b8c999f7944caa4afc5937fe8352a128bba4ec94aa3928a",
     "communities.json": "e2bf52210b1a30d8e29332c4035836701eb1b9806ec8a57d1df9b99a23906730",
-    "graph.html": "1b6cfa20ed59cee7af9e71d10e439c89f6a9291cbd59900fd1706b4f6144d082",
-    "graph.json": "5cc0a19eb747ff761195d0678f2dd722c0ddee4c18098cf069e14e2f2fe61efc"
+    "graph.html": "9bfb6ec03c2859899a7c5a24cbab47fe726611b5e19da1e5022d87bc658d75af",
+    "graph.json": "80e1fb4950c4a141fef69d069e3d4c9348c98f57598e2a94b6a3a469f4883079"
   },
   "schema_version": 1,
-  "source_commit": "fbdbc6c4de17f06173c1eac61eb6fc5a1a386d69",
-  "source_fingerprint": "1cafcac0504a6ebe6a0354d4aa18ab1a8c132c30219fb60f610c768d730716fd",
+  "source_commit": "d5098467096f9c313548e7ae935bb51ffda3d4ce",
+  "source_fingerprint": "d4e48edd1484118e7e79f2cd45c0a86a1aacc3399268d350e242ce338ee0e0aa",
   "working_tree_changes": [
-    "bin/agentic-remote",
-    "docs/app-spec.md",
-    "docs/deployment-promotion.md",
-    "docs/superpowers/specs/2026-12-12-session-fork-design.md",
-    "e2e/session-fork.pw.ts",
-    "e2e/ui-locks.pw.ts",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-row-actions-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-scheduled-row-actions-chromium-linux.png",
-    "package.json",
-    "server/promotion-setup.test.ts",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json",
-    "src/ui/v2/sessions.css"
+    "server/agent-service.test.ts",
+    "src/queue-hold.test.ts"
   ]
 }

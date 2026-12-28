@@ -16334,7 +16334,11 @@ describe('AgentService deletion', () => {
           .rejects.toMatchObject({ statusCode: 409 })
         expect(service.getSession(sessionId)?.queuedPrompts).toEqual([expect.objectContaining({ stoppedAt })])
         await service.reorderQueuedPrompts(sessionId, [held!.id], stoppedAt)
-        await wait(3_200)
+        // The release wakes the drain, whose writes are real I/O the faked clock does not wait for.
+        for (let rounds = 0; rounds < 40 && !terminal.sendWhenIdle.mock.calls.length; rounds += 1) {
+          await Promise.all([...service['terminalQueueWakeups'].values()])
+          await wait(100)
+        }
 
         expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
       })

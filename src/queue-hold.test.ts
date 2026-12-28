@@ -143,8 +143,11 @@ describe('a queue a Stop holds (#1170)', () => {
     expect(stoppedQueue(stopped([at], { ...overrides, queuedPrompts: stopped([at]).queuedPrompts }))).toBeUndefined()
   })
 
-  it('is not shown when the head is not held', () => {
-    expect(stoppedQueue(stopped([undefined, at]))).toBeUndefined()
+  it('counts only the held messages behind what goes first, and is not shown with none held', () => {
+    expect(stoppedQueue(stopped([undefined, at]))).toEqual({
+      stoppedAt: at, message: '1 message is waiting since you pressed Stop.', action: 'Send it',
+    })
+    expect(stoppedQueue(stopped([undefined, undefined]))).toBeUndefined()
     expect(stoppedQueue({})).toBeUndefined()
   })
 })

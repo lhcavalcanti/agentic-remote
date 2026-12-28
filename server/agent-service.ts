@@ -1519,17 +1519,17 @@ function steerText(content: string): string {
  * Listed steers' outcomes (#1164), oldest first. Taken in: a message after
  * its key holds its text between blank lines, a part that counts once.
  * Undecided while no stop follows its key and the turn runs, or while that
- * stop is younger than `settledAt`, as Copilot can log a message after it. Forgotten: the
- * turn ended without a stop, its key is gone, or a message before the stop
- * holds none of the listed texts (logged in a form not known here).
- * Otherwise dropped. Every doubt ends in silence.
+ * stop is less than 2 s from `now`, as Copilot can log a message after it.
+ * Forgotten: the turn ended without a stop, its key is gone, or once every
+ * steer took its part a message before the stop still holds other text (a
+ * form not known here). Otherwise dropped. Every doubt ends in silence.
  */
 function steerOutcomes(
   steers: readonly TerminalSteer[],
   projection: SessionEventProjection,
   events: readonly SessionEvent[],
   turnOver: boolean,
-  settledAt: number,
+  now: number,
 ): { dropped: Map<string, boolean>; young: boolean } {
   const texts = steers.map((steer) => steerText(steer.content))
   // What is left of each message once the steers it held took their part.
@@ -1540,19 +1540,35 @@ function steerOutcomes(
       transcriptUserContent(event) ? steerText(event.data.content) : undefined
   }
   const dropped = new Map<string, boolean>()
+  // Each stopped steer's messages before its stop, judged once all took their parts.
+  const before = new Map<string, KeyMark[]>()
   for (const [at, steer] of steers.entries()) {
     const place = projection.placeOf(steer.keyAfter, events)
     const marks = place === undefined ? [] : projection.marksAfter(place)
     const stop = marks.findIndex((mark) => mark.kind === 'stop')
     if (place !== undefined && stop === -1 && !turnOver) break
-    if (stop !== -1 && Date.parse(events[marks[stop].index]?.timestamp ?? '') > settledAt) return { dropped, young: true }
+    if (stop !== -1 && Math.abs(now - Date.parse(events[marks[stop].index]?.timestamp ?? '')) < TERMINAL_DROP_SETTLE_MS) {
+      return { dropped: settledFirst(dropped, before, left, original), young: true }
+    }
     const taken = marks.find((mark) => (left.get(mark.index) ?? original(mark))?.includes(texts[at]))
     if (taken) left.set(taken.index, (left.get(taken.index) ?? original(taken))!.replace(texts[at], '\n\n'))
-    const unclear = marks.slice(0, stop).map(original)
-      .some((text) => text !== undefined && !texts.some((own) => text.includes(own)))
-    dropped.set(steer.id, !taken && stop !== -1 && !unclear)
+    dropped.set(steer.id, !taken && stop !== -1)
+    if (!taken && stop !== -1) before.set(steer.id, marks.slice(0, stop))
   }
-  return { dropped, young: false }
+  return { dropped: settledFirst(dropped, before, left, original), young: false }
+}
+
+/** A message before the stop with text no steer explained leaves the steers not found in doubt: forgotten. */
+function settledFirst(
+  dropped: Map<string, boolean>,
+  before: ReadonlyMap<string, KeyMark[]>,
+  left: ReadonlyMap<number, string>,
+  original: (mark: KeyMark) => string | undefined,
+): Map<string, boolean> {
+  for (const [id, marks] of before) {
+    if (marks.some((mark) => (left.get(mark.index) ?? original(mark))?.trim())) dropped.set(id, false)
+  }
+  return dropped
 }
 
 /**
@@ -3173,10 +3189,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   // By session: the stop that decides its handoff, and when, in monotonic
   // time, it was first read. Kept in memory only: a restart waits again.
   private readonly terminalDropsSeen = new Map<string, { key: string; at: number }>()
-  // Listed steers (#1164): one decision a settle wait away per session, and
-  // the sessions a pass has looked at since this hub started.
+  // Listed steers (#1164): one decision a settle wait away per session.
   private readonly terminalSteerDecisions = new Map<string, NodeJS.Timeout>()
-  private readonly terminalSteersLookedAt = new Set<string>()
   // By session: since when, in monotonic time, nothing was seen holding its
   // handoff, and whether the last pass saw the log, or the last look the
   // pane, hold it, and whether the log showed Copilot holding a Ctrl+Q one not
@@ -6821,7 +6835,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         : replaceTerminalDraft
           ? { replaceExistingInput: true }
           : undefined
-    const steerKey = steer && !besideBackgroundShells && !answerDelivery && !nativeEnqueue
+    const steerKey = steer && !besideBackgroundShells
       ? await this.terminalSteerKey(sessionId, content)
       : undefined
     let terminalSent: boolean
@@ -6894,7 +6908,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const accepted = this.store.get(sessionId)
       if (accepted) this.publish(accepted)
       const delivered = await this.persistTerminalPromptDispatch(sessionId, dispatch)
-      if (handoff) await this.recordTerminalSteer(sessionId, handoff.id, content, steerKey)
+      if (handoff?.workingAtSubmit) await this.recordTerminalSteer(sessionId, handoff.id, content, steerKey)
       await this.recordDelivery(sessionId, answers, delivery)
       this.publish(delivered)
       if (await this.waitForTerminalEventLog(sessionId)) {
@@ -7665,19 +7679,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private async recordTerminalSteer(sessionId: string, id: string, content: string, keyAfter?: string): Promise<void> {
     if (keyAfter === undefined) return
+    // An older timer would judge it moments after its Enter: its 2 s start now.
+    clearTimeout(this.terminalSteerDecisions.get(sessionId))
+    this.terminalSteerDecisions.delete(sessionId)
     await this.store.recordTerminalSteer(sessionId, { id, content, keyAfter }).catch(() => undefined)
     this.armTerminalSteerDecision(sessionId)
-  }
-
-  /** Steers are decided only once a pass saw a stop after the oldest key or no turn open, or after a restart. */
-  private armTerminalSteersIfDue(sessionId: string, projection: SessionEventProjection, events: readonly SessionEvent[]): void {
-    const oldest = this.store.terminalSteers(sessionId)[0]
-    if (!oldest) return
-    const first = !this.terminalSteersLookedAt.has(sessionId)
-    this.terminalSteersLookedAt.add(sessionId)
-    const place = projection.placeOf(oldest.keyAfter, events)
-    if (first || place === undefined || !foregroundTurnOpen(events, projection.metadataStart) ||
-        projection.marksAfter(place).some((mark) => mark.kind === 'stop')) this.armTerminalSteerDecision(sessionId)
   }
 
   private armTerminalSteerDecision(sessionId: string): void {
@@ -7693,12 +7699,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const steers = this.store.terminalSteers(sessionId)
     if (!steers.length) return
     const observed = this.store.observeTranscript(sessionId)
+    const now = Date.now()
     const events = await this.sessionEventReader(sessionId)
     const projection = this.eventProjection(sessionId, events)
     const turnOver = projection.status() === 'idle' && !foregroundTurnOpen(events, projection.metadataStart)
-    const { dropped, young } = steerOutcomes(steers, projection, events, turnOver, Date.now() - TERMINAL_DROP_SETTLE_MS)
+    const { dropped, young } = steerOutcomes(steers, projection, events, turnOver, now)
     const settled = dropped.size ? await this.store.settleTerminalSteers(sessionId, observed, dropped) : undefined
-    if (settled) this.publish(settled)
+    if (settled) {
+      // An abort without turn_end leaves the log unchanged: the next pass reads it again and ends the dispatch.
+      this.eventLogVersions.delete(sessionId)
+      this.eventLogFingerprints.delete(sessionId)
+      this.publish(settled)
+    }
     if (young || (dropped.size && !settled)) this.armTerminalSteerDecision(sessionId)
   }
 
@@ -9391,7 +9403,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.terminalHandoffQuiet.delete(sessionId)
     clearTimeout(this.terminalSteerDecisions.get(sessionId))
     this.terminalSteerDecisions.delete(sessionId)
-    this.terminalSteersLookedAt.delete(sessionId)
     this.backgroundTaskSyncs.delete(sessionId)
     this.backgroundTaskTracker.remove(sessionId)
     this.liveActivityEvents.delete(sessionId)
@@ -11715,7 +11726,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ? this.eventProjection(sessionId, events)
       : undefined
     if (projection && this.modelPromptLimits.size === 0) this.takenInWithoutCatalog.add(sessionId)
-    if (projection) this.armTerminalSteersIfDue(sessionId, projection, events)
+    if (projection && this.store.terminalSteers(sessionId).length) this.armTerminalSteerDecision(sessionId)
     const metadataStart = projection?.metadataStart ?? this.forkMetadataStart(sessionId, events)
     const metadata = !projection && metadataStart ? events.slice(metadataStart) : events
     if (projection) {

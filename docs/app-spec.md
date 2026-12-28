@@ -1992,9 +1992,10 @@ Questions and permissions are the highest-priority UI state.
   An open question or permission card stays up. Closing, clearing
   or deleting the session discards it without a notice.
 - A message typed with Enter while a turn runs (a steer, sent directly or
-  by the queue; not a slash or `!` command, and not when the log is empty or
-  unreadable) is kept, durably, with the last event read right before it was
-  sent, until a stop decides it (#1164). Nothing is decided while the turn
+  by the queue; not a slash or `!` command, not one whose Enter found an idle
+  prompt, and not when the log is empty or unreadable) is kept, durably, with
+  the last event read right before it was sent, until a stop decides it
+  (#1164). Nothing is decided while the turn
   runs. About 2 seconds after a stop logged after it, it was taken in if a
   message logged after that event holds its text between blank lines
   (Copilot joins the messages it held with one; each part counts for one
@@ -2002,8 +2003,8 @@ Questions and permissions are the highest-priority UI state.
   Copilot took this message in, so it was not sent."), which also ends its
   delivery, so it gets no second notice. It is forgotten without a notice
   when the turn ends without a stop, its event has left the part of the log
-  the hub reads, or a message between that event and the stop holds none of
-  the listed texts (a form not known here). Every doubt ends in silence:
+  the hub reads, or a message between that event and the stop holds anything
+  besides the listed texts (a form not known here). Every doubt ends in silence:
   the same text logged while its paste is confirmed counts for it, and text
   typed in the terminal itself during that turn can make a dropped one
   forgotten. Closing the session forgets them.

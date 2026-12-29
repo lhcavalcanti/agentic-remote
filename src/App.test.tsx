@@ -5074,6 +5074,37 @@ describe('App', () => {
     }
   })
 
+  it('shows a failed Send beside a refused first load in the same words, the freshness line still not repeating them', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const words = 'The hub could not list the sessions.'
+    const listing = vi.mocked(listSessionListing).getMockImplementation()
+    vi.mocked(listSessionListing).mockRejectedValue(new Error(words))
+    try {
+      render(<App />)
+      await screen.findByRole('button', { name: 'Retry loading sessions' })
+      act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+      const freshness = await screen.findByRole('status', { name: 'Session data freshness' })
+      await waitFor(() => expect(vi.mocked(listSessionListing).mock.calls.length).toBeGreaterThan(1))
+      await act(async () => undefined)
+      // The socket announces a session; a Send there is refused in the load's words.
+      act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session }),
+      } as MessageEvent))
+      fireEvent.click((await screen.findAllByText(session.title))[0]!)
+      const composer = await screen.findByRole('textbox', { name: 'Message' })
+      vi.mocked(sendMessage).mockRejectedValueOnce(new Error(words))
+      fireEvent.change(composer, { target: { value: 'Unsent work' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+      await waitFor(() => expect(within(noticesRow()).getAllByRole('alert')
+        .filter((alert) => alert.textContent?.includes(words))).toHaveLength(2))
+      expect(freshness).toHaveTextContent(/^Data may be stale$/)
+      expect(composer).toHaveValue('Unsent work')
+    } finally {
+      vi.mocked(listSessionListing).mockImplementation(listing!)
+    }
+  })
+
   it('keeps the sign-in notice outside every pane that can hide the conversation', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     localStorage.setItem('agentic-remote:knowledge-mode', JSON.stringify('expanded'))

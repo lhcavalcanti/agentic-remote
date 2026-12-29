@@ -5409,15 +5409,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     ? sessionLoadError : undefined
   // A notice or the load banner already names the cause; a failed read then says only what failed.
   const connectionCauseShown = Boolean(signInExpired || shownConnectionNotice || loadNoAnswer)
-  // A text is hidden only when it repeats the row: an expired sign-in, the load
-  // banner's own words, or a read the hub never answered while the row names
-  // why. Any other refusal says why.
+  // A text is hidden only when it repeats the row: an expired sign-in, or a
+  // read the hub never answered while the row names why. Any other refusal
+  // says why.
   const repeatsNotice = (text: string) => (signInExpired && text === HUB_SIGN_IN_EXPIRED_MESSAGE)
-    || (Boolean(loadErrorShown) && text === loadErrorShown)
     || (connectionCauseShown && (isNoAnswerText(text) || text === HUB_RECONNECTING_MESSAGE))
   const errorShown = error && !repeatsNotice(error) ? error : undefined
   // A read's own reason comes first; a lost socket's "reconnecting" fills in only without one.
-  const ownRefreshMessage = refreshMessage && !repeatsNotice(refreshMessage) ? refreshMessage : undefined
+  // Only the listing's own line is compared with the listing's own error.
+  const ownRefreshMessage = refreshMessage && refreshMessage !== loadErrorShown && !repeatsNotice(refreshMessage)
+    ? refreshMessage : undefined
   const freshnessMessage = ownRefreshMessage && ownRefreshMessage !== HUB_RECONNECTING_MESSAGE
     ? ownRefreshMessage
     : hubSocketLost && !connectionCauseShown ? HUB_RECONNECTING_MESSAGE : ownRefreshMessage

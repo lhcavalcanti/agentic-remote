@@ -377,9 +377,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   client records the words of every read (GET) the hub never answered, in the
   one place every request fails; sends are never recorded. While the notice,
   the sign-in notice or the first load's banner names the cause, a text is
-  hidden only when it repeats the row: the expired sign-in's own words, the
-  first load's banner's own words, or such no-answer words; any other refusal, such as a 403 or the hub's own
-  500, says why everywhere. The app's error, a failed start, the session
+  hidden only when it repeats the row: the expired sign-in's own words or such
+  no-answer words; any other refusal, such as a 403 or the hub's own
+  500, says why everywhere. Only the session list's freshness line is also
+  compared with the first load's banner, the list's own failure: it doesn't
+  repeat those words, while a failed Send in the same words still shows. The app's error, a failed start, the session
   list's freshness line (signed out, it shows only with such a reason of its
   own; its own reason comes before the lost socket's "reconnecting to the
   hub"), a Knowledge folder ("Couldn't load this folder."

@@ -300,6 +300,9 @@ function useMermaidDrawing(source: string) {
 
   useEffect(() => {
     let active = true
+    // A drawing whose diagram goes, or gets a newer source, before it is shown
+    // never attaches its interactions: the next diagram need not wait for it.
+    let release = () => {}
     const timer = setTimeout(() => {
       void (async () => {
         // Every attempt draws under an id of its own. Mermaid runs renders one
@@ -310,6 +313,7 @@ function useMermaidDrawing(source: string) {
         const id = `mermaid-${base}-${attempt.current}`
         try {
           const result = await drawDiagram(id, source, theme)
+          release = result.bound
           if (active) {
             // Mermaid attaches whatever interactions a diagram declared -- the
             // links a `click ... href ...` line asks for, for instance -- once
@@ -343,6 +347,7 @@ function useMermaidDrawing(source: string) {
     return () => {
       active = false
       clearTimeout(timer)
+      release()
     }
   }, [base, source, theme])
 

@@ -1064,7 +1064,8 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     let running = bench.launch()
     let live = try await bench.reopen(running, policy: .phone, pairing: { _, _ in binding })
     report.expect(live != nil, "Hub:181: setup took longer than the grant's remaining 8 s")
-    while closing.valid() { try await Task.sleep(for: .milliseconds(100)) }
+    for _ in 0..<150 where closing.valid() { try await Task.sleep(for: .milliseconds(100)) }
+    report.expect(!closing.valid(), "Hub:181: the grant did not lapse")
     let lapsed = await attempt { _ = try await live?.snapshot(); return live }
     report.expect(lapsed.failed && !running.hasLogin(bench.profile.id) && bench.vault.records.count == 1,
                   "Hub:181: a phone grant that expired during the run was not refused, or was deleted")
@@ -1146,8 +1147,8 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     phone.connect(savedHub)
     try await until { phone.space.origin != nil }
     await phone.refreshConnection()
-    report.expect(phone.space.origin != nil && phone.space.handoffOrigin == nil,
-                  "PM:147: a first roster 403 after Connect closed the restored client")
+    // A paused space has no origin; handoffOrigin names the live origin too, so it can't tell them apart.
+    report.expect(phone.space.origin != nil, "PM:147: a first roster 403 after Connect closed the restored client")
     SavedFixture.state.withLock { $0.roster = nil }
     await phone.refreshConnection()
     try await until { phone.space.ready }

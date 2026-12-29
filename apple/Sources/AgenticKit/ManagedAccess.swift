@@ -306,16 +306,13 @@ private struct Token: Decodable {
     // A profile switch may close the Hub after the issuer has rotated the token.
     // Finish saving that response on the lease, not on the departed Hub.
     private func renew(_ known: Renewal, server: Server, challenge: HTTPURLResponse? = nil) async throws -> Grant {
-        if let active = lease?.renewal ?? flight {
-            let next = try await active.value
-            // A challenge that joins a running renewal still gets restore's check of that challenge.
-            if let challenge {
-                do { _ = try await discover(challenge, expected: (lease?.latest ?? known).issuer, renewing: true) }
-                catch HubError.managedRefused { grant = nil; throw HubError.managedRefused }
-                catch { throw HubError.offline }
-            }
-            return next
+        // A challenge gets restore's own check of it once, here, before this joins or starts a renewal.
+        if let challenge {
+            do { _ = try await discover(challenge, expected: (lease?.latest ?? known).issuer, renewing: true) }
+            catch HubError.managedRefused { grant = nil; throw HubError.managedRefused }
+            catch { throw HubError.offline }
         }
+        if let active = lease?.renewal ?? flight { return try await active.value }
         guard !closed, lease?.superseded != true else { throw HubError.stale }
         // A Mac in the background never runs the window's retry: try the save here first.
         if let value = lease?.unsaved { lease?.commit(value) }
@@ -338,13 +335,10 @@ private struct Token: Decodable {
                 flight = nil
                 if closed { network.finishTasksAndInvalidate() }
             }
-            // Restore just checked the issuer. For an active grant, ask the hub again without credentials, before
-            // any exchange: a roster challenge gets restore's own check of it; expiry or events, the app-level part.
-            if grant != nil {
-                do {
-                    if let challenge { _ = try await discover(challenge, expected: saved.issuer, renewing: true) }
-                    else { _ = try await appServer(expected: saved.issuer) }
-                }
+            // Restore just checked the issuer, and a challenge was checked above. Expiry or events on an active
+            // grant ask the hub's app-level metadata again, without credentials, before any exchange.
+            if grant != nil, challenge == nil {
+                do { _ = try await appServer(expected: saved.issuer) }
                 catch HubError.managedRefused { grant = nil; throw HubError.managedRefused }
                 catch { throw HubError.offline }
             }

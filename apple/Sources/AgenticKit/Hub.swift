@@ -247,9 +247,10 @@ package final class Hub {
                                            challenge: response.1)
                 response = try await send(request)
             }
-            // Accepted means the roster itself, a JSON roster that decodes, for the bearer that is current now.
+            // Accepted means the roster itself, a valid JSON roster, for the bearer that is current now.
             if roster, !closed, response.1.statusCode == 200, response.1.mimeType == "application/json",
-               response.0.count < call.responseLimit, (try? JSONDecoder().decode(Computers.self, from: response.0)) != nil,
+               response.0.count < call.responseLimit,
+               (try? JSONDecoder().decode(Computers.self, from: response.0)).map(Self.validRoster) == true,
                request.value(forHTTPHeaderField: "Authorization") == access?.authorization {
                 acceptedBearer = request.value(forHTTPHeaderField: "Authorization")
                 rosterAccepted = true
@@ -352,7 +353,7 @@ package final class Hub {
                     }
                     if http.statusCode == 403 { throw HubError.offline }
                     // Only the roster can refuse the login itself. A tunnel grant it accepted before has expired
-                    // instead: Connect restores it.
+                    // instead: the next launch or return restores it.
                     if path == "computers" && !(grant != nil && rosterAccepted) { lease?.refuse() }
                 }
                 if access != nil { throw HubError.managedRefused }
@@ -414,8 +415,7 @@ package final class Hub {
     package func computers() async throws -> [Computer] {
         let machines: Computers = try await request("computers")
         // A malformed roster accepts nothing, so it never completes a sign-in.
-        let ids = Set(machines.computers.map(\.id))
-        guard ids.count == machines.computers.count, ids.allSatisfy(Self.validID) else { throw HubError.malformed }
+        guard Self.validRoster(machines) else { throw HubError.malformed }
         // The first accepted roster completes a new sign-in, whatever later reads do.
         if let lease, !lease.verified, !closed {
             let authorization: NativeAuthorization?
@@ -484,6 +484,12 @@ package final class Hub {
             expiry = nil
             throw error
         }
+    }
+
+    /// One rule for every roster: unique, valid computer IDs.
+    nonisolated static func validRoster(_ machines: Computers) -> Bool {
+        let ids = Set(machines.computers.map(\.id))
+        return ids.count == machines.computers.count && ids.allSatisfy(validID)
     }
 
     nonisolated static func validID(_ value: String) -> Bool {

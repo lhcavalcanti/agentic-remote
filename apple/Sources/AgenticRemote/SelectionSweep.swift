@@ -94,6 +94,35 @@ extension ConnectedSweep {
             require(copy("blocks") == excerpt, "cross-block copy differs from web v2")
         }
         await visit(window, "blocks", 1440, 960)
+        // A live update that scrolls the pressed field before the first drag doesn't move the anchor.
+        if let source = responder.views.allObjects.first(where: { $0.window === window && $0.string.hasPrefix("Bring") }),
+           let scroll = source.enclosingScrollView {
+            let start = scroll.contentView.bounds.origin
+            source.mouseDown(with: event(.leftMouseDown, locate(source, 2)))
+            scroll.contentView.scroll(to: NSPoint(x: start.x, y: start.y + (start.y >= 24 ? -24 : 24)))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            require(scroll.contentView.bounds.origin != start, "transcript did not scroll under the press")
+            let to = locate("trail check", 19)
+            source.mouseDragged(with: event(.leftMouseDragged, to))
+            source.mouseUp(with: event(.leftMouseUp, to))
+            require(copy("scrolled press") == excerpt, "a scroll before the first drag moved the anchor")
+            // A reply drawn from its cached blocks isn't a parsing preview, whatever an earlier preview left.
+            let reply = source.key.block.message
+            responder.present(TranscriptPresentation(parsing: true), at: TranscriptSlot(block: .init(message: reply, block: 0), call: .primary))
+            scroll.contentView.scroll(to: NSPoint(x: start.x, y: max(0, (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height)))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            await settle()
+            require(!responder.views.allObjects.contains { $0.window === window && $0.key.block.message == reply },
+                    "cached reply stayed mounted")
+            scroll.contentView.scroll(to: start)
+            scroll.reflectScrolledClipView(scroll.contentView)
+            await settle()
+            board.clearContents()
+            require(responder.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil), "missing Select All")
+            require(responder.tryToPerform(#selector(NSText.copy(_:)), with: nil), "missing Copy")
+            await TranscriptClipboard.finishCopy()
+            require(board.string(forType: .string)?.contains("Bring water and a") == true, "Select All skipped a cached reply")
+        } else { require(false, "missing Bring field") }
         drag(b, a)
         require(copy("reverse") == excerpt, "reverse drag")
         drag(locate("Bring", 8), clicks: 2)

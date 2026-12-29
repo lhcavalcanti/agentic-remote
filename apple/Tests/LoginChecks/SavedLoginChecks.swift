@@ -1305,7 +1305,8 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     report.expect(tunnelMac.guide == nil && !macTunnelLogins.hasLogin(tunnelMac.active.id) &&
                   macTunnelBench.vault.records.isEmpty, "PS:223: Disconnect with the tunnel page open kept the saved login")
 
-    // PS:231: Remove clears the drafts first; if that fails, the saved login stays.
+    // PS:231: Remove forgets the login first. A failing vault delete leaves the drafts; a failing draft cleanup
+    // after it has lost only the login.
     SavedFixture.reset()
     let removeBench = try Bench()
     var removable = Profiles()
@@ -1321,16 +1322,27 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     let removeRoot = FileManager.default.temporaryDirectory.appending(path: "saved-remove-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: removeRoot, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: removeRoot) }
-    // A symbolic link where the drafts live makes their cleanup fail.
-    try FileManager.default.createSymbolicLink(at: removeRoot.appending(path: removeBench.profile.id.uuidString),
-                                               withDestinationURL: removeRoot)
+    let draftDirectory = removeRoot.appending(path: removeBench.profile.id.uuidString)
+    try FileManager.default.createDirectory(at: draftDirectory, withIntermediateDirectories: true)
+    let draftFile = draftDirectory.appending(path: String(repeating: "a", count: 64) + ".sealed")
+    try Data("draft".utf8).write(to: draftFile)
     let removing = ProfileSession(defaults: removeBench.defaults, archiveRoot: removeRoot, transport: SavedFixture.self,
                                   logins: removeLogins)
     removing.space.inspector = .none
+    removeBench.vault.failRemove = true
+    let lockedRemoval = Result { try removing.apply(.remove, from: removing.ticket) { _ in true } }
+    removeBench.vault.failRemove = false
+    let lockedKept = if case .success(false) = lockedRemoval { true } else { false }
+    report.expect(lockedKept && FileManager.default.fileExists(atPath: draftFile.path) &&
+                  removeBench.vault.records.count == 1 && removing.items.count == 2,
+                  "PS:231: a failing vault delete on Remove had already removed the drafts")
+    // A symbolic link where the drafts live makes their cleanup fail.
+    try FileManager.default.removeItem(at: draftDirectory)
+    try FileManager.default.createSymbolicLink(at: draftDirectory, withDestinationURL: removeRoot)
     let profileRemoval = Result { try removing.apply(.remove, from: removing.ticket) { _ in true } }
     let removalFailed = if case .failure = profileRemoval { true } else { false }
-    report.expect(removalFailed && removeLogins.hasLogin(removeBench.profile.id) && removeBench.vault.records.count == 1,
-                  "PS:231: a failed draft cleanup on Remove had already removed the saved login")
+    report.expect(removalFailed && removeBench.vault.records.isEmpty && removing.items.count == 2,
+                  "PS:231: a failed draft cleanup on Remove lost more than the login")
     #endif
 
     // PM:171: the pairing's own change goes first. A failed pairing save, or unchanged keys, keep the grant;
@@ -1396,12 +1408,16 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
         let inFlight = Task { await gated.restore() }
         try await until { gated.reconnecting }
         let pairingChange = Task {
+            // Ends the start wait if changePairing throws before its change runs.
+            defer { startedChange.finish() }
             try await gated.changePairing(gatedEntry, changed: true) {
                 startedChange.yield(())
                 for await _ in changeGate {}
             }
         }
-        for await _ in changeStarted { break }
+        var changeBegan = false
+        for await _ in changeStarted { changeBegan = true; break }
+        report.expect(changeBegan, "PM:165: changePairing threw before its change ran")
         openPairing.finish()
         await inFlight.value
         openChange.finish()
@@ -1415,15 +1431,27 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
         report.expect(false, "PM:165: no tunnel entry")
     }
 
-    // PM:391: forgetting a tunnel address removes the pairing first; if that fails, the saved grant stays.
+    // PM:391: forgetting a tunnel address forgets the login first. A failing vault delete leaves the pairing;
+    // a failing pairing removal after it has lost only the login.
     _ = try await tunnelBench.signIn(pairedLogins, grant: grant, policy: .phone)
     tunnelBench.close()
+    var pairingRemovals = 0
     let unpairable = PhoneModel(store: tunnelBench.defaults, transport: SavedFixture.self, logins: tunnelBench.launch(),
-                                pairing: { _, _ in binding }, removePairing: { _, _ in throw HubError.offline })
+                                pairing: { _, _ in binding }, removePairing: { _, _ in
+                                    pairingRemovals += 1
+                                    throw HubError.offline
+                                })
     unpairable.space.inspector = .none
+    tunnelBench.vault.failRemove = true
     unpairable.forget()
-    report.expect(tunnelBench.vault.records[pairedID] != nil && unpairable.profiles.active.origin != nil,
-                  "PM:391: a failed pairing removal had already removed the saved grant")
+    tunnelBench.vault.failRemove = false
+    report.expect(pairingRemovals == 0 && tunnelBench.vault.records[pairedID] != nil &&
+                  unpairable.profiles.active.origin != nil,
+                  "PM:391: a failing vault delete had already removed the pairing")
+    unpairable.forget()
+    report.expect(pairingRemovals == 1 && tunnelBench.vault.records[pairedID] == nil &&
+                  unpairable.profiles.active.origin != nil,
+                  "PM:391: a failed pairing removal lost more than the login")
 
     // PM:142: a restore refused while a confirmation is open does not leave "Reconnecting" behind.
     SavedFixture.reset()

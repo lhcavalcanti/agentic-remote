@@ -5087,6 +5087,7 @@ describe('App', () => {
   it('drops the refused first load\'s words from the freshness line once Retry loads the list', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.mocked(getManager).mockResolvedValue({ available: true, status: 'idle', messages: [], queued: 0, managedSessions: [] })
     const words = 'The hub could not list the sessions.'
     const listing = vi.mocked(listSessionListing).getMockImplementation()
     vi.mocked(listSessionListing).mockRejectedValue(new Error(words))
@@ -5101,13 +5102,40 @@ describe('App', () => {
       vi.mocked(listSessionListing).mockImplementation(listing!)
       fireEvent.click(retry)
       await screen.findAllByText('Project chat')
+      // The Retry's own refresh ends fresh: no line, no row.
       await waitFor(() =>
-        expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).toBeNull())
-      const line = screen.queryByRole('status', { name: 'Session data freshness' })
-      expect(line?.textContent ?? '').not.toContain(words)
+        expect(screen.queryByRole('status', { name: 'Session data freshness' })).toBeNull())
+      expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).toBeNull()
       expect(document.querySelector('.bottom-notices')?.textContent ?? '').not.toContain(words)
     } finally {
       vi.mocked(listSessionListing).mockImplementation(listing!)
+    }
+  })
+
+  it('still says a push settings refusal after Retry loads the list', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.mocked(getManager).mockResolvedValue({ available: true, status: 'idle', messages: [], queued: 0, managedSessions: [] })
+    const words = 'The hub could not list the sessions.'
+    const listing = vi.mocked(listSessionListing).getMockImplementation()
+    vi.mocked(listSessionListing).mockRejectedValue(new Error(words))
+    vi.mocked(getPushSettings).mockRejectedValue(new Error('Push settings are not readable.'))
+    try {
+      render(<App />)
+      const retry = await screen.findByRole('button', { name: 'Retry loading sessions' })
+      act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+      await waitFor(() => expect(vi.mocked(listSessionListing).mock.calls.length).toBeGreaterThan(1))
+      await act(async () => undefined)
+
+      vi.mocked(listSessionListing).mockImplementation(listing!)
+      fireEvent.click(retry)
+      await screen.findAllByText('Project chat')
+      const line = await screen.findByRole('status', { name: 'Session data freshness' })
+      await waitFor(() => expect(line).toHaveTextContent('Push settings are not readable.'))
+      expect(line).not.toHaveTextContent(words)
+    } finally {
+      vi.mocked(listSessionListing).mockImplementation(listing!)
+      vi.mocked(getPushSettings).mockReset()
     }
   })
 

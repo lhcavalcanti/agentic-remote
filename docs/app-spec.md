@@ -4008,14 +4008,19 @@ Priority order:
   closes. An expired sign-in waits there too: its notice is announced at once,
   and drafts stay. The one exception: while the bar holds an error (a failed
   request, the first load's failure, a failed session start) and the visible
-  height is at least 382 px (310 px for the header, the status line and a
-  one-line message box, plus one notice), only the first error shows above
-  the keyboard, so Send's failure is in sight at once; every other notice
-  waits as the whole bar does, in the tree and announced. The bar is capped to
-  the visible height less those 310 px, so a longer error scrolls within it
-  with its Dismiss in reach, and Send and the message box stay above it. A
-  shorter window, a phone on its side among them, is below that: there the
-  error waits and is announced.
+  height is at least 444 px (310 px for the header, the status line and a
+  one-line message box, one notice of 72, and 62 for the tallest top inset,
+  iPhone's Dynamic Island, so what remains below any inset still fits), only
+  the first error shows above the keyboard, so Send's failure is in sight at
+  once; every other notice waits as the whole bar does, in the tree and
+  announced. The bar is capped to the shell's height (below the top inset)
+  less those 310 px, so a longer error scrolls within it with its Dismiss in
+  reach, and Send and the message box stay above it. A large iPhone (852 or
+  874 px tall) keeps about 510 px above the keyboard, so its error shows; a
+  shorter window, a small iPhone (about 400) or a phone on its side among
+  them, is below that: there the error waits, announced, until the keyboard
+  closes. A stack of notices, a top inset and a small window together are
+  settled by this rule alone: the error waits.
 - In a short window with the keyboard closed, at every width, the bar MUST
   leave a one-line message box with nothing above it (no fork strip or held
   queue's line) and Send in sight as long as the window also fits one notice

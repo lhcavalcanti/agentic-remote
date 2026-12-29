@@ -1082,29 +1082,32 @@ test.describe('on a v2 desktop with an error', () => {
 })
 
 // With the keyboard open the bar waits, except for an error while the window
-// above the keyboard has room for the header, a one-line message box and a
-// notice (382 px): then the first error shows alone, every other notice
-// waiting, so a failed Send says why at once, in a bar capped to what is left
-// above the header and message box's 310 px. Below that the error waits; a
-// phone on its side waits the same way.
+// above the keyboard has room for the tallest top inset (62), the header and a
+// one-line message box (310) and a notice (72): 444 px. Then the first error
+// shows alone, every other notice waiting, so a failed Send says why at once,
+// in a bar capped to what is left of the shell (inside the inset) above the
+// 310 px. Below that the error waits; a phone on its side waits the same way.
 test.describe('with the on-screen keyboard open and an error', () => {
   const longReason = 'The hub could not hand the message to the session, because the session was busy saving '
     + 'its transcript and the computer it runs on did not answer before the deadline; try again in a moment.'
-  for (const { ui, width, height, visible, shows, reason: refusal } of [
-    { ui: 'v2', width: 402, height: 874, visible: 494, shows: true, reason: undefined },
-    { ui: 'v2', width: 402, height: 874, visible: 420, shows: true, reason: undefined },
-    { ui: 'v2', width: 402, height: 874, visible: 360, shows: false, reason: undefined },
-    { ui: 'v2', width: 402, height: 874, visible: 420, shows: true, reason: longReason },
-    { ui: 'v2', width: 402, height: 874, visible: 400, shows: true, reason: longReason },
-    { ui: 'classic', width: 402, height: 874, visible: 420, shows: true, reason: longReason },
-    { ui: 'classic', width: 402, height: 874, visible: 400, shows: true, reason: longReason },
-  ] as const) test.describe(`${ui} ${width}x${height}, ${visible} px above the keyboard${refusal ? ', a long error' : ''}`, () => {
+  const twoLineReason = 'The hub could not hand the message to the session; the computer did not answer.'
+  // At the threshold with the Dynamic Island's inset, and a pixel below it.
+  for (const { ui, width, height, visible, inset, shows, reason: refusal } of [
+    { ui: 'v2', width: 402, height: 874, visible: 494, inset: 0, shows: true, reason: undefined },
+    { ui: 'v2', width: 402, height: 874, visible: 444, inset: 62, shows: true, reason: twoLineReason },
+    { ui: 'classic', width: 402, height: 874, visible: 444, inset: 62, shows: true, reason: twoLineReason },
+    { ui: 'v2', width: 402, height: 874, visible: 443, inset: 62, shows: false, reason: twoLineReason },
+    { ui: 'v2', width: 402, height: 874, visible: 444, inset: 62, shows: true, reason: longReason },
+    { ui: 'classic', width: 402, height: 874, visible: 444, inset: 62, shows: true, reason: longReason },
+  ] as const) test.describe(`${ui} ${width}x${height}, ${visible} px above the keyboard, a ${inset} px top inset${refusal === longReason ? ', a long error' : refusal ? ', a two-line error' : ''}`, () => {
     test.use({ hasTouch: true, viewport: { width, height } })
 
     test(shows ? 'shows the first error alone, Send and the draft in sight' : 'holds the error back, announced, until the keyboard closes', async ({ page }, testInfo) => {
       await emulateKeyboard(page)
       const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, withReviewsCategory)
       await refuseCategoryMoves(page)
+      // The notch's or Dynamic Island's inset, as env(safe-area-inset-top) gives it.
+      if (inset) await page.addStyleTag({ content: `.app-shell { --app-safe-area-top: ${inset}px !important; }` })
       try {
         await stackNotices(page, ui)
         const message = page.getByRole('textbox', { name: 'Message', exact: true })
@@ -1127,11 +1130,19 @@ test.describe('with the on-screen keyboard open and an error', () => {
             height: element.getBoundingClientRect().height,
             scrolls: element.scrollHeight > element.clientHeight + 1,
           }))
-          expect(barBox.height, 'the bar keeps 310 px for the header and message box').toBeLessThanOrEqual(visible - 310 + 0.5)
-          if (refusal && visible === 400) expect(barBox.scrolls, 'a long error scrolls within the bar').toBe(true)
+          expect(barBox.height, 'the bar keeps 310 px below the inset for the header and message box')
+            .toBeLessThanOrEqual(visible - inset - 310 + 0.5)
+          if (refusal === longReason) expect(barBox.scrolls, 'a long error scrolls within the bar').toBe(true)
+          if (refusal === twoLineReason) {
+            const lines = await error.locator(':scope > span').evaluate((element) =>
+              Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)))
+            expect(lines, 'a two-line error').toBe(2)
+          }
           if (!barBox.scrolls) await expect(error).toBeInViewport({ ratio: 1 })
           const dismiss = error.getByRole('button', { name: 'Dismiss error', exact: true })
-          await dismiss.scrollIntoViewIfNeeded()
+          // The reader scrolls a long error until Dismiss shows; at its nearest
+          // edge a whole-pixel scroll stops half a pixel short of the button.
+          await dismiss.evaluate((element) => element.scrollIntoView({ block: 'center' }))
           await expect(dismiss).toBeInViewport({ ratio: 1 })
           // The refused move and the update wait, still in the tree.
           await expect(page.locator(refusalNotice)).toHaveCount(1)
@@ -1140,7 +1151,7 @@ test.describe('with the on-screen keyboard open and an error', () => {
             .filter((child) => child.getBoundingClientRect().height > 0)
             .map((child) => child.textContent))
           expect(shown, 'only the error shows').toEqual([expect.stringContaining(reason)])
-          await screenshot(page, `${ui}-${width}x${height}-${visible}-keyboard-error${refusal ? '-long' : ''}`)
+          await screenshot(page, `${ui}-${width}x${height}-${visible}-inset${inset}-keyboard-error${refusal === longReason ? '-long' : refusal ? '-two-lines' : ''}`)
           await expectInSight(send, 'Send above the bar')
           await expectInSight(message, 'the message box above the bar')
           const barTop = await bar.evaluate((element) => element.getBoundingClientRect().top)

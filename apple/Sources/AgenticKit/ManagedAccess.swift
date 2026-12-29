@@ -176,7 +176,7 @@ private struct Token: Decodable {
         return response.statusCode == 401 && header.lowercased().split(separator: " ").first == "bearer"
     }
 
-    /// A saved login refuses only when metadata names another value; an empty one is garbled and retried.
+    /// A saved login refuses only when metadata names another value; an empty name is garbled and retried.
     private static func other(_ named: String?, _ saved: String...) -> Bool {
         named.map { !$0.isEmpty && !saved.contains($0) } ?? false
     }
@@ -202,6 +202,12 @@ private struct Token: Decodable {
         var pathIssuer: String?, pathResource: String?
         if value == scoped {
             let path: Resource = try await fetch(scoped)
+            // Judged as soon as it's read: a later fetch that fails must not turn this refusal into "offline".
+            if let expected, path.authorization_servers.contains(where: { Self.other($0, expected) }) ||
+                Self.other(path.resource, resource + "/api/computers") {
+                lease?.refuse()
+                throw HubError.managedRefused
+            }
             guard path.protected == true,
                   path.authentication_methods?.contains(where: { $0.name == "oauth" }) == true,
                   path.authorization_servers.count == 1
@@ -211,8 +217,7 @@ private struct Token: Decodable {
         }
         let app: Resource = try await fetch(root)
         if let expected, app.authorization_servers.contains(where: { Self.other($0, expected) }) ||
-            Self.other(pathIssuer, expected) || Self.other(app.resource, resource, resource + "/") ||
-            Self.other(pathResource, resource + "/api/computers") {
+            Self.other(app.resource, resource, resource + "/") {
             lease?.refuse()
             throw HubError.managedRefused
         }
@@ -229,7 +234,7 @@ private struct Token: Decodable {
         let server: Server = try await fetch(issuer + "/.well-known/oauth-authorization-server")
         let base = issuer + "/cdn-cgi/access/oauth/"
         if saved, Self.other(server.issuer, issuer) || Self.other(server.token_endpoint, base + "token") ||
-            server.grant_types_supported.map({ !$0.isEmpty && !$0.contains("refresh_token") }) == true {
+            server.grant_types_supported.map({ !$0.contains("refresh_token") }) == true {
             // The issuer no longer renews this saved login.
             lease?.refuse()
             throw HubError.managedRefused

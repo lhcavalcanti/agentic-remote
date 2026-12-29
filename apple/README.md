@@ -93,8 +93,9 @@ Saved logins follow five rules, each with its reason:
 4. **A refusal stops the profile for this run; anything else is retried.**
    A refusal is what a server says in so many words (`invalid_grant`,
    `invalid_client`, `unauthorized_client`; app or scoped metadata naming
-   another issuer or resource; another token endpoint or no refresh
-   support; a roster 401, or a roster challenge for a bearer the roster
+   another issuer or resource, the scoped one judged as soon as it's read;
+   another token endpoint; a grant list without `refresh_token`, even an
+   empty one; a roster 401, or a roster challenge for a bearer the roster
    never accepted; a protected hub answering without sign-in; a direct
    hub's roster now redirecting to Access, on any snapshot) or a local
    check (origin, CLI account, tunnel and port, phone grant). The profile then says "Sign in

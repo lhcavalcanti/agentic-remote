@@ -1073,7 +1073,7 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 360,
+  "communities": 367,
   "community_algorithm": "louvain-seed-42",
   "edges": 46874,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
@@ -2125,7 +2125,7 @@
     "server/terminal-question.test.ts": "e4bf8e38b3659a4688d772e0f83170c10c057acb9a5a5a1feb1a07a4c7ebf49a",
     "server/terminal-queue-delivery.test.ts": "135b2fad6419ae1c8399cc437d9ee304808370940840f7d351eb4ec008c2e54e",
     "server/terminal-send-uncertainty.test.ts": "d77710dc918ad312a3d507435a6c5e31bdddc2d60f405860cd261aee93719d78",
-    "server/terminal-session.test.ts": "6fa90b42c68fc547d543a5f65acd7381bff8826d973b4e37b264e2ca7cc4a801",
+    "server/terminal-session.test.ts": "032eaa381f8d282695b41323633809e6c9f7cc4290539c20492a644f0ac544b3",
     "server/terminal-session.ts": "957c219d9b017b257fcbf6e59731af66686e815d88039040dec78d4eeb885754",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "a7b4a9f85293e3340bdbae8c4d7ca4bcb2688a2b765889580d6a5ef4ceaaafd2",
@@ -3039,14 +3039,14 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "7d97421c046eaa119feb2a3e2a4fad5f1c25c3f1623ce232aa6b2e4c51b4f8fb",
-    "communities.json": "d5869e6ebc509f590e8a4cc9751655b89a3cf84470c8f971320df328439d53cd",
-    "graph.html": "eb039e40fb54c228e62ce477a1289f91896fbe91315c41920fba95d5cb7be01b",
-    "graph.json": "c218bc87958161a75c3859583329cf07e502c1d53f51271078f3ebdde37e46b3"
+    "GRAPH_REPORT.md": "d49a07f37bdb13746fdbce29be5f221fa412180d037e1f1690e2c10aef3ce1dd",
+    "communities.json": "c1b87ba7164d3d849a3d8e43d7a01ee60f788129354f9e1a41589efd81bc4e5e",
+    "graph.html": "0888c60ac4ef6c3a1a650d015a2ca2f4462632af6d737db09edc4be1ae365c30",
+    "graph.json": "245b6716a36f90a76de924b3e89418b901a49e264077a5ecc2ba7572e27f4969"
   },
   "schema_version": 1,
-  "source_commit": "1f2e32ca23f7235170e131c632424c296df08cad",
-  "source_fingerprint": "f51c4d038e8a47fe612879b173e07de8b42cf7b1467a3df7956d0fd0d278cfcc",
+  "source_commit": "892da1509588d30b0d6d6b999b8dbccdf25a132f",
+  "source_fingerprint": "a6dd9ef5ed6a2a952b203b4dac556020f469436f8930ba485c2b6c3cf98922dc",
   "working_tree_changes": [
     "server/terminal-session.test.ts"
   ]

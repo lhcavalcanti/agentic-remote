@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "26a6bbc7962e2af71c25ead5e0c93e71cc9eb65e",
+  "built_at_commit": "5b77cfc686ae9c7970969d17f9968599e5e3ecde",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -108445,7 +108445,7 @@
       "relation": "method",
       "source": "apple_sources_loginkit_loginkit_result",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L262",
+      "source_location": "L264",
       "target": "apple_tests_loginchecks_savedloginchecks_result_connected",
       "weight": 1.0
     },
@@ -108456,7 +108456,7 @@
       "relation": "method",
       "source": "apple_sources_loginkit_loginkit_result",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L259",
+      "source_location": "L261",
       "target": "apple_tests_loginchecks_savedloginchecks_result_failed",
       "weight": 1.0
     },
@@ -108467,7 +108467,7 @@
       "relation": "method",
       "source": "apple_sources_loginkit_loginkit_result",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L261",
+      "source_location": "L263",
       "target": "apple_tests_loginchecks_savedloginchecks_result_superseded",
       "weight": 1.0
     },
@@ -108479,7 +108479,7 @@
       "relation": "references",
       "source": "apple_sources_loginkit_loginkit_result",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L262",
+      "source_location": "L264",
       "target": "apple_tests_loginchecks_savedloginchecks_swift_bool",
       "weight": 1.0
     },
@@ -135872,7 +135872,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L258",
+      "source_location": "L260",
       "target": "apple_sources_loginkit_loginkit_result",
       "weight": 1.0
     },
@@ -135883,7 +135883,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L254",
+      "source_location": "L256",
       "target": "apple_tests_loginchecks_savedloginchecks_attempt",
       "weight": 1.0
     },
@@ -135894,7 +135894,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L202",
+      "source_location": "L204",
       "target": "apple_tests_loginchecks_savedloginchecks_bench",
       "weight": 1.0
     },
@@ -135905,7 +135905,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L626",
+      "source_location": "L669",
       "target": "apple_tests_loginchecks_savedloginchecks_directchecks",
       "weight": 1.0
     },
@@ -135916,7 +135916,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L606",
+      "source_location": "L649",
       "target": "apple_tests_loginchecks_savedloginchecks_disconnectchecks",
       "weight": 1.0
     },
@@ -135927,7 +135927,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L187",
+      "source_location": "L189",
       "target": "apple_tests_loginchecks_savedloginchecks_memoryvault",
       "weight": 1.0
     },
@@ -135938,7 +135938,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L469",
+      "source_location": "L471",
       "target": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
       "weight": 1.0
     },
@@ -135949,7 +135949,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L353",
+      "source_location": "L355",
       "target": "apple_tests_loginchecks_savedloginchecks_recordchecks",
       "weight": 1.0
     },
@@ -135960,7 +135960,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L274",
+      "source_location": "L276",
       "target": "apple_tests_loginchecks_savedloginchecks_refusalchecks",
       "weight": 1.0
     },
@@ -135971,7 +135971,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L247",
+      "source_location": "L249",
       "target": "apple_tests_loginchecks_savedloginchecks_report",
       "weight": 1.0
     },
@@ -135982,7 +135982,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L309",
+      "source_location": "L311",
       "target": "apple_tests_loginchecks_savedloginchecks_retrychecks",
       "weight": 1.0
     },
@@ -135993,7 +135993,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L375",
+      "source_location": "L377",
       "target": "apple_tests_loginchecks_savedloginchecks_rotationchecks",
       "weight": 1.0
     },
@@ -136004,7 +136004,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L180",
+      "source_location": "L182",
       "target": "apple_tests_loginchecks_savedloginchecks_savedapprove",
       "weight": 1.0
     },
@@ -136026,7 +136026,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L718",
+      "source_location": "L761",
       "target": "apple_tests_loginchecks_savedloginchecks_savedloginchecks",
       "weight": 1.0
     },
@@ -136037,7 +136037,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L265",
+      "source_location": "L267",
       "target": "apple_tests_loginchecks_savedloginchecks_savedrecord",
       "weight": 1.0
     },
@@ -136048,7 +136048,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L648",
+      "source_location": "L691",
       "target": "apple_tests_loginchecks_savedloginchecks_tunnelchecks",
       "weight": 1.0
     },
@@ -136096,7 +136096,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_attempt",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L254",
+      "source_location": "L256",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -136108,7 +136108,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_attempt",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L254",
+      "source_location": "L256",
       "target": "apple_tests_loginchecks_savedloginchecks_swift_error",
       "weight": 1.0
     },
@@ -136123,7 +136123,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_attempt",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L254",
+      "source_location": "L256",
       "target": "apple_tests_loginchecks_savedloginchecks_swift_result",
       "weight": 1.0
     },
@@ -136134,7 +136134,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_savedloginchecks_bench",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L219",
+      "source_location": "L221",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_close",
       "weight": 1.0
     },
@@ -136145,7 +136145,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_savedloginchecks_bench",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L214",
+      "source_location": "L216",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_deinit",
       "weight": 1.0
     },
@@ -136156,7 +136156,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_savedloginchecks_bench",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L209",
+      "source_location": "L211",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_init",
       "weight": 1.0
     },
@@ -136167,7 +136167,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_savedloginchecks_bench",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L218",
+      "source_location": "L220",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_keep",
       "weight": 1.0
     },
@@ -136178,7 +136178,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_savedloginchecks_bench",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L216",
+      "source_location": "L218",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_launch",
       "weight": 1.0
     },
@@ -136189,7 +136189,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_savedloginchecks_bench",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L237",
+      "source_location": "L239",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_reopen",
       "weight": 1.0
     },
@@ -136200,7 +136200,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_savedloginchecks_bench",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L229",
+      "source_location": "L231",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_signin",
       "weight": 1.0
     },
@@ -136212,7 +136212,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_bench",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L205",
+      "source_location": "L207",
       "target": "apple_tests_loginchecks_savedloginchecks_memoryvault",
       "weight": 1.0
     },
@@ -136224,7 +136224,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_bench",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L204",
+      "source_location": "L206",
       "target": "apple_tests_loginchecks_savedloginchecks_swift_userdefaults",
       "weight": 1.0
     },
@@ -136236,7 +136236,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_bench_init",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L209",
+      "source_location": "L211",
       "target": "apple_sources_agentickit_computeradminvoice_string",
       "weight": 1.0
     },
@@ -136248,7 +136248,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_bench_init",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L211",
+      "source_location": "L213",
       "target": "apple_sources_agentickit_origin_origin",
       "weight": 1.0
     },
@@ -136263,7 +136263,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_bench_keep",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L218",
+      "source_location": "L220",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -136275,7 +136275,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_bench_launch",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L216",
+      "source_location": "L218",
       "target": "apple_sources_agentickit_nativelogins_nativelogins",
       "weight": 1.0
     },
@@ -136287,7 +136287,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_bench_reopen",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L237",
+      "source_location": "L239",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -136299,7 +136299,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_bench_reopen",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L237",
+      "source_location": "L239",
       "target": "apple_sources_agentickit_nativelogins_nativelogins",
       "weight": 1.0
     },
@@ -136311,7 +136311,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_bench_reopen",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L239",
+      "source_location": "L241",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "weight": 1.0
     },
@@ -136323,7 +136323,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_bench_reopen",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L241",
+      "source_location": "L243",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_keep",
       "weight": 1.0
     },
@@ -136335,7 +136335,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_bench_signin",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L229",
+      "source_location": "L231",
       "target": "apple_sources_agentickit_devtunnel_tunnelgrant",
       "weight": 1.0
     },
@@ -136347,7 +136347,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_bench_signin",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L222",
+      "source_location": "L224",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -136359,7 +136359,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_bench_signin",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L229",
+      "source_location": "L231",
       "target": "apple_sources_agentickit_nativelogins_nativelogins",
       "weight": 1.0
     },
@@ -136371,7 +136371,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_bench_signin",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L224",
+      "source_location": "L226",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_remember",
       "weight": 1.0
     },
@@ -136383,7 +136383,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_bench_signin",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L222",
+      "source_location": "L224",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_keep",
       "weight": 1.0
     },
@@ -136395,7 +136395,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_directchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L632",
+      "source_location": "L675",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -136407,7 +136407,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_directchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L638",
+      "source_location": "L681",
       "target": "apple_tests_loginchecks_savedloginchecks_attempt",
       "weight": 1.0
     },
@@ -136419,7 +136419,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_directchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L630",
+      "source_location": "L673",
       "target": "apple_tests_loginchecks_savedloginchecks_bench",
       "weight": 1.0
     },
@@ -136431,7 +136431,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_directchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L635",
+      "source_location": "L678",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_close",
       "weight": 1.0
     },
@@ -136443,7 +136443,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_directchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L632",
+      "source_location": "L675",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_keep",
       "weight": 1.0
     },
@@ -136455,7 +136455,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_directchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L631",
+      "source_location": "L674",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_launch",
       "weight": 1.0
     },
@@ -136467,7 +136467,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_directchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L638",
+      "source_location": "L681",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_reopen",
       "weight": 1.0
     },
@@ -136479,7 +136479,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_directchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L626",
+      "source_location": "L669",
       "target": "apple_tests_loginchecks_savedloginchecks_report",
       "weight": 1.0
     },
@@ -136491,7 +136491,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_directchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L640",
+      "source_location": "L683",
       "target": "apple_tests_loginchecks_savedloginchecks_report_expect",
       "weight": 1.0
     },
@@ -136503,7 +136503,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_directchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L629",
+      "source_location": "L672",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture",
       "weight": 1.0
     },
@@ -136515,7 +136515,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_directchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L628",
+      "source_location": "L671",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_reset",
       "weight": 1.0
     },
@@ -136527,7 +136527,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_disconnectchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L612",
+      "source_location": "L655",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_forget",
       "weight": 1.0
     },
@@ -136539,7 +136539,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_disconnectchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L615",
+      "source_location": "L658",
       "target": "apple_tests_loginchecks_savedloginchecks_attempt",
       "weight": 1.0
     },
@@ -136551,7 +136551,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_disconnectchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L608",
+      "source_location": "L651",
       "target": "apple_tests_loginchecks_savedloginchecks_bench",
       "weight": 1.0
     },
@@ -136563,7 +136563,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_disconnectchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L622",
+      "source_location": "L665",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_close",
       "weight": 1.0
     },
@@ -136575,7 +136575,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_disconnectchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L610",
+      "source_location": "L653",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_launch",
       "weight": 1.0
     },
@@ -136587,7 +136587,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_disconnectchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L615",
+      "source_location": "L658",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_reopen",
       "weight": 1.0
     },
@@ -136599,7 +136599,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_disconnectchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L606",
+      "source_location": "L649",
       "target": "apple_tests_loginchecks_savedloginchecks_report",
       "weight": 1.0
     },
@@ -136611,7 +136611,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_disconnectchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L613",
+      "source_location": "L656",
       "target": "apple_tests_loginchecks_savedloginchecks_report_expect",
       "weight": 1.0
     },
@@ -136623,7 +136623,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_disconnectchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L607",
+      "source_location": "L650",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_reset",
       "weight": 1.0
     },
@@ -136635,7 +136635,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_disconnectchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L609",
+      "source_location": "L652",
       "target": "apple_tests_loginchecks_savedloginchecks_savedrecord",
       "weight": 1.0
     },
@@ -136646,7 +136646,7 @@
       "relation": "inherits",
       "source": "apple_tests_loginchecks_savedloginchecks_memoryvault",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L187",
+      "source_location": "L189",
       "target": "apple_sources_agentickit_loginvault_loginvault",
       "weight": 1.0
     },
@@ -136657,7 +136657,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_savedloginchecks_memoryvault",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L190",
+      "source_location": "L192",
       "target": "apple_tests_loginchecks_savedloginchecks_memoryvault_load",
       "weight": 1.0
     },
@@ -136668,7 +136668,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_savedloginchecks_memoryvault",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L196",
+      "source_location": "L198",
       "target": "apple_tests_loginchecks_savedloginchecks_memoryvault_remove",
       "weight": 1.0
     },
@@ -136679,7 +136679,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_savedloginchecks_memoryvault",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L191",
+      "source_location": "L193",
       "target": "apple_tests_loginchecks_savedloginchecks_memoryvault_save",
       "weight": 1.0
     },
@@ -136691,7 +136691,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_memoryvault_load",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L190",
+      "source_location": "L192",
       "target": "apple_sources_agentickit_phonelogin_data",
       "weight": 1.0
     },
@@ -136703,7 +136703,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_memoryvault_load",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L190",
+      "source_location": "L192",
       "target": "apple_tests_loginchecks_savedloginchecks_swift_uuid",
       "weight": 1.0
     },
@@ -136715,7 +136715,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_memoryvault_remove",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L196",
+      "source_location": "L198",
       "target": "apple_tests_loginchecks_savedloginchecks_swift_uuid",
       "weight": 1.0
     },
@@ -136727,7 +136727,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_memoryvault_save",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L191",
+      "source_location": "L193",
       "target": "apple_sources_agentickit_phonelogin_data",
       "weight": 1.0
     },
@@ -136739,7 +136739,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_memoryvault_save",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L191",
+      "source_location": "L193",
       "target": "apple_tests_loginchecks_savedloginchecks_swift_bool",
       "weight": 1.0
     },
@@ -136751,7 +136751,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_memoryvault_save",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L191",
+      "source_location": "L193",
       "target": "apple_tests_loginchecks_savedloginchecks_swift_uuid",
       "weight": 1.0
     },
@@ -136763,7 +136763,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L488",
+      "source_location": "L490",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_haslogin",
       "weight": 1.0
     },
@@ -136775,56 +136775,8 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L479",
+      "source_location": "L481",
       "target": "apple_tests_loginchecks_savedloginchecks_attempt",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
-      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L472",
-      "target": "apple_tests_loginchecks_savedloginchecks_bench",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
-      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L495",
-      "target": "apple_tests_loginchecks_savedloginchecks_bench_close",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
-      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L473",
-      "target": "apple_tests_loginchecks_savedloginchecks_bench_launch",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
-      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L496",
-      "target": "apple_tests_loginchecks_savedloginchecks_bench_reopen",
       "weight": 1.0
     },
     {
@@ -136836,6 +136788,54 @@
       "source": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
       "source_location": "L474",
+      "target": "apple_tests_loginchecks_savedloginchecks_bench",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
+      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
+      "source_location": "L497",
+      "target": "apple_tests_loginchecks_savedloginchecks_bench_close",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
+      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
+      "source_location": "L475",
+      "target": "apple_tests_loginchecks_savedloginchecks_bench_launch",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
+      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
+      "source_location": "L498",
+      "target": "apple_tests_loginchecks_savedloginchecks_bench_reopen",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
+      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
+      "source_location": "L476",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_signin",
       "weight": 1.0
     },
@@ -136847,7 +136847,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L469",
+      "source_location": "L471",
       "target": "apple_tests_loginchecks_savedloginchecks_report",
       "weight": 1.0
     },
@@ -136859,7 +136859,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L480",
+      "source_location": "L482",
       "target": "apple_tests_loginchecks_savedloginchecks_report_expect",
       "weight": 1.0
     },
@@ -136871,7 +136871,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L475",
+      "source_location": "L477",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture",
       "weight": 1.0
     },
@@ -136883,7 +136883,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L471",
+      "source_location": "L473",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_reset",
       "weight": 1.0
     },
@@ -136895,56 +136895,8 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_orderingchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L596",
+      "source_location": "L639",
       "target": "apple_tests_loginchecks_savedloginchecks_savedrecord",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_savedloginchecks_recordchecks",
-      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L355",
-      "target": "apple_tests_loginchecks_savedloginchecks_bench",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_savedloginchecks_recordchecks",
-      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L366",
-      "target": "apple_tests_loginchecks_savedloginchecks_bench_close",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_savedloginchecks_recordchecks",
-      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L356",
-      "target": "apple_tests_loginchecks_savedloginchecks_bench_launch",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_savedloginchecks_recordchecks",
-      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L360",
-      "target": "apple_tests_loginchecks_savedloginchecks_bench_reopen",
       "weight": 1.0
     },
     {
@@ -136956,19 +136908,19 @@
       "source": "apple_tests_loginchecks_savedloginchecks_recordchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
       "source_location": "L357",
-      "target": "apple_tests_loginchecks_savedloginchecks_bench_signin",
+      "target": "apple_tests_loginchecks_savedloginchecks_bench",
       "weight": 1.0
     },
     {
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
-      "context": "parameter_type",
-      "relation": "references",
+      "context": "call",
+      "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_recordchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L353",
-      "target": "apple_tests_loginchecks_savedloginchecks_report",
+      "source_location": "L368",
+      "target": "apple_tests_loginchecks_savedloginchecks_bench_close",
       "weight": 1.0
     },
     {
@@ -136980,6 +136932,54 @@
       "source": "apple_tests_loginchecks_savedloginchecks_recordchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
       "source_location": "L358",
+      "target": "apple_tests_loginchecks_savedloginchecks_bench_launch",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_savedloginchecks_recordchecks",
+      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
+      "source_location": "L362",
+      "target": "apple_tests_loginchecks_savedloginchecks_bench_reopen",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_savedloginchecks_recordchecks",
+      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
+      "source_location": "L359",
+      "target": "apple_tests_loginchecks_savedloginchecks_bench_signin",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "parameter_type",
+      "relation": "references",
+      "source": "apple_tests_loginchecks_savedloginchecks_recordchecks",
+      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
+      "source_location": "L355",
+      "target": "apple_tests_loginchecks_savedloginchecks_report",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_savedloginchecks_recordchecks",
+      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
+      "source_location": "L360",
       "target": "apple_tests_loginchecks_savedloginchecks_report_expect",
       "weight": 1.0
     },
@@ -136991,7 +136991,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_recordchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L354",
+      "source_location": "L356",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_reset",
       "weight": 1.0
     },
@@ -137003,7 +137003,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_refusalchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L292",
+      "source_location": "L294",
       "target": "apple_tests_loginchecks_savedloginchecks_attempt",
       "weight": 1.0
     },
@@ -137015,7 +137015,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_refusalchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L287",
+      "source_location": "L289",
       "target": "apple_tests_loginchecks_savedloginchecks_bench",
       "weight": 1.0
     },
@@ -137027,7 +137027,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_refusalchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L304",
+      "source_location": "L306",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_close",
       "weight": 1.0
     },
@@ -137039,7 +137039,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_refusalchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L290",
+      "source_location": "L292",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_launch",
       "weight": 1.0
     },
@@ -137051,7 +137051,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_refusalchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L292",
+      "source_location": "L294",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_reopen",
       "weight": 1.0
     },
@@ -137063,7 +137063,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_refusalchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L274",
+      "source_location": "L276",
       "target": "apple_tests_loginchecks_savedloginchecks_report",
       "weight": 1.0
     },
@@ -137075,7 +137075,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_refusalchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L293",
+      "source_location": "L295",
       "target": "apple_tests_loginchecks_savedloginchecks_report_expect",
       "weight": 1.0
     },
@@ -137087,20 +137087,8 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_refusalchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L289",
+      "source_location": "L291",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_savedloginchecks_refusalchecks",
-      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L286",
-      "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_reset",
       "weight": 1.0
     },
     {
@@ -137112,6 +137100,18 @@
       "source": "apple_tests_loginchecks_savedloginchecks_refusalchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
       "source_location": "L288",
+      "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_reset",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_savedloginchecks_refusalchecks",
+      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
+      "source_location": "L290",
       "target": "apple_tests_loginchecks_savedloginchecks_savedrecord",
       "weight": 1.0
     },
@@ -137122,7 +137122,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_savedloginchecks_report",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L249",
+      "source_location": "L251",
       "target": "apple_tests_loginchecks_savedloginchecks_report_expect",
       "weight": 1.0
     },
@@ -137134,7 +137134,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_report_expect",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L249",
+      "source_location": "L251",
       "target": "apple_sources_agentickit_computeradminvoice_string",
       "weight": 1.0
     },
@@ -137146,7 +137146,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_report_expect",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L249",
+      "source_location": "L251",
       "target": "apple_tests_loginchecks_savedloginchecks_swift_bool",
       "weight": 1.0
     },
@@ -137158,7 +137158,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_retrychecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L323",
+      "source_location": "L325",
       "target": "apple_tests_loginchecks_savedloginchecks_attempt",
       "weight": 1.0
     },
@@ -137170,7 +137170,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_retrychecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L319",
+      "source_location": "L321",
       "target": "apple_tests_loginchecks_savedloginchecks_bench",
       "weight": 1.0
     },
@@ -137182,44 +137182,8 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_retrychecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L327",
+      "source_location": "L329",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_close",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_savedloginchecks_retrychecks",
-      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L322",
-      "target": "apple_tests_loginchecks_savedloginchecks_bench_launch",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_savedloginchecks_retrychecks",
-      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L323",
-      "target": "apple_tests_loginchecks_savedloginchecks_bench_reopen",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "parameter_type",
-      "relation": "references",
-      "source": "apple_tests_loginchecks_savedloginchecks_retrychecks",
-      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L309",
-      "target": "apple_tests_loginchecks_savedloginchecks_report",
       "weight": 1.0
     },
     {
@@ -137231,6 +137195,42 @@
       "source": "apple_tests_loginchecks_savedloginchecks_retrychecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
       "source_location": "L324",
+      "target": "apple_tests_loginchecks_savedloginchecks_bench_launch",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_savedloginchecks_retrychecks",
+      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
+      "source_location": "L325",
+      "target": "apple_tests_loginchecks_savedloginchecks_bench_reopen",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "parameter_type",
+      "relation": "references",
+      "source": "apple_tests_loginchecks_savedloginchecks_retrychecks",
+      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
+      "source_location": "L311",
+      "target": "apple_tests_loginchecks_savedloginchecks_report",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_savedloginchecks_retrychecks",
+      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
+      "source_location": "L326",
       "target": "apple_tests_loginchecks_savedloginchecks_report_expect",
       "weight": 1.0
     },
@@ -137242,20 +137242,8 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_retrychecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L321",
+      "source_location": "L323",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_savedloginchecks_retrychecks",
-      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L318",
-      "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_reset",
       "weight": 1.0
     },
     {
@@ -137267,6 +137255,18 @@
       "source": "apple_tests_loginchecks_savedloginchecks_retrychecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
       "source_location": "L320",
+      "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_reset",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_savedloginchecks_retrychecks",
+      "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
+      "source_location": "L322",
       "target": "apple_tests_loginchecks_savedloginchecks_savedrecord",
       "weight": 1.0
     },
@@ -137278,7 +137278,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_rotationchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L381",
+      "source_location": "L383",
       "target": "apple_tests_loginchecks_savedloginchecks_attempt",
       "weight": 1.0
     },
@@ -137290,7 +137290,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_rotationchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L377",
+      "source_location": "L379",
       "target": "apple_tests_loginchecks_savedloginchecks_bench",
       "weight": 1.0
     },
@@ -137302,7 +137302,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_rotationchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L391",
+      "source_location": "L393",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_close",
       "weight": 1.0
     },
@@ -137314,7 +137314,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_rotationchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L380",
+      "source_location": "L382",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_launch",
       "weight": 1.0
     },
@@ -137326,7 +137326,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_rotationchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L381",
+      "source_location": "L383",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_reopen",
       "weight": 1.0
     },
@@ -137338,7 +137338,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_rotationchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L436",
+      "source_location": "L438",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_signin",
       "weight": 1.0
     },
@@ -137350,7 +137350,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_rotationchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L375",
+      "source_location": "L377",
       "target": "apple_tests_loginchecks_savedloginchecks_report",
       "weight": 1.0
     },
@@ -137362,7 +137362,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_rotationchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L382",
+      "source_location": "L384",
       "target": "apple_tests_loginchecks_savedloginchecks_report_expect",
       "weight": 1.0
     },
@@ -137374,7 +137374,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_rotationchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L454",
+      "source_location": "L456",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture",
       "weight": 1.0
     },
@@ -137386,7 +137386,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_rotationchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L376",
+      "source_location": "L378",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_reset",
       "weight": 1.0
     },
@@ -137398,7 +137398,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_rotationchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L378",
+      "source_location": "L380",
       "target": "apple_tests_loginchecks_savedloginchecks_savedrecord",
       "weight": 1.0
     },
@@ -137410,7 +137410,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_savedapprove",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L180",
+      "source_location": "L182",
       "target": "apple_sources_agentickit_managedaccess_managedauthorization",
       "weight": 1.0
     },
@@ -137422,7 +137422,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_savedapprove",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L183",
+      "source_location": "L185",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture",
       "weight": 1.0
     },
@@ -137437,7 +137437,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_savedapprove",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L180",
+      "source_location": "L182",
       "target": "apple_tests_loginchecks_savedloginchecks_swift_url",
       "weight": 1.0
     },
@@ -137460,7 +137460,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_savedloginchecks_savedfixture",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L80",
+      "source_location": "L81",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_authorized",
       "weight": 1.0
     },
@@ -137559,7 +137559,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_savedloginchecks_savedfixture",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L96",
+      "source_location": "L98",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_startloading",
       "weight": 1.0
     },
@@ -137628,7 +137628,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_savedfixture_authorized",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L80",
+      "source_location": "L81",
       "target": "apple_sources_agentickit_computeradminvoice_string",
       "weight": 1.0
     },
@@ -137640,7 +137640,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_savedfixture_authorized",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L84",
+      "source_location": "L85",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_reply",
       "weight": 1.0
     },
@@ -137652,7 +137652,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_savedfixture_authorized",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L93",
+      "source_location": "L95",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_routes",
       "weight": 1.0
     },
@@ -137790,7 +137790,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_savedfixture_startloading",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L154",
+      "source_location": "L156",
       "target": "apple_tests_loginchecks_savedloginchecks_memoryvault_remove",
       "weight": 1.0
     },
@@ -137802,7 +137802,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_savedfixture_startloading",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L123",
+      "source_location": "L125",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_authorized",
       "weight": 1.0
     },
@@ -137814,7 +137814,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_savedfixture_startloading",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L133",
+      "source_location": "L135",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_fail",
       "weight": 1.0
     },
@@ -137826,7 +137826,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_savedfixture_startloading",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L103",
+      "source_location": "L105",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_reply",
       "weight": 1.0
     },
@@ -137838,7 +137838,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_savedfixture_startloading",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L104",
+      "source_location": "L106",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_routes",
       "weight": 1.0
     },
@@ -137850,7 +137850,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L726",
+      "source_location": "L769",
       "target": "apple_sources_agentickit_readingrow_readingrow_group",
       "weight": 1.0
     },
@@ -137862,7 +137862,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L719",
+      "source_location": "L762",
       "target": "apple_tests_loginchecks_savedloginchecks_report",
       "weight": 1.0
     },
@@ -137874,7 +137874,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_savedloginchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L726",
+      "source_location": "L769",
       "target": "apple_tests_loginchecks_savedloginchecks_report_expect",
       "weight": 1.0
     },
@@ -137886,7 +137886,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_savedrecord",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L265",
+      "source_location": "L267",
       "target": "apple_sources_agentickit_phonelogin_data",
       "weight": 1.0
     },
@@ -137898,7 +137898,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_savedrecord",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L265",
+      "source_location": "L267",
       "target": "apple_tests_loginchecks_savedloginchecks_bench",
       "weight": 1.0
     },
@@ -137910,7 +137910,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_savedrecord",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L268",
+      "source_location": "L270",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_close",
       "weight": 1.0
     },
@@ -137922,7 +137922,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_savedrecord",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L266",
+      "source_location": "L268",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_launch",
       "weight": 1.0
     },
@@ -137934,7 +137934,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_savedrecord",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L267",
+      "source_location": "L269",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_signin",
       "weight": 1.0
     },
@@ -137946,7 +137946,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_savedrecord",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L265",
+      "source_location": "L267",
       "target": "apple_tests_loginchecks_savedloginchecks_report",
       "weight": 1.0
     },
@@ -137958,7 +137958,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_savedrecord",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L269",
+      "source_location": "L271",
       "target": "apple_tests_loginchecks_savedloginchecks_report_expect",
       "weight": 1.0
     },
@@ -137970,7 +137970,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_savedrecord",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L265",
+      "source_location": "L267",
       "target": "apple_tests_loginchecks_savedloginchecks_swift_uuid",
       "weight": 1.0
     },
@@ -138030,7 +138030,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_tunnelchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L657",
+      "source_location": "L700",
       "target": "apple_sources_agentickit_devtunnel_tunnelgrant",
       "weight": 1.0
     },
@@ -138042,7 +138042,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_tunnelchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L649",
+      "source_location": "L692",
       "target": "apple_sources_agentickit_origin_origin",
       "weight": 1.0
     },
@@ -138054,7 +138054,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_tunnelchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L666",
+      "source_location": "L709",
       "target": "apple_tests_loginchecks_savedloginchecks_attempt",
       "weight": 1.0
     },
@@ -138066,7 +138066,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_tunnelchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L655",
+      "source_location": "L698",
       "target": "apple_tests_loginchecks_savedloginchecks_bench",
       "weight": 1.0
     },
@@ -138078,7 +138078,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_tunnelchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L662",
+      "source_location": "L705",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_close",
       "weight": 1.0
     },
@@ -138090,7 +138090,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_tunnelchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L656",
+      "source_location": "L699",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_launch",
       "weight": 1.0
     },
@@ -138102,7 +138102,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_tunnelchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L667",
+      "source_location": "L710",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_reopen",
       "weight": 1.0
     },
@@ -138114,7 +138114,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_tunnelchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L657",
+      "source_location": "L700",
       "target": "apple_tests_loginchecks_savedloginchecks_bench_signin",
       "weight": 1.0
     },
@@ -138126,7 +138126,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_tunnelchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L648",
+      "source_location": "L691",
       "target": "apple_tests_loginchecks_savedloginchecks_report",
       "weight": 1.0
     },
@@ -138138,7 +138138,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_tunnelchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L661",
+      "source_location": "L704",
       "target": "apple_tests_loginchecks_savedloginchecks_report_expect",
       "weight": 1.0
     },
@@ -138150,7 +138150,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_savedloginchecks_tunnelchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L709",
+      "source_location": "L752",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture",
       "weight": 1.0
     },
@@ -138162,7 +138162,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_savedloginchecks_tunnelchecks",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L654",
+      "source_location": "L697",
       "target": "apple_tests_loginchecks_savedloginchecks_savedfixture_reset",
       "weight": 1.0
     },
@@ -607838,7 +607838,7 @@
       "label": "attempt()",
       "norm_label": "attempt()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L254"
+      "source_location": "L256"
     },
     {
       "_callable": true,
@@ -607851,7 +607851,7 @@
       "label": "Bench",
       "norm_label": "bench",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L202"
+      "source_location": "L204"
     },
     {
       "_callable": true,
@@ -607863,7 +607863,7 @@
       "label": ".close()",
       "norm_label": ".close()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L219"
+      "source_location": "L221"
     },
     {
       "_callable": true,
@@ -607875,7 +607875,7 @@
       "label": ".deinit()",
       "norm_label": ".deinit()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L214"
+      "source_location": "L216"
     },
     {
       "_callable": true,
@@ -607887,7 +607887,7 @@
       "label": ".init()",
       "norm_label": ".init()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L209"
+      "source_location": "L211"
     },
     {
       "_callable": true,
@@ -607899,7 +607899,7 @@
       "label": ".keep()",
       "norm_label": ".keep()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L218"
+      "source_location": "L220"
     },
     {
       "_callable": true,
@@ -607911,7 +607911,7 @@
       "label": ".launch()",
       "norm_label": ".launch()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L216"
+      "source_location": "L218"
     },
     {
       "_callable": true,
@@ -607923,7 +607923,7 @@
       "label": ".reopen()",
       "norm_label": ".reopen()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L237"
+      "source_location": "L239"
     },
     {
       "_callable": true,
@@ -607935,7 +607935,7 @@
       "label": ".signIn()",
       "norm_label": ".signin()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L221"
+      "source_location": "L223"
     },
     {
       "_callable": true,
@@ -607947,7 +607947,7 @@
       "label": "directChecks()",
       "norm_label": "directchecks()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L626"
+      "source_location": "L669"
     },
     {
       "_callable": true,
@@ -607959,7 +607959,7 @@
       "label": "disconnectChecks()",
       "norm_label": "disconnectchecks()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L606"
+      "source_location": "L649"
     },
     {
       "_callable": true,
@@ -607972,7 +607972,7 @@
       "label": "MemoryVault",
       "norm_label": "memoryvault",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L187"
+      "source_location": "L189"
     },
     {
       "_callable": true,
@@ -607984,7 +607984,7 @@
       "label": ".load()",
       "norm_label": ".load()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L190"
+      "source_location": "L192"
     },
     {
       "_callable": true,
@@ -607996,7 +607996,7 @@
       "label": ".remove()",
       "norm_label": ".remove()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L196"
+      "source_location": "L198"
     },
     {
       "_callable": true,
@@ -608008,7 +608008,7 @@
       "label": ".save()",
       "norm_label": ".save()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L191"
+      "source_location": "L193"
     },
     {
       "_callable": true,
@@ -608023,14 +608023,14 @@
           {
             "callee": "sleep",
             "lang": "swift",
-            "line": "L478",
+            "line": "L480",
             "receiver_type": "Task"
           }
         ]
       },
       "norm_label": "orderingchecks()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L469"
+      "source_location": "L471"
     },
     {
       "_callable": true,
@@ -608042,7 +608042,7 @@
       "label": "recordChecks()",
       "norm_label": "recordchecks()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L353"
+      "source_location": "L355"
     },
     {
       "_callable": true,
@@ -608054,7 +608054,7 @@
       "label": "refusalChecks()",
       "norm_label": "refusalchecks()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L274"
+      "source_location": "L276"
     },
     {
       "_callable": true,
@@ -608067,7 +608067,7 @@
       "label": "Report",
       "norm_label": "report",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L247"
+      "source_location": "L249"
     },
     {
       "_callable": true,
@@ -608079,7 +608079,7 @@
       "label": ".expect()",
       "norm_label": ".expect()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L249"
+      "source_location": "L251"
     },
     {
       "_origin": "ast",
@@ -608090,7 +608090,7 @@
       "label": ".connected",
       "norm_label": ".connected",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L262"
+      "source_location": "L264"
     },
     {
       "_origin": "ast",
@@ -608101,7 +608101,7 @@
       "label": ".failed",
       "norm_label": ".failed",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L259"
+      "source_location": "L261"
     },
     {
       "_origin": "ast",
@@ -608112,7 +608112,7 @@
       "label": ".superseded",
       "norm_label": ".superseded",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L261"
+      "source_location": "L263"
     },
     {
       "_callable": true,
@@ -608124,7 +608124,7 @@
       "label": "retryChecks()",
       "norm_label": "retrychecks()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L309"
+      "source_location": "L311"
     },
     {
       "_callable": true,
@@ -608139,14 +608139,14 @@
           {
             "callee": "sleep",
             "lang": "swift",
-            "line": "L458",
+            "line": "L460",
             "receiver_type": "Task"
           }
         ]
       },
       "norm_label": "rotationchecks()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L375"
+      "source_location": "L377"
     },
     {
       "_callable": true,
@@ -608158,7 +608158,7 @@
       "label": "savedApprove()",
       "norm_label": "savedapprove()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L180"
+      "source_location": "L182"
     },
     {
       "_callable": true,
@@ -608186,14 +608186,14 @@
           {
             "callee": "contains",
             "lang": "swift",
-            "line": "L83",
+            "line": "L84",
             "receiver_type": "Self"
           }
         ]
       },
       "norm_label": ".authorized()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L80"
+      "source_location": "L81"
     },
     {
       "_origin": "ast",
@@ -608322,20 +608322,20 @@
           {
             "callee": "withLock",
             "lang": "swift",
-            "line": "L99",
+            "line": "L101",
             "receiver_type": "Self"
           },
           {
             "callee": "insert",
             "lang": "swift",
-            "line": "L156",
+            "line": "L158",
             "receiver_type": "Mutex"
           }
         ]
       },
       "norm_label": ".startloading()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L96"
+      "source_location": "L98"
     },
     {
       "_callable": true,
@@ -608359,7 +608359,7 @@
       "label": "savedLoginChecks()",
       "norm_label": "savedloginchecks()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L718"
+      "source_location": "L761"
     },
     {
       "_callable": true,
@@ -608371,7 +608371,7 @@
       "label": "savedRecord()",
       "norm_label": "savedrecord()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L265"
+      "source_location": "L267"
     },
     {
       "_callable": true,
@@ -608498,14 +608498,14 @@
           {
             "callee": "sleep",
             "lang": "swift",
-            "line": "L694",
+            "line": "L737",
             "receiver_type": "Task"
           }
         ]
       },
       "norm_label": "tunnelchecks()",
       "source_file": "apple/Tests/LoginChecks/SavedLoginChecks.swift",
-      "source_location": "L648"
+      "source_location": "L691"
     },
     {
       "_origin": "ast",

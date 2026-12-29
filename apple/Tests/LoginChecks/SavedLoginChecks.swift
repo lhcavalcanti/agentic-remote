@@ -1,4 +1,4 @@
-import AgenticKit
+@testable import AgenticKit
 import CryptoKit
 import Foundation
 import Synchronization
@@ -23,7 +23,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
     struct State {
         var direct = false, open = false, accessRedirect = false, sessions401 = false
         var challengeAll = false, noRefresh = false, refreshGrant = true, metadataDown = false
-        var refused = Set<String>(), bare = Set<String>(), redirected = Set<String>()
+        var refused = Set<String>(), bare = Set<String>(), redirected = Set<String>(), denied = Set<String>()
         var expiresIn = 900, registrations = 0
         var roster: Int?
         var tunnelStatus: Int?
@@ -32,7 +32,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         var issued = 0
         var live = Set<String>()
         var challenge = ""
-        var holdBearer: String?
+        var holdBearer: String?, holdPath = "/api/computers"
         var held: (@Sendable () -> Void)?
         var exchanges = 0, codes = 0, requests = 0
     }
@@ -73,6 +73,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         case "/api/settings": reply(#"{"settings":{"profileId":"fixture","revision":1,"values":{}}}"#)
         case "/api/session-categories": reply(#"{"sessionCategories":{"revision":1,"categories":[]}}"#)
         case "/api/last-opened-session": reply(#"{"lastOpened":null}"#)
+        case let upload where upload.hasPrefix("/api/manager/files/"): reply("", 204)
         default: reply("{}", 404)
         }
     }
@@ -90,6 +91,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
             if let status = run.roster { return reply("{}", status) }
         }
         if path == "/api/sessions", run.sessions401 { return reply("{}", 401) }
+        if run.denied.contains(bearer) { return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""]) }
         routes(path)
     }
 
@@ -118,7 +120,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
             }
             precondition(auth.hasPrefix("Bearer oauth:"))
             let bearer = String(auth.dropFirst("Bearer ".count))
-            if url.path == "/api/computers", run.holdBearer == bearer {
+            if url.path == run.holdPath, run.holdBearer == bearer {
                 let path = url.path
                 Self.state.withLock { $0.holdBearer = nil; $0.held = { self.authorized(path, bearer: bearer) } }
                 return
@@ -589,6 +591,47 @@ private extension Result where Success == Hub? {
     report.expect(dropped.failed && !logins.hasLogin(bench.profile.id), "MA:321: lost refresh support treated as offline")
     report.expect(bench.vault.records.count == 1 && SavedFixture.now.exchanges == 0, "MA:321: deleted or exchanged")
     bench.close()
+
+    // Hub:191: only the roster speaks for or against a login. Another request's answer stands whatever bearer
+    // it carried; a denial for a superseded bearer fails only that request and leaves the hub open.
+    struct Accepted: Decodable, Sendable {}
+    func lateAnswer(_ path: String, denied: Bool = false, _ call: @escaping @MainActor @Sendable (Hub) async throws -> Void)
+        async throws -> (late: Result<Hub?, Error>, next: Result<Hub?, Error>, kept: Bool) {
+        SavedFixture.reset()
+        let bench = try Bench()
+        let logins = bench.launch()
+        let hub = try await bench.signIn(logins)
+        SavedFixture.state.withLock { $0.holdPath = path; $0.holdBearer = "oauth:1"; if denied { $0.denied = ["oauth:1"] } }
+        let pending = Task { try await call(hub) }
+        for _ in 0..<300 where SavedFixture.state.withLock({ $0.held == nil }) { try await Task.sleep(for: .milliseconds(10)) }
+        _ = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:1"); return nil }
+        let answer = SavedFixture.state.withLock { state in
+            defer { state.held = nil }
+            return state.held
+        }
+        answer?()
+        let late = await attempt { try await pending.value; return nil }
+        let next = await attempt { _ = try await hub.computers(); return nil }
+        let kept = logins.hasLogin(bench.profile.id)
+        bench.close()
+        return (late, next, kept)
+    }
+    let setting = try await lateAnswer("/api/settings") { hub in
+        let _: Accepted = try await hub.request("settings", body: Data(#"{"changes":{}}"#.utf8), method: "PATCH")
+    }
+    report.expect(!setting.late.failed && !setting.next.failed && setting.kept,
+                  "Hub:191: a settings save answered after a renewal was not reported saved")
+    let upload = try await lateAnswer("/api/manager/files/draft") { hub in
+        let _: Hub.NoContent = try await hub.request("manager/files/draft", method: "DELETE")
+    }
+    report.expect(!upload.late.failed && !upload.next.failed && upload.kept,
+                  "Hub:191: an upload deletion answered after a renewal was not reported deleted")
+    let message = try await lateAnswer("/api/sessions/one/messages", denied: true) { hub in
+        let _: Accepted = try await hub.request("sessions/one/messages", body: Data(#"{"content":"synthetic"}"#.utf8))
+    }
+    let turnedAway = if case .failure(let error) = message.late { error as? HubError == .response(401) } else { false }
+    report.expect(turnedAway && !message.next.failed && message.kept,
+                  "Hub:191: a message denied for a superseded bearer was not refused alone with the hub kept open")
 
     // A refused new sign-in leaves the saved one in use.
     SavedFixture.reset()

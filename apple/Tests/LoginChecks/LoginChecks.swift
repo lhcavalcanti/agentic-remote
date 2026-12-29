@@ -6,6 +6,11 @@ import HubWeb
 @main
 struct LoginChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--cold" {
+            try await coldLaunch(CommandLine.arguments[2])
+            return
+        }
+        await savedLoginChecks()
         try await managedChecks()
         let origin = try Origin("https://test-work-4317.usw2.devtunnels.ms/")
         guard let tunnel = origin.tunnel else { throw HubError.invalidOrigin }
@@ -22,6 +27,14 @@ struct LoginChecks {
                 try PortCheck.verify(data, tunnel: tunnel)
                 preconditionFailure("response accepted for another tunnel")
             } catch LoginIssue.ports {}
+        }
+        // Unreadable CLI output is no answer about the tunnel: not .ports, which refuses a saved login.
+        // An answer with no ports names no other port either.
+        for garbled in ["", "not json", #"{"status":"ok"}"#, #"{"tunnel":{"tunnelId":"test-work.usw2","ports":[]}}"#] {
+            do {
+                try PortCheck.verify(Data(garbled.utf8), tunnel: tunnel)
+                preconditionFailure("accepted unreadable tunnel details")
+            } catch LoginIssue.status {}
         }
         let fixture = Data(#"{"token":"synthetic.fixture.only","scope":"connect"}"#.utf8)
         let data = try PortCheck.connectGrant(fixture)
@@ -57,8 +70,8 @@ struct LoginChecks {
             } catch LoginIssue.grant {}
         }
         for invalid in [
-            #"{"ports":[]}"#, #"{"ports":[{"portNumber":4318}]}"#,
-            #"{"ports":[{"portNumber":4317},{"portNumber":4318}]}"#,
+            #"{"ports":[{"portNumber":4318,"protocol":"http"}]}"#,
+            #"{"ports":[{"portNumber":4317,"protocol":"http"},{"portNumber":4318,"protocol":"http"}]}"#,
             #"{"ports":[{"portNumber":4317,"protocol":"ssh"}]}"#,
             #"{"ports":[{"portNumber":4317,"protocol":"http","tunnelId":"other"}]}"#,
             #"{"ports":[{"portNumber":4317,"protocol":"http","clusterId":"euw"}]}"#
@@ -124,8 +137,8 @@ struct LoginChecks {
         for provider in TunnelProvider.allCases {
             let github = provider == .github
             let login = ["user", "login", "--use-device-code-auth", github ? "--github" : "--entra"]
-            let signedIn = Data((github ? #"{"status":"Logged in","provider":"GitHub"}"# :
-                #"{"status":"Logged in","provider":"AAD"}"#).utf8)
+            let signedIn = Data((github ? #"{"status":"Logged in","provider":"GitHub","username":"one"}"# :
+                #"{"status":"Logged in","provider":"AAD","username":"one"}"#).utf8)
             let other = Data((github ? #"{"status":"Logged in","provider":"AAD"}"# :
                 #"{"status":"Logged in","provider":"GitHub"}"#).utf8)
             var commands = [[String]]()
@@ -135,7 +148,7 @@ struct LoginChecks {
             func connect(chooseAccount: Bool = false) async throws {
                 commands = []
                 _ = try await TunnelLoginFlow.connect(chooseAccount: chooseAccount) { interactive in
-                    let data = try TunnelLoginFlow.authorize(tunnel, provider: provider, mode: interactive ? .device : .cached) { args, _ in
+                    let result = try TunnelLoginFlow.authorize(tunnel, provider: provider, mode: interactive ? .device : .cached) { args, _ in
                         commands.append(args)
                         if args == refuse { return (1, Data()) }
                         switch args {
@@ -146,11 +159,41 @@ struct LoginChecks {
                         default: preconditionFailure("unexpected CLI command")
                         }
                     }
-                    return try TunnelGrant(tunnel, data: data)
+                    return try TunnelGrant(tunnel, data: result.token, account: result.account)
                 }
             }
             try await connect()
-            precondition(commands == [status, show, status, token], "Connect should reuse the active account")
+            precondition(commands == [status, show, status, token, status], "Connect must recheck identity after issuance")
+            do {
+                _ = try TunnelLoginFlow.authorize(tunnel, provider: provider, mode: .cached, expected: Data(repeating: 1, count: 32)) { args, _ in
+                    precondition(args == status, "different account was allowed to request access")
+                    return (0, current)
+                }
+                preconditionFailure("silent account switch")
+            } catch LoginIssue.accountChanged {}
+            // LoginKit:75: only a CLI answer naming another account changes it; one that can't be read is a failed read.
+            let name = github ? "GitHub" : "AAD"
+            for unreadable in [#"{"status":"Logged in","provider":"\#(name)"}"#,
+                               #"{"status":"Logged in","provider":"\#(name)","username":"two words"}"#,
+                               #"{"status":"Logged in","provider":"\#(name)","username":7}"#] {
+                do {
+                    _ = try TunnelLoginFlow.authorize(tunnel, provider: provider, mode: .cached, expected: Data(repeating: 1, count: 32)) { args, _ in
+                        precondition(args == status, "unreadable account was allowed to request access")
+                        return (0, Data(unreadable.utf8))
+                    }
+                    preconditionFailure("unreadable account accepted")
+                } catch LoginIssue.status {}
+            }
+            do {
+                var issued = false
+                _ = try TunnelLoginFlow.authorize(tunnel, provider: provider, mode: .cached) { args, _ in
+                    if args == token { issued = true; return (0, fixture) }
+                    if args == show { return (0, metadata) }
+                    precondition(args == status)
+                    return (0, issued ? Data(String(decoding: current, as: UTF8.self).replacingOccurrences(of: "one", with: "two").utf8) : current)
+                }
+                preconditionFailure("changed CLI identity accepted")
+            } catch LoginIssue.accountChanged {}
             for denied in [show, token] {
                 refuse = denied
                 do {
@@ -161,7 +204,7 @@ struct LoginChecks {
                 }
                 refuse = nil
                 try await connect(chooseAccount: true)
-                guard commands == [login, status, show, status, token] else {
+                guard commands == [login, status, show, status, token, status] else {
                     print("FAIL explicit retry reused the refused account")
                     exit(1)
                 }
@@ -173,7 +216,7 @@ struct LoginChecks {
             } catch LoginIssue.status { precondition(commands == [status]) }
             current = Data(#"{"status":"Not logged in"}"#.utf8)
             try await connect()
-            precondition(commands == [status, login, status, show, status, token])
+            precondition(commands == [status, login, status, show, status, token, status])
             afterLogin = other
             do {
                 try await connect(chooseAccount: true)

@@ -3,7 +3,7 @@ import Foundation
 import Network
 import Observation
 
-/// Only configuration is saved. Each visited profile owns its in-memory connection.
+/// Each profile owns its live connection. Only verified native sign-ins can resume.
 @MainActor @Observable
 package final class ProfileSession {
     package enum Action {
@@ -21,6 +21,13 @@ package final class ProfileSession {
     private let defaults: UserDefaults?
     private let archiveRoot: URL?
     private let transport: URLProtocol.Type?
+    private let logins: NativeLogins?
+    package var cachedTunnel: NativeLogins.CachedTunnel?
+    package var reconnecting: Bool { current.reconnecting }
+    /// The saved login was refused in this run, or Disconnect could not remove it.
+    package var needsSignIn: Bool { logins?.needsSignIn(active.id) == true }
+    package var restoreError: String? { current.restoreError }
+    package var loginWarning: String? { logins?.warning }
     package var managedBrowser: ManagedBrowser?
     private let isActive: @MainActor () -> Bool
     private var profiles: Profiles
@@ -36,11 +43,13 @@ package final class ProfileSession {
     package var ticket: Ticket { Ticket(id: active.id, epoch: space.epoch, visit: visit) }
 
     package init(defaults: UserDefaults?, archiveRoot: URL? = nil, transport: URLProtocol.Type? = nil,
+                 logins: NativeLogins? = nil,
                  isActive: @escaping @MainActor () -> Bool = { true }) {
         self.defaults = defaults
         self.archiveRoot = archiveRoot
         self.transport = transport
         self.isActive = isActive
+        self.logins = logins
         let loaded: Profiles
         do {
             loaded = try defaults.map(Profiles.load) ?? Profiles()
@@ -50,6 +59,55 @@ package final class ProfileSession {
         }
         profiles = loaded
         current = ProfileRuntime(sample: loaded.active.address == nil)
+    }
+
+    package func restore() async {
+        guard let logins, storageError == nil else { return }
+        logins.retryStorage()
+        for item in items where item.id != active.id && logins.hasLogin(item.id) {
+            let runtime = parked[item.id] ?? ProfileRuntime(sample: false)
+            if parked[item.id] == nil {
+                runtime.space.setProfileVisible(false)
+                runtime.space.inspector = .none
+                parked[item.id] = runtime
+            }
+            guard runtime.restoring == nil, runtime.space.address == nil else { continue }
+            Task { [weak self] in await self?.restore(item, runtime: runtime, logins: logins) }
+        }
+        await restore(active, runtime: current, logins: logins)
+    }
+
+    private func restore(_ item: Profile, runtime: ProfileRuntime, logins: NativeLogins) async {
+        let space = runtime.space
+        let epoch = space.epoch
+        func ownsRuntime() -> Bool {
+            (item.id == active.id ? current : parked[item.id]) === runtime && space.epoch == epoch
+        }
+        guard items.contains(item), ownsRuntime(), runtime.web == nil, runtime.guide == nil, !space.isSample,
+              space.address == nil, space.handoffOrigin == nil, space.lastRefresh == nil,
+              logins.hasLogin(item.id), runtime.restoring == nil else { return }
+        runtime.restoring = epoch
+        runtime.reconnecting = true
+        defer { if runtime.restoring == epoch { runtime.restoring = nil } }
+        do {
+            let client = try await logins.restore(item, policy: .desktop, transport: transport, cached: cachedTunnel)
+            guard ownsRuntime(), !Task.isCancelled else { client?.close(); return }
+            runtime.reconnecting = false
+            runtime.restoreError = nil
+            if let client {
+                let archive = archiveRoot.map { DraftArchive(profile: item.id, origin: client.address, root: $0) }
+                space.beginConnection(client: client, archive: archive, profile: item.id)
+                runtime.startSync(isActive: isActive, liveEvents: transport == nil)
+            }
+        } catch {
+            guard ownsRuntime() else { return }
+            runtime.reconnecting = logins.hasLogin(item.id)
+            if error as? HubError == .gatewayChanged { runtime.restoreError = error.localizedDescription }
+            else {
+                runtime.restoreError = runtime.reconnecting ? "Reconnecting. Check your network and unlock this Mac." :
+                    "Sign in again: the saved sign-in was refused. Choose Connect."
+            }
+        }
     }
 
     package func enableAlerts(_ authorize: () async throws -> Bool) async throws -> Bool {
@@ -70,6 +128,8 @@ package final class ProfileSession {
         let original = profiles
         var next = original
         var connect: Profile.Mode?
+        // Connect, Save and Connect, or Sign In for Native: a usable saved login reopens instead of a new sign-in.
+        var resumes = false
         var reset = true
         var remove = false
         var persist = true
@@ -99,12 +159,15 @@ package final class ProfileSession {
             reset = start || active.address != profile.address || active.mode != profile.mode ||
                 active.tunnelProvider != profile.tunnelProvider
             if start { connect = profile.mode }
+            resumes = start
         case .connect:
             persist = false
             connect = active.mode
+            resumes = true
         case .signIn:
             persist = false
             connect = .signedIn
+            resumes = true
         case .openWeb:
             persist = false
             connect = .web
@@ -154,6 +217,12 @@ package final class ProfileSession {
             guard !space.busy else { throw ProfileError.busy }
             lanClient = Hub(approved: approval)
         }
+        var disconnecting = false
+        if case .disconnect = action { disconnecting = true }
+        // Only the user removes a saved login. If that fails, keep the profile so Disconnect can retry.
+        if remove || disconnecting || (active.id == next.active.id && (active.address != next.active.address ||
+            active.mode != next.active.mode || active.tunnelProvider != next.active.tunnelProvider)),
+           logins?.forget(active.id) == false, remove || !disconnecting { return false }
         if remove, let archiveRoot { try space.forgetDrafts(profile: active.id, root: archiveRoot) }
         if persist, let defaults { try next.save(to: defaults) }
         if switching {
@@ -185,6 +254,11 @@ package final class ProfileSession {
         } else if let lanClient {
             startNative(lanClient)
             current.watchNetwork()
+        } else if resumes, let logins, logins.hasLogin(active.id) {
+            // Switching accounts is Disconnect first, as for the CLI.
+            space.disconnect()
+            let item = active, runtime = current
+            Task { [weak self] in await self?.restore(item, runtime: runtime, logins: logins) }
         } else if connect != nil, let tunnel = active.origin?.tunnel {
             space.disconnect()
             current.guide = tunnel
@@ -205,6 +279,7 @@ package final class ProfileSession {
     }
 
     private func startNative(_ client: Hub, interactive: Bool = false) {
+        logins?.remember(client, profile: active)
         let store = archiveRoot.map { DraftArchive(profile: active.id, origin: client.address, root: $0) }
         space.beginConnection(client: client, archive: store, profile: active.id)
         let owner = ticket
@@ -250,6 +325,9 @@ package final class ProfileSession {
 @MainActor @Observable
 private final class ProfileRuntime {
     let space: Workspace
+    var reconnecting = false
+    var restoreError: String?
+    var restoring: UUID?
     var web: WebWorkspace?
     var guide: DevTunnel?
     @ObservationIgnored private var poll: Task<Void, Never>?
@@ -293,6 +371,9 @@ private final class ProfileRuntime {
     }
 
     func stop() {
+        reconnecting = false
+        restoreError = nil
+        restoring = nil
         poll?.cancel()
         events?.cancel()
         poll = nil

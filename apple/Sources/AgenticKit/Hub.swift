@@ -58,6 +58,9 @@ package final class Hub {
     private var grant: TunnelGrant?
     private var login: (current: () -> Bool, open: ManagedBrowser)?
     private var access: ManagedAccess?
+    private(set) var transport: URLProtocol.Type?
+    var lease: LoginLease?
+    var restoring = false
     let feed = EventFeed()
     package var authenticatedTunnel: Bool { grant != nil }
     var signedIn: Bool {
@@ -67,6 +70,10 @@ package final class Hub {
     private(set) var verified = Snapshot()
     private(set) var supportsPairedSessionWrites = false
     private var catalogDate: Date?
+    // A roster challenge refuses a saved login only for a bearer the roster never accepted.
+    private var acceptedBearer: String?
+    private var rosterAccepted = false
+    @TaskLocal private static var readingSnapshot = false
     private(set) var expiry: ContinuousClock.Instant?
     private var closed = false
     private var oracleAvailable = false
@@ -74,6 +81,7 @@ package final class Hub {
     package init(_ origin: Origin, policy: Policy = .desktop, transport: URLProtocol.Type? = nil) {
         self.origin = origin
         self.policy = policy
+        self.transport = transport
         address = origin.url
         connection = .direct(Self.directSession(transport: transport))
     }
@@ -115,6 +123,14 @@ package final class Hub {
         login = (current, open)
     }
 
+    func resume(_ saved: Renewal, lease: LoginLease) async throws {
+        guard let origin else { throw HubError.invalidOrigin }
+        let manager = ManagedAccess(origin: origin, transport: transport, lease: lease)
+        access = manager
+        do { try await manager.restore(saved) }
+        catch { close(); throw error }
+    }
+
     package func eventRequest(replacing rejected: String? = nil) async throws -> URLRequest {
         guard !closed, !signedIn, origin?.browserOnly != true || authenticatedTunnel,
               var parts = URLComponents(url: address, resolvingAgainstBaseURL: false) else { throw HubError.stale }
@@ -123,10 +139,13 @@ package final class Hub {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 75)
         request.setValue(address.absoluteString, forHTTPHeaderField: "Origin")
         request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
-        try grant?.authorizeEvents(&request)
+        do { try grant?.authorizeEvents(&request) }
+        catch { if grant?.expired == true { lease?.refuse() }; throw error }
         try await access?.authorize(&request, replacing: rejected)
         return request
     }
+
+    var awaitingEventRenewal: Bool { access?.awaitingEventRenewal == true }
 
     func refuseEvents(for request: URLRequest) {
         access?.refuseEvents(for: request)
@@ -149,7 +168,7 @@ package final class Hub {
     }
 
     private struct Refusal: Decodable { let uncertainDelivery: Bool?; let error: String? }
-    struct NoContent: Decodable {}
+    package struct NoContent: Decodable, Sendable {}
 
     private func perform(_ call: HubCall, canDispatch: () -> Bool) async throws -> (Data, HTTPURLResponse) {
         switch connection {
@@ -159,48 +178,94 @@ package final class Hub {
             let roster = request.httpMethod == "GET" && request.url?.absoluteString == address.absoluteString + "/api/computers"
             let invitation = roster ? login : nil
             login = nil
-            try grant?.authorize(&request)
-            try await access?.authorize(&request)
+            // A write whose authorization failed before it left was not sent: that request is refused.
+            let write = request.httpMethod != "GET"
+            do { try grant?.authorize(&request) }
+            catch {
+                if grant?.expired == true { lease?.refuse() }
+                if write && error as? HubError != .stale { throw HubError.response(401) }
+                throw error
+            }
+            do { try await access?.authorize(&request) }
+            catch where write && error as? HubError != .stale && !(error is CancellationError) { throw HubError.response(401) }
             func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
                 // Renewal can outlive the visit that authorized a read receipt.
                 guard !closed, !Task.isCancelled, canDispatch() else { throw HubError.stale }
                 let (data, response) = try await network.data(for: request)
                 guard let http = response as? HTTPURLResponse, http.url == request.url else { throw HubError.malformed }
+                // Only the roster speaks for or against a login, so a roster answer for a bearer that a newer
+                // renewal replaced is a route error and the next read decides. Any other answer stands; a denial
+                // fails only that request. Logins without a bearer compare nil to nil.
+                if request.value(forHTTPHeaderField: "Authorization") != access?.authorization {
+                    if roster { throw HubError.offline }
+                    // The same denials exchange reads as a sign-in gate: 401, 403, a redirect or an HTML page.
+                    if [401, 403].contains(http.statusCode) || (300...399).contains(http.statusCode) ||
+                        ((200...299).contains(http.statusCode) && http.mimeType == "text/html") {
+                        throw HubError.response(http.statusCode)
+                    }
+                }
                 return (data, http)
             }
-            let result: (Data, HTTPURLResponse)
-            do { result = try await send(request) }
+            var response: (Data, HTTPURLResponse)
+            do { response = try await send(request) }
             catch let error as URLError where error.code == .timedOut && invitation?.current() == true {
-                result = try await send(request)
+                response = try await send(request)
             }
-            guard !closed, !Task.isCancelled, request.httpMethod == "GET" else { return result }
-            if let invitation, let origin, result.1.statusCode == 401 || ManagedAccess.accessRedirect(result.1) {
-                let manager = ManagedAccess(origin: origin, network: network)
+            guard !closed, !Task.isCancelled, request.httpMethod == "GET" else { return response }
+            if let invitation, let origin, response.1.statusCode == 401 || ManagedAccess.accessRedirect(response.1) {
+                let manager = ManagedAccess(origin: origin, transport: transport, lease: lease)
                 access = manager
-                try await manager.signIn(result.1, current: invitation.current, open: invitation.open)
+                try await manager.signIn(response.1, current: invitation.current, open: invitation.open)
                 try await manager.authorize(&request)
                 guard invitation.current() else { throw HubError.managedCancelled }
-            } else if let access, ManagedAccess.bearerChallenge(result.1) {
-                // An explicit session open acknowledges notifications even on a passive GET.
-                guard let url = request.url, let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                      parts.queryItems?.contains(where: { $0.name == "opened" }) != true else { return result }
+                response = try await send(request)
+            } else if grant != nil || (access == nil && lease?.held == true), response.1.statusCode == 401,
+                      request.url?.absoluteString == address.absoluteString + "/api/sessions" {
+                // The list may have its own policy. Confirm the saved login
+                // once on the roster; never replay the denied request.
+                _ = try await computers()
+                throw HubError.response(401)
+            } else if !roster, let access, ManagedAccess.bearerChallenge(response.1) {
+                // A list poll may have skipped computers. Only that roster can
+                // confirm the rejection; other GETs can acknowledge notifications.
+                guard request.url?.absoluteString == address.absoluteString + "/api/sessions" else { return response }
                 let rejected = request.value(forHTTPHeaderField: "Authorization")
-                try await access.authorize(&request, replacing: rejected)
-            } else {
-                return result
+                _ = try await computers()
+                try await access.authorize(&request)
+                guard request.value(forHTTPHeaderField: "Authorization") != rejected else { throw HubError.response(401) }
+                return try await send(request)
             }
-            return try await send(request)
+            var renewed = false
+            while roster, let access, !closed, ManagedAccess.bearerChallenge(response.1) {
+                // Renew once if the roster accepted this bearer before; a fresh one refused means the login is.
+                guard !renewed, request.value(forHTTPHeaderField: "Authorization") == acceptedBearer else {
+                    lease?.refuse()
+                    throw HubError.managedRefused
+                }
+                renewed = true
+                try await access.authorize(&request, replacing: request.value(forHTTPHeaderField: "Authorization"),
+                                           challenge: response.1)
+                response = try await send(request)
+            }
+            // Accepted means the roster itself, a JSON roster that decodes, for the bearer that is current now.
+            if roster, !closed, response.1.statusCode == 200, response.1.mimeType == "application/json",
+               response.0.count < call.responseLimit, (try? JSONDecoder().decode(Computers.self, from: response.0)) != nil,
+               request.value(forHTTPHeaderField: "Authorization") == access?.authorization {
+                acceptedBearer = request.value(forHTTPHeaderField: "Authorization")
+                rosterAccepted = true
+            }
+            return response
         case .signed(let channel):
             guard canDispatch() else { throw HubError.stale }
             return try await channel.perform(call)
         }
     }
 
-    func request<Value: Decodable & Sendable>(_ path: String, body: Data? = nil,
-                                             generation: String? = nil, method: String? = nil,
-                                             contentType: String = "application/json",
-                                             speechPin: SpeechModelPin? = nil, conflictIsRefusal: Bool = false,
-                                             canDispatch: () -> Bool = { true }) async throws -> Value {
+    package func request<Value: Decodable & Sendable>(_ path: String, body: Data? = nil,
+                                                     generation: String? = nil, method: String? = nil,
+                                                     contentType: String = "application/json",
+                                                     speechPin: SpeechModelPin? = nil, conflictIsRefusal: Bool = false,
+                                                     canDispatch: () -> Bool = { true }) async throws -> Value {
         try await exchange(path, body: body, generation: generation, method: method,
                            contentType: contentType, speechPin: speechPin, phoneAction: false,
                            conflictIsRefusal: conflictIsRefusal, canDispatch: canDispatch)
@@ -260,6 +325,36 @@ package final class Hub {
             }
             if [401, 403].contains(http.statusCode) || (300...399).contains(http.statusCode) ||
                 ((200...299).contains(http.statusCode) && http.mimeType == "text/html") {
+                // With a login the app holds (saved, or waiting to be saved), a 403 anywhere but the roster refuses
+                // that request alone, read or write, and so does a write's 401: the hub stays and the roster decides
+                // about the login. Without one (no refresh token), a gateway 403 still asks for sign-in, as before.
+                if lease?.held == true && path != "computers" && (http.statusCode == 403 || (http.statusCode == 401 && write)) {
+                    throw HubError.response(http.statusCode)
+                }
+                let denied = [401, 403].contains(http.statusCode)
+                // A direct hub whose roster now sends to Access no longer fits the saved login, on any snapshot.
+                let accessGate = !write && origin?.url.scheme == "https" && access == nil && grant == nil &&
+                    ManagedAccess.accessRedirect(http)
+                if accessGate && path == "computers" {
+                    lease?.refuse()
+                    throw HubError.access
+                }
+                if restoring && catalogDate == nil && !denied {
+                    // Another route of it asking for sign-in ends this connection; only the roster speaks for the login.
+                    if accessGate && Self.readingSnapshot { throw HubError.access }
+                    throw HubError.offline
+                }
+                if !write, lease?.held == true, denied {
+                    // Refusal on a separately protected route says nothing about
+                    // the roster. Never return the denied data or repeat an action.
+                    if path != "computers" && (path != "sessions" || access != nil) {
+                        throw HubError.response(http.statusCode)
+                    }
+                    if http.statusCode == 403 { throw HubError.offline }
+                    // Only the roster can refuse the login itself. A tunnel grant it accepted before has expired
+                    // instead: Connect restores it.
+                    if path == "computers" && !(grant != nil && rosterAccepted) { lease?.refuse() }
+                }
                 if access != nil { throw HubError.managedRefused }
                 throw origin == nil ? HubError.lanAccess : HubError.access
             }
@@ -305,7 +400,7 @@ package final class Hub {
         try JSONDecoder().decode(type, from: data)
     }
 
-    private struct Computers: Decodable {
+    struct Computers: Decodable {
         let computers: [Computer]
         let supportsPairedSessionWrites: Bool?
     }
@@ -318,11 +413,24 @@ package final class Hub {
 
     package func computers() async throws -> [Computer] {
         let machines: Computers = try await request("computers")
+        // The first accepted roster completes a new sign-in, whatever later reads do.
+        if let lease, !lease.verified, !closed {
+            let authorization: NativeAuthorization?
+            if let access { authorization = access.renewal.map { .managed($0) } }
+            else if let grant { authorization = grant.saved }
+            else { authorization = .direct }
+            lease.adopt(authorization)
+        }
         supportsPairedSessionWrites = machines.supportsPairedSessionWrites == true
         return machines.computers
     }
 
     package func snapshot(automatic: Bool = false) async throws -> Snapshot {
+        // Only reads required by this snapshot can pause restore, not concurrent activity.
+        try await Self.$readingSnapshot.withValue(true) { try await readSnapshot(automatic: automatic) }
+    }
+
+    private func readSnapshot(automatic: Bool) async throws -> Snapshot {
         do {
             let catalog = !automatic || (catalogDate?.timeIntervalSinceNow ?? -61) < -60
             var computers = catalog ? try await self.computers() : verified.computers
@@ -354,8 +462,9 @@ package final class Hub {
                 next.categories = groups.categories
                 next.categoryRevision = groups.revision
                 next.collapsedShows = groups.collapsedShows ?? "attention-unread"
-                if catalogDate == nil { next.lastOpened = try await lastOpened() }
-                catalogDate = .now
+                if catalogDate == nil {
+                    next.lastOpened = try await Self.$readingSnapshot.withValue(false) { try await lastOpened() }
+                }
             } else {
                 next.settings = verified.settings
                 next.settingsTemporarilyUnavailable = verified.settingsTemporarilyUnavailable
@@ -364,6 +473,8 @@ package final class Hub {
                 next.collapsedShows = verified.collapsedShows
             }
             next.apply(order.sessionOrder)
+            guard !closed, !Task.isCancelled else { throw HubError.stale }
+            if catalog { catalogDate = .now }
             verified = next
             expiry = .now + .seconds(45)
             return verified

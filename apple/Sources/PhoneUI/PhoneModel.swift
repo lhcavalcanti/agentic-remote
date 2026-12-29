@@ -25,7 +25,12 @@ package final class PhoneModel {
     package let space = Workspace(sample: false)
     package private(set) var profiles = Profiles()
     package private(set) var storageError: String?
-    package private(set) var issue: String?
+    private var problem: String?
+    /// "Sign in again" is derived from the refusal, so switching profiles away and back keeps it.
+    package var issue: String? {
+        problem ?? (logins?.needsSignIn(profiles.active.id) == true && space.origin == nil ?
+            "Sign in again: the saved sign-in was refused. Connect again." : nil)
+    }
     package struct SafariPage: Identifiable {
         package let id = UUID()
         package let url: URL
@@ -46,6 +51,16 @@ package final class PhoneModel {
     package var managedBrowser: ManagedBrowser?
     private let removePairing: (UUID, URL) throws -> Void
     private let store: UserDefaults
+    private let logins: NativeLogins?
+    private let pairing: NativeLogins.Pairing
+    private var restoring: UUID?
+    private var tabChosen = false
+    package private(set) var reconnecting = false
+    var loginWarning: String? { logins?.warning }
+    package var canDisconnect: Bool {
+        // A saved login stays until Disconnect removes it, whether refused, paused or not connected.
+        space.origin != nil || reconnecting || logins?.saved(profiles.active.id) == true
+    }
     private enum Change {
         case disconnect, pick(UUID), forget, connect(Origin, web: Bool), reconnect, clearDrafts
     }
@@ -71,7 +86,7 @@ package final class PhoneModel {
             try updated.update(active)
             try updated.save(to: store)
             profiles = updated
-        } catch { issue = error.localizedDescription }
+        } catch { problem = error.localizedDescription }
     }
 
     var usesEncryptedDrafts: Bool {
@@ -83,9 +98,19 @@ package final class PhoneModel {
     }
 
     package init(store: UserDefaults = .standard, transport: URLProtocol.Type? = nil,
+                 logins: NativeLogins? = nil, pairing: NativeLogins.Pairing? = nil,
                  removePairing: ((UUID, URL) throws -> Void)? = nil) {
         self.store = store
         self.transport = transport
+        self.logins = logins
+        self.pairing = pairing ?? { profile, origin in
+            #if os(iOS) && !targetEnvironment(simulator) && !targetEnvironment(macCatalyst)
+            guard let keys = try await PhonePairing(profile: profile, origin: origin).load() else { return nil }
+            return TunnelGrant.PhoneAuthorization.binding(device: PhoneLoginKeys.encode(keys.device.publicKey), issuer: keys.issuer)
+            #else
+            return nil
+            #endif
+        }
         self.removePairing = removePairing ?? { profile, origin in
             #if os(iOS) && !targetEnvironment(simulator) && !targetEnvironment(macCatalyst)
             try PhonePairing(profile: profile, origin: origin).remove()
@@ -94,6 +119,44 @@ package final class PhoneModel {
         space.inspector = [.oracle, .knowledge]
         do { profiles = try Profiles.load(from: store) }
         catch { storageError = error.localizedDescription }
+    }
+
+    package func restore() async {
+        guard let logins, storageError == nil else { return }
+        logins.retryStorage()
+        guard !space.isSample, space.address == nil, space.lastRefresh == nil, space.handoffOrigin == nil,
+              safari == nil, !loggingIn, pendingChange == nil, !space.busy, restoring != space.epoch,
+              logins.hasLogin(profiles.active.id) else { return }
+        let epoch = space.epoch
+        restoring = epoch
+        reconnecting = true
+        defer { if restoring == epoch { restoring = nil } }
+        func current() -> Bool {
+            restoring == epoch && space.epoch == epoch && !loggingIn &&
+                safari == nil && pendingChange == nil && !space.busy
+        }
+        do {
+            let client = try await logins.restore(profiles.active, policy: .phone, transport: transport, pairing: pairing)
+            if restoring == epoch && space.epoch == epoch { reconnecting = false }
+            guard current(), !Task.isCancelled else { client?.close(); return }
+            problem = nil
+            if let client, let origin = client.origin {
+                beginNative(origin, afterLogin: false, restored: client)
+            }
+        } catch {
+            // A confirmation or Safari may be open; "Reconnecting" still follows this answer.
+            if restoring == epoch && space.epoch == epoch { reconnecting = logins.hasLogin(profiles.active.id) }
+            guard current() else { return }
+            if error as? HubError == .gatewayChanged { problem = error.localizedDescription }
+            else { problem = reconnecting ? "Reconnecting. Check your network and unlock this iPhone." : nil }
+        }
+    }
+
+    func pairingChanged(_ entry: TunnelEntry) throws {
+        guard tunnelEntry == entry else { throw ProfileError.stale }
+        logins?.forget(entry.profile)
+        restoring = nil
+        reconnecting = false
     }
 
     package var browserURL: URL? {
@@ -122,9 +185,11 @@ package final class PhoneModel {
 
     func openSafari() {
         cancelLogin()
-        guard let url = browserURL else { issue = "Set a trusted HTTPS hub address first."; return }
+        restoring = nil
+        reconnecting = false
+        guard let url = browserURL else { problem = "Set a trusted HTTPS hub address first."; return }
         space.interruptVoice()
-        issue = nil
+        problem = nil
         safari = SafariPage(url: url, profile: profiles.active.id, epoch: space.epoch)
     }
 
@@ -151,19 +216,20 @@ package final class PhoneModel {
         device: Key, issuer: String, browser: any PhoneLoginBrowser
     ) async where Key.PublicKey == P256.KeyAgreement.PublicKey {
         guard !loggingIn, !space.busy, pendingChange == nil, let entry = tunnelEntry else {
-            issue = ProfileError.stale.localizedDescription
+            problem = ProfileError.stale.localizedDescription
             return
         }
+        if reopenSaved() { return }
         let attempt = UUID()
         let deadline = ContinuousClock.now + .seconds(180)
         loginAttempt = attempt
         self.browser = browser
-        issue = nil
+        problem = nil
         let timer = Task { [weak self] in
             do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
             guard let self, self.loginAttempt == attempt else { return }
             self.cancelLogin()
-            self.issue = "Login expired. Check that the hub supports phone pairing, then try again."
+            self.problem = "Login expired. Check that the hub supports phone pairing, then try again."
         }
         defer {
             timer.cancel()
@@ -182,24 +248,31 @@ package final class PhoneModel {
             guard current(), !Task.isCancelled else { throw HubError.stale }
             beginNative(entry.tunnel.origin, grant: grant)
         } catch is CancellationError {
-            if loginAttempt == attempt { issue = "Login cancelled. No session was opened." }
+            if loginAttempt == attempt { problem = "Login cancelled. No session was opened." }
         } catch {
             if loginAttempt == attempt {
-                issue = "Login could not be verified. Check that the hub supports native login and this phone is paired."
+                problem = "Login could not be verified. Check that the hub supports native login and this phone is paired."
             }
         }
     }
 
     package func saveTunnel(_ address: String) {
         guard let origin = try? Origin(address), origin.tunnel != nil else {
-            issue = "Enter the exact HTTPS Dev Tunnel address, including its port and region."
+            problem = "Enter the exact HTTPS Dev Tunnel address, including its port and region."
             return
         }
         if profiles.active.origin != origin || space.isSample { request(.connect(origin, web: false)) }
     }
 
-    func sessionsLoaded() {
-        checkingSessions = false
+    package func chooseTab(changing: Bool) {
+        tabChosen = true
+        if space.selection != nil || space.awaitingFocus { path = [] }
+        else if changing { space.interruptVoice() }
+    }
+
+    package func sessionsLoaded(first: Bool, inSettings: Bool) -> Bool {
+        defer { checkingSessions = false }
+        return checkingSessions || (first && inSettings && !tabChosen)
     }
 
     package func refreshConnection() async {
@@ -225,25 +298,26 @@ package final class PhoneModel {
         else { request(.reconnect) }
     }
     package func cancelChange() { pendingChange = nil }
-    func forgetDrafts() { request(.clearDrafts) }
+    package func forgetDrafts() { request(.clearDrafts) }
 
     package func connect(_ input: String, inSafari: Bool = false) {
         guard let origin = try? Origin(input), origin.url.scheme == "https" else {
-            issue = "Use a trusted HTTPS hub origin without a path, login, query or fragment. HTTP home hubs need a trusted HTTPS endpoint."
+            problem = "Use a trusted HTTPS hub origin without a path, login, query or fragment. HTTP home hubs need a trusted HTTPS endpoint."
             return
         }
         if origin.tunnel != nil && !inSafari { saveTunnel(input); return }
         let web = inSafari || origin.browserOnly
         if web && profiles.active.origin == origin && !space.isSample {
             openSafari()
-        } else if !web && origin == loginRequired && !space.busy && storageError == nil && pendingChange == nil {
+        } else if !web && origin == loginRequired && !space.busy && storageError == nil && pendingChange == nil &&
+                    logins?.hasLogin(profiles.active.id) != true {
             beginNative(origin, interactive: true)
         } else {
             request(.connect(origin, web: web))
         }
     }
 
-    func confirmChange() {
+    package func confirmChange() {
         guard let change = pendingChange else { return }
         pendingChange = nil
         request(change, confirmed: true)
@@ -251,16 +325,25 @@ package final class PhoneModel {
 
     private func request(_ change: Change, confirmed: Bool = false) {
         cancelLogin()
-        guard !space.busy else { issue = ProfileError.busy.localizedDescription; return }
+        guard !space.busy else { problem = ProfileError.busy.localizedDescription; return }
         if !confirmed {
             if case .clearDrafts = change { pendingChange = change; return }
             if space.hasDrafts || space.hasUnresolvedWork { pendingChange = change; return }
         }
-        issue = nil
+        problem = nil
         do {
             var next = profiles
             switch change {
-            case .disconnect: safari = nil; checkingSessions = false; space.disconnect(); return
+            case .disconnect:
+                let removed = logins?.forget(profiles.active.id) != false
+                tabChosen = false
+                restoring = nil
+                reconnecting = false
+                safari = nil
+                checkingSessions = false
+                space.disconnect()
+                if !removed { problem = NativeLogins.removeFailed }
+                return
             case .pick(let id): try next.pick(id)
             case .forget:
                 var profile = next.active
@@ -268,8 +351,9 @@ package final class PhoneModel {
                 profile.mode = .native
                 try next.update(profile)
             case .connect(let origin, let web):
-                if next.active.origin?.tunnel != nil, origin.tunnel == nil {
-                    // A direct hub must never retire a paired Dev Tunnel's device key.
+                if (next.active.origin?.tunnel != nil && origin.tunnel == nil) ||
+                    (next.active.origin?.tunnel == nil && origin.tunnel != nil && logins?.hasLogin(next.active.id) == true) {
+                    // Switching hub types must not retire the other sign-in or pairing.
                     let name = String((origin.url.host ?? "Hub").prefix(42))
                     var candidate = name
                     var index = 1
@@ -291,12 +375,23 @@ package final class PhoneModel {
             guard storageError == nil else { throw ProfileError.unavailable }
             space.flushDrafts()
             if space.draftWarning != nil && !confirmed { pendingChange = change; return }
+            if next.active.id == profiles.active.id,
+               next.active.origin != profiles.active.origin || next.active.mode != profiles.active.mode,
+               logins?.forget(profiles.active.id) == false {
+                // Keep the profile, so Disconnect can retry removing its saved login.
+                problem = NativeLogins.removeFailed
+                return
+            }
             if next.active.id == profiles.active.id, let tunnel = profiles.active.origin?.tunnel,
                next.active.origin != tunnel.origin {
                 // Delete before saving so an interrupted replacement can't resurrect an old enrollment.
                 try removePairing(profiles.active.id, tunnel.origin.url)
             }
             try next.save(to: store)
+            restoring = nil
+            // Picking a saved profile is a Settings action, not a request to open Sessions.
+            tabChosen = if case .pick = change { true } else { false }
+            reconnecting = false
             safari = nil
             checkingSessions = false
             space.disconnect()
@@ -307,26 +402,41 @@ package final class PhoneModel {
             default: break
             }
         } catch {
-            issue = error.localizedDescription
+            problem = error.localizedDescription
         }
     }
 
     private func beginConnection() {
         guard storageError == nil, let origin = profiles.active.origin, origin.url.scheme == "https" else {
-            issue = "Set a trusted HTTPS hub address first."
+            problem = "Set a trusted HTTPS hub address first."
             return
         }
+        if reopenSaved() { return }
         if origin.tunnel != nil { return }
         if usesSafari { openSafari(); return }
         beginNative(origin, afterLogin: false, interactive: true)
     }
 
-    private func beginNative(_ origin: Origin, grant: TunnelGrant? = nil, afterLogin: Bool = true, interactive: Bool = false) {
-        issue = nil
+    /// Connect, Reconnect and Dev Tunnel Login all end here before a browser opens: a usable saved login reopens.
+    /// Switching accounts is Disconnect first.
+    private func reopenSaved() -> Bool {
+        guard logins?.hasLogin(profiles.active.id) == true else { return false }
+        Task { await restore() }
+        return true
+    }
+
+    private func beginNative(_ origin: Origin, grant: TunnelGrant? = nil, afterLogin: Bool = true,
+                             interactive: Bool = false, restored: Hub? = nil) {
+        restoring = nil
+        reconnecting = false
+        problem = nil
         checkingSessions = afterLogin
+        if restored == nil { tabChosen = false }
         let archive = usesEncryptedDrafts ? DraftArchive(profile: profiles.active.id, origin: origin.url) : nil
-        let client = grant.map { Hub(grant: $0, policy: .phone, transport: transport) } ?? Hub(origin, policy: .phone, transport: transport)
-        space.beginConnection(client: client, archive: archive, profile: profiles.active.id)
+        let client = restored ?? grant.map { Hub(grant: $0, policy: .phone, transport: transport) } ??
+            Hub(origin, policy: .phone, transport: transport)
+        if interactive || grant != nil { logins?.remember(client, profile: profiles.active) }
+        space.beginConnection(client: client, archive: archive, profile: profiles.active.id, restoreFocus: !tabChosen)
         if interactive, let managedBrowser {
             let profile = profiles.active.id
             let epoch = space.epoch

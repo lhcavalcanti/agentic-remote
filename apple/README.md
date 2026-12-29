@@ -117,8 +117,9 @@ Saved logins follow five rules, each with its reason:
    route error and the next read decides. Any other answer stands whatever
    bearer it carried; a denial for an older bearer fails only that request.
    Another route's denial fails that read, or ends the connection when it
-   redirects to sign-in, and keeps the login. With a saved login (a sign-in
-   without a refresh token saved nothing and keeps the earlier behavior), a 403 on
+   redirects to sign-in, and keeps the login. With a login the app holds,
+   saved or waiting to be saved (a sign-in without a refresh token holds
+   nothing and keeps the earlier behavior), a 403 on
    any route but the roster, and a write's 401, fail that request alone and
    never ask for sign-in; the hub stays open. A write whose authorization
    fails before it is sent fails with 401 too. A tunnel roster's 401 for a

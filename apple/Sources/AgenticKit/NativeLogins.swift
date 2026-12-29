@@ -56,8 +56,9 @@ private struct LoginRecord: Codable {
     private var current: Bool { owner?.leases[scope.profile] === self }
     /// Another sign-in or Disconnect replaced this one.
     var superseded: Bool { verified && !current }
-    /// This connection's login is the profile's saved one. A sign-in without a refresh token saved nothing.
-    var saved: Bool { verified && current }
+    /// A login the app holds for this connection: saved, or waiting to be saved. A sign-in without a refresh
+    /// token holds nothing.
+    var held: Bool { verified && current }
     var hasFocus: Bool { current && owner?.defaults.data(forKey: "focus.\(id)") != nil }
 
     /// The server refused this login, or a local check did. Only the current login can stop the profile.

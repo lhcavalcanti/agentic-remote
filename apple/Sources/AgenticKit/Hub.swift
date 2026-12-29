@@ -219,7 +219,7 @@ package final class Hub {
                 try await manager.authorize(&request)
                 guard invitation.current() else { throw HubError.managedCancelled }
                 response = try await send(request)
-            } else if grant != nil || (access == nil && lease?.saved == true), response.1.statusCode == 401,
+            } else if grant != nil || (access == nil && lease?.held == true), response.1.statusCode == 401,
                       request.url?.absoluteString == address.absoluteString + "/api/sessions" {
                 // The list may have its own policy. Confirm the saved login
                 // once on the roster; never replay the denied request.
@@ -325,10 +325,10 @@ package final class Hub {
             }
             if [401, 403].contains(http.statusCode) || (300...399).contains(http.statusCode) ||
                 ((200...299).contains(http.statusCode) && http.mimeType == "text/html") {
-                // With a saved login, a 403 anywhere but the roster refuses that request alone, read or write, and
-                // so does a write's 401: the hub stays and the roster decides about the login. Without a saved
-                // login, a gateway 403 still asks for sign-in, as before.
-                if lease?.saved == true && path != "computers" && (http.statusCode == 403 || (http.statusCode == 401 && write)) {
+                // With a login the app holds (saved, or waiting to be saved), a 403 anywhere but the roster refuses
+                // that request alone, read or write, and so does a write's 401: the hub stays and the roster decides
+                // about the login. Without one (no refresh token), a gateway 403 still asks for sign-in, as before.
+                if lease?.held == true && path != "computers" && (http.statusCode == 403 || (http.statusCode == 401 && write)) {
                     throw HubError.response(http.statusCode)
                 }
                 let denied = [401, 403].contains(http.statusCode)
@@ -344,7 +344,7 @@ package final class Hub {
                     if accessGate && Self.readingSnapshot { throw HubError.access }
                     throw HubError.offline
                 }
-                if !write, lease?.saved == true, denied {
+                if !write, lease?.held == true, denied {
                     // Refusal on a separately protected route says nothing about
                     // the roster. Never return the denied data or repeat an action.
                     if path != "computers" && (path != "sessions" || access != nil) {

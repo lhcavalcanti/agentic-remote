@@ -1077,9 +1077,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 379,
+  "communities": 355,
   "community_algorithm": "louvain-seed-42",
-  "edges": 47640,
+  "edges": 47641,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1116,7 +1116,7 @@
     "apple/.gitignore": "d29a27e449fc41aed5ee22b7b8b1e7ac8a5d2dd4a15176574321d7ca299699a3",
     "apple/Makefile": "6f4ea09013ce0f9cce1bb53536b3bc4accd25e76ea6399e9733c2f24c65102c7",
     "apple/Package.swift": "dfcbda2beb097eb480fce345b0e95e227b5c68dffd49d1ae16e2e7882791b20e",
-    "apple/README.md": "5e70a2f24baf7e238a29e71494af8af48d0661906728ed960cbe2b3135d792f9",
+    "apple/README.md": "a3fa3098d555c7c8d9867f5e5439276343a4ccf3ffc85641b9d660176d0fd83c",
     "apple/Resources/App.entitlements": "6f2871a518d83b36b5eff9844280e69d85167e2c597f319da20d2638d7b79d8d",
     "apple/Resources/Info.plist": "7bc20b05981424cf6c0da7b0f04135d75177b04288d19d05543272f9a76525d3",
     "apple/Resources/Login.entitlements": "8655b70658adaf994068289e7b5573e3ee751ef4d1af83557eaec74ccdd3e829",
@@ -1141,7 +1141,7 @@
     "apple/Sources/AgenticKit/DevTunnel.swift": "919bdc9a7af615a8221550b1fc6375996e35c039424f8751ffdaa7c841c06700",
     "apple/Sources/AgenticKit/DraftArchive.swift": "23dd04cc893951436abe3ef864f6e47d470be82d821053077b6d336775c4a1a4",
     "apple/Sources/AgenticKit/Events.swift": "97aa2ab4815bc358b9f9ea1df2e74ff0ba91b0fe1079b775502f1d85f959824b",
-    "apple/Sources/AgenticKit/Hub.swift": "5a127bae3861a1823f5fa0a016f51f2efd4fdfaaf27645a39aa951a7b828d2a0",
+    "apple/Sources/AgenticKit/Hub.swift": "a78aae13f4706d2c2be37eabf569bf32c41b76b7754c5ceb6f1286ce0bb86534",
     "apple/Sources/AgenticKit/HubAdmin.swift": "ecbb104b16cae7979e3d6174e999d98cc77f75411bfbc8f1195e61ac1340a9a0",
     "apple/Sources/AgenticKit/HubAdminHistory.swift": "d05ca642cb4d06cdb7434dd0ebb97c32d3d95ee9e37e2d984a48106c90954a13",
     "apple/Sources/AgenticKit/HubAdminScheduleForm.swift": "43b1290b8d85bb4b2b7bd48fa8662ce13ba3f337e215a47458acc562bd5245f6",
@@ -1158,7 +1158,7 @@
     "apple/Sources/AgenticKit/LoginVault.swift": "0396294f7941cb111c73e30146d43aad82031addfd9bed0c64cb63a5567a60a0",
     "apple/Sources/AgenticKit/ManagedAccess.swift": "57cd51c1c1fab526e060e6b1a4b0a7b8a605856ca1e668f971fcf23262062e16",
     "apple/Sources/AgenticKit/Models.swift": "4bf5ad310d41353e888f36c6161e37afa91efb1ea0904a261d365ad31453fc14",
-    "apple/Sources/AgenticKit/NativeLogins.swift": "ebd41a31833268ade64b7ba677cb7a85500676abb0e50c5107964bb478bee095",
+    "apple/Sources/AgenticKit/NativeLogins.swift": "bb3d0a46af46a7dfde47b2a98c20db9590558bdd3b5ff6478e767dd056e56a04",
     "apple/Sources/AgenticKit/OracleActions.swift": "e5545a715600c849f9fa277362d643caba231b6db04943b1c6b6b9f5c47ca9e5",
     "apple/Sources/AgenticKit/OracleMode.swift": "be9d17cdfc787444911dd6412c32425d9ab74277e0edb3bf4280ef2a59cc030a",
     "apple/Sources/AgenticKit/Origin.swift": "d7d9d006de3cd367174edce587a24e64ec3370d7c4d17084405411a6168b51aa",
@@ -3047,15 +3047,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "0669c2f1ee96cdfb0a332ea98f3b175586220f797bfaaca303236ab1c73c94f6",
-    "communities.json": "7a5b711154b27400cabd21fdbe72a0da410c9de5ec23fc100d048789329a521f",
-    "graph.html": "0c70a86ef57951c3410a8f8ff7afb6c2bd59f6295c52e3240e237af32bfc32ad",
-    "graph.json": "dc2385ac3504ae1d4ee70f0236c82699f65c1d74f22b47f441f86ebf88e99474"
+    "GRAPH_REPORT.md": "ec535ff0faeae578d5b1edb16651df7fc598cbf042057c271442123dc9937bf4",
+    "communities.json": "9a12efbf9af280c59158c9b4bb2f3c96efb27826049ff84f680318a2433f490d",
+    "graph.html": "d4be61897e881696a52043761ad4f9655fc2ac113454a0104e9881e049d0d9cc",
+    "graph.json": "4797031d0aea4685b18a101a7d213f9aa436c0c30785e1d9b5d35f4e19ae5dd1"
   },
   "schema_version": 1,
-  "source_commit": "135f5124871b61de37b95d11e84c4462ef122f97",
-  "source_fingerprint": "d73bf07180597627c14836f4fb76c4d0ae37484e6551a73a7bb63a35637e76b3",
+  "source_commit": "633fdcf36f00577d377edf357a5ee639b52ab3b0",
+  "source_fingerprint": "6fedd725702b9d337f0f7f86fd45dbdad3084d70032fc58d156bad8c61aee964",
   "working_tree_changes": [
-    "apple/Tests/LoginChecks/SavedLoginChecks.swift"
+    "apple/README.md",
+    "apple/Sources/AgenticKit/Hub.swift",
+    "apple/Sources/AgenticKit/NativeLogins.swift"
   ]
 }

@@ -2248,8 +2248,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "cfd4a14ba3ac281f44bd35e721f1c08eb77b8fdc2e242010986ab253160da32e",
-    "src/App.tsx": "ff68310d85e3f46331b08ba6e4dc3c7b7c8ac8f25975524b162a0a1b015333a6",
+    "src/App.test.tsx": "7af6e5199c877c1bf3347df46f9c7e87202ad8b15366cb7e999061adf1da9b0d",
+    "src/App.tsx": "48427f9abdcaced98a7df21d7bbdc6c54522c201162bbcb1899d612efb724879",
     "src/ConnectionNotice.tsx": "0cff470a4b325fb02f813597b1ec2f046d8afe56fbf26e63825e9075f5d073b1",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -3039,15 +3039,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "2a5107da410078ee3f470e7423a97902d62ca61d63001248a834edf42057bab6",
+    "GRAPH_REPORT.md": "2f3e1aac1d8a603419ee9777b681baf6c89f979596278de5c3e5ea5a1dc6e565",
     "communities.json": "22228aa945073df9f7236edb13f16cf4f7b78b0fe2d74bf697855a129e7052e9",
-    "graph.html": "6bbdf7a6e1e2681a8788d30aacbd1081bb31aece0581f051aab77812fd360183",
-    "graph.json": "6d8a17eeee263020928b14cac3e3f2be519f3d25af8394c53a8afcbe10dd6582"
+    "graph.html": "91b79db8e87adcbb9e4bdbaf0b7ec649ff735f749510dae1023cf12df247dfe3",
+    "graph.json": "b791e71a98bd1fc04ea7d37a0e98740a278d16c2d3c77761d1af44685900d0d3"
   },
   "schema_version": 1,
-  "source_commit": "ca050021d618338fff66e88fb598656b0cba6623",
-  "source_fingerprint": "a041ccd9f3e59996c6fb2628848bbcf8864f2e473e82f56467c60cd5b9ae8589",
-  "working_tree_changes": [
-    "src/App.test.tsx"
-  ]
+  "source_commit": "04a33cad27c749e648f8b8bd6c224e9e7700c137",
+  "source_fingerprint": "5ab17fbc30bb5a096d041714f947ac413de38c705c620ddca647fe342358deef",
+  "working_tree_changes": []
 }

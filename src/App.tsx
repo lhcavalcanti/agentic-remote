@@ -4160,10 +4160,12 @@ const HUB_UNREACHABLE_GRACE_MS = 30_000
 const HUB_UNREACHABLE_MESSAGE = "Can't reach the hub. Retrying automatically…"
 const HUB_RESTARTING_MESSAGE = "Can't reach the hub. It may be restarting. Retrying automatically…"
 const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
-// The visible height that, with the phone keyboard open, still fits v2's header
-// (122), its status line (52), a one-line message box (131) and a bar holding
-// an update and an error (96), with slack.
-const KEYBOARD_ERROR_MIN_HEIGHT = 420
+// With the phone keyboard open an error shows above it while the visible height
+// keeps the room v2's header (122), status line (52) and a one-line message box
+// (131) need, with slack, plus one notice (72, a two-line error). The bar is
+// capped to what is left above that room; a longer error scrolls within it.
+const KEYBOARD_ERROR_ROOM = 310
+const KEYBOARD_ERROR_MIN_HEIGHT = KEYBOARD_ERROR_ROOM + 72
 // The resume loop's own words are said only for reads the hub never answered.
 const isNoAnswerText = (text: string) =>
   text === HUB_UNREACHABLE_MESSAGE || text === HUB_RESTARTING_MESSAGE || isNoAnswerMessage(text)
@@ -17327,6 +17329,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 '--visual-viewport-height': `${viewportHeight}px`,
                 '--visual-viewport-top': `${viewportOffsetTop}px`,
               }),
+          ...(errorsAboveKeyboard ? { '--bottom-notices-reserve': `${KEYBOARD_ERROR_ROOM}px` } : {}),
           '--sidebar-width': `${sidebarWidth}px`,
           ...(v2Desktop ? { '--v2-rail-width': `${railWidth}px` } : {}),
           '--oracle-panel-width': `${oraclePanelWidth ?? 440}px`,

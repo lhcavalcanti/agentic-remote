@@ -1271,10 +1271,10 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     // The same record, written back with an hour that is over: no clock, no margin.
     let lapsedID = lapsedBench.profile.id
     let over = TunnelGrant.PhoneAuthorization(data: tunnelSecret, binding: binding, now: Date(timeIntervalSinceNow: -3660))
-    let stored = try PropertyListSerialization.propertyList(from: lapsedBench.vault.records[lapsedID]!, format: nil)
+    let lapsedRecord = try PropertyListSerialization.propertyList(from: lapsedBench.vault.records[lapsedID]!, format: nil)
     let lapsedAuthorization = try PropertyListSerialization.propertyList(from: PropertyListEncoder().encode(over), format: nil)
     lapsedBench.vault.records[lapsedID] = try PropertyListSerialization.data(
-        fromPropertyList: replacingAuthorization(stored, with: lapsedAuthorization), format: .binary, options: 0)
+        fromPropertyList: replacingAuthorization(lapsedRecord, with: lapsedAuthorization), format: .binary, options: 0)
     let relaunched = lapsedBench.launch()
     report.expect(relaunched.hasLogin(lapsedID) && relaunched.expired(lapsedID),
                   "PM:222: the saved phone grant was not written back past its hour")

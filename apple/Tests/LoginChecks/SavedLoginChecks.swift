@@ -21,14 +21,17 @@ private let tunnelSecret = Data("synthetic.fixture.only".utf8)
 
 private final class SavedFixture: URLProtocol, @unchecked Sendable {
     struct State {
-        var direct = false, open = false, accessRedirect = false, sessions401 = false
+        var direct = false, open = false, sessions401 = false
+        var accessRedirect: String?
         var challengeAll = false, noRefresh = false, refreshGrant = true, metadataDown = false
         var refused = Set<String>(), bare = Set<String>(), redirected = Set<String>(), denied = Set<String>()
+        var html = Set<String>()
         var expiresIn = 900, registrations = 0
         var roster: Int?
         var tunnelStatus: Int?
         var token = ""
-        var resourceIssuer: String?, resource: String?, serverIssuer: String?
+        var resourceIssuer: String?, resource: String?, serverIssuer: String?, tokenEndpoint: String?
+        var scoped = false, scopedResource = savedHub + "/api/computers", scopedIssuer = savedTeam
         var issued = 0
         var live = Set<String>()
         var challenge = ""
@@ -85,6 +88,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
                 return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
             }
             if run.bare.contains(bearer) { return reply("{}", 401) }
+            if run.html.contains(bearer) { return reply("<html>", 200, ["Content-Type": "text/html"]) }
             if run.redirected.contains(bearer) {
                 return reply("", 302, ["Location": savedTeam + "/cdn-cgi/access/login/hub.example"])
             }
@@ -107,16 +111,18 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
             }
             precondition(url.absoluteString.hasPrefix(savedHub + "/api/"))
             guard let auth else {
-                if run.accessRedirect, url.path == "/api/computers" {
+                if let path = run.accessRedirect, url.path == path {
                     return reply("", 302, ["Location": savedTeam + "/cdn-cgi/access/login/hub.example"])
                 }
                 if run.direct || run.open {
                     if run.sessions401, url.path == "/api/sessions" { return reply("{}", 401) }
+                    if let status = run.roster, url.path == "/api/computers" { return reply("{}", status) }
                     return routes(url.path)
                 }
                 precondition(url.path == "/api/computers")
+                let metadata = run.scoped ? "cloudflare-access-protected-resource/api/computers" : "oauth-protected-resource"
                 return reply("", 401, ["WWW-Authenticate":
-                    "Bearer realm=\"Access\", resource_metadata=\"\(savedHub)/.well-known/oauth-protected-resource\""])
+                    "Bearer realm=\"Access\", resource_metadata=\"\(savedHub)/.well-known/\(metadata)\""])
             }
             precondition(auth.hasPrefix("Bearer oauth:"))
             let bearer = String(auth.dropFirst("Bearer ".count))
@@ -131,10 +137,13 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         switch url.absoluteString {
         case savedHub + "/.well-known/oauth-protected-resource":
             reply(#"{"resource":"\#(run.resource ?? savedHub)","authorization_servers":["\#(run.resourceIssuer ?? savedTeam)"]}"#)
+        case savedHub + "/.well-known/cloudflare-access-protected-resource/api/computers":
+            reply(#"{"resource":"\#(run.scopedResource)","authorization_servers":["\#(run.scopedIssuer)"],"protected":true,"authentication_methods":[{"name":"oauth"}]}"#)
         case savedTeam + "/.well-known/oauth-authorization-server":
             if run.metadataDown { return fail(.notConnectedToInternet) }
             let grants = run.refreshGrant ? #"["authorization_code","refresh_token"]"# : #"["authorization_code"]"#
-            reply(#"{"issuer":"\#(run.serverIssuer ?? savedTeam)","authorization_endpoint":"\#(savedTeam)/cdn-cgi/access/oauth/authorization","registration_endpoint":"\#(savedTeam)/cdn-cgi/access/oauth/registration","token_endpoint":"\#(savedTeam)/cdn-cgi/access/oauth/token","response_types_supported":["code"],"grant_types_supported":\#(grants),"code_challenge_methods_supported":["S256"],"token_endpoint_auth_methods_supported":["none"]}"#)
+            let token = run.tokenEndpoint ?? savedTeam + "/cdn-cgi/access/oauth/token"
+            reply(#"{"issuer":"\#(run.serverIssuer ?? savedTeam)","authorization_endpoint":"\#(savedTeam)/cdn-cgi/access/oauth/authorization","registration_endpoint":"\#(savedTeam)/cdn-cgi/access/oauth/registration","token_endpoint":"\#(token)","response_types_supported":["code"],"grant_types_supported":\#(grants),"code_challenge_methods_supported":["S256"],"token_endpoint_auth_methods_supported":["none"]}"#)
         case savedTeam + "/cdn-cgi/access/oauth/registration":
             let count = Self.state.withLock { $0.registrations += 1; return $0.registrations }
             let client = count == 1 ? "public" : "public-\(count)"
@@ -149,7 +158,8 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
                 case "503": return reply("", 503)
                 case "lost": return fail(.networkConnectionLost)
                 case "garbled": return reply(#"{"access_token":"oauth:"#)
-                case "invalid_grant": return reply(#"{"error":"invalid_grant"}"#, 400)
+                case "invalid_grant", "invalid_client", "unauthorized_client":
+                    return reply(#"{"error":"\#(run.token)"}"#, 400)
                 default: break
                 }
                 let next: Int? = Self.state.withLock { state in
@@ -276,12 +286,17 @@ private extension Result where Success == Hub? {
 @MainActor private func refusalChecks(_ report: Report) async throws {
     let refusals: [(String, (inout SavedFixture.State) -> Void)] = [
         ("invalid_grant", { $0.token = "invalid_grant" }),
+        ("invalid_client", { $0.token = "invalid_client" }),
+        ("unauthorized_client", { $0.token = "unauthorized_client" }),
         ("roster challenges the fresh bearer", { $0.challengeAll = true }),
         ("roster 401 without a challenge (Hub:317)", { $0.roster = 401 }),
         ("resource names another issuer", { $0.resourceIssuer = "https://other.cloudflareaccess.com" }),
         ("another resource with the saved issuer (MA:218)", { $0.resource = "https://other.example" }),
         ("issuer metadata names another issuer (MA:285)", { $0.serverIssuer = "https://other.cloudflareaccess.com" }),
         ("issuer dropped refresh_token", { $0.refreshGrant = false }),
+        ("issuer moved its token endpoint", { $0.tokenEndpoint = "https://other.example/token" }),
+        ("scoped metadata names another resource (MA:281)", { $0.scoped = true; $0.scopedResource = "https://other.example/api/computers" }),
+        ("scoped metadata names another issuer", { $0.scoped = true; $0.scopedIssuer = "https://other.cloudflareaccess.com" }),
         ("protected address answers without sign-in", { $0.open = true })
     ]
     for (name, arrange) in refusals {
@@ -303,6 +318,22 @@ private extension Result where Success == Hub? {
         let third = bench.launch()
         let next = await attempt { try await bench.reopen(third) }
         report.expect(next.connected && SavedFixture.now.exchanges == 1, "\(name): next launch did not try once more (rule 5)")
+        bench.close()
+    }
+
+    // Local checks: an unreadable record, or one saved for another address, is refused with no request and kept.
+    for name in ["unreadable saved record", "record saved for another address"] {
+        SavedFixture.reset()
+        let bench = try Bench()
+        _ = try await savedRecord(bench, report)
+        if name.hasPrefix("unreadable") { bench.vault.records[bench.profile.id] = Data("not a record".utf8) }
+        else { bench.profile.origin = try Origin("https://moved.example") }
+        let kept = bench.vault.records
+        let second = bench.launch()
+        let requests = SavedFixture.now.requests
+        let result = await attempt { try await bench.reopen(second) }
+        report.expect(result.failed && !second.hasLogin(bench.profile.id), "\(name): not refused")
+        report.expect(bench.vault.records == kept && SavedFixture.now.requests == requests, "\(name): deleted or requested")
         bench.close()
     }
 }
@@ -511,6 +542,23 @@ private extension Result where Success == Hub? {
     report.expect(!logins.hasLogin(bench.profile.id) && bench.vault.records.count == 1, "Hub:217: not refused or deleted")
     bench.close()
 
+    // Hub:241: an HTML 200 on the roster is not the roster; it accepts nothing, so the fresh bearer's
+    // first challenge is still a refusal, not a renewal.
+    SavedFixture.reset()
+    bench = try Bench()
+    _ = try await savedRecord(bench, report)
+    logins = bench.launch()
+    SavedFixture.state.withLock { $0.html = ["oauth:2"] }
+    let page = await attempt { try await bench.reopen(logins) }
+    report.expect(page.superseded && logins.hasLogin(bench.profile.id), "Hub:241: an HTML roster was not a route error")
+    SavedFixture.state.withLock { $0.html = []; $0.refused = ["oauth:2"] }
+    let exchanged = SavedFixture.now.exchanges
+    let paged = await attempt { _ = try await bench.hubs.last?.snapshot(); return nil }
+    report.expect(paged.failed && exchanged == 1 && SavedFixture.now.exchanges == exchanged,
+                  "Hub:241: an HTML roster accepted the fresh bearer, so its challenge renewed")
+    report.expect(!logins.hasLogin(bench.profile.id) && bench.vault.records.count == 1, "Hub:241: not refused or deleted")
+    bench.close()
+
     // Hub:331: a late bare roster 401 for bearer A after B took over is a route error; the login stays usable.
     SavedFixture.reset()
     bench = try Bench()
@@ -665,25 +713,41 @@ private extension Result where Success == Hub? {
     bench.close()
 }
 
-// Direct HTTPS logins: a separate Sessions refusal is not the roster's; a new Access redirect is a refusal.
+// Direct HTTPS logins: only the roster speaks. Its 401 or a new Access redirect refuses the login, on the
+// first snapshot or a later one; a Sessions 401 or Sessions redirect fails that read and keeps the login.
 @MainActor private func directChecks(_ report: Report) async throws {
-    for redirect in [false, true] {
-        SavedFixture.reset()
-        SavedFixture.state.withLock { $0.direct = true }
-        let bench = try Bench()
-        let first = bench.launch()
-        let seed = bench.keep(Hub(bench.profile.origin!, transport: SavedFixture.self))
-        first.remember(seed, profile: bench.profile)
-        _ = try await seed.snapshot()
-        bench.close()
-        SavedFixture.state.withLock { if redirect { $0.accessRedirect = true } else { $0.sessions401 = true } }
-        let second = bench.launch()
-        let result = await attempt { try await bench.reopen(second) }
-        let name = redirect ? "direct hub now asks for sign-in" : "Sessions 401 alone"
-        report.expect(result.failed, "\(name): connected")
-        report.expect(second.hasLogin(bench.profile.id) == !redirect, "\(name): wrong refusal")
-        report.expect(bench.vault.records.count == 1, "\(name): saved login deleted")
-        bench.close()
+    let cases: [(String, Bool, (inout SavedFixture.State) -> Void)] = [
+        ("Sessions 401 alone", false, { $0.sessions401 = true }),
+        ("Sessions now redirects to Access", false, { $0.accessRedirect = "/api/sessions" }),
+        ("direct roster now redirects to Access", true, { $0.accessRedirect = "/api/computers" }),
+        ("direct roster 401", true, { $0.roster = 401 })
+    ]
+    for (name, refused, arrange) in cases {
+        for later in [false, true] {
+            SavedFixture.reset()
+            SavedFixture.state.withLock { $0.direct = true }
+            let bench = try Bench()
+            let first = bench.launch()
+            let seed = bench.keep(Hub(bench.profile.origin!, transport: SavedFixture.self))
+            first.remember(seed, profile: bench.profile)
+            _ = try await seed.snapshot()
+            bench.close()
+            let second = bench.launch()
+            let label = later ? "\(name) after the first snapshot" : name
+            let result: Result<Hub?, Error>
+            if later {
+                let hub = try await bench.reopen(second)
+                SavedFixture.state.withLock { arrange(&$0) }
+                result = await attempt { _ = try await hub?.snapshot(); return hub }
+            } else {
+                SavedFixture.state.withLock { arrange(&$0) }
+                result = await attempt { try await bench.reopen(second) }
+            }
+            report.expect(result.failed, "\(label): connected")
+            report.expect(second.hasLogin(bench.profile.id) == !refused, "\(label): wrong refusal")
+            report.expect(bench.vault.records.count == 1, "\(label): saved login deleted")
+            bench.close()
+        }
     }
 }
 
@@ -742,6 +806,20 @@ private extension Result where Success == Hub? {
         report.expect(bench.vault.records.count == 1 && SavedFixture.now.requests == requests, "\(name): deleted or requested")
         bench.close()
     }
+
+    // Hub:181: a phone grant that expires during the run is a local refusal; the record stays.
+    SavedFixture.reset()
+    bench = try Bench(savedTunnel)
+    let closing = TunnelGrant.PhoneAuthorization(data: tunnelSecret, binding: binding, now: Date(timeIntervalSinceNow: -3596))
+    _ = try await bench.signIn(bench.launch(), grant: TunnelGrant(tunnel, data: tunnelSecret, pairing: closing), policy: .phone)
+    bench.close()
+    let running = bench.launch()
+    let live = try await bench.reopen(running, policy: .phone, pairing: { _, _ in binding })
+    try await Task.sleep(for: .seconds(5))
+    let lapsed = await attempt { _ = try await live?.snapshot(); return live }
+    report.expect(lapsed.failed && !running.hasLogin(bench.profile.id) && bench.vault.records.count == 1,
+                  "Hub:181: a phone grant that expired during the run was not refused, or was deleted")
+    bench.close()
 
     for status in [401, 403] {
         SavedFixture.reset()

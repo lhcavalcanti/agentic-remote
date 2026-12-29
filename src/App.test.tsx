@@ -622,7 +622,6 @@ function knowledgeListings(
 
 let restoreScrollTop: (() => void) | undefined
 
-/** jsdom performs no layout, so scrollTop is inert; back it with a store the test can read. */
 // The open session's line above the message box; its words are also in the
 // always-mounted announcement region, so a text query would find both.
 function findSessionLine() {
@@ -633,6 +632,14 @@ function findSessionLine() {
   })
 }
 
+/** The bottom notices row, outside the conversation, where the app says what failed. */
+function noticesRow() {
+  const bar = document.querySelector<HTMLElement>('.bottom-notices')
+  if (!bar) throw new Error('No bottom notices row')
+  return bar
+}
+
+/** jsdom performs no layout, so scrollTop is inert; back it with a store the test can read. */
 function backScrollTop() {
   const offsets = new WeakMap<HTMLElement, number>()
   const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTop')
@@ -4392,9 +4399,11 @@ describe('App', () => {
     backScrollTop()
     vi.mocked(listComputers).mockResolvedValue([taskComputer])
     vi.mocked(listSessions).mockResolvedValue([session, secondSession])
-    const failures = [new Error('Second tasks failed\nThe hub refused it.'), new Error('Second tasks failed')]
+    // Every read fails in the first words until the row is scrolled, then in the second,
+    // so a read the app makes on its own can't replace the error too early.
+    let failure = 'Second tasks failed\nThe hub refused it.'
     vi.mocked(listBackgroundTasks).mockImplementation(async (_computerId, sessionId) => {
-      if (sessionId === secondSession.id && failures.length) throw failures.shift()!
+      if (sessionId === secondSession.id) throw new Error(failure)
       return { tasks: [], runningCount: 0, supported: true }
     })
     render(<App />)
@@ -4402,6 +4411,7 @@ describe('App', () => {
     await waitFor(() => expect(document.querySelector('.bottom-notices')).toHaveTextContent('The hub refused it.'))
     const bar = document.querySelector<HTMLElement>('.bottom-notices')!
     bar.scrollTop = 40
+    failure = 'Second tasks failed'
 
     // The sessions changing reads the failed session's tasks again, replacing the error in place.
     act(() => MockWebSocket.instances.at(-1)!.onmessage?.({
@@ -5051,6 +5061,27 @@ describe('App', () => {
     await screen.findByRole('link', { name: 'Sign in' })
     expect(screen.getByRole('button', { name: 'Retry loading sessions' }).closest('[role="alert"]'))
       .toHaveTextContent('Forbidden')
+  })
+
+  it('keeps a refused first load in the row only, the freshness line saying no more than that the data may be stale', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const listing = vi.mocked(listSessionListing).getMockImplementation()
+    vi.mocked(listSessionListing).mockRejectedValue(new Error('The hub could not list the sessions.'))
+    try {
+      render(<App />)
+      const retry = await screen.findByRole('button', { name: 'Retry loading sessions' })
+      expect(retry.closest('[role="alert"]')).toHaveTextContent('The hub could not list the sessions.')
+      // The socket's first read fails in the same words.
+      act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+      const freshness = await screen.findByRole('status', { name: 'Session data freshness' })
+      await waitFor(() => expect(vi.mocked(listSessionListing).mock.calls.length).toBeGreaterThan(1))
+      await act(async () => undefined)
+      expect(freshness).toHaveTextContent(/^Data may be stale$/)
+      expect(screen.getAllByText(/The hub could not list the sessions\./)).toHaveLength(1)
+    } finally {
+      vi.mocked(listSessionListing).mockImplementation(listing!)
+    }
   })
 
   it('keeps the sign-in notice outside every pane that can hide the conversation', async () => {
@@ -20473,7 +20504,7 @@ describe('App', () => {
     vi.mocked(dispatchQueuedPrompt).mockResolvedValue(unknown)
     fireEvent.click(screen.getByRole('button', { name: 'Send edited message' }))
     await waitFor(() => expect(textarea).toHaveValue('Keep this remote rewrite'))
-    await within(screen.getByRole('main')).findByText(unknown.message)
+    await within(await waitFor(noticesRow)).findByText(unknown.message)
     expect(unknown).not.toHaveProperty('attemptId')
     expect(JSON.parse(localStorage.getItem('agentic-remote:composer-drafts-v2') || '{}')[key].queuedEdit)
       .toEqual({ promptId: 'q2', dispatchPending: true })
@@ -29736,7 +29767,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open sessions' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Hide Project chat from the list' }))
 
-    expect(await within(screen.getByRole('main'))
+    expect(await within(await waitFor(noticesRow))
       .findByText('Could not hide Project chat from the list: Hub unavailable')).toBeVisible()
     expect(screen.getByRole('button', { name: /^Project chat,/ })).not
       .toHaveAccessibleName(/hidden from the list/)
@@ -29851,7 +29882,7 @@ describe('App', () => {
       })
       readLater.focus()
       fireEvent.click(readLater)
-      expect(await within(screen.getByRole('main'))
+      expect(await within(await waitFor(noticesRow))
         .findByText('Could not mark Project chat as unread: Hub unavailable')).toBeVisible()
       expect(readLater).toBeEnabled()
       expect(readLater).toHaveFocus()
@@ -30083,7 +30114,7 @@ describe('App', () => {
       await screen.findByLabelText('Message')
       fireEvent.click(screen.getByRole('button', { name: 'Open sessions' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Mark Project chat as unread' }))
-      expect(await within(screen.getByRole('main'))
+      expect(await within(await waitFor(noticesRow))
         .findByText('Could not mark Project chat as unread: Hub unavailable')).toBeVisible()
 
       // Never marked, so watching its turn end reads it as usual.
@@ -30116,7 +30147,7 @@ describe('App', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Open sessions' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Mark Other work as unread' }))
 
-      expect(await within(screen.getByRole('main'))
+      expect(await within(await waitFor(noticesRow))
         .findByText('Could not mark Other work as unread: Hub unavailable')).toBeVisible()
       fireEvent.click(screen.getByRole('button', { name: 'Open sessions' }))
       expect(screen.getByRole('button', { name: /^Other work,/ }))
@@ -30336,7 +30367,7 @@ describe('App', () => {
       openList()
       fireEvent.click(await screen.findByRole('button', { name: 'Homelab, 1 session' }))
 
-      expect(await within(screen.getByRole('main'))
+      expect(await within(await waitFor(noticesRow))
         .findByText('Could not close Homelab: Hub unavailable')).toBeVisible()
       openList()
       expect(screen.getByRole('button', { name: 'Homelab, 1 session' })).toHaveAttribute('aria-expanded', 'true')
@@ -31079,7 +31110,7 @@ describe('App', () => {
       )
     })
 
-    expect(within(screen.getByRole('main'))
+    expect(within(noticesRow())
       .getByText('Could not save the session order: Hub unavailable')).toBeVisible()
     // Withdrawing only this attempt: the newer revision stands, rather than
     // the order captured before the drag began.
@@ -31131,7 +31162,7 @@ describe('App', () => {
       )
     })
 
-    expect(within(screen.getByRole('main'))
+    expect(within(noticesRow())
       .getByText('Could not save the session order: Hub unavailable')).toBeVisible()
     expect(document.querySelector('.sidebar')).not.toHaveClass('sidebar--open')
     expect(screen.getByLabelText('Message')).toHaveValue('Keep my draft')
@@ -36743,7 +36774,7 @@ describe('App', () => {
     expect(screen.getByLabelText('Message')).toHaveValue('Keep this draft across clear')
     expect(window.location.search).toContain('session=session-1-cleared')
     if (metadataWarning) {
-      expect(within(screen.getByRole('main'))
+      expect(within(noticesRow())
         .getByText(/Conversation cleared, but its Knowledge folder metadata/)).toBeVisible()
     }
     confirmSpy.mockRestore()
@@ -37329,7 +37360,8 @@ describe('App', () => {
       await waitFor(() => expect(forkStatus()).toHaveTextContent('Session interrupted: its terminal had stopped.'))
       expect(document.querySelectorAll('.session-line')).toHaveLength(1)
       expect(within(forkStatus()!).getByRole('button', { name: 'Reopen session' })).toBeInTheDocument()
-      expect(screen.queryByText(/The parent folder is busy/)).toBeNull()
+      // The one line on screen; the fork's hidden announcement keeps what it last said.
+      expect(forkStatus()).not.toHaveTextContent(/The parent folder is busy/)
 
       emit({ type: 'session.upserted', session: { ...session, updatedAt: '2026-10-19T07:00:00Z' } })
       await waitFor(() => expect(forkStatus()).toHaveTextContent('The parent folder is busy.'))

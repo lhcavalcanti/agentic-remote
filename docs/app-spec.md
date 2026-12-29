@@ -377,8 +377,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   client records the words of every read (GET) the hub never answered, in the
   one place every request fails; sends are never recorded. While the notice,
   the sign-in notice or the first load's banner names the cause, a text is
-  hidden only when it repeats the row: the expired sign-in's own words, or
-  such no-answer words; any other refusal, such as a 403 or the hub's own
+  hidden only when it repeats the row: the expired sign-in's own words, the
+  first load's banner's own words, or such no-answer words; any other refusal, such as a 403 or the hub's own
   500, says why everywhere. The app's error, a failed start, the session
   list's freshness line (signed out, it shows only with such a reason of its
   own; its own reason comes before the lost socket's "reconnecting to the
@@ -3956,6 +3956,11 @@ Priority order:
 - Showing the page again (`pageshow`, `visibilitychange`) and an orientation
   change MUST re-evaluate keyboard state and viewport geometry, because the
   window can change across them without a resize event.
+- Leaving an editor keeps the open-keyboard layout for a short gap (200 ms),
+  so a press on a button above the keyboard (Send, Dismiss) is released where
+  it was pressed. Only focus landing in another editor ends the gap early; a
+  button that keeps the focus lets the keyboard state close as the viewport
+  settles (#1200).
 - The compact installed shell MUST reset document scroll after closing the
   keyboard, leaving a focused control, resuming, or rotating. Retry the
   reset as the viewport settles without moving the open-keyboard layout.
@@ -4029,14 +4034,27 @@ Priority order:
   closes. An expired sign-in waits there too: its notice is announced at once,
   and drafts stay. The one exception: while the bar holds an error (a failed
   request, the first load's failure, a failed session start) and the visible
-  height is at least 360 px (the header, a one-line message box and a notice
-  row), the whole bar shows above the keyboard, capped as usual, so Send's
-  failure is in sight at once. A phone on its side is below that: there the
-  error waits and is announced.
+  height is at least 444 px (310 px for the header, the status line and a
+  one-line message box, one notice of 72, and 62 for the tallest top inset,
+  iPhone's Dynamic Island, so what remains below any inset still fits), only
+  the first error shows above the keyboard, so Send's failure is in sight at
+  once; every other notice waits as the whole bar does, in the tree and
+  announced. The bar is capped to the shell's height (below the top inset)
+  less those 310 px, so a longer error scrolls within it with its Dismiss in
+  reach, and Send and the message box stay above it. A large iPhone (852 or
+  874 px tall) keeps about 510 px above the keyboard, so its error shows; a
+  shorter window, a small iPhone (about 400) or a phone on its side among
+  them, is below that: there the error waits, announced, until the keyboard
+  closes. A stack of notices, a top inset and a small window together are
+  settled by this rule alone: the error waits.
 - In a short window with the keyboard closed, at every width, the bar MUST
   leave a one-line message box with nothing above it (no fork strip or held
   queue's line) and Send in sight as long as the window also fits one notice
-  row (48 px), scrolling its own notices instead. In a window too short for
+  row (48 px), scrolling its own notices instead. In a window 420 px tall or
+  shorter the open session's own line (an expired request, a recovering or
+  stopped session) keeps one row of its own above the box as well: the bar
+  leaves room for it, so on a phone on its side (844x390) with two notices
+  Send, and a stopped session's Reopen, stay in sight. In a window too short for
   all of it (a v2 phone on its side at 300 px has 204 px above the navigation,
   and the header and message box alone need 208), one notice row stays: hiding
   it would lose the notice. Send is then mostly out of sight until the notice

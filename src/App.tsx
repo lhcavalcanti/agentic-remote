@@ -4160,9 +4160,14 @@ const HUB_UNREACHABLE_GRACE_MS = 30_000
 const HUB_UNREACHABLE_MESSAGE = "Can't reach the hub. Retrying automatically…"
 const HUB_RESTARTING_MESSAGE = "Can't reach the hub. It may be restarting. Retrying automatically…"
 const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
-// The visible height that, with the phone keyboard open, still fits the header
-// (122), a one-line message box (131) and a notice row (59), with slack.
-const KEYBOARD_ERROR_MIN_HEIGHT = 360
+// With the phone keyboard open an error shows above it while the visible height
+// keeps the room v2's header (122), status line (52) and a one-line message box
+// (131) need, with slack, plus one notice (72, a two-line error), plus the
+// tallest top inset (62, iPhone's Dynamic Island): the shell sits below the
+// inset, so what remains fits on every phone. The bar is capped to what is
+// left of the shell above that room; a longer error scrolls within it.
+const KEYBOARD_ERROR_ROOM = 310
+const KEYBOARD_ERROR_MIN_HEIGHT = KEYBOARD_ERROR_ROOM + 72 + 62
 // The resume loop's own words are said only for reads the hub never answered.
 const isNoAnswerText = (text: string) =>
   text === HUB_UNREACHABLE_MESSAGE || text === HUB_RESTARTING_MESSAGE || isNoAnswerMessage(text)
@@ -5404,9 +5409,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     ? sessionLoadError : undefined
   // A notice or the load banner already names the cause; a failed read then says only what failed.
   const connectionCauseShown = Boolean(signInExpired || shownConnectionNotice || loadNoAnswer)
-  // A text is hidden only when it repeats the row: an expired sign-in, or a read
-  // the hub never answered while the row names why. Any other refusal says why.
+  // A text is hidden only when it repeats the row: an expired sign-in, the load
+  // banner's own words, or a read the hub never answered while the row names
+  // why. Any other refusal says why.
   const repeatsNotice = (text: string) => (signInExpired && text === HUB_SIGN_IN_EXPIRED_MESSAGE)
+    || (Boolean(loadErrorShown) && text === loadErrorShown)
     || (connectionCauseShown && (isNoAnswerText(text) || text === HUB_RECONNECTING_MESSAGE))
   const errorShown = error && !repeatsNotice(error) ? error : undefined
   // A read's own reason comes first; a lost socket's "reconnecting" fills in only without one.
@@ -7223,8 +7230,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         timers.add(timer)
       }
     }
-    const handleFocusIn = () => {
-      keyboardFocusGapUntilRef.current = 0
+    // Only an editor ends the gap: a press on Send or Dismiss keeps the keyboard's
+    // layout for the gap, so its release lands where the press was (#1200).
+    const handleFocusIn = (event: FocusEvent) => {
+      if (event.target instanceof HTMLElement && event.target.matches('input, textarea, select, [contenteditable="true"]')) {
+        keyboardFocusGapUntilRef.current = 0
+      }
       handleViewportChange()
     }
     const handleFocusOut = () => {
@@ -17346,6 +17357,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 '--visual-viewport-height': `${viewportHeight}px`,
                 '--visual-viewport-top': `${viewportOffsetTop}px`,
               }),
+          ...(errorsAboveKeyboard ? { '--bottom-notices-reserve': `${KEYBOARD_ERROR_ROOM}px` } : {}),
           '--sidebar-width': `${sidebarWidth}px`,
           ...(v2Desktop ? { '--v2-rail-width': `${railWidth}px` } : {}),
           '--oracle-panel-width': `${oraclePanelWidth ?? 440}px`,

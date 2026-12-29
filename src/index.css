@@ -2946,9 +2946,16 @@ button {
     flex-wrap: nowrap;
   }
 
+  /* The bar keeps room for the open session's line too: one row of it, its
+     action's target with the line's padding, and its margin. */
+  .app-shell--bottom-notices:not(.app-shell--keyboard-open):has(.composer-area .session-line) {
+    --bottom-notices-reserve: calc(188px + var(--target-min, 32px) + 2 * var(--space-1, 4px) + 8px);
+  }
+
   /* A phone on its side: a stopped session's retained queue waits for Reopen
-     (its buttons do too), so the line and Reopen keep the context's room. */
-  .composer-context:has(> .session-line--stopped) > .queued-prompts:not(.held-messages) {
+     (its buttons do too), so the line and Reopen keep the context's room.
+     It outranks v2's phone rule that shows the list (ui/v2/composer.css). */
+  :root .composer-area .composer-context:has(> .session-line--stopped) > .queued-prompts:not(.held-messages) {
     display: none;
   }
 
@@ -2958,6 +2965,12 @@ button {
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 1;
+  }
+}
+
+@media (max-height: 420px) and (min-width: 961px) {
+  .app-shell--bottom-notices:not(.app-shell--keyboard-open):has(.composer-area .session-line) {
+    --bottom-notices-reserve: calc(220px + var(--target-min, 32px) + 2 * var(--space-1, 4px) + 8px);
   }
 }
 
@@ -2978,8 +2991,8 @@ button {
 
 @media (pointer: coarse) {
   .session-line__actions button {
-    min-block-size: 40px;
-    min-inline-size: 40px;
+    min-block-size: 44px;
+    min-inline-size: 44px;
   }
 
   .session-line__actions .error-banner__retry {
@@ -6524,7 +6537,7 @@ button {
 }
 
 .update-toast--error .update-toast__icon {
-  color: rgb(239 129 111);
+  color: var(--danger);
 }
 
 /* A dialog the notices wait behind reports in their look: classic App
@@ -10334,17 +10347,28 @@ button {
 
 /* While the on-screen keyboard is open the bar waits at no height, as main's
    notices waited behind the keyboard; its text stays in the accessibility tree,
-   and its actions wait out of the tab order. An error shows, the whole bar with
-   it, when the visible height fits it under the message box (App.tsx). */
-.app-shell--keyboard-open > .bottom-notices:not(.bottom-notices--above-keyboard) {
+   and its actions wait out of the tab order. When the visible height fits it
+   under the message box (App.tsx), the first error shows alone and every other
+   notice waits the same way. */
+.app-shell--keyboard-open > .bottom-notices:not(.bottom-notices--above-keyboard),
+.app-shell--keyboard-open > .bottom-notices--above-keyboard > :not(.update-toast--error),
+.app-shell--keyboard-open > .bottom-notices--above-keyboard > .update-toast--error ~ .update-toast--error {
+  min-height: 0;
   max-height: 0;
   padding: 0;
   overflow: hidden;
   border: 0;
 }
 
-.app-shell--keyboard-open > .bottom-notices:not(.bottom-notices--above-keyboard) :is(button, a) {
+.app-shell--keyboard-open > .bottom-notices:not(.bottom-notices--above-keyboard) :is(button, a),
+.app-shell--keyboard-open > .bottom-notices--above-keyboard > :not(.update-toast--error) :is(button, a),
+.app-shell--keyboard-open > .bottom-notices--above-keyboard > .update-toast--error ~ .update-toast--error :is(button, a) {
   visibility: hidden;
+}
+
+/* The one error shown has no notice above it to divide from. */
+.app-shell--keyboard-open > .bottom-notices--above-keyboard > .update-toast--error {
+  border-top: 0;
 }
 
 /* The keyboard covers the home indicator, so an error above it keeps no safe-area gap. */

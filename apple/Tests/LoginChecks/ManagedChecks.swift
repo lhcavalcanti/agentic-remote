@@ -804,19 +804,28 @@ private struct CheckFailure: Error, CustomStringConvertible {
         _ = try await seed.snapshot()
         seed.close()
         let restart = NativeLogins(defaults: defaults, vault: vault)
-        guard let restored = try await restart.restore(profile, policy: .phone, transport: AccessFixture.self,
-                                                       pairing: { _, _ in binding }) else {
-            throw CheckFailure("protected restore (tunnel \(tunnel)) found no login")
+        let entry = profile
+        func reopen() async throws -> Hub {
+            AccessFixture.run.withLock { $0.scenario = tunnel ? "tunnel" : ""; $0.redirectPath = nil; $0.relaunch = true }
+            guard let hub = try await restart.restore(entry, policy: .phone, transport: AccessFixture.self,
+                                                      pairing: { _, _ in binding }) else {
+                throw CheckFailure("protected restore (tunnel \(tunnel)) found no login")
+            }
+            return hub
         }
+        var restored = try await reopen()
         for path in ["/api/computers", "/api/sessions"] {
             AccessFixture.run.withLock { $0.scenario = "protected-redirect"; $0.redirectPath = path }
+            // Access's own redirect ends an OAuth connection from the first read on, and the kept login opens the
+            // next one. A tunnel's connection retries.
             do { _ = try await restored.snapshot(); failures.append("protected redirect accepted") }
-            catch HubError.offline {}
+            catch HubError.offline where tunnel {}
+            catch HubError.managedRefused where !tunnel { restored = try await reopen() }
         }
         AccessFixture.run.withLock { $0.scenario = tunnel ? "tunnel" : ""; $0.redirectPath = nil }
         _ = try await restored.snapshot()
         let run = AccessFixture.run.withLock { $0 }
-        if !restart.hasLogin(profile.id) || run.writes != 0 || run.refreshes != (tunnel ? 0 : 1) {
+        if !restart.hasLogin(profile.id) || run.writes != 0 || run.refreshes != (tunnel ? 0 : 3) {
             failures.append("redirect invalidated protected restore")
         }
         // Later, a protected roster's redirect ends this connection; it is not a refusal, so the login stays.

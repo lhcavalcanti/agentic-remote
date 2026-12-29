@@ -1176,7 +1176,7 @@
     "apple/Sources/AgenticKit/SideQuestions.swift": "b34b87d71b0a8ab64a0265e0200284092804a580209fcce92bd5b19063e030ff",
     "apple/Sources/AgenticKit/SidebarRows.swift": "dd4593934a6b76772a44cbbc38d33766e1ad93bb216a554f47df7cbcd61c8395",
     "apple/Sources/AgenticKit/TranscriptAutoscroll.swift": "ed2a7827bdc82a92d9bd2ec435a009bb6e1b3876d7f2ab3e25b3809a492ed4bc",
-    "apple/Sources/AgenticKit/TranscriptSnapshot.swift": "a0c66947c85d2738a17308364a2af4ef8d912f3606994ad49259da7fd96b4028",
+    "apple/Sources/AgenticKit/TranscriptSnapshot.swift": "2d84f16565e34edbab8cd46baef427d0f4283ec7b7c14c708bd2b4ba579994cc",
     "apple/Sources/AgenticKit/VoiceDraft.swift": "ff5d00563281bb76707d2e9b2cec555b96fa0aff58589df9790d800ec8a7c38f",
     "apple/Sources/AgenticKit/Workspace.swift": "a00b3fe8486e7125f3bd975921a13d744596bad0cc862d2fc3bba14fc52d5615",
     "apple/Sources/AgenticRemote/ASRSettings.swift": "331750535e588bdc8698cc6e6fe2c7ea344c52aaf2f6ef2cc555586f51aedd6d",
@@ -1223,7 +1223,7 @@
     "apple/Sources/AgenticRemote/Resources.swift": "0ed7a3741be37b1d1c8cdc482bb993993dfa9ea695427996f0b63f75764f0599",
     "apple/Sources/AgenticRemote/ReviewCard.swift": "56a4c7401add4db32d5c7b983500225e693a719d6276f7fb5952504b0dabb396",
     "apple/Sources/AgenticRemote/SampleCapture.swift": "6cdde835783237c73e1d1d578aaf330931e9e2a13fa5797dc967672bfbb09ad7",
-    "apple/Sources/AgenticRemote/SelectionSweep.swift": "e7fe705ef30e51bc439bb16bf811d085ba148579d4a3993f94118e1a8981d79c",
+    "apple/Sources/AgenticRemote/SelectionSweep.swift": "a8f1f2cea2b76e5b1a3e3eb585611763f05b4321da50cffcfe219ef02a01e4c7",
     "apple/Sources/AgenticRemote/SessionNavigation.swift": "8415a41f75b6990b51bfd5e11a65bcd479589e5b28475e4defe7c9c23b2f4266",
     "apple/Sources/AgenticRemote/SessionTools.swift": "ec1a985588c5a02557fb6e7a09d0fbbc9a5caf2ebf2c62add256d4da94c78fd1",
     "apple/Sources/AgenticRemote/SideComposer.swift": "9f1befbc5017d658a393000fa2bbcf90f58d16bf266de2ae47923f2903fd2f20",
@@ -1285,7 +1285,7 @@
     "apple/Tests/Checks/ProfileSwitches.swift": "c3fc6ded92d8884a82687db38b2a6549dee24e0f3cf55c16b713ab5d9c037081",
     "apple/Tests/Checks/QueueRecovery.swift": "8de20581b1f0125dc93d20405d0832a624477a0d54aaa491175b0a565f193537",
     "apple/Tests/Checks/Reading.swift": "1c435b55737afb44fcc766473cacf74683649d6fa41eb442a64b1cfca805031f",
-    "apple/Tests/Checks/TranscriptSelectionChecks.swift": "202ecb0245d773a6b70fc375ce9f2b79a12a293b565ec96f90e253dc0ce3fa62",
+    "apple/Tests/Checks/TranscriptSelectionChecks.swift": "8c9f3015ff40cfe5a1221ef830786007c5112ae8cd340c2ff82209ffce6a55a4",
     "apple/Tests/Checks/VisitChecks.swift": "72d0e1eb294fbe9118d80ac44c62c5d89b4845b783d5a93ea035dc814e371a59",
     "apple/Tests/Checks/Voice.swift": "5f9f18f0d317a13d34cb0a3049ab6b9f8147b6008b8ae66a5c8153e862a4fa79",
     "apple/Tests/Checks/WorkspaceLayout.swift": "41e2d1c2e881b5e6e46d3d301b6af4c8e343182f4e1adf97c2cf1481d0d2993e",
@@ -3049,13 +3049,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "daa02e492cc3afa76d56cc5b655db810a4045e18ad3578200553d34e1dbcc286",
+    "GRAPH_REPORT.md": "f8b77b4e7f2e5a2cc5925314d65bc7dd64a0ae910c345c487e5e498f52270528",
     "communities.json": "fd44d8b8fc4b70d1734c125ee35356afeb4f608c45e1e4e79118aa106c6ce135",
-    "graph.html": "9de570b41154dbf1353ab6401955c7517a282da367161b6822b0125dbf7c2a77",
-    "graph.json": "73fdf15af2d0a4d90fd034e92249958cf5c17e69d379b88d91dce3d835158542"
+    "graph.html": "475a5340994476cf044d89b69fa3f41f35c3d9e0ad04609b73bef232cd9e2c97",
+    "graph.json": "04b37ae596cfe134a13aac569d7cc2bce1cd72defbe04145e00eef0c724d225a"
   },
   "schema_version": 1,
-  "source_commit": "f977df2add30889f30b9bd2b8674069356786616",
-  "source_fingerprint": "b86200c7abd4dff61c3e2b85e9dead230c62d9a7cd07ccfc7dba8f59af083ad5",
+  "source_commit": "404a18bfc64415dfa0239cf62a58e5e046df8c05",
+  "source_fingerprint": "d6c15ec1e35c4db2d670a1471c4b5d7c95371a381bbf9f75582d7671fba12320",
   "working_tree_changes": []
 }

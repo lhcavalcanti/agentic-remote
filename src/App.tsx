@@ -5441,6 +5441,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     && !repeatsNotice(sessionCreationError.message)
     ? sessionCreationError.message
     : undefined
+  // The start's own view, covered, keeps its copy quiet while the row says it.
+  const creationRowStartId = creationErrorShown ? sessionCreationError?.id : undefined
   // With the phone keyboard open the bar waits, unless it holds an error and
   // the visible height still fits it under the message box.
   const errorsAboveKeyboard = keyboardOpen && viewportHeight >= KEYBOARD_ERROR_MIN_HEIGHT
@@ -17800,7 +17802,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         <div className="timeline" onScroll={timelineScrolled} ref={timelineRef}>
           {!selected && selectedStart ? (
             <SessionStart
-              announceFailure={!newSessionOpen}
+              announceFailure={!newSessionOpen && creationRowStartId !== selectedStart.id}
               drafted={Boolean(composerDrafts[selectedStart.id]?.text.trim())}
               held={heldQueues[selectedStart.id]?.messages.length ?? 0}
               onDiscard={() => discardSessionCreation(selectedStart.id)}

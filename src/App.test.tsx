@@ -17817,6 +17817,46 @@ describe('App', () => {
     }
   })
 
+  it('says a failed start once while the 390px drawer covers its view, and there once it closes', async () => {
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    let failCreation: ((error: Error) => void) | undefined
+    vi.mocked(createSession).mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        failCreation = reject
+      }),
+    )
+    // By attribute: a role query would skip a copy hidden from the tree.
+    const alertsSaying = (text: string) => [...document.querySelectorAll('[role="alert"]')]
+      .filter((element) => element.textContent?.includes(text))
+    try {
+      render(<App />)
+      await screen.findAllByText('Project chat')
+      fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0])
+      fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
+      const main = screen.getByRole('main')
+      await within(main).findByRole('status', { name: 'Starting session' })
+      fireEvent.click(screen.getByRole('button', { name: 'Open sessions' }))
+      expect(document.querySelector('.sidebar--open')).not.toBeNull()
+
+      await act(async () => {
+        failCreation?.(new Error('Session creation failed'))
+        await Promise.resolve()
+      })
+
+      expect(within(main).getByText('Session creation failed')).toBeInTheDocument()
+      expect(alertsSaying('Session creation failed')).toHaveLength(1)
+      expect(noticesRow()).toContainElement(alertsSaying('Session creation failed')[0] as HTMLElement)
+
+      fireEvent.click(document.querySelector<HTMLElement>('.sidebar__close')!)
+      await waitFor(() => expect(document.querySelector('.bottom-notices')).toBeNull())
+      expect(alertsSaying('Session creation failed')).toHaveLength(1)
+      expect(main).toContainElement(alertsSaying('Session creation failed')[0] as HTMLElement)
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
+
   it('keeps a session that cannot start in its place, saying why where it is open', async () => {
     let failCreation: ((error: Error) => void) | undefined
     vi.mocked(createSession).mockReturnValueOnce(

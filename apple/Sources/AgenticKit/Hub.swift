@@ -413,6 +413,9 @@ package final class Hub {
 
     package func computers() async throws -> [Computer] {
         let machines: Computers = try await request("computers")
+        // A malformed roster accepts nothing, so it never completes a sign-in.
+        let ids = Set(machines.computers.map(\.id))
+        guard ids.count == machines.computers.count, ids.allSatisfy(Self.validID) else { throw HubError.malformed }
         // The first accepted roster completes a new sign-in, whatever later reads do.
         if let lease, !lease.verified, !closed {
             let authorization: NativeAuthorization?
@@ -442,8 +445,7 @@ package final class Hub {
                 computers = try await self.computers()
             }
             let ids = Set(computers.map(\.id))
-            guard ids.count == computers.count, ids.allSatisfy(Self.validID),
-                  Set(list.sessions.map(\.key)).count == list.sessions.count,
+            guard Set(list.sessions.map(\.key)).count == list.sessions.count,
                   list.sessions.allSatisfy({ ids.contains($0.computerId) && Self.validID($0.id) })
             else { throw HubError.malformed }
             var authority = Set<String>()

@@ -131,17 +131,19 @@ Saved logins follow five rules, each with its reason:
    didn't, you keep the login.
 5. **The next launch tries once more.** After a refusal, each launch makes
    one attempt before showing "Sign in again"; choose **Connect** to sign
-   in or **Disconnect** to remove the login. While the saved login is
-   usable, **Connect**, **Reconnect**, **Sign In for Native** and the
-   iPhone's **Dev Tunnel Login** restore it instead of starting a new sign-in.
-   On the iPhone they also resume a connection paused by an expired tunnel
-   token, and retry it every 15 seconds while it says "Reconnecting". Every
-   restore checks the hub the same way, at launch or after a button. After a
-   button the app then opens Sessions once, unless you chose a tab meanwhile;
-   a restore at launch stays where the app is. A phone grant past its hour
-   can't be restored, so **Dev Tunnel
-   Login** signs in at once. To switch accounts, choose **Disconnect** first,
-   as for the CLI. If
+   in or **Disconnect** to remove the login. An explicit **Connect**,
+   **Reconnect** or **Login** reopens the saved login only when it can be
+   read now and isn't a Mac tunnel; **Sign In for Native** is always a real
+   sign-in; switching accounts is **Disconnect** first, as for the CLI. A
+   Mac tunnel's **Connect** tries the saved CLI login itself and shows the
+   real error with **Sign In Again**. A paused connection resumes in place,
+   with its drafts and side questions. On the iPhone, while it says
+   "Reconnecting", the 15-second loop retries it only when nothing in it can
+   be lost. Every restore checks the hub the same way, at launch or after a
+   button. After a button the app opens the list, and Sessions only from
+   Settings, unless you chose a tab meanwhile; a restore at launch stays
+   where the app is. A phone grant past its hour can't be restored, so
+   **Dev Tunnel Login** signs in at once. If
    **Disconnect** can't remove
    it (a locked device), the error shows, the login isn't used for the rest
    of this run, and you can choose **Disconnect** again. *Reason:* a mark on

@@ -367,14 +367,14 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
     FileHandle.standardOutput.write(Data((evidence + "\n").utf8))
     let connected = space.ready && space.data.sessions.map(\.title) == ["North loop"] && logins.hasLogin(current.id)
     let passed = switch mode {
-    case "login": connected && run.grants == 1 && run.refreshes == 0 && logins.warning == nil
+    case "login": connected && run.grants == 1 && run.refreshes == 0 && logins.warning(current.id) == nil
     // Rule 5: a refusal in the previous run does not stop this one from trying once more.
     case "restore", "retry": connected && run.grants == 0 && run.refreshes == 1 && run.metadata == 1
     // Rules 2 and 4: "Sign in again" for this run, and the saved login stays on disk.
     case "refused":
         !space.ready && logins.needsSignIn(current.id) && logins.saved(current.id) && run.grants == 0 &&
             run.refreshes == 1 && issue()?.hasPrefix("Sign in again") == true
-    case "logout": !logins.saved(current.id) && logins.warning == nil
+    case "logout": !logins.saved(current.id) && logins.warning(current.id) == nil
     case "idle": !space.ready && space.origin == nil && run.rosterAttempts == 0 && run.refreshes == 0
     default: preconditionFailure("unknown relaunch step")
     }

@@ -58,7 +58,7 @@ package final class PhoneModel {
     /// Set by an explicit Connect, Reconnect or Login over a saved login: the next loaded sessions open Sessions once.
     private var opensSessions = false
     package private(set) var reconnecting = false
-    var loginWarning: String? { logins?.warning }
+    var loginWarning: String? { logins?.warning(profiles.active.id) }
     package var canDisconnect: Bool {
         // A saved login stays until Disconnect removes it, whether refused, paused or not connected.
         space.origin != nil || reconnecting || logins?.saved(profiles.active.id) == true
@@ -125,42 +125,50 @@ package final class PhoneModel {
 
     /// A launch or a return to the foreground reopens the saved login and stays where the app is. An explicit
     /// Connect, Reconnect or Login also resumes a space paused for this hub; while it is still "Reconnecting",
-    /// the 15 s loop retries it there. Every restore checks the same way; opening Sessions is `opensSessions`.
+    /// the 15 s loop retries it there only when nothing in it can be lost. Every restore checks the same way;
+    /// an explicit one opens the list, and Sessions only from Settings (`opensSessions`).
     package func restore(explicit: Bool = false) async {
         guard let logins, storageError == nil else { return }
         logins.retryStorage()
         let idle = space.lastRefresh == nil && space.handoffOrigin == nil
-        guard !space.isSample, space.address == nil, idle || ((explicit || reconnecting) && loginRequired != nil),
-              safari == nil, !loggingIn, pendingChange == nil, !space.busy, restoring != space.epoch,
+        let paused = loginRequired != nil && (explicit || (reconnecting && !space.hasDrafts && !space.hasUnresolvedWork))
+        guard !space.isSample, space.address == nil, idle || paused,
+              safari == nil, !loggingIn, pendingChange == nil, !space.busy, restoring == nil,
               logins.hasLogin(profiles.active.id) else { return }
+        // A fresh identity per restore: a second Connect, or Open web and back, can't take this one's answer.
+        let token = UUID()
         let epoch = space.epoch
-        restoring = epoch
+        restoring = token
         reconnecting = true
-        defer { if restoring == epoch { restoring = nil } }
+        defer { if restoring == token { restoring = nil } }
         func current() -> Bool {
-            restoring == epoch && space.epoch == epoch && !loggingIn &&
+            restoring == token && space.epoch == epoch && !loggingIn &&
                 safari == nil && pendingChange == nil && !space.busy
         }
         do {
             let client = try await logins.restore(profiles.active, policy: .phone, transport: transport, pairing: pairing)
-            if restoring == epoch && space.epoch == epoch { reconnecting = false }
+            if restoring == token && space.epoch == epoch { reconnecting = false }
             guard current(), !Task.isCancelled else { client?.close(); return }
             problem = nil
             if let client, let origin = client.origin {
-                beginNative(origin, afterLogin: false, restored: client)
+                beginNative(origin, afterLogin: false, restored: client, restoreFocus: !explicit && !opensSessions)
             }
         } catch {
             // A confirmation or Safari may be open; "Reconnecting" still follows this answer.
-            if restoring == epoch && space.epoch == epoch { reconnecting = logins.hasLogin(profiles.active.id) }
+            if restoring == token && space.epoch == epoch { reconnecting = logins.hasLogin(profiles.active.id) }
             guard current() else { return }
             if error as? HubError == .gatewayChanged { problem = error.localizedDescription }
-            else { problem = reconnecting ? "Reconnecting. Check your network and unlock this iPhone." : nil }
+            else {
+                problem = reconnecting ?
+                    "Reconnecting. Check your network and unlock this iPhone, or Disconnect to sign in again." : nil
+            }
         }
     }
 
+    /// A removal that fails changes nothing: the pairing stays, and Disconnect can retry.
     package func pairingChanged(_ entry: TunnelEntry) throws {
         guard tunnelEntry == entry else { throw ProfileError.stale }
-        logins?.forget(entry.profile)
+        if logins?.forget(entry.profile) == false { throw RemovalFailed() }
         restoring = nil
         reconnecting = false
     }
@@ -207,6 +215,7 @@ package final class PhoneModel {
         guard page.profile == profiles.active.id, page.epoch == space.epoch,
               storageError == nil, !space.busy, space.origin == nil,
               let origin = profiles.active.origin, origin.url.scheme == "https", !origin.browserOnly else { return }
+        if reopenSaved() { return }
         beginNative(origin)
     }
 
@@ -216,6 +225,13 @@ package final class PhoneModel {
         let active = browser
         browser = nil
         active?.cancel()
+    }
+
+    /// Dev Tunnel Login's tap: a usable saved grant reopens before the pairing keys are read, so a restore that
+    /// finishes meanwhile still opens Sessions.
+    package func reopenLogin() -> Bool {
+        guard !loggingIn, !space.busy, pendingChange == nil, tunnelEntry != nil else { return false }
+        return reopenSaved()
     }
 
     package func login<Key: HPKEDiffieHellmanPrivateKey>(
@@ -279,7 +295,7 @@ package final class PhoneModel {
 
     package func sessionsLoaded(first: Bool, inSettings: Bool) -> Bool {
         defer { checkingSessions = false; opensSessions = false }
-        return checkingSessions || opensSessions || (first && inSettings && !tabChosen)
+        return checkingSessions || (opensSessions && inSettings) || (first && inSettings && !tabChosen)
     }
 
     package func refreshConnection() async {
@@ -316,9 +332,9 @@ package final class PhoneModel {
         let web = inSafari || origin.browserOnly
         if web && profiles.active.origin == origin && !space.isSample {
             openSafari()
-        } else if !web && origin == loginRequired && !space.busy && storageError == nil && pendingChange == nil &&
-                    logins?.hasLogin(profiles.active.id) != true {
-            beginNative(origin, interactive: true)
+        } else if !web && origin == loginRequired && !space.busy && storageError == nil && pendingChange == nil {
+            // Into the paused workspace: a saved login that can be read now reopens; otherwise this signs in.
+            if !reopenSaved() { beginNative(origin, interactive: true) }
         } else {
             request(.connect(origin, web: web))
         }
@@ -426,19 +442,19 @@ package final class PhoneModel {
         beginNative(origin, afterLogin: false, interactive: true)
     }
 
-    /// Connect, Reconnect and Dev Tunnel Login all end here before a browser opens: a usable saved login reopens,
-    /// into a paused space too. A phone grant past its hour reopens nothing, so the sign-in starts at once.
-    /// Switching accounts is Disconnect first.
+    /// Connect, Reconnect, Dev Tunnel Login and the return from Safari all end here before a sign-in starts: a
+    /// saved login that can be read now reopens, into a paused space too. An unreadable vault or a phone grant
+    /// past its hour reopens nothing, so the sign-in starts at once. Switching accounts is Disconnect first.
     private func reopenSaved() -> Bool {
         let id = profiles.active.id
-        guard let logins, logins.hasLogin(id), !logins.expired(id) else { return false }
+        guard let logins, logins.usable(id), !logins.expired(id) else { return false }
         opensSessions = true
         Task { await restore(explicit: true) }
         return true
     }
 
     private func beginNative(_ origin: Origin, grant: TunnelGrant? = nil, afterLogin: Bool = true,
-                             interactive: Bool = false, restored: Hub? = nil) {
+                             interactive: Bool = false, restored: Hub? = nil, restoreFocus: Bool = true) {
         restoring = nil
         reconnecting = false
         problem = nil
@@ -448,7 +464,8 @@ package final class PhoneModel {
         let client = restored ?? grant.map { Hub(grant: $0, policy: .phone, transport: transport) } ??
             Hub(origin, policy: .phone, transport: transport)
         if interactive || grant != nil { logins?.remember(client, profile: profiles.active) }
-        space.beginConnection(client: client, archive: archive, profile: profiles.active.id, restoreFocus: !tabChosen)
+        space.beginConnection(client: client, archive: archive, profile: profiles.active.id,
+                              restoreFocus: restoreFocus && !tabChosen)
         if interactive, let managedBrowser {
             let profile = profiles.active.id
             let epoch = space.epoch
@@ -501,4 +518,8 @@ extension Workspace {
         guard blocked(target), target == selection || target == oracleTarget else { return }
         acknowledge(target, clearDraft: accepted)
     }
+}
+
+private struct RemovalFailed: LocalizedError {
+    var errorDescription: String? { NativeLogins.removeFailed }
 }

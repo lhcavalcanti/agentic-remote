@@ -27,7 +27,7 @@ package final class ProfileSession {
     /// The saved login was refused in this run, or Disconnect could not remove it.
     package var needsSignIn: Bool { logins?.needsSignIn(active.id) == true }
     package var restoreError: String? { current.restoreError }
-    package var loginWarning: String? { logins?.warning }
+    package var loginWarning: String? { logins?.warning(active.id) }
     package var managedBrowser: ManagedBrowser?
     private let isActive: @MainActor () -> Bool
     private var profiles: Profiles
@@ -77,18 +77,26 @@ package final class ProfileSession {
         await restore(active, runtime: current, logins: logins)
     }
 
-    private func restore(_ item: Profile, runtime: ProfileRuntime, logins: NativeLogins) async {
+    /// A launch restores only an idle space. An explicit Connect also resumes a space paused for this hub; while
+    /// it is still "Reconnecting", the loop retries there only when nothing in it can be lost.
+    private func restore(_ item: Profile, runtime: ProfileRuntime, logins: NativeLogins, explicit: Bool = false) async {
         let space = runtime.space
         let epoch = space.epoch
+        let idle = space.handoffOrigin == nil && space.lastRefresh == nil
+        let paused = space.handoffOrigin != nil && space.handoffOrigin == item.origin &&
+            (explicit || (runtime.reconnecting && !space.hasDrafts && !space.hasUnresolvedWork))
+        guard items.contains(item), runtime.web == nil, runtime.guide == nil, !space.isSample,
+              (item.id == active.id ? current : parked[item.id]) === runtime,
+              space.address == nil, idle || paused, logins.hasLogin(item.id), runtime.restoring == nil else { return }
+        // A fresh identity per restore: a second Connect in the same epoch can't take this one's answer.
+        let token = UUID()
         func ownsRuntime() -> Bool {
-            (item.id == active.id ? current : parked[item.id]) === runtime && space.epoch == epoch
+            (item.id == active.id ? current : parked[item.id]) === runtime && space.epoch == epoch &&
+                runtime.restoring == token
         }
-        guard items.contains(item), ownsRuntime(), runtime.web == nil, runtime.guide == nil, !space.isSample,
-              space.address == nil, space.handoffOrigin == nil, space.lastRefresh == nil,
-              logins.hasLogin(item.id), runtime.restoring == nil else { return }
-        runtime.restoring = epoch
+        runtime.restoring = token
         runtime.reconnecting = true
-        defer { if runtime.restoring == epoch { runtime.restoring = nil } }
+        defer { if runtime.restoring == token { runtime.restoring = nil } }
         do {
             let client = try await logins.restore(item, policy: .desktop, transport: transport, cached: cachedTunnel)
             guard ownsRuntime(), !Task.isCancelled else { client?.close(); return }
@@ -112,11 +120,12 @@ package final class ProfileSession {
 
     package func enableAlerts(_ authorize: () async throws -> Bool) async throws -> Bool {
         guard storageError == nil else { throw ProfileError.unavailable }
-        let owner = ticket
-        guard try await authorize(), owner == ticket, !Task.isCancelled else { return false }
+        let owner = active.id, shown = visit
+        // A reconnect changes the epoch, not the profile the person enabled alerts for.
+        guard try await authorize(), owner == active.id, shown == visit, !Task.isCancelled else { return false }
         var profile = active
         profile.alerts = true
-        return try apply(.save(profile), from: owner)
+        return try apply(.save(profile), from: ticket)
     }
 
     /// The confirmation may run a modal event loop. Check the owner and write state again afterwards.
@@ -128,7 +137,8 @@ package final class ProfileSession {
         let original = profiles
         var next = original
         var connect: Profile.Mode?
-        // Connect, Save and Connect, or Sign In for Native: a usable saved login reopens instead of a new sign-in.
+        // Connect, or Save and Connect: a saved login that can be read now reopens instead of a new sign-in.
+        // Sign In for Native always signs in; a Mac tunnel's page tries the saved CLI login itself.
         var resumes = false
         var reset = true
         var remove = false
@@ -167,7 +177,6 @@ package final class ProfileSession {
         case .signIn:
             persist = false
             connect = .signedIn
-            resumes = true
         case .openWeb:
             persist = false
             connect = .web
@@ -198,9 +207,13 @@ package final class ProfileSession {
         let switching = next.active.id != active.id
         if switching { reset = remove }
         if reset && space.busy { throw ProfileError.busy }
-        let restoresSide = connect == .native && next.active.lan.map {
+        let resumesSaved = resumes && !switching && next.active.origin != nil && next.active.origin?.tunnel == nil &&
+            logins?.usable(next.active.id) == true
+        let restoresSide = connect == .native && (next.active.lan.map {
             space.canRestoreSideQuestions(at: $0.url, profile: next.active.id)
-        } == true
+        } == true || (resumesSaved && next.active.origin.map {
+            space.canRestoreSideQuestions(at: $0.url, profile: next.active.id)
+        } == true))
         let losesWork = restoresSide ? space.hasUnresolvedSessionWork : space.hasUnresolvedWork
         let losesState = reset && (web != nil || space.signedIn || losesWork || discardingEdits)
         if remove || losesState || (switching && discardingEdits) {
@@ -254,11 +267,12 @@ package final class ProfileSession {
         } else if let lanClient {
             startNative(lanClient)
             current.watchNetwork()
-        } else if resumes, let logins, logins.hasLogin(active.id) {
-            // Switching accounts is Disconnect first, as for the CLI.
-            space.disconnect()
+        } else if resumesSaved, let logins, logins.usable(active.id) {
+            // Switching accounts is Disconnect first, as for the CLI. A space paused for this hub stays, so its
+            // side questions and drafts carry into the restored connection.
+            if space.address != nil || space.handoffOrigin != active.origin { space.disconnect() }
             let item = active, runtime = current
-            Task { [weak self] in await self?.restore(item, runtime: runtime, logins: logins) }
+            Task { [weak self] in await self?.restore(item, runtime: runtime, logins: logins, explicit: true) }
         } else if connect != nil, let tunnel = active.origin?.tunnel {
             space.disconnect()
             current.guide = tunnel

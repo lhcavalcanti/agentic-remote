@@ -59,7 +59,9 @@ private struct LoginRecord: Codable {
     /// A login the app holds for this connection: saved, or waiting to be saved. A sign-in without a refresh
     /// token holds nothing.
     var held: Bool { verified && current }
-    var hasFocus: Bool { current && owner?.defaults.data(forKey: "focus.\(id)") != nil }
+    /// The focus is kept by profile; its fingerprint contains this login's ID, so another login's never matches.
+    private var focusKey: String { "focus.\(scope.profile)" }
+    var hasFocus: Bool { current && owner?.defaults.data(forKey: focusKey) != nil }
 
     /// The server refused this login, or a local check did. Only the current login can stop the profile.
     func refuse() {
@@ -91,11 +93,11 @@ private struct LoginRecord: Codable {
         let digest = target.flatMap { target in
             target.key.flatMap { key in target.generation.map { fingerprint(key, $0) } }
         }
-        owner?.defaults.set(digest, forKey: "focus.\(id)")
+        owner?.defaults.set(digest, forKey: focusKey)
     }
 
     func selected(_ rows: [Session], in snapshot: Snapshot) -> Key? {
-        guard current, let digest = owner?.defaults.data(forKey: "focus.\(id)") else { return nil }
+        guard current, let digest = owner?.defaults.data(forKey: focusKey) else { return nil }
         return rows.first { row in
             guard snapshot.canReadPassively(row.computerId), let generation = snapshot.generation(row.computerId) else { return false }
             return fingerprint(row.key, generation) == digest
@@ -117,8 +119,9 @@ private struct LoginRecord: Codable {
     /// Explicit messages by profile: a failed removal, or a sign-in that can't be renewed. A removal that
     /// succeeds, or a sign-in saved for that profile, clears its message.
     private var notes = [UUID: String]()
-    package var warning: String? {
-        unsaved.isEmpty ? notes.values.sorted().first : Self.unsavedText
+    /// Any unsaved token is lost on quitting, whichever profile it belongs to; otherwise this profile's message.
+    package func warning(_ profile: UUID) -> String? {
+        unsaved.isEmpty ? notes[profile] : Self.unsavedText
     }
     package static let removeFailed = "Couldn’t remove the saved sign-in. Unlock this device and try again."
     private static let unsavedText = "Couldn’t save this sign-in. Unlock this device before quitting, or you’ll need to sign in again."
@@ -131,6 +134,13 @@ private struct LoginRecord: Codable {
     /// A saved login exists and was not refused in this run. An unreadable vault still counts.
     package func hasLogin(_ profile: UUID) -> Bool {
         !refused.contains(profile) && saved(profile)
+    }
+
+    /// An explicit Connect reopens only a login it can read now: not refused, and loaded or waiting to be saved.
+    package func usable(_ profile: UUID) -> Bool {
+        guard !refused.contains(profile) else { return false }
+        if leases[profile]?.unsaved != nil { return true }
+        return (try? vault.load(profile)) != nil
     }
 
     /// Whether Disconnect has anything to remove, refused or not.
@@ -163,10 +173,8 @@ private struct LoginRecord: Codable {
             notes[profile] = Self.removeFailed
             return false
         }
-        if let lease = leases.removeValue(forKey: profile) {
-            lease.keep(nil)
-            defaults.removeObject(forKey: "focus.\(lease.id)")
-        }
+        leases.removeValue(forKey: profile)?.keep(nil)
+        defaults.removeObject(forKey: "focus.\(profile)")
         refused.remove(profile)
         notes[profile] = nil
         return true
@@ -203,10 +211,7 @@ private struct LoginRecord: Codable {
                 "This sign-in can’t be renewed. Connect again after quitting."
             return
         }
-        if let previous = leases[profile] {
-            previous.keep(nil)
-            defaults.removeObject(forKey: "focus.\(previous.id)")
-        }
+        leases[profile]?.keep(nil)
         leases[profile] = lease
         refused.remove(profile)
         write(authorization, for: lease)

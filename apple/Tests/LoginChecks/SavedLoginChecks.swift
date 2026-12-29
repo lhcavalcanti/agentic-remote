@@ -475,7 +475,7 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     let second = bench.launch()
     let restored = await attempt { try await bench.reopen(second) }
     report.expect(restored.connected, "unsaved rotation: connection did not stay")
-    report.expect(second.hasLogin(bench.profile.id) && second.warning == unsavedWarning,
+    report.expect(second.hasLogin(bench.profile.id) && second.warning(bench.profile.id) == unsavedWarning,
                   "unsaved rotation: no unsaved warning or login lost")
     if case .success(let hub?) = restored {
         let renewal = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:2"); return nil }
@@ -483,7 +483,7 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     }
     bench.vault.failSave = false
     second.retryStorage()
-    report.expect(second.warning == nil && bench.vault.records != saved, "retryStorage did not save the rotated token")
+    report.expect(second.warning(bench.profile.id) == nil && bench.vault.records != saved, "retryStorage did not save the rotated token")
     bench.close()
     let third = bench.launch()
     let rotatedLaunch = await attempt { try await bench.reopen(third) }
@@ -514,7 +514,7 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     let flaky = bench.launch()
     let reopened = await attempt { try await bench.reopen(flaky) }
     flaky.retryStorage()
-    report.expect(flaky.warning == nil && flaky.hasLogin(bench.profile.id), "committed save stayed pending (NL:618)")
+    report.expect(flaky.warning(bench.profile.id) == nil && flaky.hasLogin(bench.profile.id), "committed save stayed pending (NL:618)")
     if case .success(let hub?) = reopened {
         let renewal = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:2"); return nil }
         report.expect(!renewal.failed && SavedFixture.now.exchanges == 2, "committed save blocked the next rotation (NL:618)")
@@ -530,18 +530,18 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     let session = bench.launch()
     bench.vault.failSave = true
     let replacement = try await bench.signIn(session)
-    report.expect(session.warning != nil && bench.vault.records == saved, "failed replacement save changed the record")
+    report.expect(session.warning(bench.profile.id) != nil && bench.vault.records == saved, "failed replacement save changed the record")
     let blocked = await attempt { _ = try await replacement.eventRequest(replacing: "Bearer oauth:2"); return nil }
     report.expect(blocked.failed && SavedFixture.now.exchanges == 0, "unsaved replacement rotated (NL:511)")
     // NL:167: until its first save, a new sign-in keeps the warning, however often the save fails.
     for _ in 0..<2 {
-        report.expect(session.warning == unsavedWarning, "unsaved replacement lost its warning after a failed retry (NL:167)")
+        report.expect(session.warning(bench.profile.id) == unsavedWarning, "unsaved replacement lost its warning after a failed retry (NL:167)")
         session.retryStorage()
     }
     bench.vault.failSave = false
     session.retryStorage()
     let renewed = await attempt { _ = try await replacement.eventRequest(replacing: "Bearer oauth:2"); return nil }
-    report.expect(session.warning == nil && !renewed.failed && SavedFixture.now.exchanges == 1,
+    report.expect(session.warning(bench.profile.id) == nil && !renewed.failed && SavedFixture.now.exchanges == 1,
                   "saved replacement could not rotate")
     bench.close()
 
@@ -554,7 +554,7 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     // 16 s outlives sign-in; a second later the bearer is within renewal's 15 s margin.
     SavedFixture.state.withLock { $0.expiresIn = 16 }
     let registered = try await bench.signIn(expiring)
-    report.expect(SavedFixture.now.registrations == 2 && expiring.warning != nil && bench.vault.records == saved,
+    report.expect(SavedFixture.now.registrations == 2 && expiring.warning(bench.profile.id) != nil && bench.vault.records == saved,
                   "checks:427: replacement did not use a new registration or changed the record")
     try await Task.sleep(for: .milliseconds(1500))
     let expired = await attempt { _ = try await registered.computers(); return nil }
@@ -794,15 +794,15 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     bench.profile = Profiles().active
     bench.profile.origin = first.origin
     _ = try await bench.signIn(logins)
-    report.expect(logins.warning == unsavedWarning, "NL:169: unsaved sign-in not warned")
+    report.expect(logins.warning(bench.profile.id) == unsavedWarning, "NL:169: unsaved sign-in not warned")
     bench.profile = first
     let rotated = await attempt { try await bench.reopen(logins) }
     logins.retryStorage()
-    report.expect(rotated.connected && logins.warning == unsavedWarning,
+    report.expect(rotated.connected && logins.warning(bench.profile.id) == unsavedWarning,
                   "NL:169: a retry cleared the warning while two profiles had unsaved tokens")
     bench.vault.failSave = false
     logins.retryStorage()
-    report.expect(logins.warning == nil && bench.vault.records.count == 2, "NL:169: warning stayed after both were saved")
+    report.expect(logins.warning(bench.profile.id) == nil && bench.vault.records.count == 2, "NL:169: warning stayed after both were saved")
     bench.close()
 
     // Hub:191: only the roster speaks for or against a login. Another request's answer stands whatever bearer
@@ -845,13 +845,13 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     let logins = bench.launch()
     bench.vault.failRemove = true
     _ = logins.forget(bench.profile.id)
-    report.expect(logins.warning != nil && !logins.hasLogin(bench.profile.id), "failed Disconnect: no warning or still used")
+    report.expect(logins.warning(bench.profile.id) != nil && !logins.hasLogin(bench.profile.id), "failed Disconnect: no warning or still used")
     let requests = SavedFixture.now.requests
     let kept = await attempt { try await bench.reopen(logins) }
     report.expect(!kept.connected && SavedFixture.now.requests == requests, "failed Disconnect: restored in the same run")
     bench.vault.failRemove = false
     _ = logins.forget(bench.profile.id)
-    report.expect(bench.vault.records.isEmpty && logins.warning == nil, "Disconnect did not delete the saved login")
+    report.expect(bench.vault.records.isEmpty && logins.warning(bench.profile.id) == nil, "Disconnect did not delete the saved login")
     let gone = try await bench.reopen(bench.launch())
     report.expect(gone == nil, "disconnected login restored")
     bench.close()
@@ -867,9 +867,9 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     report.expect(!removed && !renewed.failed && SavedFixture.now.exchanges == 1,
                   "NL:139: a failed delete broke the open connection")
     // A sign-in saved for that profile clears "Couldn’t remove".
-    report.expect(running.warning == NativeLogins.removeFailed, "failed Disconnect: no removal warning")
+    report.expect(running.warning(open.profile.id) == NativeLogins.removeFailed, "failed Disconnect: no removal warning")
     _ = try await open.signIn(running)
-    report.expect(running.warning == nil && running.hasLogin(open.profile.id),
+    report.expect(running.warning(open.profile.id) == nil && running.hasLogin(open.profile.id),
                   "a saved sign-in did not clear the removal warning")
     open.close()
 
@@ -879,10 +879,10 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     let plain = try Bench()
     let notes = plain.launch()
     _ = try await plain.signIn(notes)
-    report.expect(notes.warning?.contains("can’t be renewed") == true, "no-refresh sign-in: no warning")
+    report.expect(notes.warning(plain.profile.id)?.contains("can’t be renewed") == true, "no-refresh sign-in: no warning")
     SavedFixture.state.withLock { $0.noRefresh = false }
     _ = try await plain.signIn(notes)
-    report.expect(notes.warning == nil && plain.vault.records.count == 1, "a saved sign-in did not clear “can’t be renewed”")
+    report.expect(notes.warning(plain.profile.id) == nil && plain.vault.records.count == 1, "a saved sign-in did not clear “can’t be renewed”")
     plain.close()
 }
 
@@ -923,7 +923,7 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     bench.vault.failSave = false
     if case .success(let hub?) = restored {
         let renewal = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:2"); return nil }
-        report.expect(!renewal.failed && SavedFixture.now.exchanges == 2 && logins.warning == nil && bench.vault.records != saved,
+        report.expect(!renewal.failed && SavedFixture.now.exchanges == 2 && logins.warning(bench.profile.id) == nil && bench.vault.records != saved,
                       "MA:305: the next renewal did not save the unsaved token first")
     } else {
         report.expect(false, "MA:305: restore failed")
@@ -1042,7 +1042,7 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     let saved = bench.vault.records
     bench.vault.failSave = true
     _ = try await bench.signIn(first, grant: TunnelGrant(tunnel, data: tunnelSecret, account: accountB))
-    report.expect(first.warning != nil && bench.vault.records == saved, "NL:827: failed account switch changed the record")
+    report.expect(first.warning(bench.profile.id) != nil && bench.vault.records == saved, "NL:827: failed account switch changed the record")
     bench.close()
     bench.vault.failSave = false
     var requested = [Data]()

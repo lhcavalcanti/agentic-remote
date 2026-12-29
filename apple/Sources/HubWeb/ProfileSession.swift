@@ -128,6 +128,8 @@ package final class ProfileSession {
         let original = profiles
         var next = original
         var connect: Profile.Mode?
+        // Connect, or Save and Connect: a usable saved login reopens instead of a new sign-in.
+        var resumes = false
         var reset = true
         var remove = false
         var persist = true
@@ -157,9 +159,11 @@ package final class ProfileSession {
             reset = start || active.address != profile.address || active.mode != profile.mode ||
                 active.tunnelProvider != profile.tunnelProvider
             if start { connect = profile.mode }
+            resumes = start
         case .connect:
             persist = false
             connect = active.mode
+            resumes = true
         case .signIn:
             persist = false
             connect = .signedIn
@@ -249,6 +253,11 @@ package final class ProfileSession {
         } else if let lanClient {
             startNative(lanClient)
             current.watchNetwork()
+        } else if resumes, let logins, logins.hasLogin(active.id) {
+            // Switching accounts is Disconnect first, as for the CLI.
+            space.disconnect()
+            let item = active, runtime = current
+            Task { [weak self] in await self?.restore(item, runtime: runtime, logins: logins) }
         } else if connect != nil, let tunnel = active.origin?.tunnel {
             space.disconnect()
             current.guide = tunnel

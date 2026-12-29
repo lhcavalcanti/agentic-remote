@@ -137,6 +137,8 @@ package enum PortCheck {
     }
 
     private static func validate(_ ports: [Port], tunnel: DevTunnel) throws {
+        // No ports names no other port: an incomplete answer, retried.
+        guard !ports.isEmpty else { throw LoginIssue.status }
         let parts = tunnel.qualifiedID.split(separator: ".")
         guard ports.count == 1, let only = ports.first, only.portNumber == tunnel.port,
               ["http", "https", "auto"].contains(only.protocol.lowercased()),

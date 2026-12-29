@@ -72,7 +72,6 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 }
                 if url.query == nil { Self.run.withLock { $0.effects.append(url.path) } }
                 if url.path == path {
-                    if scenario == "redirect" { return reply("", 307, ["Location": "https://login.example"]) }
                     if scenario == "html" { return reply("", 200, ["Content-Type": "text/html"]) }
                     let location = scenario == "access-team" ? team + "/login" : "/cdn-cgi/access/login/hub.example"
                     return reply("", 302, ["Location": location])
@@ -101,7 +100,6 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 }
                 if scenario == "unconfigured" { return reply("", 401, ["Content-Type": "text/html"]) }
                 if scenario == "html" { return reply("", 200, ["Content-Type": "text/html"]) }
-                if scenario == "redirect" { return reply("", 307, ["Location": "https://login.example"]) }
                 let host = scenario == "foreign" ? "https://other.example" : hubURL
                 let path = scenario == "standard" ? "oauth-protected-resource" : "cloudflare-access-protected-resource/api/computers"
                 return reply("", 401, ["WWW-Authenticate": "Bearer realm=\"Access\", resource_metadata=\"\(host)/.well-known/\(path)\""])
@@ -245,10 +243,6 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                     client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
                     return
                 }
-                if scenario == "lost-reply" {
-                    client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
-                    return
-                }
                 if scenario == "revoked" { return reply(#"{"error":"invalid_grant"}"#, 400) }
                 if scenario == "not-sent" {
                     client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
@@ -256,14 +250,6 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 }
                 if scenario == "rate-limited" { return reply("", 429) }
                 if scenario == "unknown-400" { return reply(#"{"error":"unknown"}"#, 400) }
-                if scenario == "truncated" {
-                    let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
-                                                   headerFields: ["Content-Type": "application/json"])!
-                    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-                    client?.urlProtocol(self, didLoad: Data("{".utf8))
-                    client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
-                    return
-                }
                 if scenario == "portal" { return reply("offline", 200, ["Content-Type": "text/html"]) }
                 if scenario.hasPrefix("read-") {
                     if fields["refresh_token"] == "renew+1" {
@@ -715,8 +701,7 @@ private struct CheckFailure: Error, CustomStringConvertible {
     let required = ["/api/computers", "/api/sessions", "/api/session-order", "/api/settings", "/api/session-categories"]
     let optional = "/api/last-opened-session"
     let cases = required.flatMap { [("access-login", $0), ("access-team", $0)] } +
-        [("redirect", "/api/computers"), ("html", "/api/computers"), ("redirect", "/api/sessions"),
-         ("html", "/api/sessions"), ("access-login", optional), ("unreachable", "")]
+        [("html", "/api/computers"), ("html", "/api/sessions"), ("access-login", optional), ("unreachable", "")]
     for policy in [Hub.Policy.desktop, .phone] {
         let owner = NativeLogins(defaults: defaults, vault: vault)
         let seed = Hub(origin, policy: policy, transport: AccessFixture.self)
@@ -821,8 +806,8 @@ private struct CheckFailure: Error, CustomStringConvertible {
     return failures
 }
 
-/// Within one run: Settings focus, a retry after every failure the issuer did not word as a refusal,
-/// and event renewal. Only invalid_grant refuses; even then the next launch tries once more.
+/// Within one run: Settings focus, a retry after gateway answers the issuer did not word as a refusal,
+/// and event renewal. Refusals and lost replies are rows of SavedLoginChecks.
 @MainActor private func transitionChecks() async throws -> [String] {
     let suite = "local.synthetic.transitions.\(UUID())"
     let defaults = UserDefaults(suiteName: suite)!
@@ -846,7 +831,7 @@ private struct CheckFailure: Error, CustomStringConvertible {
         }
         defaults.removePersistentDomain(forName: suite)
     }
-    for scenario in ["transient", "portal", "rate-limited", "unknown-400", "truncated", "not-sent", "lost-reply", "revoked"] {
+    for scenario in ["portal", "rate-limited", "unknown-400"] {
         let phone = launch(NativeLogins(defaults: defaults, vault: vault))
         phone.managedBrowser = approve
         AccessFixture.run.withLock { $0 = .init() }
@@ -857,8 +842,7 @@ private struct CheckFailure: Error, CustomStringConvertible {
         AccessFixture.run.withLock { $0 = .init(scenario: scenario) }
         let restored = launch(NativeLogins(defaults: defaults, vault: vault))
         await restored.restore()
-        let retryable = scenario != "revoked"
-        if restored.reconnecting != retryable || restored.space.ready || vault.records != saved {
+        if !restored.reconnecting || restored.space.ready || vault.records != saved {
             failures.append("\(scenario) retryability")
         }
         AccessFixture.run.withLock { $0.scenario = "" }

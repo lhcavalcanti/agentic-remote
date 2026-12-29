@@ -73,9 +73,11 @@ Saved logins follow five rules, each with its reason:
 
 1. **One saved record per profile:** its origin and sign-in method plus, for
    Managed OAuth, the issuer, public client ID and refresh token; for a Dev
-   Tunnel, the CLI account fingerprint or the paired phone's grant. *Reason:*
-   one record has one owner, so no order of events can leave two that
-   disagree.
+   Tunnel, the CLI account fingerprint or the paired phone's grant. The
+   record is bound to the profile's origin; changing the address, mode or
+   provider removes it first. No released version saved logins, so there is
+   no older format to migrate. *Reason:* one record has one owner, so no
+   order of events can leave two that disagree.
 2. **The app never deletes a saved login by itself.** Only **Disconnect**,
    removing the profile, changing its address, mode, provider or phone
    pairing, or a completed new sign-in for that profile removes or replaces
@@ -86,10 +88,15 @@ Saved logins follow five rules, each with its reason:
    still name the saved origin and issuer, exchanges the refresh token and
    saves the rotated one. The new bearer is used at once; no further
    exchange happens until the token is saved. If the save fails, the
-   connection stays, a warning asks you to unlock the device, and the app
-   writes the same token again every 15 seconds until it succeeds.
+   connection stays, one warning asks you to unlock the device ("Couldn’t
+   save this sign-in…"), and the app writes the same token again every 15
+   seconds, and before any later renewal (so a Mac in the background saves it
+   too), until it succeeds. Every renewal spends the newest token of that
+   login, so two restores of one profile never spend the same one.
    *Reason:* an issuer that rotates tokens spends the old one, so only a
-   saved token can be exchanged next.
+   saved token can be exchanged next. *Limit:* quitting the Mac app (⌘Q)
+   within the second of an exchange can lose the rotated token and cost one
+   sign-in.
 4. **A refusal stops the profile for this run; anything else is retried.**
    A refusal is what a server says in so many words (`invalid_grant`,
    `invalid_client`, `unauthorized_client`; app or scoped metadata naming
@@ -110,15 +117,21 @@ Saved logins follow five rules, each with its reason:
    bearer it carried; a denial for an older bearer fails only that request.
    Another route's denial fails that read, or ends the connection when it
    redirects to sign-in, and keeps the login. With a saved login, a 403 on
-   any route but the roster fails that request alone, read or write, and
-   never asks for sign-in. A redirect or HTML page from
+   any route but the roster, and a write's 401, fail that request alone and
+   never ask for sign-in; the hub stays open. A write whose authorization
+   fails before it is sent fails with 401 too. A tunnel roster's 401 for a
+   grant the roster already accepted in this run means the grant expired,
+   not a refusal: **Connect** restores it. A redirect or HTML page from
    a managed or tunnel roster may be a captive portal, so it is not a
    refusal either. *Reason:* if a lost reply
    hid a rotation, the retry is refused and ends the same way; if it
    didn't, you keep the login.
 5. **The next launch tries once more.** After a refusal, each launch makes
    one attempt before showing "Sign in again"; choose **Connect** to sign
-   in or **Disconnect** to remove the login. If **Disconnect** can't remove
+   in or **Disconnect** to remove the login. While the saved login is
+   usable, **Connect** restores it instead of starting a new sign-in; to
+   switch accounts, choose **Disconnect** first, as for the CLI. If
+   **Disconnect** can't remove
    it (a locked device), the error shows, the login isn't used for the rest
    of this run, and you can choose **Disconnect** again. *Reason:* a mark on
    disk could itself hide a good login; one useless exchange per launch

@@ -72,6 +72,7 @@ package final class Hub {
     private var catalogDate: Date?
     // A roster challenge refuses a saved login only for a bearer the roster never accepted.
     private var acceptedBearer: String?
+    private var rosterAccepted = false
     @TaskLocal private static var readingSnapshot = false
     private(set) var expiry: ContinuousClock.Instant?
     private var closed = false
@@ -177,9 +178,16 @@ package final class Hub {
             let roster = request.httpMethod == "GET" && request.url?.absoluteString == address.absoluteString + "/api/computers"
             let invitation = roster ? login : nil
             login = nil
+            // A write whose authorization failed before it left was not sent: that request is refused.
+            let write = request.httpMethod != "GET"
             do { try grant?.authorize(&request) }
-            catch { if grant?.expired == true { lease?.refuse() }; throw error }
-            try await access?.authorize(&request)
+            catch {
+                if grant?.expired == true { lease?.refuse() }
+                if write && error as? HubError != .stale { throw HubError.response(401) }
+                throw error
+            }
+            do { try await access?.authorize(&request) }
+            catch where write && error as? HubError != .stale && !(error is CancellationError) { throw HubError.response(401) }
             func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
                 // Renewal can outlive the visit that authorized a read receipt.
                 guard !closed, !Task.isCancelled, canDispatch() else { throw HubError.stale }
@@ -244,6 +252,7 @@ package final class Hub {
                response.0.count < call.responseLimit, (try? JSONDecoder().decode(Computers.self, from: response.0)) != nil,
                request.value(forHTTPHeaderField: "Authorization") == access?.authorization {
                 acceptedBearer = request.value(forHTTPHeaderField: "Authorization")
+                rosterAccepted = true
             }
             return response
         case .signed(let channel):
@@ -316,9 +325,12 @@ package final class Hub {
             }
             if [401, 403].contains(http.statusCode) || (300...399).contains(http.statusCode) ||
                 ((200...299).contains(http.statusCode) && http.mimeType == "text/html") {
-                // With a saved login, a 403 anywhere but the roster refuses that request alone, read or write.
-                // Without one, a gateway 403 still asks for sign-in, as before.
-                if http.statusCode == 403 && path != "computers" && lease != nil { throw HubError.response(403) }
+                // With a saved login, a 403 anywhere but the roster refuses that request alone, read or write, and
+                // so does a write's 401: the hub stays and the roster decides about the login. Without a saved
+                // login, a gateway 403 still asks for sign-in, as before.
+                if lease != nil && path != "computers" && (http.statusCode == 403 || (http.statusCode == 401 && write)) {
+                    throw HubError.response(http.statusCode)
+                }
                 let denied = [401, 403].contains(http.statusCode)
                 // A direct hub whose roster now sends to Access no longer fits the saved login, on any snapshot.
                 let accessGate = !write && origin?.url.scheme == "https" && access == nil && grant == nil &&
@@ -339,8 +351,9 @@ package final class Hub {
                         throw HubError.response(http.statusCode)
                     }
                     if http.statusCode == 403 { throw HubError.offline }
-                    // Only the roster can refuse the login itself.
-                    if path == "computers" { lease?.refuse() }
+                    // Only the roster can refuse the login itself. A tunnel grant it accepted before has expired
+                    // instead: Connect restores it.
+                    if path == "computers" && !(grant != nil && rosterAccepted) { lease?.refuse() }
                 }
                 if access != nil { throw HubError.managedRefused }
                 throw origin == nil ? HubError.lanAccess : HubError.access

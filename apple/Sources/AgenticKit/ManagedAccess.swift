@@ -299,11 +299,15 @@ private struct Token: Decodable {
 
     // A profile switch may close the Hub after the issuer has rotated the token.
     // Finish saving that response on the lease, not on the departed Hub.
-    private func renew(_ saved: Renewal, server: Server, challenge: HTTPURLResponse? = nil) async throws -> Grant {
+    private func renew(_ known: Renewal, server: Server, challenge: HTTPURLResponse? = nil) async throws -> Grant {
         if let active = lease?.renewal ?? flight { return try await active.value }
         guard !closed, lease?.superseded != true else { throw HubError.stale }
+        // A Mac in the background never runs the window's retry: try the save here first.
+        if let value = lease?.unsaved { lease?.commit(value) }
         // Rotate, save, then go on: an unsaved token is never exchanged again.
         guard lease?.unsaved == nil else { throw HubError.offline }
+        // Another restore of this profile may have rotated the token this one loaded.
+        let saved = lease?.latest ?? known
         let task = Task {
             #if os(iOS)
             let budget = RenewalBudget { expire in

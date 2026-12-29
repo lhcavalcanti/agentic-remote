@@ -13,21 +13,16 @@ enum NativeAuthorization: Codable {
     case phone(TunnelGrant.PhoneAuthorization)
 }
 
+/// The origin is enough: changing a profile's address, mode or provider forgets its login first.
 private struct LoginScope: Equatable, Codable {
     let profile: UUID
     let origin: Origin
-    let mode: Profile.Mode
-    let provider: TunnelProvider?
-    let phone: Bool
 
-    init?(_ item: Profile, phone: Bool) {
+    init?(_ item: Profile) {
         guard let origin = item.origin, origin.url.scheme == "https", item.lan == nil,
               origin.browserOnly ? origin.tunnel != nil : item.mode == .native else { return nil }
         profile = item.id
         self.origin = origin
-        mode = item.mode
-        provider = item.tunnelProvider
-        self.phone = phone
     }
 }
 
@@ -44,7 +39,10 @@ private struct LoginRecord: Codable {
     fileprivate let scope: LoginScope
     fileprivate let id: UUID
     /// A rotated or new token that could not be saved yet. Nothing rotates it again until it is.
-    var unsaved: NativeAuthorization? { owner?.unsaved[id]?.authorization }
+    var unsaved: NativeAuthorization? { owner?.unsaved[id] }
+    /// The newest refresh token of this login, from the vault or the last rotation. Every renewal spends this one,
+    /// so two restores of one profile never spend the same token.
+    fileprivate(set) var latest: Renewal?
     var renewal: Task<ManagedAccess.Grant, Error>?
     fileprivate(set) var verified = false
 
@@ -76,8 +74,8 @@ private struct LoginRecord: Codable {
         if current { owner?.write(authorization, for: self) }
     }
 
-    fileprivate func keep(_ authorization: NativeAuthorization?, newSignIn: Bool = false) {
-        owner?.unsaved[id] = authorization.map { NativeLogins.Unsaved(authorization: $0, newSignIn: newSignIn) }
+    fileprivate func keep(_ authorization: NativeAuthorization?) {
+        owner?.unsaved[id] = authorization
     }
 
     private func fingerprint(_ key: Key, _ generation: String) -> Data {
@@ -111,22 +109,16 @@ private struct LoginRecord: Codable {
     @ObservationIgnored private let vault: any LoginVault
     @ObservationIgnored fileprivate var leases = [UUID: LoginLease]()
     fileprivate var refused = Set<UUID>()
-    fileprivate struct Unsaved {
-        let authorization: NativeAuthorization
-        /// Until a new sign-in's first save, the previous login is what reopens next time.
-        let newSignIn: Bool
-    }
     /// Unsaved tokens by lease. The warning is derived from them, so no order of saves can lose or overwrite it.
-    fileprivate var unsaved = [UUID: Unsaved]()
-    /// The last explicit message: a failed removal, or a sign-in that can't be renewed.
-    private var note: String?
+    fileprivate var unsaved = [UUID: NativeAuthorization]()
+    /// Explicit messages by profile: a failed removal, or a sign-in that can't be renewed. A removal that
+    /// succeeds, or a sign-in saved for that profile, clears its message.
+    private var notes = [UUID: String]()
     package var warning: String? {
-        if unsaved.values.contains(where: \.newSignIn) { return Self.unsavedSignIn }
-        return unsaved.isEmpty ? note : Self.unsavedRotation
+        unsaved.isEmpty ? notes.values.sorted().first : Self.unsavedText
     }
     package static let removeFailed = "Couldn’t remove the saved sign-in. Unlock this device and try again."
-    private static let unsavedRotation = "Couldn’t save the renewed sign-in. Unlock this device before quitting, or sign in again next time."
-    private static let unsavedSignIn = "Couldn’t save this sign-in. Unlock this device before quitting. The previous login may reopen next time."
+    private static let unsavedText = "Couldn’t save this sign-in. Unlock this device before quitting, or you’ll need to sign in again."
 
     package init(defaults: UserDefaults, vault: (any LoginVault)? = nil) {
         self.defaults = defaults
@@ -147,41 +139,45 @@ private struct LoginRecord: Codable {
     /// The saved login was refused in this run: the profile says "Sign in again".
     package func needsSignIn(_ profile: UUID) -> Bool { refused.contains(profile) }
 
+    /// Deletes first: a failed delete keeps the open connection and stops the login for this run only.
     @discardableResult
     package func forget(_ profile: UUID) -> Bool {
-        if let lease = leases.removeValue(forKey: profile) {
-            lease.keep(nil)
-            defaults.removeObject(forKey: "focus.\(lease.id)")
-        }
         do {
             try vault.remove(profile)
         } catch {
             refused.insert(profile)
-            note = Self.removeFailed
+            notes[profile] = Self.removeFailed
             return false
         }
+        if let lease = leases.removeValue(forKey: profile) {
+            lease.keep(nil)
+            defaults.removeObject(forKey: "focus.\(lease.id)")
+        }
         refused.remove(profile)
-        note = nil
+        notes[profile] = nil
         return true
     }
 
     package func retryStorage() {
         for lease in leases.values where lease.renewal == nil {
-            if let value = unsaved[lease.id] { write(value.authorization, for: lease, newSignIn: value.newSignIn) }
+            if let value = unsaved[lease.id] { write(value, for: lease) }
         }
     }
 
     @discardableResult
-    fileprivate func write(_ authorization: NativeAuthorization, for lease: LoginLease, newSignIn: Bool = false) -> Bool {
+    fileprivate func write(_ authorization: NativeAuthorization, for lease: LoginLease) -> Bool {
+        if case .managed(let renewal) = authorization { lease.latest = renewal }
         let record = LoginRecord(scope: lease.scope, authorization: authorization, id: lease.id)
+        let paired = if case .phone = authorization { true } else { false }
         do {
-            try vault.save(PropertyListEncoder().encode(record), id: lease.scope.profile,
-                           paired: lease.scope.phone && lease.scope.origin.tunnel != nil)
+            try vault.save(PropertyListEncoder().encode(record), id: lease.scope.profile, paired: paired)
         } catch {
-            lease.keep(authorization, newSignIn: newSignIn)
+            lease.keep(authorization)
             return false
         }
         lease.keep(nil)
+        // A rotation of a login whose removal failed keeps that message; a saved sign-in clears it.
+        if !refused.contains(lease.scope.profile) { notes[lease.scope.profile] = nil }
         return true
     }
 
@@ -189,7 +185,7 @@ private struct LoginRecord: Codable {
         let profile = lease.scope.profile
         guard let authorization else {
             // Nothing to save: the previous login, if any, stays.
-            note = saved(profile) ? "This sign-in can’t be renewed. The previous login may reopen next time." :
+            notes[profile] = saved(profile) ? "This sign-in can’t be renewed. The previous login may reopen next time." :
                 "This sign-in can’t be renewed. Connect again after quitting."
             return
         }
@@ -199,11 +195,11 @@ private struct LoginRecord: Codable {
         }
         leases[profile] = lease
         refused.remove(profile)
-        write(authorization, for: lease, newSignIn: true)
+        write(authorization, for: lease)
     }
 
     package func remember(_ client: Hub, profile: Profile) {
-        guard client.lease == nil, !client.signedIn, let scope = LoginScope(profile, phone: client.policy == .phone),
+        guard client.lease == nil, !client.signedIn, let scope = LoginScope(profile),
               scope.origin == client.origin else { return }
         client.lease = LoginLease(owner: self, scope: scope, id: UUID(), verified: false)
     }
@@ -211,7 +207,7 @@ private struct LoginRecord: Codable {
     package func restore(_ profile: Profile, policy: Hub.Policy, transport: URLProtocol.Type?,
                          cached: CachedTunnel? = nil, pairing: Pairing? = nil) async throws -> Hub? {
         let id = profile.id
-        guard !refused.contains(id), let scope = LoginScope(profile, phone: policy == .phone) else { return nil }
+        guard !refused.contains(id), let scope = LoginScope(profile) else { return nil }
         if let pending = leases[id]?.renewal { _ = try? await pending.value }
         try Task.checkCancellation()
         guard !refused.contains(id) else { return nil }
@@ -229,6 +225,7 @@ private struct LoginRecord: Codable {
             lease = LoginLease(owner: self, scope: scope, id: record.id, verified: true)
             leases[id] = lease
         }
+        if case .managed(let renewal) = record.authorization { lease.latest = renewal }
         func refuse() -> HubError {
             lease.refuse()
             return HubError.access
@@ -243,7 +240,7 @@ private struct LoginRecord: Codable {
         case .cli(let account) where policy == .desktop:
             guard let tunnel = scope.origin.tunnel, let cached else { throw refuse() }
             let grant: TunnelGrant
-            do { grant = try await cached(tunnel, scope.provider ?? .entra, account) }
+            do { grant = try await cached(tunnel, profile.tunnelProvider ?? .entra, account) }
             catch HubError.access { throw refuse() }
             // Another CLI account is another login.
             guard grant.tunnel == tunnel, grant.account == account else { throw refuse() }

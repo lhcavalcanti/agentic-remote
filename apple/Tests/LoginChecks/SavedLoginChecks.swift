@@ -1334,14 +1334,14 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     removeBench.vault.failRemove = false
     let lockedKept = if case .success(false) = lockedRemoval { true } else { false }
     report.expect(lockedKept && FileManager.default.fileExists(atPath: draftFile.path) &&
-                  removeBench.vault.records.count == 1 && removing.items.count == 2,
+                  removeBench.vault.records.count == 1 && removing.items.map(\.id) == removable.items.map(\.id),
                   "PS:231: a failing vault delete on Remove had already removed the drafts")
     // A symbolic link where the drafts live makes their cleanup fail.
     try FileManager.default.removeItem(at: draftDirectory)
     try FileManager.default.createSymbolicLink(at: draftDirectory, withDestinationURL: removeRoot)
     let profileRemoval = Result { try removing.apply(.remove, from: removing.ticket) { _ in true } }
     let removalFailed = if case .failure = profileRemoval { true } else { false }
-    report.expect(removalFailed && removeBench.vault.records.isEmpty && removing.items.count == 2,
+    report.expect(removalFailed && removeBench.vault.records.isEmpty && removing.items.map(\.id) == removable.items.map(\.id),
                   "PS:231: a failed draft cleanup on Remove lost more than the login")
     #endif
 

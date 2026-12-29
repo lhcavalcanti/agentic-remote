@@ -275,6 +275,29 @@ func transcriptSelectionChecks() throws {
     try check(parsed <= 2, "Select All parses only its first and last replies, not all \(parsed)")
     try check(whole.range(for: key("r25"), text: "Reply 25.") == NSRange(location: 0, length: 9) && parsed <= 3,
               "highlighting a mounted reply parses only that reply: \(parsed)")
+    var reparsed = 0
+    let handed = TranscriptLive(try messages([turn("r1", "assistant", "Reply 1."), turn("r2", "assistant", "Reply 2.")]),
+                                name: "Copilot", stamp: { _ in nil }, presentation: [:],
+                                documents: ["r1": ("Reply 1.", ReadingDocument(markdown: "Reply 1.", mode: .conversation)),
+                                            "r2": ("Reply 2 before.", ReadingDocument(markdown: "Reply 2 before.", mode: .conversation))]) {
+        reparsed += 1
+        return ReadingDocument(markdown: $0, mode: .conversation)
+    }
+    let both = try TranscriptExcerpt.all(in: handed).unwrap()
+    try check(reparsed == 1 && both.text.contains("Reply 1.") && both.text.hasSuffix("Reply 2."),
+              "a reply the transcript already parsed isn't parsed again; a document of older text is: \(reparsed)")
+
+    let caret = try TranscriptExcerpt(at: bring.0, offset: 2, text: bring.2, in: rows).unwrap()
+    try check(!TranscriptExcerpt.copyable(nil, all: nil) && !TranscriptExcerpt.copyable(caret, all: nil) &&
+              TranscriptExcerpt.copyable(forward, all: nil) && TranscriptExcerpt.copyable(caret, all: try messages(base())) &&
+              !TranscriptExcerpt.copyable(forward, all: []),
+              "Copy is enabled only with something to copy, so Command-C beeps instead of keeping the old clipboard")
+
+    let bridged = NSString(string: briefing).substring(from: 0)
+    try check(exact(briefing, String(briefing)) && exact(briefing, bridged) && exact(bridged, briefing) &&
+              !exact(briefing, briefing.replacingOccurrences(of: "water", with: "juice")) && !exact(briefing, briefing + "x") &&
+              !exact("café", "cafe\u{301}") && !exact("ab", "ac") && exact("", "") && !exact("", nil) && exact(nil, nil),
+              "exact() compares code units, whatever storage holds the text")
 
     let pane = CGRect(x: 0, y: 0, width: 400, height: 300)
     try check(TranscriptAutoscroll.step(CGPoint(x: 200, y: 150), in: pane) == .zero, "a drag mid-pane doesn't scroll")

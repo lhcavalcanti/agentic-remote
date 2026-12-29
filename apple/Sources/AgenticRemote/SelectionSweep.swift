@@ -114,9 +114,22 @@ extension ConnectedSweep {
             require(source.selectedRange() == NSRange(location: 6, length: 5), "native selected range unavailable to accessibility")
             require(source.textStorage?.attribute(.link, at: 19, effectiveRange: nil) as? URL == URL(string: "https://example.org/map"),
                     "lost the approved conversation link")
+            require(source.linkTextAttributes?[.cursor] as? NSCursor == NSCursor.pointingHand, "a link shows the I-beam")
+            // VoiceOver activates a link through clicked(onLink:at:): it goes through the app's opener, like a click.
+            let opener = source.open
+            var opened: URL?
+            source.open = { opened = $0 }
+            source.clicked(onLink: URL(string: "https://example.org/map")!, at: 19)
+            source.open = opener
+            require(opened == URL(string: "https://example.org/map"), "an accessibility link activation skipped the app's opener")
         }
         drag(locate("Cedar", 1), locate("3.5", 4))
         require(copy("table") == "edar\t3.5 ", "table selection")
+        if let command {
+            require(responder.validateMenuItem(command), "Copy disabled over a selection")
+            responder.clear()
+            require(!responder.validateMenuItem(command), "Copy enabled with nothing selected, so Command-C keeps the old clipboard")
+        }
         board.clearContents()
         require(responder.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil), "missing Select All")
         require(responder.tryToPerform(#selector(NSText.copy(_:)), with: nil), "missing Copy")
@@ -140,6 +153,19 @@ extension ConnectedSweep {
         drag(tool, NSPoint(x: tool.x + 1, y: tool.y))
         await settle()
         require(window.firstResponder === beforeClick, "tool click stole composer focus")
+        // A tool label is a fold button: the arrow, and a double click folds once and selects no word.
+        if let label = field("Read ·"), label.tap != nil {
+            label.cursorUpdate(with: event(.mouseMoved, tool))
+            require(NSCursor.current == NSCursor.arrow, "a tool label shows the I-beam")
+            let shown = field("Bridge checked") != nil
+            drag(tool)
+            drag(tool, clicks: 2)
+            await settle()
+            require((field("Bridge checked") != nil) != shown && label.selectedRange().length == 0 &&
+                    window.firstResponder === beforeClick, "a double click on a tool label did more than fold it")
+            drag(tool)
+            await settle()
+        } else { require(false, "missing tool label") }
         drag(locate("Check the Cedar", 6), locate("The northern", 33))
         let turns = copy("messages")
         require(turns.hasPrefix("the Cedar Loop route before departure.") && turns.contains("Read · Route notes") &&

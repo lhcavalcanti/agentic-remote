@@ -277,6 +277,7 @@ struct Transcript: View {
         .background {
             if !oracle, let visit, let focus {
                 TranscriptResponder(selection: selection, visit: visit, messages: messages, name: name,
+                                    documents: documents.mapValues { ($0.source, $0.document) },
                                     focus: focus, position: $position)
                     .focused(focus, equals: .transcript)
             }

@@ -60,6 +60,13 @@ package struct TranscriptField: Equatable, Sendable {
 /// and canonically equal strings can differ in length.
 package func exact(_ a: String?, _ b: String?) -> Bool {
     guard let a, let b else { return a == nil && b == nil }
+    // Valid UTF-8 bytes are equal exactly when the code units are: compare native storage first.
+    let bytes = a.utf8.withContiguousStorageIfAvailable { x in
+        b.utf8.withContiguousStorageIfAvailable { y in
+            x.count == y.count && (x.baseAddress == y.baseAddress || x.isEmpty || memcmp(x.baseAddress!, y.baseAddress!, x.count) == 0)
+        }
+    }
+    if let bytes = bytes ?? nil { return bytes }
     return a.utf16.elementsEqual(b.utf16)
 }
 
@@ -274,18 +281,22 @@ package struct ExactText: Hashable, Sendable {
 
 /// The transcript as currently shown. Fields are derived on demand, once per row.
 package final class TranscriptLive {
+    /// A reply the transcript already parsed, with the text it parsed.
+    package typealias Parsed = (source: String, document: ReadingDocument)
     package let rows: [TranscriptRowSource]
     private let index: [String: Int]
+    private let documents: [String: Parsed]
     private let parse: (String) -> ReadingDocument
     private var cache = [Int: [TranscriptField]]()
 
     package init(_ messages: [Message], name: String, stamp: (Message) -> String?,
-                 presentation: [TranscriptSlot: TranscriptPresentation],
+                 presentation: [TranscriptSlot: TranscriptPresentation], documents: [String: Parsed] = [:],
                  parse: @escaping (String) -> ReadingDocument = { ReadingDocument(markdown: $0, mode: .conversation) }) {
         var slots = [String: [TranscriptCall: TranscriptPresentation]]()
         for (slot, value) in presentation where slot.block.block == 0 { slots[slot.block.message, default: [:]][slot.call] = value }
         rows = ReadingRow.group(messages).map { TranscriptRowSource($0, name: name, stamp: stamp, presentation: slots[$0.id] ?? [:]) }
         index = Dictionary(rows.enumerated().map { ($1.id, $0) }) { first, _ in first }
+        self.documents = documents
         self.parse = parse
     }
 
@@ -303,7 +314,9 @@ package final class TranscriptLive {
 
     func fields(_ row: Int) -> [TranscriptField] {
         if let fields = cache[row] { return fields }
-        let fields = rows[row].fields(parse)
+        let fields = rows[row].fields { [documents, parse] text in
+            documents[rows[row].id].flatMap { exact($0.source, text) ? $0.document : nil } ?? parse(text)
+        }
         cache[row] = fields
         return fields
     }
@@ -410,6 +423,12 @@ package struct TranscriptExcerpt {
         let lower = (at.row, at.field) == (first.row, first.field) ? min(first.offset, length) : 0
         let upper = (at.row, at.field) == (last.row, last.field) ? min(last.offset, length) : length
         return NSRange(location: lower, length: max(0, upper - lower))
+    }
+
+    /// Copy is enabled only with something to copy: Select All's messages, or a non-empty excerpt.
+    package static func copyable(_ excerpt: TranscriptExcerpt?, all: [Message]?) -> Bool {
+        if let all { return !all.isEmpty }
+        return excerpt.map { !$0.isEmpty } ?? false
     }
 
     package var isEmpty: Bool {

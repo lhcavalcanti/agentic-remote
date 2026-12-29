@@ -121,7 +121,8 @@ connections pause on sleep or a network change.
 in the current sidebar order, respecting filters and collapsed groups.
 
 Drag across text, replies, lists, tables, code or expanded tool output, then
-press **Command-C** or right-click **Copy**. Double-click selects a word.
+press **Command-C** or right-click **Copy**; with nothing selected, Copy is
+unavailable. Double-click selects a word (on a tool label it only folds it).
 Shift-click extends the selection, also across messages and rows that
 have scrolled away. Hold the pointer near the edge of a long diff or tool
 result to scroll it while selecting.

@@ -182,6 +182,7 @@ struct TranscriptResponder: NSViewRepresentable {
     let visit: TranscriptClipboard.Visit
     let messages: [Message]
     let name: String
+    let documents: [String: TranscriptLive.Parsed]
     let focus: FocusState<Focus?>.Binding
     @Binding var position: ScrollPosition
 
@@ -190,7 +191,7 @@ struct TranscriptResponder: NSViewRepresentable {
         view.visit = visit
         view.focus = focus
         view.position = $position
-        view.update(messages, name: name)
+        view.update(messages, name: name, documents: documents)
     }
     static func dismantleNSView(_ view: TranscriptSelection, coordinator: Void) {
         view.visit = nil
@@ -202,7 +203,7 @@ struct TranscriptResponder: NSViewRepresentable {
 
 // One responder per transcript, outside the lazy stack. SwiftUI's selectable Text
 // otherwise installs a separate field editor for each paragraph and table cell.
-final class TranscriptSelection: NSView {
+final class TranscriptSelection: NSView, NSMenuItemValidation {
     var visit: TranscriptClipboard.Visit?
     private(set) var messages = [Message]()
     private var name = ""
@@ -212,14 +213,27 @@ final class TranscriptSelection: NSView {
     private var excerpt: TranscriptExcerpt?
     private var presentation = [TranscriptSlot: TranscriptPresentation]()
     private var current: TranscriptLive?
-    private var documents = [ExactText: ReadingDocument]()
+    // The replies the transcript parsed for its own blocks; the selection doesn't parse them again.
+    private var documents = [String: TranscriptLive.Parsed]()
     private var scrolling: Task<Void, Never>?
     private weak var viewport: NSScrollView?
     private weak var startingScroll: NSScrollView?
     private(set) var draggingUp = false
     let views = NSHashTable<TranscriptTextView>.weakObjects()
 
+    private static var stamps = [String: String?]()
+    private static var stampsDay = Date.distantPast
+
     static func stamp(_ message: Message) -> String? {
+        let today = Calendar.current.startOfDay(for: .now)
+        if today != stampsDay { (stamps, stampsDay) = ([:], today) }
+        if let stamp = stamps[message.createdAt] { return stamp }
+        let stamp = format(message)
+        stamps[message.createdAt] = stamp
+        return stamp
+    }
+
+    private static func format(_ message: Message) -> String? {
         guard let date = (try? Date(message.createdAt, strategy: .iso8601.time(includingFractionalSeconds: true))) ??
             (try? Date(message.createdAt, strategy: .iso8601)) else { return nil }
         return Calendar.current.isDateInToday(date) ? date.formatted(date: .omitted, time: .shortened) :
@@ -228,22 +242,21 @@ final class TranscriptSelection: NSView {
 
     private var live: TranscriptLive {
         if let current { return current }
-        let live = TranscriptLive(messages, name: name, stamp: Self.stamp, presentation: presentation) { [weak self] text in
-            if let document = self?.documents[ExactText(text)] { return document }
-            let document = ReadingDocument(markdown: text, mode: .conversation)
-            self?.documents[ExactText(text)] = document
-            return document
-        }
+        let live = TranscriptLive(messages, name: name, stamp: Self.stamp, presentation: presentation, documents: documents)
         current = live
         return live
     }
 
-    func update(_ messages: [Message], name: String) {
+    func update(_ messages: [Message], name: String, documents: [String: TranscriptLive.Parsed]) {
+        if documents.count != self.documents.count ||
+            documents.contains(where: { id, new in self.documents[id].map { !exact($0.source, new.source) } ?? true }) {
+            // The same text parses to the same fields: the next read uses the new documents, nothing is compared.
+            self.documents = documents
+            current = nil
+        }
         guard !exact(name, self.name) || !messages.elementsEqual(self.messages, by: TranscriptLive.same) else { return }
         self.messages = messages
         self.name = name
-        let contents = Set(messages.map { ExactText($0.content) })
-        documents = documents.filter { contents.contains($0.key) }
         refresh()
     }
 
@@ -412,9 +425,15 @@ final class TranscriptSelection: NSView {
     @objc func copy(_ sender: Any?) {
         guard session != nil else { return }
         if let visit = (sender as? NSMenuItem)?.representedObject as? TranscriptClipboard.Visit, !visit.current { return }
+        guard TranscriptExcerpt.copyable(excerpt, all: selectedAll) else { return }
         if let all = selectedAll { copySource(all); return }
-        guard let excerpt, !excerpt.isEmpty else { return }
-        TranscriptClipboard.copy(excerpt.text)
+        if let excerpt { TranscriptClipboard.copy(excerpt.text) }
+    }
+
+    // With nothing to copy, Edit > Copy is grey and Command-C beeps instead of keeping the old clipboard.
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(copy(_:)) else { return true }
+        return session != nil && TranscriptExcerpt.copyable(excerpt, all: selectedAll)
     }
 
     override func selectAll(_ sender: Any?) {
@@ -448,7 +467,7 @@ final class TranscriptSelection: NSView {
             item.representedObject = visit
             return item
         }
-        add("Copy", #selector(copy(_:)), key: "c")
+        add("Copy", #selector(copy(_:)), key: "c").isEnabled = TranscriptExcerpt.copyable(excerpt, all: selectedAll)
         add("Select All", #selector(selectAll(_:)), key: "a")
         menu.addItem(.separator())
         if let message = session.messages.first(where: { $0.id == id }), message.appGenerated != true,
@@ -504,7 +523,10 @@ final class TranscriptTextView: NSTextView {
     weak var selection: TranscriptSelection?
     var key = TranscriptKey(block: .init(message: "", block: 0), path: [])
     var participates = true
-    var tap: (() -> Void)?
+    // A label that folds on click is a button: the arrow, not the I-beam.
+    var tap: (() -> Void)? {
+        didSet { if (oldValue == nil) != (tap == nil) { window?.invalidateCursorRects(for: self) } }
+    }
     var open: ((URL) -> Void)?
     private var highlightRange: NSRange?
     private var origin: NSPoint?
@@ -556,12 +578,27 @@ final class TranscriptTextView: NSTextView {
                                                   forCharacterRange: range)
         }
     }
+    override func resetCursorRects() {
+        if tap == nil { super.resetCursorRects() } else { addCursorRect(visibleRect, cursor: .arrow) }
+    }
+    override func cursorUpdate(with event: NSEvent) {
+        if tap == nil { super.cursorUpdate(with: event) } else { NSCursor.arrow.set() }
+    }
+    override func mouseMoved(with event: NSEvent) {
+        if tap == nil { super.mouseMoved(with: event) } else { NSCursor.arrow.set() }
+    }
+    // VoiceOver activates links here: through the app's opener, like a click.
+    override func clicked(onLink link: Any, at charIndex: Int) {
+        if let url = link as? URL ?? (link as? String).flatMap(URL.init(string:)) { open?(url) }
+    }
     override func mouseDown(with event: NSEvent) {
         selection?.stopScrolling()
+        tracking = false
+        // The first click folded the label; the rest of a double click selects nothing.
+        if tap != nil, event.clickCount > 1 { origin = nil; pressed = nil; return }
         origin = event.locationInWindow
         pressed = (key, string, offset(event.locationInWindow), character(at: event.locationInWindow))
         let extend = event.modifierFlags.contains(.shift)
-        tracking = false
         if event.clickCount > 1 || extend {
             origin = nil
             tracking = selection?.begin(self, offset: offset(event.locationInWindow), clicks: event.clickCount, extending: extend) == true

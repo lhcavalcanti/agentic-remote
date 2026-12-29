@@ -25,7 +25,7 @@ struct TranscriptText: NSViewRepresentable {
         view.textContainerInset = .zero
         view.textContainer?.lineFragmentPadding = 0
         view.textContainer?.widthTracksTextView = true
-        view.linkTextAttributes = [:]
+        view.linkTextAttributes = [.cursor: NSCursor.pointingHand]
         return view
     }
 

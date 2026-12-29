@@ -225,12 +225,12 @@ package final class ProfileSession {
         }
         var disconnecting = false
         if case .disconnect = action { disconnecting = true }
-        // Drafts go first: a failed cleanup leaves the saved login.
-        if remove, let archiveRoot { try space.forgetDrafts(profile: active.id, root: archiveRoot) }
         // Only the user removes a saved login. If that fails, keep the profile so Disconnect can retry.
+        // The login first: it costs one sign-in to get back; drafts don't come back.
         if remove || disconnecting || (active.id == next.active.id && (active.address != next.active.address ||
             active.mode != next.active.mode || active.tunnelProvider != next.active.tunnelProvider)),
            logins?.forget(active.id) == false, remove || !disconnecting { return false }
+        if remove, let archiveRoot { try space.forgetDrafts(profile: active.id, root: archiveRoot) }
         if persist, let defaults { try next.save(to: defaults) }
         if switching {
             if remove {

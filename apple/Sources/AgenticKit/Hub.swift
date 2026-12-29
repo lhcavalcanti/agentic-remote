@@ -357,7 +357,7 @@ package final class Hub {
                     }
                     if http.statusCode == 403 { throw HubError.offline }
                     // Only the roster can refuse the login itself. A tunnel grant it accepted before has expired
-                    // instead: the next launch or return restores it.
+                    // instead: the workspace is paused and needs one Connect or Login.
                     if path == "computers" && !(grant != nil && rosterAccepted) { lease?.refuse() }
                 }
                 if access != nil { throw HubError.managedRefused }

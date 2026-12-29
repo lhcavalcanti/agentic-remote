@@ -2946,6 +2946,12 @@ button {
     flex-wrap: nowrap;
   }
 
+  /* The bar keeps room for the open session's line too: one row of it, its
+     action's target with the line's padding, and its margin. */
+  .app-shell--bottom-notices:not(.app-shell--keyboard-open):has(.composer-area .session-line) {
+    --bottom-notices-reserve: calc(188px + var(--target-min, 32px) + 2 * var(--space-1, 4px) + 8px);
+  }
+
   /* A phone on its side: a stopped session's retained queue waits for Reopen
      (its buttons do too), so the line and Reopen keep the context's room.
      It outranks v2's phone rule that shows the list (ui/v2/composer.css). */
@@ -2959,6 +2965,12 @@ button {
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 1;
+  }
+}
+
+@media (max-height: 420px) and (min-width: 961px) {
+  .app-shell--bottom-notices:not(.app-shell--keyboard-open):has(.composer-area .session-line) {
+    --bottom-notices-reserve: calc(220px + var(--target-min, 32px) + 2 * var(--space-1, 4px) + 8px);
   }
 }
 

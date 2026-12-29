@@ -3,6 +3,7 @@ import {
   createWorkspaceFixtureState, FIXTURE_NOW, fixtureComputers, IDLE_SESSION_ID, OFFLINE_SESSION_ID, SELECTED_SESSION_ID, setupWorkspaceFixture,
 } from './workspace-fixtures'
 import { uiContextOptions } from './ui-scenes'
+import { PWA_UPDATE_EVENT } from '../src/pwa'
 
 test.use(uiContextOptions)
 
@@ -1249,7 +1250,7 @@ for (const viewport of [
             await expect(retained).toBeHidden()
             await afterPaint(page)
             const box = (await reopen.boundingBox())!
-            expect(box.height).toBeGreaterThanOrEqual(40)
+            expect(box.height).toBeGreaterThanOrEqual(44)
             expect(box.y).toBeGreaterThanOrEqual(0)
             expect(box.y + box.height).toBeLessThanOrEqual(390)
             const context = (await page.locator('.composer-context').boundingBox())!
@@ -1263,6 +1264,64 @@ for (const viewport of [
             // Taller, the retained queue shows again beside the line.
             await page.setViewportSize({ width: 844, height: 700 })
             await expect(retained).toBeVisible()
+          } finally { fixture.assertHealthy() }
+        })
+      }
+
+      // #1190: on its side with two notices, the bar leaves room for the
+      // open session's line as well as the message box and Send.
+      for (const line of ['expired', 'stopped'] as const) {
+        test(`${ui}: on its side with two notices, ${line === 'expired' ? 'an expired request' : 'a stopped session without the status row'} keeps ${line === 'expired' ? 'Send' : 'Reopen and Send'} in sight`, async ({ page, baseURL }) => {
+          test.skip(ui !== 'v2' || !viewport.isMobile, 'The v2 phone on its side')
+          const state = createWorkspaceFixtureState()
+          state.settings.values.previewFeatures = { uiV2: true }
+          const selected = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+          if (line === 'expired') {
+            const permission = state.sessions.find(({ pendingPermission }) => pendingPermission)!.pendingPermission!
+            Object.assign(selected, { pendingPermission: { ...permission, stale: true } })
+          } else {
+            state.settings.values.statusline = { enabled: false }
+            Object.assign(selected, {
+              status: 'idle',
+              activity: undefined,
+              interruption: { detectedAt: FIXTURE_NOW, previousStatus: 'idle' },
+            })
+          }
+          const fixture = await setupWorkspaceFixture(page, {
+            baseUrl: baseURL!, state, knowledgeMode: 'hidden',
+          })
+          const send = page.getByRole('button', { name: 'Send message', exact: true })
+          const reopen = page.getByRole('button', { name: 'Reopen session', exact: true })
+          const reason = line === 'expired'
+            ? 'The hub could not hand the message to the session.'
+            : 'The hub could not reopen the session.'
+          try {
+            await page.setViewportSize({ width: 844, height: 390 })
+            await page.goto(fixture.url)
+            await expect(line === 'expired'
+              ? page.locator('.session-line').filter({ hasText: 'Previous request expired' })
+              : page.locator('.session-line--stopped')).toBeVisible()
+            await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
+            // The stopped session's box waits for Reopen, so there the error
+            // is a refused Reopen, and Reopen stays in reach to try again.
+            await page.route((url) => url.pathname.endsWith(line === 'expired' ? '/messages' : '/open'), async (route) => {
+              if (route.request().method() !== 'POST') return route.fallback()
+              await route.fulfill({ status: 500, json: { error: reason, uncertainDelivery: false } })
+            })
+            if (line === 'expired') {
+              await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A synthetic message the hub refuses.')
+              await send.click()
+            } else await reopen.click()
+            await expect(page.locator('.bottom-notices').getByRole('alert').filter({ hasText: reason })).toHaveCount(1)
+            await expect(page.locator('.bottom-notices > .update-toast')).toHaveCount(2)
+            await afterPaint(page)
+            const barTop = await page.locator('.bottom-notices').evaluate((element) => element.getBoundingClientRect().top)
+            for (const [control, name] of (line === 'stopped' ? [[send, 'Send'], [reopen, 'Reopen']] : [[send, 'Send']]) as [Locator, string][]) {
+              const box = (await control.boundingBox())!
+              expect(box.y, `${name} below the top`).toBeGreaterThanOrEqual(0)
+              expect(box.y + box.height, `${name} above the bar`).toBeLessThanOrEqual(barTop + 0.5)
+              expect(await tappable(control), `${name} tappable`).toBe(true)
+            }
           } finally { fixture.assertHealthy() }
         })
       }

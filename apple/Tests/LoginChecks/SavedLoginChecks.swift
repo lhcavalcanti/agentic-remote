@@ -33,6 +33,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         var resourceIssuer: String?, resource: String?, serverIssuer: String?, tokenEndpoint: String?
         var scoped = false, scopedResource = savedHub + "/api/computers", scopedIssuer = savedTeam
         var appMetadataDown = false, grantList: String?
+        var challengeMetadata: String?, forbidden = Set<String>()
         var issued = 0
         var live = Set<String>()
         var challenge = ""
@@ -86,7 +87,8 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         let run = Self.now
         if path == "/api/computers" {
             if run.challengeAll || run.refused.contains(bearer) {
-                return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
+                let named = run.challengeMetadata.map { ", resource_metadata=\"\($0)\"" } ?? ""
+                return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\"" + named])
             }
             if run.bare.contains(bearer) { return reply("{}", 401) }
             if run.html.contains(bearer) { return reply("<html>", 200, ["Content-Type": "text/html"]) }
@@ -96,6 +98,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
             if let status = run.roster { return reply("{}", status) }
         }
         if path == "/api/sessions", run.sessions401 { return reply("{}", 401) }
+        if run.forbidden.contains(path) { return reply("<html>", 403, ["Content-Type": "text/html"]) }
         if run.denied.contains(bearer) { return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""]) }
         routes(path)
     }
@@ -656,6 +659,84 @@ private extension Result where Success == Hub? {
     let dropped = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:1"); return nil }
     report.expect(dropped.failed && !logins.hasLogin(bench.profile.id), "MA:321: lost refresh support treated as offline")
     report.expect(bench.vault.records.count == 1 && SavedFixture.now.exchanges == 0, "MA:321: deleted or exchanged")
+    bench.close()
+
+    // Hub:238: a roster challenge on an active login gets restore's check of THIS challenge before renewing.
+    // Another issuer or resource refuses for this run with no exchange; metadata that can't be read is offline.
+    let activeChallenges: [(String, refused: Bool, (inout SavedFixture.State) -> Void)] = [
+        ("app metadata now names another issuer", true, { $0.resourceIssuer = "https://other.cloudflareaccess.com" }),
+        ("app metadata now names another resource", true, { $0.resource = "https://other.example" }),
+        ("the challenge's scoped metadata names another resource", true, {
+            $0.challengeMetadata = savedHub + "/.well-known/cloudflare-access-protected-resource/api/computers"
+            $0.scopedResource = "https://other.example/api/computers"
+        }),
+        ("the challenge names metadata elsewhere", false, { $0.challengeMetadata = "https://elsewhere.example/metadata" }),
+        ("app metadata unreachable", false, { $0.appMetadataDown = true })
+    ]
+    for (name, refusedLogin, arrange) in activeChallenges {
+        SavedFixture.reset()
+        bench = try Bench()
+        logins = bench.launch()
+        hub = try await bench.signIn(logins)
+        SavedFixture.state.withLock { arrange(&$0); $0.refused = ["oauth:1"] }
+        let challenged = await attempt { _ = try await hub.computers(); return nil }
+        report.expect(challenged.failed && SavedFixture.now.exchanges == 0, "Hub:238: \(name): renewed anyway")
+        report.expect(logins.hasLogin(bench.profile.id) != refusedLogin, "Hub:238: \(name): wrong outcome for the login")
+        report.expect(bench.vault.records.count == 1, "Hub:238: \(name): saved login deleted")
+        if !refusedLogin {
+            SavedFixture.state.withLock { state in
+                state.challengeMetadata = nil; state.appMetadataDown = false
+            }
+            let recovered = await attempt { _ = try await hub.computers(); return nil }
+            report.expect(!recovered.failed && SavedFixture.now.exchanges == 1, "Hub:238: \(name): no renewal once readable")
+        }
+        bench.close()
+    }
+
+    // Hub:331: a 403 on any request but the roster refuses that request alone, read or write.
+    struct Refusable: Decodable, Sendable {}
+    let forbiddenCalls: [(String, @MainActor (Hub) async throws -> Void)] = [
+        ("/api/sessions/one/messages", { hub in
+            let _: Refusable = try await hub.request("sessions/one/messages", body: Data(#"{"content":"synthetic"}"#.utf8))
+        }),
+        ("/api/settings", { hub in
+            let _: Refusable = try await hub.request("settings", body: Data(#"{"changes":{}}"#.utf8), method: "PATCH")
+        }),
+        ("/api/session-order", { hub in let _: Refusable = try await hub.request("session-order") })
+    ]
+    for (path, call) in forbiddenCalls {
+        SavedFixture.reset()
+        bench = try Bench()
+        logins = bench.launch()
+        hub = try await bench.signIn(logins)
+        SavedFixture.state.withLock { $0.forbidden = [path] }
+        let forbidden = await attempt { try await call(hub); return nil }
+        let alone = if case .failure(let error) = forbidden { error as? HubError == .response(403) } else { false }
+        let next = await attempt { _ = try await hub.computers(); return nil }
+        report.expect(alone && !next.failed && logins.hasLogin(bench.profile.id) && !logins.needsSignIn(bench.profile.id),
+                      "Hub:331: a 403 on \(path) did more than refuse that request")
+        report.expect(SavedFixture.now.exchanges == 0, "Hub:331: a 403 on \(path) renewed the login")
+        bench.close()
+    }
+
+    // NL:169: the warning is derived from every profile's unsaved state, so no order of saves overwrites it.
+    SavedFixture.reset()
+    bench = try Bench()
+    _ = try await savedRecord(bench, report)
+    let first = bench.profile
+    logins = bench.launch()
+    bench.vault.failSave = true
+    bench.profile = Profiles().active
+    bench.profile.origin = first.origin
+    _ = try await bench.signIn(logins)
+    report.expect(logins.warning?.contains("previous login may reopen") == true, "NL:169: unsaved sign-in not warned")
+    bench.profile = first
+    let rotated = await attempt { try await bench.reopen(logins) }
+    report.expect(rotated.connected && logins.warning?.contains("previous login may reopen") == true,
+                  "NL:169: another profile's unsaved rotation overwrote the unsaved sign-in's warning")
+    bench.vault.failSave = false
+    logins.retryStorage()
+    report.expect(logins.warning == nil && bench.vault.records.count == 2, "NL:169: warning stayed after both were saved")
     bench.close()
 
     // Hub:191: only the roster speaks for or against a login. Another request's answer stands whatever bearer

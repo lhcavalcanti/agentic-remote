@@ -330,7 +330,9 @@ extension ConnectedSweep {
             require(responder.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil), "missing Select All")
             require(responder.tryToPerform(#selector(NSText.copy(_:)), with: nil), "missing Copy")
             await TranscriptClipboard.finishCopy()
-            require(board.string(forType: .string)?.contains("Bring **water** and a") == true, "Select All skipped a cached reply")
+            // Select All exports each message's Markdown as the session holds it now.
+            let shown = desk.space.detail?.messages.first { $0.id == reply }?.content ?? ""
+            require(!shown.isEmpty && board.string(forType: .string)?.contains(shown) == true, "Select All skipped a cached reply")
             scroll.contentView.scroll(to: .zero)
             scroll.reflectScrolledClipView(scroll.contentView)
             await settle()

@@ -63,6 +63,8 @@ struct MessageText: View {
                                size: density.size(14), lines: 4)
                     .fixedSize(horizontal: false, vertical: true)
                     .onAppear { fragment.present(TranscriptPresentation(parsing: true)) }
+                    // Scrolling away cancels the parse: later selections take the reply's text, not its lost preview.
+                    .onDisappear { fragment.present(TranscriptPresentation()) }
             } else {
                 Text(verbatim: String(text.prefix(4_096))).textSelection(.enabled)
                     .lineLimit(onBlocks == nil ? nil : 4)

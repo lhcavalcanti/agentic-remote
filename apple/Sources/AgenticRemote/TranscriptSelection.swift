@@ -262,6 +262,7 @@ final class TranscriptSelection: NSView, NSMenuItemValidation {
 
     // Views report what they show. The last value outlives the view, so a
     // lazy row that scrolls away leaves its fields, and the selection, alone.
+    // Only a reply's parsing preview takes its mark with it (rule 5).
     func present(_ value: TranscriptPresentation, at slot: TranscriptSlot) {
         guard presentation[slot, default: TranscriptPresentation()] != value else { return }
         presentation[slot] = value

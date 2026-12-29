@@ -94,34 +94,17 @@ extension ConnectedSweep {
             require(copy("blocks") == excerpt, "cross-block copy differs from web v2")
         }
         await visit(window, "blocks", 1440, 960)
-        // A live update that scrolls the pressed field before the first drag doesn't move the anchor.
-        if let source = responder.views.allObjects.first(where: { $0.window === window && $0.string.hasPrefix("Bring") }),
-           let scroll = source.enclosingScrollView {
-            let start = scroll.contentView.bounds.origin
+        // A live update that moves the pressed field before the first drag doesn't move the anchor:
+        // the press keeps the offset it resolved at mouse-down, not the old window point.
+        if let source = responder.views.allObjects.first(where: { $0.window === window && $0.string.hasPrefix("Bring") }) {
+            let frame = source.frame
             source.mouseDown(with: event(.leftMouseDown, locate(source, 2)))
-            scroll.contentView.scroll(to: NSPoint(x: start.x, y: start.y + (start.y >= 24 ? -24 : 24)))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            require(scroll.contentView.bounds.origin != start, "transcript did not scroll under the press")
+            source.setFrameOrigin(NSPoint(x: frame.minX + 40, y: frame.minY))
             let to = locate("trail check", 19)
             source.mouseDragged(with: event(.leftMouseDragged, to))
             source.mouseUp(with: event(.leftMouseUp, to))
-            require(copy("scrolled press") == excerpt, "a scroll before the first drag moved the anchor")
-            // A reply drawn from its cached blocks isn't a parsing preview, whatever an earlier preview left.
-            let reply = source.key.block.message
-            responder.present(TranscriptPresentation(parsing: true), at: TranscriptSlot(block: .init(message: reply, block: 0), call: .primary))
-            scroll.contentView.scroll(to: NSPoint(x: start.x, y: max(0, (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height)))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            await settle()
-            require(!responder.views.allObjects.contains { $0.window === window && $0.key.block.message == reply },
-                    "cached reply stayed mounted")
-            scroll.contentView.scroll(to: start)
-            scroll.reflectScrolledClipView(scroll.contentView)
-            await settle()
-            board.clearContents()
-            require(responder.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil), "missing Select All")
-            require(responder.tryToPerform(#selector(NSText.copy(_:)), with: nil), "missing Copy")
-            await TranscriptClipboard.finishCopy()
-            require(board.string(forType: .string)?.contains("Bring water and a") == true, "Select All skipped a cached reply")
+            source.setFrameOrigin(frame.origin)
+            require(copy("moved press") == excerpt, "a move before the first drag moved the anchor")
         } else { require(false, "missing Bring field") }
         drag(b, a)
         require(copy("reverse") == excerpt, "reverse drag")
@@ -330,6 +313,27 @@ extension ConnectedSweep {
             log("SCROLL retired at \(before), ended at \(scroll.documentVisibleRect.minY)")
             view.mouseUp(with: event(.leftMouseUp, past))
             require(copy("held drag").contains("Check the Cedar Loop"), "held drag missed original prompt")
+            // A reply drawn again from its cached blocks isn't a parsing preview, whatever an earlier preview left.
+            let reply = "m1"
+            await waitFor("cached reply still mounted at the top") {
+                !responder.views.allObjects.contains { $0.window === window && $0.key.block.message == reply }
+            }
+            responder.present(TranscriptPresentation(parsing: true), at: TranscriptSlot(block: .init(message: reply, block: 0), call: .primary))
+            await waitFor("cached reply did not remount") {
+                if responder.views.allObjects.contains(where: { $0.window === window && $0.key.block.message == reply }) { return true }
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: scroll.documentVisibleRect.minY + 120))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                return false
+            }
+            await settle()
+            board.clearContents()
+            require(responder.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil), "missing Select All")
+            require(responder.tryToPerform(#selector(NSText.copy(_:)), with: nil), "missing Copy")
+            await TranscriptClipboard.finishCopy()
+            require(board.string(forType: .string)?.contains("Bring **water** and a") == true, "Select All skipped a cached reply")
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
+            await settle()
         } else { require(false, "missing autoscroll start") }
         func field(_ prefix: String) -> TranscriptTextView? {
             responder.views.allObjects.first { $0.window === window && $0.string.hasPrefix(prefix) }

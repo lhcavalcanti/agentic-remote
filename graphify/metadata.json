@@ -1288,7 +1288,7 @@
     "apple/Tests/Checks/WorkspaceLayout.swift": "74e4cb0216af3f314834437da13f1b37d7c9dca05f0e11296b9a9916e6c243ee",
     "apple/Tests/LoginChecks/BrowserChecks.swift": "0c3c03790f4395e99cb9a1369b7552c92e2533cebe32b9ea0249070acf972308",
     "apple/Tests/LoginChecks/LoginChecks.swift": "aba25217028a2007996ee17bff7342e4f680d5663fd35644c5624ac69923c2e7",
-    "apple/Tests/LoginChecks/ManagedChecks.swift": "971bcbaec09c101b9f4d4d3d3c6727404c0626b133ec36bb5d6ff3b8ca8d5559",
+    "apple/Tests/LoginChecks/ManagedChecks.swift": "d83efd32f31a580ff14f228d298e67ed61f41866772b1c02fefe3ca3564aff26",
     "apple/Tests/LoginChecks/SavedLoginChecks.swift": "9c7f355532e187a1f42a890089587dcc7f52413b84113d55bb9b9ef7884812ee",
     "apple/Tests/PhoneChecks/FilePreviewChecks.swift": "4ef03345f2115c05062bd80b21fae674f9c3339d7ff059eef15b7e8338e75fc1",
     "apple/Tests/PhoneChecks/PairedLogin.swift": "cb6e9004b1d7b35b5cbe23b9ea2834113b7e8f464215400635fc4e016c8945bb",
@@ -3049,13 +3049,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "62e8de543f938911637282f71b86e6e27bed458fa40b90ba8dbbf603a6f23788",
+    "GRAPH_REPORT.md": "1d2e332db0a07c359110f74385f497fbd5e7c49e31304abab5442a12af4faf93",
     "communities.json": "2c55da47d5d7b4d1f8463e9dcd30ce179dd64dee5c348ad541d7998f6c17ed61",
-    "graph.html": "dcccf7f3981041beeba75e894d445d6531ca87319bf518693c9a0fbfba03bb5e",
-    "graph.json": "ab89aecb47516f7faa2a29f0e9104e69739598ccc1498128de2f42f70761f379"
+    "graph.html": "9cc30ddaa6f2e8fa428ec0ae7a4ad57d13467a27588e6738982eba62da335b32",
+    "graph.json": "68bf59fdcc7319d295e0a2b023b4a6e77fd2abda43048fd998477b8fe1331650"
   },
   "schema_version": 1,
-  "source_commit": "06bc9b4a6eb9e7a3e91fe3c1ac87203e46376cc3",
-  "source_fingerprint": "07598d66b5d1d7d47c913644dae0738a547f853f1150edfa6c6897af175f9ed3",
+  "source_commit": "979442693bb6b59b9ccc54333409eafb25efdc24",
+  "source_fingerprint": "e7cc4de598ca43caba25153f6110efeb43e7b5ce92cd5ecbbf8e732ac04100bd",
   "working_tree_changes": []
 }

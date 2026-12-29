@@ -125,10 +125,11 @@ Saved logins follow five rules, each with its reason:
    never ask for sign-in; the hub stays open. A write whose authorization
    fails before it is sent fails with 401 too. A tunnel roster's 401 for a
    grant the roster already accepted in this run means the grant expired,
-   not a refusal: the next launch or return restores it. A redirect or HTML
-   page from a managed or tunnel roster may be a captive portal, so it is
-   not a refusal either; after the first snapshot it ends the connection,
-   as before, and the saved login reopens at the next launch or return. *Reason:* if a lost reply
+   not a refusal: the next launch or return restores it. With a login the
+   app holds, a redirect or HTML page that isn't Access's own is a captive
+   portal (hotel Wi-Fi): offline at any time, on any route. Polling goes
+   on, nothing is paused or cleared, and a write that gets one stays "not
+   confirmed". Access's own redirect is unchanged. *Reason:* if a lost reply
    hid a rotation, the retry is refused and ends the same way; if it
    didn't, you keep the login.
 5. **The next launch tries once more.** A saved login reopens by itself at

@@ -162,10 +162,14 @@ package final class PhoneModel {
     package func changePairing(_ entry: TunnelEntry, changed: Bool,
                                _ change: @MainActor () async throws -> Void) async throws {
         guard tunnelEntry == entry else { throw ProfileError.stale }
+        // While the pairing changes, no restore attaches: this holds the restore slot. A new restore returns at
+        // its guard, and a running one fails current().
+        let hold = UUID()
+        restoring = hold
+        defer { if restoring == hold { restoring = nil } }
         try await change()
         guard changed else { return }
         if logins?.forget(entry.profile) == false { throw RemovalFailed() }
-        restoring = nil
         reconnecting = false
     }
 

@@ -50,6 +50,8 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         var holdMetadata = false
         /// The roster names one computer twice.
         var malformedRoster = false
+        /// A captive portal answers every API request: 302 to its own page, or 200 with an HTML page.
+        var portal: Int?
         var held: (@Sendable () -> Void)?
         var exchanges = 0, codes = 0, requests = 0
     }
@@ -146,6 +148,10 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         let auth = request.value(forHTTPHeaderField: "Authorization")
         let run = Self.state.withLock { $0.requests += 1; return $0 }
         if url.path.hasPrefix("/api/") {
+            if let portal = run.portal {
+                if portal == 302 { return reply("", 302, ["Location": "http://captive.example/login"]) }
+                return reply("<html>", 200, ["Content-Type": "text/html"])
+            }
             if url.absoluteString.hasPrefix(savedTunnel + "/api/") {
                 precondition(auth == nil && request.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel synthetic.fixture.only")
                 if url.path == "/api/computers", let status = run.tunnelStatus { return reply("{}", status) }
@@ -1181,6 +1187,49 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     report.expect(lapsed401.failed && accepted.hasLogin(expiring.profile.id),
                   "Hub:339: a 401 after the roster accepted the CLI grant refused the login")
     expiring.close()
+
+    // Hub:342: with a login the app holds, a captive portal (a redirect or an HTML page that isn't Access's own)
+    // after the first snapshot is offline: still connected, nothing paused, the draft kept, the next read ready.
+    let cliGrant: NativeLogins.CachedTunnel = { tunnel, _, account in
+        try TunnelGrant(tunnel, data: tunnelSecret, account: account)
+    }
+    for (kind, address) in [("managed", savedHub), ("tunnel", savedTunnel)] {
+        for portal in [302, 200] {
+            let label = "Hub:342: \(kind) portal \(portal)"
+            SavedFixture.reset()
+            let portalBench = try Bench(address)
+            if kind == "tunnel" {
+                _ = try await portalBench.signIn(portalBench.launch(),
+                                                 grant: TunnelGrant(tunnel, data: tunnelSecret, account: accountA))
+                portalBench.close()
+            } else {
+                _ = try await savedRecord(portalBench, report)
+            }
+            let portalLogins = portalBench.launch()
+            guard let portalHub = try await portalLogins.restore(portalBench.profile, policy: .desktop,
+                                                                 transport: SavedFixture.self, cached: cliGrant) else {
+                report.expect(false, "\(label): nothing restored")
+                continue
+            }
+            _ = portalBench.keep(portalHub)
+            let portalSpace = Workspace(sample: false)
+            portalSpace.inspector = .none
+            portalSpace.beginConnection(client: portalHub, profile: portalBench.profile.id)
+            await portalSpace.refresh()
+            report.expect(portalSpace.ready, "\(label): the restore was not ready")
+            let kept = portalSpace.oracleTarget
+            portalSpace.edit("Kept", for: kept)
+            SavedFixture.state.withLock { $0.portal = portal }
+            await portalSpace.refresh(automatic: true)
+            report.expect(portalSpace.origin != nil && portalSpace.draft(kept) == "Kept" &&
+                          portalLogins.hasLogin(portalBench.profile.id),
+                          "\(label): the portal ended the connection, lost the draft or the login")
+            SavedFixture.state.withLock { $0.portal = nil }
+            await portalSpace.refresh(automatic: true)
+            report.expect(portalSpace.ready && portalSpace.draft(kept) == "Kept", "\(label): the next read was not ready")
+            portalBench.close()
+        }
+    }
 }
 
 // The apps: a launch restore's states settle; Connect, Reconnect, Login and Sign In always sign in.
@@ -1277,6 +1326,37 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
                       "PM:171: a changed binding kept the grant bound to the old pairing")
     } else {
         report.expect(false, "PM:171: no tunnel entry")
+    }
+
+    // PM:165: a restore that finishes while the pairing changes never attaches; the grant still goes.
+    _ = try await tunnelBench.signIn(pairedLogins, grant: grant, policy: .phone)
+    tunnelBench.close()
+    let (pairingGate, openPairing) = AsyncStream<Void>.makeStream()
+    let (changeGate, openChange) = AsyncStream<Void>.makeStream()
+    let gated = PhoneModel(store: tunnelBench.defaults, transport: SavedFixture.self, logins: tunnelBench.launch(),
+                           pairing: { _, _ in
+                               for await _ in pairingGate {}
+                               return binding
+                           })
+    gated.space.inspector = .none
+    if let gatedEntry = gated.tunnelEntry {
+        let inFlight = Task { await gated.restore() }
+        try await until { gated.reconnecting }
+        let pairingChange = Task {
+            try await gated.changePairing(gatedEntry, changed: true) { for await _ in changeGate {} }
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        openPairing.finish()
+        await inFlight.value
+        openChange.finish()
+        let changeResult = await attempt {
+            try await pairingChange.value
+            return nil
+        }
+        report.expect(!changeResult.failed && gated.space.origin == nil && tunnelBench.vault.records[pairedID] == nil,
+                      "PM:165: a restore attached while the pairing changed, or the grant stayed")
+    } else {
+        report.expect(false, "PM:165: no tunnel entry")
     }
 
     // PM:142: a restore refused while a confirmation is open does not leave "Reconnecting" behind.

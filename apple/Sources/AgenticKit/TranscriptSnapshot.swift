@@ -361,12 +361,13 @@ package struct TranscriptExcerpt {
         return excerpt
     }
 
-    /// Re-freezes from the live rows. Keeps the old selection when the new end isn't the text shown.
+    /// Keeps the rows it holds (survive() has checked them) and freezes only rows new to the selection.
+    /// Keeps the old selection when the new end isn't the text shown.
     package mutating func extend(to key: TranscriptKey, offset: Int, text: String, in live: TranscriptLive) -> Bool {
         guard let from = live.row(anchor.key.block.message), let to = live.row(key.block.message) else { return false }
         var next = self
         next.rows = (min(from, to)...max(from, to)).map { row in
-            if let kept = position[live.rows[row].id].map({ rows[$0] }), kept.source == live.rows[row] { return kept }
+            if let kept = position[live.rows[row].id].map({ rows[$0] }) { return kept }
             return Frozen(live, row)
         }
         next.end = Point(key: key, offset: offset)

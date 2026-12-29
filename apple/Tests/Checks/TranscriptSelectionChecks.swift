@@ -186,7 +186,7 @@ func transcriptSelectionChecks() throws {
               "the parsed reply keeps the selection and highlights again")
     // Extending the drag after that reply mounts in its preview keeps the frozen reply too.
     var growing = try select(rows, (key("m0"), 6, "Check the Cedar Loop route before departure."), (routeLabel.0, 4, routeLabel.2))
-    try check(growing.extend(to: key("m3"), offset: 3, text: "The northern trail is open. Watch for ice.", in: previewing) &&
+    try check(growing.survive(previewing) && growing.extend(to: key("m3"), offset: 3, text: "The northern trail is open. Watch for ice.", in: previewing) &&
               growing.text.contains("Bring water and a map.") && growing.survive(rows) && growing.text.contains("Bring water and a map."),
               "extending past a reply that started its preview keeps its frozen text")
     for (label, after) in [("an edited reply", try live(base(["m1": ["content": "## Trail briefing\n\nBring snacks."]]), parsingSlot)),

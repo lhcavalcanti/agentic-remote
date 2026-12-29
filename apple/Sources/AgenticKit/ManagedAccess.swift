@@ -306,7 +306,16 @@ private struct Token: Decodable {
     // A profile switch may close the Hub after the issuer has rotated the token.
     // Finish saving that response on the lease, not on the departed Hub.
     private func renew(_ known: Renewal, server: Server, challenge: HTTPURLResponse? = nil) async throws -> Grant {
-        if let active = lease?.renewal ?? flight { return try await active.value }
+        if let active = lease?.renewal ?? flight {
+            let next = try await active.value
+            // A challenge that joins a running renewal still gets restore's check of that challenge.
+            if let challenge {
+                do { _ = try await discover(challenge, expected: (lease?.latest ?? known).issuer, renewing: true) }
+                catch HubError.managedRefused { grant = nil; throw HubError.managedRefused }
+                catch { throw HubError.offline }
+            }
+            return next
+        }
         guard !closed, lease?.superseded != true else { throw HubError.stale }
         // A Mac in the background never runs the window's retry: try the save here first.
         if let value = lease?.unsaved { lease?.commit(value) }

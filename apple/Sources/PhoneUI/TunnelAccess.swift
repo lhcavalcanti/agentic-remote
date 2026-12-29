@@ -38,6 +38,8 @@ struct TunnelAccess: View {
 
     private func login() {
         guard !reading, !phone.loggingIn, entry == phone.tunnelEntry else { return }
+        // A usable saved grant reopens at the tap, before the keys are read.
+        if phone.reopenLogin() { return }
         reading = true
         issue = nil
         Task {

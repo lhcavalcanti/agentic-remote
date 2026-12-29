@@ -4211,6 +4211,9 @@ describe('App', () => {
   })
 
   it('does not let an older failed refresh make newer authoritative data stale', async () => {
+    // The refresh also asks Oracle; without its own answer the row inherits
+    // whatever an earlier row left in the mock.
+    vi.mocked(getManager).mockResolvedValue({ available: true, status: 'idle', messages: [], queued: 0, managedSessions: [] })
     render(<App />)
     await screen.findByRole('textbox', { name: 'Message' })
     const listingsBefore = vi.mocked(listSessionListing).mock.calls.length
@@ -6931,6 +6934,8 @@ describe('App', () => {
 
     render(<App />)
     await screen.findAllByText('Project chat')
+    // The title shows in the list before the conversation loads.
+    await screen.findByText('Ready.')
 
     // Folded, the line the calls fold into stands for the running one, and
     // flows with the conversation.

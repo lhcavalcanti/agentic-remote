@@ -811,6 +811,10 @@ private struct CheckFailure: Error, CustomStringConvertible {
         if !restart.hasLogin(profile.id) || run.writes != 0 || run.refreshes != (tunnel ? 0 : 1) {
             failures.append("redirect invalidated protected restore")
         }
+        // Later, a protected roster's redirect ends this connection; it is not a refusal, so the login stays.
+        AccessFixture.run.withLock { $0.scenario = "protected-redirect"; $0.redirectPath = "/api/computers" }
+        do { _ = try await restored.snapshot(); failures.append("later protected redirect accepted") } catch {}
+        if !restart.hasLogin(profile.id) { failures.append("later protected redirect (tunnel \(tunnel)) refused the login") }
         restored.close()
         restart.forget(profile.id)
     }

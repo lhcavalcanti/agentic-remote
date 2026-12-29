@@ -92,18 +92,25 @@ Saved logins follow five rules, each with its reason:
    saved token can be exchanged next.
 4. **A refusal stops the profile for this run; anything else is retried.**
    A refusal is what a server says in so many words (`invalid_grant`,
-   `invalid_client`, `unauthorized_client`, another issuer, resource or
-   token endpoint, no refresh support, the roster refusing a bearer it
-   never accepted, a protected hub answering without sign-in, a direct hub
-   now redirecting to Access) or a local check (origin, CLI account, phone
-   grant). The profile then says "Sign in again" until the app quits; the
-   refusal is kept in memory only. Network failures, gateway errors, a 403,
-   and a lost or garbled exchange reply are retried. Only the roster speaks
-   for or against a login: its answer for a bearer that a newer renewal
-   replaced is a route error and the next read decides. Any other answer
-   stands whatever bearer it carried; a denial for an older bearer fails
-   only that request. *Reason:* if a lost reply hid a rotation, the retry
-   is refused and ends the same way; if it didn't, you keep the login.
+   `invalid_client`, `unauthorized_client`; app or scoped metadata naming
+   another issuer or resource; another token endpoint or no refresh
+   support; a roster 401, or a roster challenge for a bearer the roster
+   never accepted; a protected hub answering without sign-in; a direct
+   hub's roster now redirecting to Access, on any snapshot) or a local
+   check (origin, CLI account, phone grant). The profile then says "Sign in
+   again" until the app quits; the refusal is kept in memory only. Network
+   failures, gateway errors, a 403, and a lost or garbled exchange reply
+   are retried. Only the roster speaks for or against a login: it accepts
+   a bearer only with a JSON roster that decodes, so an HTML page accepts
+   nothing; its answer for a bearer that a newer renewal replaced is a
+   route error and the next read decides. Any other answer stands whatever
+   bearer it carried; a denial for an older bearer fails only that request.
+   Another route's denial fails that read, or ends the connection when it
+   redirects to sign-in, and keeps the login. A redirect or HTML page from
+   a managed or tunnel roster may be a captive portal, so it is not a
+   refusal either. *Reason:* if a lost reply
+   hid a rotation, the retry is refused and ends the same way; if it
+   didn't, you keep the login.
 5. **The next launch tries once more.** After a refusal, each launch makes
    one attempt before showing "Sign in again"; choose **Connect** to sign
    in or **Disconnect** to remove the login. If **Disconnect** can't remove

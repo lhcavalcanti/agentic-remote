@@ -194,22 +194,26 @@ private struct Token: Decodable {
               value == scoped || value == root else { throw HubError.managedSetup }
         // A challenge for one API path does not authorize its siblings. Require the
         // app-level resource to name the same issuer before requesting one grant.
-        var pathIssuer: String?
+        var pathIssuer: String?, pathResource: String?
         if value == scoped {
             let path: Resource = try await fetch(scoped)
-            guard path.resource == resource + "/api/computers", path.protected == true,
+            guard path.protected == true,
                   path.authentication_methods?.contains(where: { $0.name == "oauth" }) == true,
                   path.authorization_servers.count == 1
             else { throw HubError.managedSetup }
             pathIssuer = path.authorization_servers[0]
+            pathResource = path.resource
         }
         let app: Resource = try await fetch(root)
+        // A saved login refuses when either metadata now names another issuer or resource.
         if let expected, app.authorization_servers != [expected] || (pathIssuer != nil && pathIssuer != expected) ||
-            (app.resource != resource && app.resource != resource + "/") {
+            (app.resource != resource && app.resource != resource + "/") ||
+            (pathResource != nil && pathResource != resource + "/api/computers") {
             lease?.refuse()
             throw HubError.managedRefused
         }
         guard app.resource == resource || app.resource == resource + "/",
+              pathResource == nil || pathResource == resource + "/api/computers",
               app.authorization_servers.count == 1, let issuer = app.authorization_servers.first,
               pathIssuer == nil || pathIssuer == issuer,
               issuer.wholeMatch(of: /https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com/) != nil

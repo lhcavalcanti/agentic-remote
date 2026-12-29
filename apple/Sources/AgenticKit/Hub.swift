@@ -238,7 +238,10 @@ package final class Hub {
                 try await access.authorize(&request, replacing: request.value(forHTTPHeaderField: "Authorization"))
                 response = try await send(request)
             }
-            if roster, !closed, response.1.statusCode == 200 {
+            // Accepted means the roster itself, a JSON roster that decodes, for the bearer that is current now.
+            if roster, !closed, response.1.statusCode == 200, response.1.mimeType == "application/json",
+               response.0.count < call.responseLimit, (try? JSONDecoder().decode(Computers.self, from: response.0)) != nil,
+               request.value(forHTTPHeaderField: "Authorization") == access?.authorization {
                 acceptedBearer = request.value(forHTTPHeaderField: "Authorization")
             }
             return response
@@ -313,13 +316,16 @@ package final class Hub {
             if [401, 403].contains(http.statusCode) || (300...399).contains(http.statusCode) ||
                 ((200...299).contains(http.statusCode) && http.mimeType == "text/html") {
                 let denied = [401, 403].contains(http.statusCode)
+                // A direct hub whose roster now sends to Access no longer fits the saved login, on any snapshot.
+                let accessGate = !write && origin?.url.scheme == "https" && access == nil && grant == nil &&
+                    ManagedAccess.accessRedirect(http)
+                if accessGate && path == "computers" {
+                    lease?.refuse()
+                    throw HubError.access
+                }
                 if restoring && catalogDate == nil && !denied {
-                    // A previously direct hub now requests sign-in: the saved login no longer fits it.
-                    if !write, Self.readingSnapshot, origin?.url.scheme == "https", access == nil, grant == nil,
-                       ManagedAccess.accessRedirect(http) {
-                        lease?.refuse()
-                        throw HubError.access
-                    }
+                    // Another route of it asking for sign-in ends this connection; only the roster speaks for the login.
+                    if accessGate && Self.readingSnapshot { throw HubError.access }
                     throw HubError.offline
                 }
                 if !write, lease?.verified == true, denied {

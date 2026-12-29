@@ -305,12 +305,15 @@ private struct Token: Decodable {
 
     // A profile switch may close the Hub after the issuer has rotated the token.
     // Finish saving that response on the lease, not on the departed Hub.
-    private func renew(_ known: Renewal, server: Server, challenge: HTTPURLResponse? = nil) async throws -> Grant {
+    private func renew(_ known: Renewal, server: Server, challenge: HTTPURLResponse? = nil,
+                       replacing rejected: String? = nil) async throws -> Grant {
         // A challenge gets restore's own check of it once, here, before this joins or starts a renewal.
         if let challenge {
             do { _ = try await discover(challenge, expected: (lease?.latest ?? known).issuer, renewing: true) }
             catch HubError.managedRefused { grant = nil; throw HubError.managedRefused }
             catch { throw HubError.offline }
+            // A renewal that finished during the check already replaced the challenged bearer: use it.
+            if let rejected, let current = grant, rejected != "Bearer " + current.bearer { return current }
         }
         if let active = lease?.renewal ?? flight { return try await active.value }
         guard !closed, lease?.superseded != true else { throw HubError.stale }
@@ -455,7 +458,7 @@ private struct Token: Decodable {
             guard let saved = previous.renewal else { throw HubError.managedRefused }
             // A socket-only preflight must not block HTTP or undo a concurrent roster denial.
             if required { needsRefresh = true }
-            _ = try await renew(saved, server: previous.server, challenge: challenge)
+            _ = try await renew(saved, server: previous.server, challenge: challenge, replacing: rejected)
         }
         guard !closed, let grant, grant.deadline > .now else { throw HubError.managedRefused }
         if socket, grant.events != .available { throw EventUpgradeError.unauthorized }

@@ -940,9 +940,11 @@ private struct CheckFailure: Error, CustomStringConvertible {
             _ = try await client.oracle()
             do { try await client.ask("Synthetic"); preconditionFailure("write accepted") }
             catch HubError.managedRefused {}
-            // Both rosters were challenged: each checks its challenge before it starts or joins the renewal (MA:309).
+            // Each challenged roster checks its challenge before it starts or joins the renewal (MA:309); the second
+            // roster may also start after the renewal and never be challenged. One exchange either way.
             AccessFixture.run.withLock {
-                precondition($0.registrations == 1 && $0.grants == 1 && $0.metadata == 3 && $0.refreshes == 1 && $0.writes == 1)
+                precondition($0.registrations == 1 && $0.grants == 1 && (2...3).contains($0.metadata) && $0.refreshes == 1 &&
+                              $0.writes == 1)
             }
         }
     }

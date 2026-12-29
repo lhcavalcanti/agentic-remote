@@ -232,6 +232,30 @@ extension ConnectedSweep {
         require(board.string(forType: .string) == earlier, "collapsed message lost content")
         drag(locate("-old", 1), locate("+new", 3))
         require(copy("diff") == "old\n+ne", "diff range included line numbers")
+        // A press whose view shows another row by the first drag event or the release starts nothing,
+        // and Shift on a line that isn't its frozen text doesn't arm a drag.
+        if let line = responder.views.allObjects.first(where: { $0.window === window && $0.string == "-old" }),
+           let other = responder.views.allObjects.first(where: { $0.window === window && $0.string == "+new" }) {
+            let (key, text) = (line.key, line.string)
+            let from = locate(line, 1), away = locate("Bring", 8)
+            for dragged in [true, false] {
+                line.mouseDown(with: event(.leftMouseDown, from))
+                (line.key, line.string) = (other.key, other.string)
+                if dragged { line.mouseDragged(with: event(.leftMouseDragged, away)) }
+                line.mouseUp(with: event(.leftMouseUp, dragged ? away : from))
+                (line.key, line.string) = (key, text)
+                responder.restore(line)
+                require(copy(dragged ? "changed press drag" : "changed press click") == "old\n+ne",
+                        "a press began in text that replaced the pressed text")
+            }
+            line.string = "-stale"
+            line.mouseDown(with: event(.leftMouseDown, locate(line, 1), flags: .shift))
+            line.mouseDragged(with: event(.leftMouseDragged, away, flags: .shift))
+            line.mouseUp(with: event(.leftMouseUp, away, flags: .shift))
+            line.string = text
+            responder.restore(line)
+            require(copy("stale shift") == "old\n+ne", "Shift on a stale line armed a drag")
+        } else { require(false, "missing diff lines") }
         drag(locate("Generated context", 2), locate("-old", 3))
         require(copy("rejected drag") == "old\n+ne", "a drag from an unselectable row moved the selection")
         desk.space.chatCovered = true

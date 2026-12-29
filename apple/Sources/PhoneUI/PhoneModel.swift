@@ -219,6 +219,7 @@ package final class PhoneModel {
             problem = ProfileError.stale.localizedDescription
             return
         }
+        if reopenSaved() { return }
         let attempt = UUID()
         let deadline = ContinuousClock.now + .seconds(180)
         loginAttempt = attempt
@@ -410,11 +411,18 @@ package final class PhoneModel {
             problem = "Set a trusted HTTPS hub address first."
             return
         }
-        // A usable saved login reopens; switching accounts is Disconnect first.
-        if logins?.hasLogin(profiles.active.id) == true { Task { await restore() }; return }
+        if reopenSaved() { return }
         if origin.tunnel != nil { return }
         if usesSafari { openSafari(); return }
         beginNative(origin, afterLogin: false, interactive: true)
+    }
+
+    /// Connect, Reconnect and Dev Tunnel Login all end here before a browser opens: a usable saved login reopens.
+    /// Switching accounts is Disconnect first.
+    private func reopenSaved() -> Bool {
+        guard logins?.hasLogin(profiles.active.id) == true else { return false }
+        Task { await restore() }
+        return true
     }
 
     private func beginNative(_ origin: Origin, grant: TunnelGrant? = nil, afterLogin: Bool = true,

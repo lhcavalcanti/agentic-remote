@@ -86,7 +86,8 @@ Saved logins follow five rules, each with its reason:
    events.
 3. **Rotate, save, then go on.** The app checks that the hub and the issuer
    still name the saved origin and issuer, exchanges the refresh token and
-   saves the rotated one. The new bearer is used at once; no further
+   saves the rotated one. Every renewal asks the hub first, after a roster
+   challenge or by expiry alike, and never exchanges before that answer. The new bearer is used at once; no further
    exchange happens until the token is saved. If the save fails, the
    connection stays, one warning asks you to unlock the device ("Couldn’t
    save this sign-in…"), and the app writes the same token again every 15
@@ -101,7 +102,7 @@ Saved logins follow five rules, each with its reason:
    A refusal is what a server says in so many words (`invalid_grant`,
    `invalid_client`, `unauthorized_client`; app or scoped metadata naming
    another issuer or resource, the scoped one judged as soon as it's read,
-   and checked the same way on a roster challenge before a renewal;
+   and checked the same way before every renewal;
    another token endpoint; a grant list without `refresh_token`, even an
    empty one; a roster 401, or a roster challenge for a bearer the roster
    never accepted; a protected hub answering without sign-in; a direct
@@ -116,7 +117,8 @@ Saved logins follow five rules, each with its reason:
    route error and the next read decides. Any other answer stands whatever
    bearer it carried; a denial for an older bearer fails only that request.
    Another route's denial fails that read, or ends the connection when it
-   redirects to sign-in, and keeps the login. With a saved login, a 403 on
+   redirects to sign-in, and keeps the login. With a saved login (a sign-in
+   without a refresh token saved nothing and keeps the earlier behavior), a 403 on
    any route but the roster, and a write's 401, fail that request alone and
    never ask for sign-in; the hub stays open. A write whose authorization
    fails before it is sent fails with 401 too. A tunnel roster's 401 for a
@@ -129,7 +131,8 @@ Saved logins follow five rules, each with its reason:
 5. **The next launch tries once more.** After a refusal, each launch makes
    one attempt before showing "Sign in again"; choose **Connect** to sign
    in or **Disconnect** to remove the login. While the saved login is
-   usable, **Connect** restores it instead of starting a new sign-in; to
+   usable, **Connect**, **Reconnect**, **Sign In for Native** and the
+   iPhone's **Dev Tunnel Login** restore it instead of starting a new sign-in; to
    switch accounts, choose **Disconnect** first, as for the CLI. If
    **Disconnect** can't remove
    it (a locked device), the error shows, the login isn't used for the rest

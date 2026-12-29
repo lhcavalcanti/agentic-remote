@@ -128,7 +128,7 @@ package final class ProfileSession {
         let original = profiles
         var next = original
         var connect: Profile.Mode?
-        // Connect, or Save and Connect: a usable saved login reopens instead of a new sign-in.
+        // Connect, Save and Connect, or Sign In for Native: a usable saved login reopens instead of a new sign-in.
         var resumes = false
         var reset = true
         var remove = false
@@ -167,6 +167,7 @@ package final class ProfileSession {
         case .signIn:
             persist = false
             connect = .signedIn
+            resumes = true
         case .openWeb:
             persist = false
             connect = .web

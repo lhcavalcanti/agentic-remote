@@ -216,7 +216,13 @@ private struct Token: Decodable {
             pathIssuer = path.authorization_servers[0]
             pathResource = path.resource
         }
-        let app: Resource = try await fetch(root)
+        return try await appServer(expected: expected, pathIssuer: pathIssuer, pathResource: pathResource)
+    }
+
+    /// The hub's own word on its issuer, asked before every exchange of a saved login, with a challenge or without:
+    /// another issuer or resource refuses for this run; a failed fetch is offline to the caller.
+    private func appServer(expected: String?, pathIssuer: String? = nil, pathResource: String? = nil) async throws -> Server {
+        let app: Resource = try await fetch(resource + "/.well-known/oauth-protected-resource")
         if let expected, app.authorization_servers.contains(where: { Self.other($0, expected) }) ||
             Self.other(app.resource, resource, resource + "/") {
             lease?.refuse()
@@ -323,12 +329,12 @@ private struct Token: Decodable {
                 flight = nil
                 if closed { network.finishTasksAndInvalidate() }
             }
-            // Restore just checked the issuer. For an active grant, check it again without credentials:
-            // a roster challenge gets restore's own check of that challenge.
+            // Restore just checked the issuer. For an active grant, ask the hub again without credentials, before
+            // any exchange: a roster challenge gets restore's own check of it; expiry or events, the app-level part.
             if grant != nil {
                 do {
                     if let challenge { _ = try await discover(challenge, expected: saved.issuer, renewing: true) }
-                    else { _ = try await authorizationServer(server.issuer, saved: true) }
+                    else { _ = try await appServer(expected: saved.issuer) }
                 }
                 catch HubError.managedRefused { grant = nil; throw HubError.managedRefused }
                 catch { throw HubError.offline }

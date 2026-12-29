@@ -234,6 +234,51 @@ pause on sleep or a network change.
 **Command-1** through **Command-9** open sessions
 in the current sidebar order, respecting filters and collapsed groups.
 
+Drag across text, replies, lists, tables, code or expanded tool output, then
+press **Command-C** or right-click **Copy**; with nothing selected, Copy is
+unavailable. Double-click selects a word (on a tool label it only folds it).
+Shift-click extends the selection, also across messages and rows that
+have scrolled away. Hold the pointer near the edge of a long diff or tool
+result to scroll it while selecting.
+
+A selection is a snapshot of the rows between its two ends:
+
+1. Selecting freezes the shown text of every row from one end to the other.
+2. Any change to what a frozen row shows (its text, a reply's Markdown or
+   preview, a tool's status badge, duration, expansion, output or loaded
+   details, a fold's grouping, spinner or failure colour, a prompt's delivery
+   state or attachments) clears the selection, and so does a frozen row
+   being removed, inserted or reordered. A new revision with the same text
+   keeps it, and so does a reply that starts showing its preview of the text
+   the selection already holds (a reply first shown after Select All or a
+   long drag); it highlights again once parsed. Rows outside the selection
+   never affect it.
+3. Copy copies the snapshot, even when its rows have scrolled away. A copy
+   still being prepared finishes whatever happens to the selection, also
+   when Sent history replaces the transcript or a panel (Settings, Tasks,
+   New session, Previous) covers the chat. The app prepares one copy at a
+   time: only another copy (from any transcript, or anything else written to
+   the clipboard) or leaving the session, even to reopen it, ends it.
+4. A row highlights only while its text matches the snapshot.
+5. A reply's preview isn't selectable while its Markdown loads, and a
+   selection across that reply skips it, in Copy too (Select All leaves it
+   out of its Markdown).
+
+So a selection inside a reply that is still streaming (or a running fold,
+or a table being rewritten) disappears at the next update, within about
+750 ms; select again once it settles. Selections in rows above it survive.
+A collapsed prompt shows, selects and copies its first 12 lines (at most
+1,200 characters including the "…" that ends it), and a tool label its first
+line or two (each at most 100 characters including its "…"), wrapping instead of being cut at the
+window edge, with the full text in its tooltip;
+**Copy message** keeps the original Markdown and all lines.
+**Copy conversation** uses the active session's loaded turns in order,
+not the viewport. With partial history, use **Copy loaded messages only**
+or **Load earlier messages** first. **Command-A** in the transcript selects
+the loaded messages (matching messages during search) as one snapshot, and
+its Copy exports their Markdown. Right-click the
+session header or status line to copy the full title, path or session ID.
+
 Use the matching hub for pairing-checked session actions and revision-checked
 **Run Now**. On older hubs these actions fail rather than retrying without
 the confirmation. **Mute** and **Unmute** require a hub that enforces the
@@ -257,10 +302,13 @@ the debug bundle and the nonactivating panel fixtures:
 ```sh
 bash scripts/bundle.sh debug
 SYNTHETIC_UI_BACKGROUND=1 /usr/bin/python3 -B Tests/connected_fixture.py \
-  panels-dark panels-light spacing-dark spacing-light navigation-dark navigation-light
+  panels-dark panels-light spacing-dark spacing-light navigation-dark navigation-light \
+  selection-dark selection-light
 ```
 
-The spacing checks measure the transcript at three densities and two widths.
+Selection checks use a private pasteboard and in-process mouse and keyboard
+events against a never-ordered panel. The spacing checks measure the
+transcript at three densities and two widths.
 Standard density places adjacent activity summaries 48 points apart and
 nested rows 32 points apart without shrinking the click targets.
 

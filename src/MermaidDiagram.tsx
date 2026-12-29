@@ -268,6 +268,15 @@ export function MermaidDiagram({ source }: { source: string }) {
   )
 }
 
+type Drawing = {
+  source: string
+  id: string
+  svg: string
+  bind?: (element: Element) => void
+  links?: Map<string, string>
+  bound: () => void
+}
+
 /**
  * Draws a source once it has stopped changing, and
  * attaches the interactions the drawing declared once it is in the document.
@@ -276,17 +285,9 @@ function useMermaidDrawing(source: string) {
   // The source is kept with the drawing it produced. Without it, a diagram
   // that has already been drawn stays on screen while a newer source is still
   // parsing, showing one revision of a streaming diagram under another's text.
-  const [drawn, setDrawn] = useState<
-    {
-      source: string
-      id: string
-      svg: string
-      bind?: (element: Element) => void
-      links?: Map<string, string>
-      bound?: () => void
-    }
-    | undefined
-  >(undefined)
+  const [drawn, setDrawn] = useState<Drawing | undefined>(undefined)
+  // The last drawing that reached the page.
+  const shown = useRef<Drawing | undefined>(undefined)
   // Whether the last attempt failed. Held until one succeeds, so the note does
   // not flicker while a diagram that does not parse yet is still streaming.
   const [failed, setFailed] = useState(false)
@@ -300,6 +301,7 @@ function useMermaidDrawing(source: string) {
 
   useEffect(() => {
     let active = true
+    let handed: Drawing | undefined
     const timer = setTimeout(() => {
       void (async () => {
         // Every attempt draws under an id of its own. Mermaid runs renders one
@@ -315,14 +317,15 @@ function useMermaidDrawing(source: string) {
             // links a `click ... href ...` line asks for, for instance -- once
             // the markup is in the document. Dropping the callback left those
             // diagrams drawn but inert.
-            setDrawn({
+            handed = {
               source,
               id,
               svg: result.svg,
               bind: result.bindFunctions,
               links: result.links,
               bound: result.bound,
-            })
+            }
+            setDrawn(handed)
             setFailed(false)
             setSettled(true)
           } else {
@@ -343,6 +346,14 @@ function useMermaidDrawing(source: string) {
     return () => {
       active = false
       clearTimeout(timer)
+      // A drawing whose diagram goes, or gets a newer source, before it is
+      // shown never attaches its interactions. The next diagram need not wait
+      // for it, and once that one has started this one can't be shown either.
+      const unshown = handed
+      if (unshown && shown.current !== unshown) {
+        unshown.bound()
+        setDrawn((latest) => (latest === unshown ? undefined : latest))
+      }
     }
   }, [base, source, theme])
 
@@ -352,6 +363,7 @@ function useMermaidDrawing(source: string) {
     if (drawn?.source !== source) {
       return
     }
+    shown.current = drawn
     const element = host.current
     for (const link of element?.querySelectorAll('a') ?? []) {
       const props = externalLinkProps(link.getAttribute('href') ?? link.getAttribute('xlink:href') ?? undefined)
@@ -379,7 +391,7 @@ function useMermaidDrawing(source: string) {
       }
     }
     // Lets the next diagram start, now that this one has what it needs.
-    drawn.bound?.()
+    drawn.bound()
     if (!element || !drawn.bind) {
       return
     }

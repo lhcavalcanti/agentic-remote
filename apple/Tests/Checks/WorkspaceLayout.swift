@@ -20,6 +20,13 @@ import AgenticKit
     try check(!mode.delegate, "restored draft escalated to a delegation")
     mode.finished()
     try check(mode.delegate, "temporary Ask overwrote the typed preference")
+    let visits = Workspace()
+    let opened = try visits.selection.unwrap()
+    let elsewhere = try visits.data.sessions.first { $0.key != opened.key }.unwrap().key
+    let visit = visits.visits
+    visits.select(elsewhere)
+    visits.select(try opened.key.unwrap())
+    try check(visits.selection == opened && visits.visits != visit, "reopening a session is a new visit")
     let layout = PanelLayout()
     layout.activate(profile: profile, address: hub, defaults: defaults)
     let base = layout.geometry(1440)

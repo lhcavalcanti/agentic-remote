@@ -4030,7 +4030,8 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry loading sessions' }))
 
     await screen.findAllByText('Project chat')
-    expect(listSessionListing).toHaveBeenCalledTimes(2)
+    // The first load, its Retry, and the full refresh a loaded Retry runs once.
+    await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(3))
     expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).toBeNull()
   })
 
@@ -4211,6 +4212,9 @@ describe('App', () => {
   })
 
   it('does not let an older failed refresh make newer authoritative data stale', async () => {
+    // The refresh also asks Oracle; without its own answer the row inherits
+    // whatever an earlier row left in the mock.
+    vi.mocked(getManager).mockResolvedValue({ available: true, status: 'idle', messages: [], queued: 0, managedSessions: [] })
     render(<App />)
     await screen.findByRole('textbox', { name: 'Message' })
     const listingsBefore = vi.mocked(listSessionListing).mock.calls.length
@@ -5081,6 +5085,61 @@ describe('App', () => {
       expect(screen.getAllByText(/The hub could not list the sessions\./)).toHaveLength(1)
     } finally {
       vi.mocked(listSessionListing).mockImplementation(listing!)
+    }
+  })
+
+  it('drops the refused first load\'s words from the freshness line once Retry loads the list', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.mocked(getManager).mockResolvedValue({ available: true, status: 'idle', messages: [], queued: 0, managedSessions: [] })
+    const words = 'The hub could not list the sessions.'
+    const listing = vi.mocked(listSessionListing).getMockImplementation()
+    vi.mocked(listSessionListing).mockRejectedValue(new Error(words))
+    try {
+      render(<App />)
+      const retry = await screen.findByRole('button', { name: 'Retry loading sessions' })
+      // The socket's first read fails in the same words and leaves them on the line.
+      act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+      await waitFor(() => expect(vi.mocked(listSessionListing).mock.calls.length).toBeGreaterThan(1))
+      await act(async () => undefined)
+
+      vi.mocked(listSessionListing).mockImplementation(listing!)
+      fireEvent.click(retry)
+      await screen.findAllByText('Project chat')
+      // The Retry's own refresh ends fresh: no line, no row.
+      await waitFor(() =>
+        expect(screen.queryByRole('status', { name: 'Session data freshness' })).toBeNull())
+      expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).toBeNull()
+      expect(document.querySelector('.bottom-notices')?.textContent ?? '').not.toContain(words)
+    } finally {
+      vi.mocked(listSessionListing).mockImplementation(listing!)
+    }
+  })
+
+  it('still says a push settings refusal after Retry loads the list', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.mocked(getManager).mockResolvedValue({ available: true, status: 'idle', messages: [], queued: 0, managedSessions: [] })
+    const words = 'The hub could not list the sessions.'
+    const listing = vi.mocked(listSessionListing).getMockImplementation()
+    vi.mocked(listSessionListing).mockRejectedValue(new Error(words))
+    vi.mocked(getPushSettings).mockRejectedValue(new Error('Push settings are not readable.'))
+    try {
+      render(<App />)
+      const retry = await screen.findByRole('button', { name: 'Retry loading sessions' })
+      act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+      await waitFor(() => expect(vi.mocked(listSessionListing).mock.calls.length).toBeGreaterThan(1))
+      await act(async () => undefined)
+
+      vi.mocked(listSessionListing).mockImplementation(listing!)
+      fireEvent.click(retry)
+      await screen.findAllByText('Project chat')
+      const line = await screen.findByRole('status', { name: 'Session data freshness' })
+      await waitFor(() => expect(line).toHaveTextContent('Push settings are not readable.'))
+      expect(line).not.toHaveTextContent(words)
+    } finally {
+      vi.mocked(listSessionListing).mockImplementation(listing!)
+      vi.mocked(getPushSettings).mockReset()
     }
   })
 
@@ -6931,6 +6990,8 @@ describe('App', () => {
 
     render(<App />)
     await screen.findAllByText('Project chat')
+    // The title shows in the list before the conversation loads.
+    await screen.findByText('Ready.')
 
     // Folded, the line the calls fold into stands for the running one, and
     // flows with the conversation.

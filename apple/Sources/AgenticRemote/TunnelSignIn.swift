@@ -55,7 +55,7 @@ struct TunnelSignIn: View {
                 let login = desk.signIn
                 Button("Cancel") {
                     if let login { desk.cancelSignIn(login) }
-                    else { desk.request(.disconnect, from: ticket) }
+                    else { desk.request(.dismissGuide, from: ticket) }
                 }.keyboardShortcut(.cancelAction)
                 Button("Account Settings") { desk.openPreferences("Profiles") }
                 Spacer()

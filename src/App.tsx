@@ -8531,6 +8531,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           return
         }
         clearSessionLoadError()
+        // A Retry that loaded refreshes once, as the list's Refresh does: the
+        // line's reasons are that refresh's to clear or say again.
+        if (sessionLoadAttempt > 0) queueMicrotask(refreshAuthoritative)
         const whole = asked > snapshotApplied.current
         const { accepts } = fenceSessionSnapshot(listing, loadedComputers, startedAtSequence, asked, whole)
         const answeredIds = listing.answeredComputerIds.filter(accepts)

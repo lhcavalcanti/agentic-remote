@@ -93,7 +93,8 @@ Saved logins follow five rules, each with its reason:
 4. **A refusal stops the profile for this run; anything else is retried.**
    A refusal is what a server says in so many words (`invalid_grant`,
    `invalid_client`, `unauthorized_client`; app or scoped metadata naming
-   another issuer or resource, the scoped one judged as soon as it's read;
+   another issuer or resource, the scoped one judged as soon as it's read,
+   and checked the same way on a roster challenge before a renewal;
    another token endpoint; a grant list without `refresh_token`, even an
    empty one; a roster 401, or a roster challenge for a bearer the roster
    never accepted; a protected hub answering without sign-in; a direct
@@ -108,7 +109,9 @@ Saved logins follow five rules, each with its reason:
    route error and the next read decides. Any other answer stands whatever
    bearer it carried; a denial for an older bearer fails only that request.
    Another route's denial fails that read, or ends the connection when it
-   redirects to sign-in, and keeps the login. A redirect or HTML page from
+   redirects to sign-in, and keeps the login. With a saved login, a 403 on
+   any route but the roster fails that request alone, read or write, and
+   never asks for sign-in. A redirect or HTML page from
    a managed or tunnel roster may be a captive portal, so it is not a
    refusal either. *Reason:* if a lost reply
    hid a rotation, the retry is refused and ends the same way; if it

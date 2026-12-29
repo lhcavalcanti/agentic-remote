@@ -337,7 +337,7 @@ package final class PhoneModel {
                 safari = nil
                 checkingSessions = false
                 space.disconnect()
-                if !removed { issue = logins?.warning }
+                if !removed { issue = NativeLogins.removeFailed }
                 return
             case .pick(let id): try next.pick(id)
             case .forget:
@@ -374,7 +374,7 @@ package final class PhoneModel {
                next.active.origin != profiles.active.origin || next.active.mode != profiles.active.mode,
                logins?.forget(profiles.active.id) == false {
                 // Keep the profile, so Disconnect can retry removing its saved login.
-                issue = logins?.warning
+                issue = NativeLogins.removeFailed
                 return
             }
             if next.active.id == profiles.active.id, let tunnel = profiles.active.origin?.tunnel,

@@ -181,7 +181,8 @@ private struct Token: Decodable {
         named.map { !$0.isEmpty && !saved.contains($0) } ?? false
     }
 
-    private func discover(_ response: HTTPURLResponse, expected: String? = nil) async throws -> Server {
+    /// A renewal's challenge that names no metadata is checked against the app-level metadata, as restore's would be.
+    private func discover(_ response: HTTPURLResponse, expected: String? = nil, renewing: Bool = false) async throws -> Server {
         let root = resource + "/.well-known/oauth-protected-resource"
         let scoped = resource + "/.well-known/cloudflare-access-protected-resource/api/computers"
         let header = response.value(forHTTPHeaderField: "WWW-Authenticate") ?? ""
@@ -195,8 +196,8 @@ private struct Token: Decodable {
             throw HubError.access
         }
         let matches = header.matches(of: /(?i)(?:^|[ ,])resource_metadata\s*=\s*"([^"]+)"/)
-        guard matches.count == 1, let value = matches.first?.output.1,
-              value == scoped || value == root else { throw HubError.managedSetup }
+        let named = matches.count == 1 ? matches.first.map { String($0.output.1) } : (renewing && matches.isEmpty ? root : nil)
+        guard let value = named, value == scoped || value == root else { throw HubError.managedSetup }
         // A challenge for one API path does not authorize its siblings. Require the
         // app-level resource to name the same issuer before requesting one grant.
         var pathIssuer: String?, pathResource: String?
@@ -298,7 +299,7 @@ private struct Token: Decodable {
 
     // A profile switch may close the Hub after the issuer has rotated the token.
     // Finish saving that response on the lease, not on the departed Hub.
-    private func renew(_ saved: Renewal, server: Server) async throws -> Grant {
+    private func renew(_ saved: Renewal, server: Server, challenge: HTTPURLResponse? = nil) async throws -> Grant {
         if let active = lease?.renewal ?? flight { return try await active.value }
         guard !closed, lease?.superseded != true else { throw HubError.stale }
         // Rotate, save, then go on: an unsaved token is never exchanged again.
@@ -318,9 +319,13 @@ private struct Token: Decodable {
                 flight = nil
                 if closed { network.finishTasksAndInvalidate() }
             }
-            // Restore just checked the issuer. For an active grant, check it again without credentials.
+            // Restore just checked the issuer. For an active grant, check it again without credentials:
+            // a roster challenge gets restore's own check of that challenge.
             if grant != nil {
-                do { _ = try await authorizationServer(server.issuer, saved: true) }
+                do {
+                    if let challenge { _ = try await discover(challenge, expected: saved.issuer, renewing: true) }
+                    else { _ = try await authorizationServer(server.issuer, saved: true) }
+                }
                 catch HubError.managedRefused { grant = nil; throw HubError.managedRefused }
                 catch { throw HubError.offline }
             }
@@ -412,7 +417,8 @@ private struct Token: Decodable {
         self.grant?.events = .refused
     }
 
-    func authorize(_ request: inout URLRequest, replacing rejected: String? = nil) async throws {
+    func authorize(_ request: inout URLRequest, replacing rejected: String? = nil,
+                   challenge: HTTPURLResponse? = nil) async throws {
         guard let url = request.url, url.fragment == nil,
               url.absoluteString.hasPrefix(resource + "/api/") ||
                 (request.httpMethod == "GET" && url.absoluteString == "wss" + resource.dropFirst(5) + EventFeed.suffix)
@@ -436,7 +442,7 @@ private struct Token: Decodable {
             guard let saved = previous.renewal else { throw HubError.managedRefused }
             // A socket-only preflight must not block HTTP or undo a concurrent roster denial.
             if required { needsRefresh = true }
-            _ = try await renew(saved, server: previous.server)
+            _ = try await renew(saved, server: previous.server, challenge: challenge)
         }
         guard !closed, let grant, grant.deadline > .now else { throw HubError.managedRefused }
         if socket, grant.events != .available { throw EventUpgradeError.unauthorized }

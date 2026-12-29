@@ -235,7 +235,8 @@ package final class Hub {
                     throw HubError.managedRefused
                 }
                 renewed = true
-                try await access.authorize(&request, replacing: request.value(forHTTPHeaderField: "Authorization"))
+                try await access.authorize(&request, replacing: request.value(forHTTPHeaderField: "Authorization"),
+                                           challenge: response.1)
                 response = try await send(request)
             }
             // Accepted means the roster itself, a JSON roster that decodes, for the bearer that is current now.
@@ -315,6 +316,9 @@ package final class Hub {
             }
             if [401, 403].contains(http.statusCode) || (300...399).contains(http.statusCode) ||
                 ((200...299).contains(http.statusCode) && http.mimeType == "text/html") {
+                // With a saved login, a 403 anywhere but the roster refuses that request alone, read or write.
+                // Without one, a gateway 403 still asks for sign-in, as before.
+                if http.statusCode == 403 && path != "computers" && lease != nil { throw HubError.response(403) }
                 let denied = [401, 403].contains(http.statusCode)
                 // A direct hub whose roster now sends to Access no longer fits the saved login, on any snapshot.
                 let accessGate = !write && origin?.url.scheme == "https" && access == nil && grant == nil &&

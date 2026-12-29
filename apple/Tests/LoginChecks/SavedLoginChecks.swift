@@ -100,8 +100,14 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         }
     }
 
+    private func portalPage(_ status: Int) {
+        if status == 302 { return reply("", 302, ["Location": "http://captive.example/login"]) }
+        reply("<html>", 200, ["Content-Type": "text/html"])
+    }
+
     private func authorized(_ path: String, bearer: String) {
         let run = Self.now
+        if let portal = run.portal { return portalPage(portal) }
         if path == "/api/computers" {
             if run.challengeAll || run.refused.contains(bearer) {
                 let named = run.challengeMetadata.map { ", resource_metadata=\"\($0)\"" } ?? ""
@@ -148,10 +154,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         let auth = request.value(forHTTPHeaderField: "Authorization")
         let run = Self.state.withLock { $0.requests += 1; return $0 }
         if url.path.hasPrefix("/api/") {
-            if let portal = run.portal {
-                if portal == 302 { return reply("", 302, ["Location": "http://captive.example/login"]) }
-                return reply("<html>", 200, ["Content-Type": "text/html"])
-            }
+            if let portal = run.portal { return portalPage(portal) }
             if url.absoluteString.hasPrefix(savedTunnel + "/api/") {
                 precondition(auth == nil && request.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel synthetic.fixture.only")
                 if url.path == "/api/computers", let status = run.tunnelStatus { return reply("{}", status) }
@@ -854,6 +857,17 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     let turnedAway = if case .failure(let error) = message.late { error as? HubError == .response(401) } else { false }
     report.expect(turnedAway && !message.next.failed && message.kept,
                   "Hub:191: a message denied for a superseded bearer was not refused alone with the hub kept open")
+    // Hub:204: only a real denial (401, 403, Access's own redirect) refuses a superseded bearer's request. A portal's
+    // redirect or page is offline, so the message stays "not confirmed".
+    for portal in [302, 200] {
+        let portalMessage = try await lateAnswer("/api/sessions/one/messages", release: { $0.portal = portal },
+                                                 beforeNext: { $0.portal = nil }, calling: { hub in
+            let _: Accepted = try await hub.request("sessions/one/messages", body: Data(#"{"content":"synthetic"}"#.utf8))
+        })
+        let unconfirmed = if case .failure(let error) = portalMessage.late { error as? HubError == .uncertain } else { false }
+        report.expect(unconfirmed && !portalMessage.next.failed && portalMessage.kept,
+                      "Hub:204: a portal \(portal) for a superseded bearer's message was not \"not confirmed\"")
+    }
 
     // A refused new sign-in leaves the saved one in use.
     SavedFixture.reset()

@@ -46,6 +46,8 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         var holdBearer: String?, holdPath = "/api/computers"
         /// Hold the next unauthenticated roster probe, or the next refresh-token exchange.
         var holdProbe = false, holdToken = false
+        /// Hold the next read of the app-level resource metadata.
+        var holdMetadata = false
         /// The roster names one computer twice.
         var malformedRoster = false
         var held: (@Sendable () -> Void)?
@@ -180,6 +182,10 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         precondition(auth == nil)
         switch url.absoluteString {
         case savedHub + "/.well-known/oauth-protected-resource":
+            if run.holdMetadata {
+                Self.state.withLock { $0.holdMetadata = false; $0.held = { self.startLoading() } }
+                return
+            }
             if run.appMetadataDown { return fail(.notConnectedToInternet) }
             reply(#"{"resource":"\#(run.resource ?? savedHub)","authorization_servers":["\#(run.resourceIssuer ?? savedTeam)"]}"#)
         case savedHub + "/.well-known/cloudflare-access-protected-resource/api/computers":
@@ -1013,6 +1019,23 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
                   "MA:309: a challenge that joined a running renewal skipped the check of that challenge")
     report.expect(SavedFixture.now.exchanges == 1 && bench.vault.records.count == 1, "MA:309: exchanged again, or deleted")
     bench.close()
+
+    // MA:310: a challenge whose check finishes after another renewal replaced its bearer uses that renewal's grant.
+    SavedFixture.reset()
+    bench = try Bench()
+    logins = bench.launch()
+    let lateHub = try await bench.signIn(logins)
+    SavedFixture.state.withLock { $0.refused = ["oauth:1"]; $0.holdMetadata = true }
+    let lateRoster = Task { await attempt { _ = try await lateHub.computers(); return nil } }
+    try await waitHeld()
+    let checkAnswer = SavedFixture.state.withLock { state in defer { state.held = nil }; return state.held }
+    let eventRenewal = await attempt { _ = try await lateHub.eventRequest(replacing: "Bearer oauth:1"); return nil }
+    report.expect(!eventRenewal.failed && SavedFixture.now.exchanges == 1, "MA:310: the event renewal did not run")
+    checkAnswer?()
+    let lateResult = await lateRoster.value
+    report.expect(!lateResult.failed && SavedFixture.now.exchanges == 1 && logins.hasLogin(bench.profile.id),
+                  "MA:310: a challenge checked after another renewal exchanged again")
+    bench.close()
 }
 
 // Direct HTTPS logins: only the roster speaks. Its 401 or a new Access redirect refuses the login, on the
@@ -1200,9 +1223,13 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     report.expect(macTunnelLogins.hasLogin(tunnelMac.active.id), "PS:238: Mac CLI login not saved")
     try tunnelMac.apply(.connect, from: tunnelMac.ticket)
     report.expect(tunnelMac.guide != nil, "PS:238: Connect on a Mac tunnel did not open the tunnel page")
-    try tunnelMac.apply(.disconnect, from: tunnelMac.ticket)
+    try tunnelMac.apply(.dismissGuide, from: tunnelMac.ticket)
     report.expect(tunnelMac.guide == nil && macTunnelLogins.hasLogin(tunnelMac.active.id) &&
                   macTunnelBench.vault.records.count == 1, "PS:238: Cancel on the tunnel page removed the saved login")
+    try tunnelMac.apply(.connect, from: tunnelMac.ticket)
+    try tunnelMac.apply(.disconnect, from: tunnelMac.ticket)
+    report.expect(tunnelMac.guide == nil && !macTunnelLogins.hasLogin(tunnelMac.active.id) &&
+                  macTunnelBench.vault.records.isEmpty, "PS:223: Disconnect with the tunnel page open kept the saved login")
     #endif
 
     // PM:171: the pairing's own change goes first. A failed pairing save, or unchanged keys, keep the grant;

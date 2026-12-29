@@ -423,6 +423,51 @@ describe('MermaidDiagram', () => {
     expect(order[3]).toMatch(/^bind:/)
   })
 
+  it.each(['removed', 'given a newer source'])('starts the next diagram at once when a drawn one is %s before it is shown', async (event) => {
+    const requested = new Promise<void>((resolve) => {
+      render_.mockImplementationOnce(async () => {
+        resolve()
+        return { svg: '<svg></svg>' }
+      })
+    })
+    const first = render(<MermaidDiagram source={'graph TD; A-->B;'} />)
+    await requested
+    // The drawing is handed over within these microtasks; React shows it in a later task.
+    for (let step = 0; step < 20; step += 1) await Promise.resolve()
+    expect(first.container.querySelector('.mermaid-diagram svg')).toBeNull()
+    if (event === 'removed') first.unmount()
+    else first.rerender(<MermaidDiagram source={'graph TD; A-->'} />)
+
+    render_.mockResolvedValue({ svg: '<svg></svg>' })
+    const next = render(<MermaidDiagram source={'graph TD; C-->D;'} />)
+    // Sooner than the two seconds a drawing may take to attach its interactions.
+    await waitFor(() => expect(next.container.querySelector('.mermaid-diagram svg')).not.toBeNull())
+  })
+
+  it('draws again, rather than showing a drawing it gave up, when its source changes and changes back', async () => {
+    // Another diagram may have drawn meanwhile, and the interactions the given-up one would attach are gone.
+    const bound: string[] = []
+    let requested = () => {}
+    const drawing = new Promise<void>((resolve) => {
+      requested = resolve
+    })
+    render_.mockImplementation(async (id: string) => {
+      requested()
+      return { svg: `<svg id="${id}"></svg>`, bindFunctions: () => bound.push(id) }
+    })
+    const view = render(<MermaidDiagram source={'graph TD; A-->B;'} />)
+    await drawing
+    for (let step = 0; step < 20; step += 1) await Promise.resolve()
+    const [givenUp] = render_.mock.calls[0]
+    expect(view.container.querySelector('.mermaid-diagram svg')).toBeNull()
+
+    view.rerender(<MermaidDiagram source={'graph TD; A-->'} />)
+    view.rerender(<MermaidDiagram source={'graph TD; A-->B;'} />)
+
+    await waitFor(() => expect(view.container.querySelector('.mermaid-diagram svg')).not.toBeNull())
+    expect(bound).not.toContain(givenUp)
+    expect(view.container.querySelector('.mermaid-diagram svg')?.id).not.toBe(givenUp)
+  })
 })
 
 describe('Mermaid viewer', () => {

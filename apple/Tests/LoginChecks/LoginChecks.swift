@@ -29,7 +29,8 @@ struct LoginChecks {
             } catch LoginIssue.ports {}
         }
         // Unreadable CLI output is no answer about the tunnel: not .ports, which refuses a saved login.
-        for garbled in ["", "not json", #"{"status":"ok"}"#] {
+        // An answer with no ports names no other port either.
+        for garbled in ["", "not json", #"{"status":"ok"}"#, #"{"tunnel":{"tunnelId":"test-work.usw2","ports":[]}}"#] {
             do {
                 try PortCheck.verify(Data(garbled.utf8), tunnel: tunnel)
                 preconditionFailure("accepted unreadable tunnel details")
@@ -69,7 +70,7 @@ struct LoginChecks {
             } catch LoginIssue.grant {}
         }
         for invalid in [
-            #"{"ports":[]}"#, #"{"ports":[{"portNumber":4318,"protocol":"http"}]}"#,
+            #"{"ports":[{"portNumber":4318,"protocol":"http"}]}"#,
             #"{"ports":[{"portNumber":4317,"protocol":"http"},{"portNumber":4318,"protocol":"http"}]}"#,
             #"{"ports":[{"portNumber":4317,"protocol":"ssh"}]}"#,
             #"{"ports":[{"portNumber":4317,"protocol":"http","tunnelId":"other"}]}"#,

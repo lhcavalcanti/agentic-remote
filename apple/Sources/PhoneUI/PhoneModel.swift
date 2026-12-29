@@ -294,7 +294,7 @@ package final class PhoneModel {
         else { request(.reconnect) }
     }
     package func cancelChange() { pendingChange = nil }
-    func forgetDrafts() { request(.clearDrafts) }
+    package func forgetDrafts() { request(.clearDrafts) }
 
     package func connect(_ input: String, inSafari: Bool = false) {
         guard let origin = try? Origin(input), origin.url.scheme == "https" else {

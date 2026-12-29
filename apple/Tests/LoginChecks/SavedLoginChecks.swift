@@ -1,6 +1,10 @@
 import AgenticKit
 import CryptoKit
 import Foundation
+#if os(macOS)
+import HubWeb
+#endif
+import PhoneUI
 import Synchronization
 
 // Saved native logins follow five rules:
@@ -18,6 +22,8 @@ private let savedTeam = "https://fixture.cloudflareaccess.com"
 private let savedCallback = "io.github.lhcavalcanti.agenticremote:/oauth/callback"
 private let savedTunnel = "https://test-work-4317.usw2.devtunnels.ms"
 private let tunnelSecret = Data("synthetic.fixture.only".utf8)
+/// One text for anything unsaved, a rotation or a new sign-in.
+private let unsavedWarning = "Couldn’t save this sign-in. Unlock this device before quitting, or you’ll need to sign in again."
 
 private final class SavedFixture: URLProtocol, @unchecked Sendable {
     struct State {
@@ -33,11 +39,13 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         var resourceIssuer: String?, resource: String?, serverIssuer: String?, tokenEndpoint: String?
         var scoped = false, scopedResource = savedHub + "/api/computers", scopedIssuer = savedTeam
         var appMetadataDown = false, grantList: String?
-        var challengeMetadata: String?, forbidden = Set<String>()
+        var challengeMetadata: String?, forbidden = Set<String>(), unauthorized = Set<String>()
         var issued = 0
         var live = Set<String>()
         var challenge = ""
         var holdBearer: String?, holdPath = "/api/computers"
+        /// Hold the next unauthenticated roster probe, or the next refresh-token exchange.
+        var holdProbe = false, holdToken = false
         var held: (@Sendable () -> Void)?
         var exchanges = 0, codes = 0, requests = 0
     }
@@ -99,8 +107,31 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         }
         if path == "/api/sessions", run.sessions401 { return reply("{}", 401) }
         if run.forbidden.contains(path) { return reply("<html>", 403, ["Content-Type": "text/html"]) }
+        if run.unauthorized.contains(path) { return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""]) }
         if run.denied.contains(bearer) { return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""]) }
         routes(path)
+    }
+
+    private func refresh(_ fields: [String: String]) {
+        let run = Self.now
+        Self.state.withLock { $0.exchanges += 1 }
+        switch run.token {
+        case "503": return reply("", 503)
+        case "lost": return fail(.networkConnectionLost)
+        case "garbled": return reply(#"{"access_token":"oauth:"#)
+        case "invalid_grant", "invalid_client", "unauthorized_client":
+            return reply(#"{"error":"\#(run.token)"}"#, 400)
+        default: break
+        }
+        let next: Int? = Self.state.withLock { state in
+            guard state.live.remove(fields["refresh_token"]!) != nil else { return nil }
+            state.issued += 1
+            state.live.insert("renew\(state.issued)")
+            return state.issued
+        }
+        guard let next else { return reply(#"{"error":"invalid_grant"}"#, 400) }
+        if run.token == "lost-after" { return fail(.networkConnectionLost) }
+        return reply(#"{"access_token":"oauth:\#(next)","token_type":"Bearer","expires_in":\#(run.expiresIn),"refresh_token":"renew\#(next)"}"#)
     }
 
     override func startLoading() {
@@ -115,6 +146,10 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
             }
             precondition(url.absoluteString.hasPrefix(savedHub + "/api/"))
             guard let auth else {
+                if run.holdProbe {
+                    Self.state.withLock { $0.holdProbe = false; $0.held = { self.startLoading() } }
+                    return
+                }
                 if let path = run.accessRedirect, url.path == path {
                     return reply("", 302, ["Location": savedTeam + "/cdn-cgi/access/login/hub.example"])
                 }
@@ -158,24 +193,11 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
             let fields = Dictionary(uniqueKeysWithValues: form.map { ($0.name, $0.value!) })
             precondition(fields["client_id"]!.hasPrefix("public") && fields["resource"] == savedHub)
             if fields["grant_type"] == "refresh_token" {
-                Self.state.withLock { $0.exchanges += 1 }
-                switch run.token {
-                case "503": return reply("", 503)
-                case "lost": return fail(.networkConnectionLost)
-                case "garbled": return reply(#"{"access_token":"oauth:"#)
-                case "invalid_grant", "invalid_client", "unauthorized_client":
-                    return reply(#"{"error":"\#(run.token)"}"#, 400)
-                default: break
+                if run.holdToken {
+                    Self.state.withLock { $0.holdToken = false; $0.held = { self.refresh(fields) } }
+                    return
                 }
-                let next: Int? = Self.state.withLock { state in
-                    guard state.live.remove(fields["refresh_token"]!) != nil else { return nil }
-                    state.issued += 1
-                    state.live.insert("renew\(state.issued)")
-                    return state.issued
-                }
-                guard let next else { return reply(#"{"error":"invalid_grant"}"#, 400) }
-                if run.token == "lost-after" { return fail(.networkConnectionLost) }
-                return reply(#"{"access_token":"oauth:\#(next)","token_type":"Bearer","expires_in":\#(run.expiresIn),"refresh_token":"renew\#(next)"}"#)
+                return refresh(fields)
             }
             precondition(fields["grant_type"] == "authorization_code" && fields["code"] == "safe+code")
             let hash = Data(SHA256.hash(data: Data(fields["code_verifier"]!.utf8))).base64EncodedString()
@@ -274,8 +296,8 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
 
 private extension Result where Success == Hub? {
     var failed: Bool { if case .failure = self { true } else { false } }
-    /// A response for a superseded bearer is a route error: offline, and the next read decides.
-    var superseded: Bool { if case .failure(let error) = self { error as? HubError == .offline } else { false } }
+    /// Offline: neither accepted nor refused. A late answer for a superseded bearer ends this way, as does an outage.
+    var offline: Bool { if case .failure(let error) = self { error as? HubError == .offline } else { false } }
     var connected: Bool { if case .success(.some) = self { true } else { false } }
 }
 
@@ -289,29 +311,30 @@ private extension Result where Success == Hub? {
 
 // Rules 2, 4 and 5 for each way a server or a local check refuses a saved login at relaunch.
 @MainActor private func refusalChecks(_ report: Report) async throws {
-    let refusals: [(String, (inout SavedFixture.State) -> Void)] = [
-        ("invalid_grant", { $0.token = "invalid_grant" }),
-        ("invalid_client", { $0.token = "invalid_client" }),
-        ("unauthorized_client", { $0.token = "unauthorized_client" }),
-        ("roster challenges the fresh bearer", { $0.challengeAll = true }),
-        ("roster 401 without a challenge (Hub:317)", { $0.roster = 401 }),
-        ("resource names another issuer", { $0.resourceIssuer = "https://other.cloudflareaccess.com" }),
-        ("another resource with the saved issuer (MA:218)", { $0.resource = "https://other.example" }),
-        ("issuer metadata names another issuer (MA:285)", { $0.serverIssuer = "https://other.cloudflareaccess.com" }),
-        ("issuer dropped refresh_token", { $0.refreshGrant = false }),
-        ("issuer lists no grant types (MA:232)", { $0.grantList = "[]" }),
-        ("issuer moved its token endpoint", { $0.tokenEndpoint = "https://other.example/token" }),
-        ("scoped metadata names another resource (MA:281)", { $0.scoped = true; $0.scopedResource = "https://other.example/api/computers" }),
-        ("scoped metadata names another issuer", { $0.scoped = true; $0.scopedIssuer = "https://other.cloudflareaccess.com" }),
-        ("scoped metadata names another resource, app metadata unreachable (MA:210)", {
+    // Only a server that answered the exchange or the roster spends one exchange; every other refusal spends none.
+    let refusals: [(String, Int, (inout SavedFixture.State) -> Void)] = [
+        ("invalid_grant", 1, { $0.token = "invalid_grant" }),
+        ("invalid_client", 1, { $0.token = "invalid_client" }),
+        ("unauthorized_client", 1, { $0.token = "unauthorized_client" }),
+        ("roster challenges the fresh bearer", 1, { $0.challengeAll = true }),
+        ("roster 401 without a challenge (Hub:317)", 1, { $0.roster = 401 }),
+        ("resource names another issuer", 0, { $0.resourceIssuer = "https://other.cloudflareaccess.com" }),
+        ("another resource with the saved issuer (MA:218)", 0, { $0.resource = "https://other.example" }),
+        ("issuer metadata names another issuer (MA:285)", 0, { $0.serverIssuer = "https://other.cloudflareaccess.com" }),
+        ("issuer dropped refresh_token", 0, { $0.refreshGrant = false }),
+        ("issuer lists no grant types (MA:232)", 0, { $0.grantList = "[]" }),
+        ("issuer moved its token endpoint", 0, { $0.tokenEndpoint = "https://other.example/token" }),
+        ("scoped metadata names another resource (MA:281)", 0, { $0.scoped = true; $0.scopedResource = "https://other.example/api/computers" }),
+        ("scoped metadata names another issuer", 0, { $0.scoped = true; $0.scopedIssuer = "https://other.cloudflareaccess.com" }),
+        ("scoped metadata names another resource, app metadata unreachable (MA:210)", 0, {
             $0.scoped = true; $0.scopedResource = "https://other.example/api/computers"; $0.appMetadataDown = true
         }),
-        ("scoped metadata names another issuer, app metadata unreachable", {
+        ("scoped metadata names another issuer, app metadata unreachable", 0, {
             $0.scoped = true; $0.scopedIssuer = "https://other.cloudflareaccess.com"; $0.appMetadataDown = true
         }),
-        ("protected address answers without sign-in", { $0.open = true })
+        ("protected address answers without sign-in", 0, { $0.open = true })
     ]
-    for (name, arrange) in refusals {
+    for (name, expected, arrange) in refusals {
         SavedFixture.reset()
         let bench = try Bench()
         _ = try await savedRecord(bench, report)
@@ -322,7 +345,7 @@ private extension Result where Success == Hub? {
         report.expect(result.failed, "\(name): refused login connected")
         report.expect(!second.hasLogin(bench.profile.id), "\(name): still offered in this run")
         report.expect(bench.vault.records.count == 1, "\(name): saved login deleted (rule 2)")
-        report.expect(SavedFixture.now.exchanges - before <= 1, "\(name): exchanged more than once")
+        report.expect(SavedFixture.now.exchanges - before == expected, "\(name): exchanged \(SavedFixture.now.exchanges - before) times")
         let requests = SavedFixture.now.requests
         let again = await attempt { try await bench.reopen(second) }
         report.expect(!again.connected && SavedFixture.now.requests == requests, "\(name): retried in the same run (rule 4)")
@@ -427,8 +450,8 @@ private extension Result where Success == Hub? {
     let second = bench.launch()
     let restored = await attempt { try await bench.reopen(second) }
     report.expect(restored.connected, "unsaved rotation: connection did not stay")
-    report.expect(second.hasLogin(bench.profile.id) && second.warning?.contains("renewed sign-in") == true,
-                  "unsaved rotation: no rotation warning or login lost")
+    report.expect(second.hasLogin(bench.profile.id) && second.warning == unsavedWarning,
+                  "unsaved rotation: no unsaved warning or login lost")
     if case .success(let hub?) = restored {
         let renewal = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:2"); return nil }
         report.expect(renewal.failed && SavedFixture.now.exchanges == 1, "unsaved rotation exchanged again (NL:511)")
@@ -485,10 +508,9 @@ private extension Result where Success == Hub? {
     report.expect(session.warning != nil && bench.vault.records == saved, "failed replacement save changed the record")
     let blocked = await attempt { _ = try await replacement.eventRequest(replacing: "Bearer oauth:2"); return nil }
     report.expect(blocked.failed && SavedFixture.now.exchanges == 0, "unsaved replacement rotated (NL:511)")
-    // NL:167: until its first save, a new sign-in keeps the stronger warning, however often the save fails.
+    // NL:167: until its first save, a new sign-in keeps the warning, however often the save fails.
     for _ in 0..<2 {
-        report.expect(session.warning?.contains("previous login may reopen") == true,
-                      "unsaved replacement lost its warning after a failed retry (NL:167)")
+        report.expect(session.warning == unsavedWarning, "unsaved replacement lost its warning after a failed retry (NL:167)")
         session.retryStorage()
     }
     bench.vault.failSave = false
@@ -521,45 +543,69 @@ private extension Result where Success == Hub? {
 
 // Hub orderings from the train 121 review (#1198).
 @MainActor private func orderingChecks(_ report: Report) async throws {
+    // Holds the request for `bearer` at `path`, renews past it through the event path, then answers it late.
+    struct Late { var late, next: Result<Hub?, Error>; var accepted, kept: Bool; var exchanges: Int }
+    func lateAnswer(_ path: String = "/api/computers", bearer: String = "oauth:1",
+                    before: (inout SavedFixture.State) -> Void = { _ in },
+                    release: (inout SavedFixture.State) -> Void = { _ in },
+                    accept: Bool = false, beforeNext: (inout SavedFixture.State) -> Void = { _ in },
+                    _ call: @escaping @MainActor @Sendable (Hub) async throws -> Void = { _ = try await $0.computers() })
+        async throws -> Late {
+        SavedFixture.reset()
+        let bench = try Bench()
+        let logins = bench.launch()
+        let hub = try await bench.signIn(logins)
+        defer { bench.close() }
+        SavedFixture.state.withLock { $0.holdPath = path; $0.holdBearer = bearer; before(&$0) }
+        let pending = Task { try await call(hub) }
+        for _ in 0..<300 where SavedFixture.state.withLock({ $0.held == nil }) { try await Task.sleep(for: .milliseconds(10)) }
+        _ = await attempt { _ = try await hub.eventRequest(replacing: "Bearer " + bearer); return nil }
+        let accepted = accept ? !(await attempt { _ = try await hub.computers(); return nil }).failed : true
+        let answer = SavedFixture.state.withLock { state in
+            release(&state)
+            defer { state.held = nil }
+            return state.held
+        }
+        answer?()
+        let late = await attempt { try await pending.value; return nil }
+        SavedFixture.state.withLock { beforeNext(&$0) }
+        let next = await attempt { _ = try await hub.computers(); return nil }
+        return Late(late: late, next: next, accepted: accepted, kept: logins.hasLogin(bench.profile.id),
+                    exchanges: SavedFixture.now.exchanges)
+    }
+
     // Hub:230: a late challenge of a superseded bearer is a route error; it cannot refuse a newer renewal.
+    // The roster and the event path renewed once each; the next read needs no further exchange.
+    let challenged = try await lateAnswer(bearer: "oauth:2", before: { $0.refused = ["oauth:1"] },
+                                          release: { $0.refused = ["oauth:1", "oauth:2"] })
+    report.expect(challenged.late.offline && challenged.kept, "Hub:230: superseded bearer refused the newer login")
+    report.expect(!challenged.next.failed && challenged.exchanges == 2, "Hub:230: the next read did not decide with the newer bearer")
+
+    // Hub:331: a late bare roster 401 for bearer A after B took over is a route error; the login stays usable.
+    let bare = try await lateAnswer(release: { $0.bare = ["oauth:1"] })
+    report.expect(bare.late.offline && bare.kept, "Hub:331: superseded bare 401 refused the newer login")
+    report.expect(!bare.next.failed && bare.exchanges == 1, "Hub:331: login not usable after a superseded 401")
+
+    // Hub:240: a late roster 200 for bearer A after B was accepted leaves B accepted: B's own challenge renews.
+    let older = try await lateAnswer(accept: true, beforeNext: { $0.refused = ["oauth:2"] })
+    report.expect(older.accepted && older.late.offline, "Hub:240: a late 200 for an older bearer supplied roster data")
+    report.expect(!older.next.failed && older.kept && older.exchanges == 2,
+                  "Hub:240: a late older 200 turned the accepted bearer's challenge into a refusal")
+
+    // Hub:242: a late roster redirect for bearer A after B took over is a route error; it does not close the hub.
+    let redirect = try await lateAnswer(release: { $0.redirected = ["oauth:1"] })
+    report.expect(redirect.late.offline && redirect.kept, "Hub:242: a late redirect for an older bearer refused the login")
+    report.expect(!redirect.next.failed && redirect.exchanges == 1, "Hub:242: a late redirect for an older bearer closed the hub")
+
+    // Hub:217: a bearer renewed before the roster call and then challenged is refused, not renewed again.
     SavedFixture.reset()
     var bench = try Bench()
     var logins = bench.launch()
     var hub = try await bench.signIn(logins)
-    SavedFixture.state.withLock { $0.refused = ["oauth:1"]; $0.holdBearer = "oauth:2" }
-    let pending = hub
-    let roster = Task { _ = try await pending.computers() }
-    for _ in 0..<300 where SavedFixture.state.withLock({ $0.held == nil }) { try await Task.sleep(for: .milliseconds(10)) }
-    let events = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:2"); return nil }
-    report.expect(!events.failed, "Hub:230: event renewal failed")
-    let release = SavedFixture.state.withLock { state in
-        state.refused = ["oauth:1", "oauth:2"]
-        defer { state.held = nil }
-        return state.held
-    }
-    release?()
-    let late = await attempt { try await roster.value; return nil }
-    report.expect(late.superseded && logins.hasLogin(bench.profile.id), "Hub:230: superseded bearer refused the newer login")
-    SavedFixture.state.withLock { $0.refused = [] }
-    // The roster and the event path renewed once each; the next read needs no further exchange.
-    let renewals = SavedFixture.now.exchanges
-    let decides = await attempt { _ = try await hub.computers(); return nil }
-    report.expect(!decides.failed && renewals == 2 && SavedFixture.now.exchanges == renewals,
-                  "Hub:230: the next read did not decide with the newer bearer")
-    bench.close()
-    let newer = await attempt { try await bench.reopen(bench.launch()) }
-    report.expect(newer.connected, "Hub:230: newer login lost")
-    bench.close()
-
-    // Hub:217: a bearer renewed before the roster call and then challenged is refused, not renewed again.
-    SavedFixture.reset()
-    bench = try Bench()
-    logins = bench.launch()
-    hub = try await bench.signIn(logins)
     _ = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:1"); return nil }
     SavedFixture.state.withLock { $0.refused = ["oauth:2"] }
-    let challenged = await attempt { _ = try await hub.computers(); return nil }
-    report.expect(challenged.failed && SavedFixture.now.exchanges == 1, "Hub:217: fresh bearer started a second exchange")
+    let fresh = await attempt { _ = try await hub.computers(); return nil }
+    report.expect(fresh.failed && SavedFixture.now.exchanges == 1, "Hub:217: fresh bearer started a second exchange")
     report.expect(!logins.hasLogin(bench.profile.id) && bench.vault.records.count == 1, "Hub:217: not refused or deleted")
     bench.close()
 
@@ -571,83 +617,13 @@ private extension Result where Success == Hub? {
     logins = bench.launch()
     SavedFixture.state.withLock { $0.html = ["oauth:2"] }
     let page = await attempt { try await bench.reopen(logins) }
-    report.expect(page.superseded && logins.hasLogin(bench.profile.id), "Hub:241: an HTML roster was not a route error")
+    report.expect(page.offline && logins.hasLogin(bench.profile.id), "Hub:241: an HTML roster was not a route error")
     SavedFixture.state.withLock { $0.html = []; $0.refused = ["oauth:2"] }
     let exchanged = SavedFixture.now.exchanges
     let paged = await attempt { _ = try await bench.hubs.last?.snapshot(); return nil }
     report.expect(paged.failed && exchanged == 1 && SavedFixture.now.exchanges == exchanged,
                   "Hub:241: an HTML roster accepted the fresh bearer, so its challenge renewed")
     report.expect(!logins.hasLogin(bench.profile.id) && bench.vault.records.count == 1, "Hub:241: not refused or deleted")
-    bench.close()
-
-    // Hub:331: a late bare roster 401 for bearer A after B took over is a route error; the login stays usable.
-    SavedFixture.reset()
-    bench = try Bench()
-    logins = bench.launch()
-    hub = try await bench.signIn(logins)
-    SavedFixture.state.withLock { $0.holdBearer = "oauth:1" }
-    let bareHub = hub
-    let bareRoster = Task { _ = try await bareHub.computers() }
-    for _ in 0..<300 where SavedFixture.state.withLock({ $0.held == nil }) { try await Task.sleep(for: .milliseconds(10)) }
-    _ = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:1"); return nil }
-    let bareRelease = SavedFixture.state.withLock { state in
-        state.bare = ["oauth:1"]
-        defer { state.held = nil }
-        return state.held
-    }
-    bareRelease?()
-    let bareLate = await attempt { try await bareRoster.value; return nil }
-    report.expect(bareLate.superseded && logins.hasLogin(bench.profile.id), "Hub:331: superseded bare 401 refused the newer login")
-    let usable = await attempt { _ = try await hub.computers(); return nil }
-    report.expect(!usable.failed && SavedFixture.now.exchanges == 1, "Hub:331: login not usable after a superseded 401")
-    bench.close()
-
-    // Hub:240: a late roster 200 for bearer A after B took over leaves B accepted: B's own first challenge renews.
-    SavedFixture.reset()
-    bench = try Bench()
-    logins = bench.launch()
-    hub = try await bench.signIn(logins)
-    SavedFixture.state.withLock { $0.holdBearer = "oauth:1" }
-    let oldHub = hub
-    let oldRoster = Task { _ = try await oldHub.computers() }
-    for _ in 0..<300 where SavedFixture.state.withLock({ $0.held == nil }) { try await Task.sleep(for: .milliseconds(10)) }
-    _ = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:1"); return nil }
-    let accepted = await attempt { _ = try await hub.computers(); return nil }
-    report.expect(!accepted.failed, "Hub:240: roster refused the renewed bearer")
-    let oldRelease = SavedFixture.state.withLock { state in
-        defer { state.held = nil }
-        return state.held
-    }
-    oldRelease?()
-    let oldLate = await attempt { try await oldRoster.value; return nil }
-    report.expect(oldLate.superseded, "Hub:240: a late 200 for an older bearer supplied roster data")
-    SavedFixture.state.withLock { $0.refused = ["oauth:2"] }
-    let renewedAgain = await attempt { _ = try await hub.computers(); return nil }
-    report.expect(!renewedAgain.failed && logins.hasLogin(bench.profile.id) && SavedFixture.now.exchanges == 2,
-                  "Hub:240: a late older 200 turned the accepted bearer's challenge into a refusal")
-    bench.close()
-
-    // Hub:242: a late roster redirect for bearer A after B took over is a route error; it does not close the hub.
-    SavedFixture.reset()
-    bench = try Bench()
-    logins = bench.launch()
-    hub = try await bench.signIn(logins)
-    SavedFixture.state.withLock { $0.holdBearer = "oauth:1" }
-    let redirectHub = hub
-    let redirectRoster = Task { _ = try await redirectHub.computers() }
-    for _ in 0..<300 where SavedFixture.state.withLock({ $0.held == nil }) { try await Task.sleep(for: .milliseconds(10)) }
-    _ = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:1"); return nil }
-    let redirectRelease = SavedFixture.state.withLock { state in
-        state.redirected = ["oauth:1"]
-        defer { state.held = nil }
-        return state.held
-    }
-    redirectRelease?()
-    let redirectLate = await attempt { try await redirectRoster.value; return nil }
-    report.expect(redirectLate.superseded && logins.hasLogin(bench.profile.id),
-                  "Hub:242: a late redirect for an older bearer refused the login")
-    let open = await attempt { _ = try await hub.computers(); return nil }
-    report.expect(!open.failed && SavedFixture.now.exchanges == 1, "Hub:242: a late redirect for an older bearer closed the hub")
     bench.close()
 
     // MA:321: losing refresh_token support during a session is a refusal, not an outage.
@@ -718,6 +694,35 @@ private extension Result where Success == Hub? {
         report.expect(SavedFixture.now.exchanges == 0, "Hub:331: a 403 on \(path) renewed the login")
         bench.close()
     }
+    let note = Data(#"{"content":"synthetic"}"#.utf8)
+    func refusedAlone(_ result: Result<Hub?, Error>) -> Bool {
+        if case .failure(let error) = result { error as? HubError == .response(401) } else { false }
+    }
+
+    // Hub:331: a write's 401 refuses that request alone, too. The hub stays; the roster decides about the login.
+    SavedFixture.reset()
+    bench = try Bench()
+    logins = bench.launch()
+    hub = try await bench.signIn(logins)
+    SavedFixture.state.withLock { $0.unauthorized = ["/api/sessions/one/messages"] }
+    let unauthorized = await attempt { let _: Refusable = try await hub.request("sessions/one/messages", body: note); return nil }
+    let afterWrite = await attempt { _ = try await hub.computers(); return nil }
+    report.expect(refusedAlone(unauthorized) && !afterWrite.failed && logins.hasLogin(bench.profile.id),
+                  "Hub:331: a write's 401 did more than refuse that request")
+    bench.close()
+
+    // Hub:180: a write whose authorization failed before it left was not sent: refused, not "not confirmed".
+    SavedFixture.reset()
+    bench = try Bench()
+    logins = bench.launch()
+    SavedFixture.state.withLock { $0.expiresIn = 16 }
+    hub = try await bench.signIn(logins)
+    try await Task.sleep(for: .milliseconds(1500))
+    SavedFixture.state.withLock { $0.token = "503" }
+    let unsent = await attempt { let _: Refusable = try await hub.request("sessions/one/messages", body: note); return nil }
+    report.expect(refusedAlone(unsent) && logins.hasLogin(bench.profile.id),
+                  "Hub:180: a write that never left was reported as not confirmed")
+    bench.close()
 
     // NL:169: the warning is derived from every profile's unsaved state, so no order of saves overwrites it.
     SavedFixture.reset()
@@ -729,11 +734,12 @@ private extension Result where Success == Hub? {
     bench.profile = Profiles().active
     bench.profile.origin = first.origin
     _ = try await bench.signIn(logins)
-    report.expect(logins.warning?.contains("previous login may reopen") == true, "NL:169: unsaved sign-in not warned")
+    report.expect(logins.warning == unsavedWarning, "NL:169: unsaved sign-in not warned")
     bench.profile = first
     let rotated = await attempt { try await bench.reopen(logins) }
-    report.expect(rotated.connected && logins.warning?.contains("previous login may reopen") == true,
-                  "NL:169: another profile's unsaved rotation overwrote the unsaved sign-in's warning")
+    logins.retryStorage()
+    report.expect(rotated.connected && logins.warning == unsavedWarning,
+                  "NL:169: a retry cleared the warning while two profiles had unsaved tokens")
     bench.vault.failSave = false
     logins.retryStorage()
     report.expect(logins.warning == nil && bench.vault.records.count == 2, "NL:169: warning stayed after both were saved")
@@ -742,27 +748,6 @@ private extension Result where Success == Hub? {
     // Hub:191: only the roster speaks for or against a login. Another request's answer stands whatever bearer
     // it carried; a denial for a superseded bearer fails only that request and leaves the hub open.
     struct Accepted: Decodable, Sendable {}
-    func lateAnswer(_ path: String, denied: Bool = false, _ call: @escaping @MainActor @Sendable (Hub) async throws -> Void)
-        async throws -> (late: Result<Hub?, Error>, next: Result<Hub?, Error>, kept: Bool) {
-        SavedFixture.reset()
-        let bench = try Bench()
-        let logins = bench.launch()
-        let hub = try await bench.signIn(logins)
-        SavedFixture.state.withLock { $0.holdPath = path; $0.holdBearer = "oauth:1"; if denied { $0.denied = ["oauth:1"] } }
-        let pending = Task { try await call(hub) }
-        for _ in 0..<300 where SavedFixture.state.withLock({ $0.held == nil }) { try await Task.sleep(for: .milliseconds(10)) }
-        _ = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:1"); return nil }
-        let answer = SavedFixture.state.withLock { state in
-            defer { state.held = nil }
-            return state.held
-        }
-        answer?()
-        let late = await attempt { try await pending.value; return nil }
-        let next = await attempt { _ = try await hub.computers(); return nil }
-        let kept = logins.hasLogin(bench.profile.id)
-        bench.close()
-        return (late, next, kept)
-    }
     let setting = try await lateAnswer("/api/settings") { hub in
         let _: Accepted = try await hub.request("settings", body: Data(#"{"changes":{}}"#.utf8), method: "PATCH")
     }
@@ -773,7 +758,7 @@ private extension Result where Success == Hub? {
     }
     report.expect(!upload.late.failed && !upload.next.failed && upload.kept,
                   "Hub:191: an upload deletion answered after a renewal was not reported deleted")
-    let message = try await lateAnswer("/api/sessions/one/messages", denied: true) { hub in
+    let message = try await lateAnswer("/api/sessions/one/messages", before: { $0.denied = ["oauth:1"] }) { hub in
         let _: Accepted = try await hub.request("sessions/one/messages", body: Data(#"{"content":"synthetic"}"#.utf8))
     }
     let turnedAway = if case .failure(let error) = message.late { error as? HubError == .response(401) } else { false }
@@ -809,6 +794,114 @@ private extension Result where Success == Hub? {
     report.expect(bench.vault.records.isEmpty && logins.warning == nil, "Disconnect did not delete the saved login")
     let gone = try await bench.reopen(bench.launch())
     report.expect(gone == nil, "disconnected login restored")
+    bench.close()
+
+    // NL:139: a failed delete keeps the open connection: the lease goes only when the delete succeeds.
+    SavedFixture.reset()
+    let open = try Bench()
+    let running = open.launch()
+    let hub = try await open.signIn(running)
+    open.vault.failRemove = true
+    let removed = running.forget(open.profile.id)
+    let renewed = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:1"); return nil }
+    report.expect(!removed && !renewed.failed && SavedFixture.now.exchanges == 1,
+                  "NL:139: a failed delete broke the open connection")
+    // A sign-in saved for that profile clears "Couldn’t remove".
+    report.expect(running.warning == NativeLogins.removeFailed, "failed Disconnect: no removal warning")
+    _ = try await open.signIn(running)
+    report.expect(running.warning == nil && running.hasLogin(open.profile.id),
+                  "a saved sign-in did not clear the removal warning")
+    open.close()
+
+    // A sign-in that saves clears "can’t be renewed".
+    SavedFixture.reset()
+    SavedFixture.state.withLock { $0.noRefresh = true }
+    let plain = try Bench()
+    let notes = plain.launch()
+    _ = try await plain.signIn(notes)
+    report.expect(notes.warning?.contains("can’t be renewed") == true, "no-refresh sign-in: no warning")
+    SavedFixture.state.withLock { $0.noRefresh = false }
+    _ = try await plain.signIn(notes)
+    report.expect(notes.warning == nil && plain.vault.records.count == 1, "a saved sign-in did not clear “can’t be renewed”")
+    plain.close()
+}
+
+// Orders of events around one token: two restores, a background save, and a token reply that arrives
+// after Disconnect or after a completed new sign-in.
+@MainActor private func concurrencyChecks(_ report: Report) async throws {
+    func waitHeld() async throws {
+        for _ in 0..<300 where SavedFixture.state.withLock({ $0.held == nil }) { try await Task.sleep(for: .milliseconds(10)) }
+    }
+    func release() {
+        let answer = SavedFixture.state.withLock { state in defer { state.held = nil }; return state.held }
+        answer?()
+    }
+
+    // NL:207: two restores of one profile spend one token at a time; the later one uses the rotated token.
+    SavedFixture.reset()
+    var bench = try Bench()
+    _ = try await savedRecord(bench, report)
+    var logins = bench.launch()
+    SavedFixture.state.withLock { $0.holdProbe = true }
+    let parked = Task { await attempt { try await bench.reopen(logins) } }
+    try await waitHeld()
+    let first = await attempt { try await bench.reopen(logins) }
+    release()
+    let second = await parked.value
+    report.expect(first.connected && second.connected && logins.hasLogin(bench.profile.id),
+                  "NL:207: a second restore spent the token the first one rotated")
+    report.expect(SavedFixture.now.exchanges == 2 && bench.vault.records.count == 1, "NL:207: wrong exchanges or records")
+    bench.close()
+
+    // MA:305: a token whose save failed is saved by the next renewal, even if retryStorage never runs.
+    SavedFixture.reset()
+    bench = try Bench()
+    let saved = try await savedRecord(bench, report)
+    logins = bench.launch()
+    bench.vault.failSave = true
+    let restored = await attempt { try await bench.reopen(logins) }
+    bench.vault.failSave = false
+    if case .success(let hub?) = restored {
+        let renewal = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:2"); return nil }
+        report.expect(!renewal.failed && SavedFixture.now.exchanges == 2 && logins.warning == nil && bench.vault.records != saved,
+                      "MA:305: the next renewal did not save the unsaved token first")
+    } else {
+        report.expect(false, "MA:305: restore failed")
+    }
+    bench.close()
+
+    // Disconnect while the token request is out: its reply saves nothing.
+    SavedFixture.reset()
+    bench = try Bench()
+    _ = try await savedRecord(bench, report)
+    logins = bench.launch()
+    SavedFixture.state.withLock { $0.holdToken = true }
+    let leaving = Task { await attempt { try await bench.reopen(logins) } }
+    try await waitHeld()
+    report.expect(logins.forget(bench.profile.id), "held token: Disconnect failed")
+    release()
+    _ = await leaving.value
+    report.expect(bench.vault.records.isEmpty && !logins.hasLogin(bench.profile.id),
+                  "a token reply after Disconnect saved the login again")
+    bench.close()
+
+    // A completed new sign-in while the token request is out: the late reply doesn't overwrite it.
+    SavedFixture.reset()
+    bench = try Bench()
+    _ = try await savedRecord(bench, report)
+    logins = bench.launch()
+    SavedFixture.state.withLock { $0.holdToken = true }
+    let overtaken = Task { await attempt { try await bench.reopen(logins) } }
+    try await waitHeld()
+    _ = try await bench.signIn(logins)
+    let replaced = bench.vault.records
+    release()
+    _ = await overtaken.value
+    report.expect(bench.vault.records == replaced && logins.hasLogin(bench.profile.id),
+                  "a late token reply overwrote the completed new sign-in")
+    bench.close()
+    let next = await attempt { try await bench.reopen(bench.launch()) }
+    report.expect(next.connected, "the completed new sign-in did not reopen")
     bench.close()
 }
 
@@ -933,6 +1026,122 @@ private extension Result where Success == Hub? {
         report.expect(bench.vault.records.count == 1, "tunnel roster \(status): saved login deleted")
         bench.close()
     }
+
+    // Hub:339: a relay 401 for a CLI grant the roster accepted is an expired token, not a refusal.
+    SavedFixture.reset()
+    let expiring = try Bench(savedTunnel)
+    let accepted = expiring.launch()
+    let tunnelHub = try await expiring.signIn(accepted, grant: TunnelGrant(tunnel, data: tunnelSecret, account: accountA))
+    SavedFixture.state.withLock { $0.tunnelStatus = 401 }
+    let lapsed401 = await attempt { _ = try await tunnelHub.snapshot(); return nil }
+    report.expect(lapsed401.failed && accepted.hasLogin(expiring.profile.id),
+                  "Hub:339: a 401 after the roster accepted the CLI grant refused the login")
+    expiring.close()
+}
+
+// The apps: Connect with a usable saved login restores it, and the iPhone's restore states settle.
+@MainActor private func appChecks(_ report: Report) async throws {
+    func until(_ done: () -> Bool) async throws {
+        for _ in 0..<300 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+    }
+    final class Opened { var browser = false }
+
+    // PM:404: offline launch, then Connect: the saved login restores; no browser sign-in.
+    SavedFixture.reset()
+    var bench = try Bench()
+    let signedIn = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: bench.launch())
+    signedIn.space.inspector = .none
+    signedIn.managedBrowser = savedApprove
+    signedIn.connect(savedHub)
+    await signedIn.refreshConnection()
+    try await until { signedIn.space.ready }
+    signedIn.space.disconnect()
+    report.expect(bench.vault.records.count == 1, "PM:404: phone sign-in not saved")
+    let logins = bench.launch()
+    let phone = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: logins)
+    phone.space.inspector = .none
+    let opened = Opened()
+    phone.managedBrowser = { _ in opened.browser = true; throw HubError.managedCancelled }
+    SavedFixture.state.withLock { $0.metadataDown = true }
+    await phone.restore()
+    report.expect(phone.reconnecting, "PM:404: offline restore not reconnecting")
+    SavedFixture.state.withLock { $0.metadataDown = false }
+    phone.connect(savedHub)
+    try await until { phone.space.origin != nil }
+    await phone.refreshConnection()
+    try await until { phone.space.ready }
+    report.expect(!opened.browser && phone.space.ready && logins.hasLogin(phone.profiles.active.id),
+                  "PM:404: Connect opened a browser sign-in over a usable saved login")
+    phone.space.disconnect()
+
+    #if os(macOS)
+    // PS:257: the same on the Mac.
+    SavedFixture.reset()
+    bench = try Bench()
+    let first = ProfileSession(defaults: bench.defaults, transport: SavedFixture.self, logins: bench.launch())
+    first.space.inspector = .none
+    first.managedBrowser = savedApprove
+    var item = first.active
+    item.origin = try Origin(savedHub)
+    try first.apply(.save(item, connect: true), from: first.ticket)
+    try await until { first.space.ready }
+    first.space.disconnect()
+    report.expect(bench.vault.records.count == 1, "PS:257: Mac sign-in not saved")
+    let macLogins = bench.launch()
+    let mac = ProfileSession(defaults: bench.defaults, transport: SavedFixture.self, logins: macLogins)
+    mac.space.inspector = .none
+    let macOpened = Opened()
+    mac.managedBrowser = { _ in macOpened.browser = true; throw HubError.managedCancelled }
+    SavedFixture.state.withLock { $0.metadataDown = true }
+    await mac.restore()
+    report.expect(mac.reconnecting, "PS:257: offline restore not reconnecting")
+    SavedFixture.state.withLock { $0.metadataDown = false }
+    try mac.apply(.connect, from: mac.ticket)
+    try await until { mac.space.ready }
+    report.expect(!macOpened.browser && mac.space.ready && macLogins.hasLogin(mac.active.id),
+                  "PS:257: Connect opened a browser sign-in over a usable saved login")
+    mac.space.disconnect()
+    #endif
+
+    // PM:142: a restore refused while a confirmation is open does not leave "Reconnecting" behind.
+    SavedFixture.reset()
+    bench = try Bench()
+    let seeded = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: bench.launch())
+    seeded.space.inspector = .none
+    seeded.managedBrowser = savedApprove
+    seeded.connect(savedHub)
+    await seeded.refreshConnection()
+    try await until { seeded.space.ready }
+    seeded.space.disconnect()
+    let held = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: bench.launch())
+    held.space.inspector = .none
+    SavedFixture.state.withLock { $0.holdProbe = true }
+    let parked = Task { await held.restore() }
+    try await until { SavedFixture.state.withLock { $0.held != nil } }
+    held.forgetDrafts()
+    SavedFixture.state.withLock { $0.token = "invalid_grant" }
+    let answer = SavedFixture.state.withLock { state in defer { state.held = nil }; return state.held }
+    answer?()
+    await parked.value
+    report.expect(!held.reconnecting, "PM:142: a refused restore left the iPhone on “Reconnecting”")
+    held.cancelChange()
+
+    // PM:119: "Sign in again" stays with the refused profile after switching away and back.
+    var stored = try Profiles.load(from: bench.defaults)
+    let refusedID = stored.active.id
+    try stored.add("Other")
+    let otherID = stored.active.id
+    try stored.pick(refusedID)
+    try stored.save(to: bench.defaults)
+    let switching = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: bench.launch())
+    switching.space.inspector = .none
+    await switching.restore()
+    report.expect(switching.issue?.hasPrefix("Sign in again") == true, "PM:119: refused restore did not say Sign in again")
+    switching.pick(otherID)
+    switching.pick(refusedID)
+    await switching.restore()
+    report.expect(switching.issue?.hasPrefix("Sign in again") == true,
+                  "PM:119: switching away and back forgot “Sign in again”")
 }
 
 @MainActor func savedLoginChecks() async {
@@ -940,7 +1149,8 @@ private extension Result where Success == Hub? {
     let groups: [(String, @MainActor (Report) async throws -> Void)] = [
         ("records", recordChecks), ("refusals", refusalChecks), ("retries", retryChecks),
         ("rotation", rotationChecks), ("orderings", orderingChecks), ("disconnect", disconnectChecks),
-        ("direct", directChecks), ("tunnel", tunnelChecks)
+        ("direct", directChecks), ("tunnel", tunnelChecks), ("concurrency", concurrencyChecks),
+        ("apps", appChecks)
     ]
     for (name, group) in groups {
         do { try await group(report) } catch { report.expect(false, "\(name) threw \(error)") }

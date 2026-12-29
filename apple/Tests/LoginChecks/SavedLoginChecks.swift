@@ -1107,7 +1107,18 @@ private extension Result where Success == Hub? {
     try await until { phone.space.ready }
     report.expect(!opened.browser && phone.space.ready && logins.hasLogin(phone.profiles.active.id),
                   "PM:404: Connect opened a browser sign-in over a usable saved login")
+    // PM:144: an explicit Connect goes to Sessions like a sign-in; a launch restore stays where the app is.
+    report.expect(phone.sessionsLoaded(first: false, inSettings: false), "PM:144: Connect over a saved login did not open Sessions")
     phone.space.disconnect()
+    let launched = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: bench.launch())
+    launched.space.inspector = .none
+    await launched.restore()
+    try await until { launched.space.origin != nil }
+    await launched.refreshConnection()
+    try await until { launched.space.ready }
+    report.expect(launched.space.ready && !launched.sessionsLoaded(first: false, inSettings: false),
+                  "PM:144: a launch restore moved the app to Sessions")
+    launched.space.disconnect()
 
     #if os(macOS)
     // PS:257: the same on the Mac.
@@ -1165,7 +1176,8 @@ private extension Result where Success == Hub? {
     _ = try await tunnelBench.signIn(pairedLogins, grant: grant, policy: .phone)
     tunnelBench.close()
     report.expect(tunnelBench.vault.records.count == 1, "PM:414: phone grant not saved")
-    let tunnelPhone = PhoneModel(store: tunnelBench.defaults, transport: SavedFixture.self, logins: tunnelBench.launch(),
+    let tunnelLogins = tunnelBench.launch()
+    let tunnelPhone = PhoneModel(store: tunnelBench.defaults, transport: SavedFixture.self, logins: tunnelLogins,
                                  pairing: { _, _ in binding })
     tunnelPhone.space.inspector = .none
     let watching = Watching()
@@ -1175,7 +1187,44 @@ private extension Result where Success == Hub? {
     try await until { tunnelPhone.space.ready }
     report.expect(!watching.opened && tunnelPhone.space.ready,
                   "PM:414: Dev Tunnel Login opened a browser over a usable saved phone grant")
+
+    // PM:222: an established tunnel's roster 401 (expired, not refused) pauses the space; Login reopens the
+    // still usable grant into it, with no browser, and goes to Sessions.
+    SavedFixture.state.withLock { $0.tunnelStatus = 401 }
+    await tunnelPhone.space.refresh()
+    report.expect(tunnelPhone.space.origin == nil && tunnelPhone.space.handoffOrigin != nil &&
+                  tunnelLogins.hasLogin(tunnelPhone.profiles.active.id), "PM:222: a tunnel 401 did not pause, or refused")
+    SavedFixture.state.withLock { $0.tunnelStatus = nil }
+    let paused = Watching()
+    await tunnelPhone.login(device: P256.KeyAgreement.PrivateKey(), issuer: "synthetic", browser: paused)
+    try await until { tunnelPhone.space.origin != nil }
+    await tunnelPhone.refreshConnection()
+    try await until { tunnelPhone.space.ready }
+    report.expect(!paused.opened && tunnelPhone.space.ready && tunnelPhone.sessionsLoaded(first: false, inSettings: false),
+                  "PM:222: Login did nothing over a paused tunnel with a usable saved grant")
     tunnelPhone.space.disconnect()
+
+    // PM:222: a saved phone grant past its hour reopens nothing: Login starts the sign-in at once.
+    SavedFixture.reset()
+    let lapsedBench = try Bench(savedTunnel)
+    let lapsedLogins = lapsedBench.launch()
+    let setup = PhoneModel(store: lapsedBench.defaults, transport: SavedFixture.self, logins: lapsedLogins,
+                             pairing: { _, _ in binding })
+    setup.space.inspector = .none
+    setup.saveTunnel(savedTunnel)
+    lapsedBench.profile = setup.profiles.active
+    let closing = TunnelGrant.PhoneAuthorization(data: tunnelSecret, binding: binding, now: Date(timeIntervalSinceNow: -3598.5))
+    _ = try await lapsedBench.signIn(lapsedLogins, grant: TunnelGrant(tunnel, data: tunnelSecret, pairing: closing), policy: .phone)
+    lapsedBench.close()
+    try await Task.sleep(for: .seconds(2))
+    let lapsedPhone = PhoneModel(store: lapsedBench.defaults, transport: SavedFixture.self, logins: lapsedBench.launch(),
+                                 pairing: { _, _ in binding })
+    lapsedPhone.space.inspector = .none
+    let signing = Watching()
+    await lapsedPhone.login(device: P256.KeyAgreement.PrivateKey(),
+                            issuer: PhoneLoginKeys.encode(P256.KeyAgreement.PrivateKey().publicKey), browser: signing)
+    report.expect(signing.opened, "PM:222: Login over an expired saved phone grant did not start the sign-in")
+    lapsedBench.close()
 
     // PM:142: a restore refused while a confirmation is open does not leave "Reconnecting" behind.
     SavedFixture.reset()

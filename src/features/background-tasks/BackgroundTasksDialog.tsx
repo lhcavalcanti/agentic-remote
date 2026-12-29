@@ -532,6 +532,7 @@ export function BackgroundTasksDialog({
   loading,
   cancellingTaskId,
   stopActionsDisabled,
+  error,
   onClose,
   onRefresh,
   onCancel,
@@ -546,6 +547,8 @@ export function BackgroundTasksDialog({
   loading: boolean
   cancellingTaskId?: string
   stopActionsDisabled: boolean
+  /** A failed Refresh or Stop, said here: the app's notices wait behind the dialog. */
+  error?: string
   onClose: () => void
   onRefresh: () => void
   onCancel: (taskId: string) => void
@@ -580,6 +583,7 @@ export function BackgroundTasksDialog({
           />
         </button>
       </div>
+      {error ? <p className="form-error" role="alert">{error}</p> : null}
       {!snapshot.supported ? (
         <p className="dialog-message">
           This Copilot runtime does not expose background task monitoring.

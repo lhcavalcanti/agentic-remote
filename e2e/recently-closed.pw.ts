@@ -269,7 +269,7 @@ for (const device of devices) {
         await expectHeaderFits(list, phone)
 
         answer()
-        await expect(list.getByText('Connection failed')).toBeVisible()
+        await expect(list.getByText('Not connected')).toBeVisible()
         await expect(list.getByRole('button', { name: 'Recently closed, 1 session' })).toBeVisible()
         // The widest status leaves every order its whole label; Custom order, the default, comes last.
         const order = list.getByRole('combobox', { name: 'Session order' })

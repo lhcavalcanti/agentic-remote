@@ -197,7 +197,7 @@ try {
         await chooser.getByRole('button', { name: 'Use for this session', exact: true }).click()
         await expect(chooser.getByText(/saved root changed in another client/)).toBeVisible()
         await chooser.getByRole('button', { name: 'Cancel', exact: true }).click()
-        await collect(page.locator('.error-banner span').first(), 'error-banner')
+        await collect(page.locator('.bottom-notices .update-toast--error span').first(), 'error-notice')
 
         const trigger = page.getByRole('button', { name: 'Restore first', exact: true })
         await collect(trigger, 'question-trigger')

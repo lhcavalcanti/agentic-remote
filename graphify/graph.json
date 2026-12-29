@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "cc150108ddafd24f92b94c1e795c5a7b49f9c2f6",
+  "built_at_commit": "ec1b03999b9550a059d5ccdc908f8632fab86ace",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -94785,7 +94785,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_selectionsweep_connectedsweep_selection",
       "source_file": "apple/Sources/AgenticRemote/SelectionSweep.swift",
-      "source_location": "L374",
+      "source_location": "L378",
       "target": "apple_sources_agentickit_origin_origin",
       "weight": 1.0
     },
@@ -94809,7 +94809,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_selectionsweep_connectedsweep_selection",
       "source_file": "apple/Sources/AgenticRemote/SelectionSweep.swift",
-      "source_location": "L111",
+      "source_location": "L321",
       "target": "apple_sources_agentickit_transcriptsnapshot_transcriptpresentation",
       "weight": 1.0
     },
@@ -94821,7 +94821,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_selectionsweep_connectedsweep_selection",
       "source_file": "apple/Sources/AgenticRemote/SelectionSweep.swift",
-      "source_location": "L111",
+      "source_location": "L321",
       "target": "apple_sources_agentickit_transcriptsnapshot_transcriptslot",
       "weight": 1.0
     },
@@ -94953,7 +94953,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_selectionsweep_connectedsweep_selection",
       "source_file": "apple/Sources/AgenticRemote/SelectionSweep.swift",
-      "source_location": "L123",
+      "source_location": "L125",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptclipboard_finishcopy",
       "weight": 1.0
     },
@@ -94977,7 +94977,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_selectionsweep_connectedsweep_selection",
       "source_file": "apple/Sources/AgenticRemote/SelectionSweep.swift",
-      "source_location": "L171",
+      "source_location": "L154",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_menu",
       "weight": 1.0
     },
@@ -94989,7 +94989,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_selectionsweep_connectedsweep_selection",
       "source_file": "apple/Sources/AgenticRemote/SelectionSweep.swift",
-      "source_location": "L356",
+      "source_location": "L360",
       "target": "apple_sources_agenticremote_workspacenavigation_desk_chooseprofile",
       "weight": 1.0
     },

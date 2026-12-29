@@ -507,8 +507,9 @@ final class TranscriptTextView: NSTextView {
     var open: ((URL) -> Void)?
     private var highlightRange: NSRange?
     private var origin: NSPoint?
-    // What the press landed on. A live row can change before the first drag event or the release.
-    private var pressed: (key: TranscriptKey, text: String)?
+    // What the press landed on, resolved at mouse-down: a live row can change or scroll before the
+    // first drag event or the release, and the old window point would then name another character.
+    private var pressed: (key: TranscriptKey, text: String, offset: Int, character: Int?)?
     private var tracking = false
 
     override var acceptsFirstResponder: Bool { false }
@@ -557,7 +558,7 @@ final class TranscriptTextView: NSTextView {
     override func mouseDown(with event: NSEvent) {
         selection?.stopScrolling()
         origin = event.locationInWindow
-        pressed = (key, string)
+        pressed = (key, string, offset(event.locationInWindow), character(at: event.locationInWindow))
         let extend = event.modifierFlags.contains(.shift)
         tracking = false
         if event.clickCount > 1 || extend {
@@ -570,8 +571,8 @@ final class TranscriptTextView: NSTextView {
             let point = event.locationInWindow
             guard hypot(point.x - origin.x, point.y - origin.y) >= 3 else { return }
             self.origin = nil
-            guard unchanged else { return }
-            tracking = selection?.begin(self, offset: offset(origin), clicks: 1, extending: false) == true
+            guard unchanged, let pressed else { return }
+            tracking = selection?.begin(self, offset: pressed.offset, clicks: 1, extending: false) == true
         }
         guard tracking else { return }
         selection?.track(event, in: enclosingScrollView)
@@ -579,15 +580,15 @@ final class TranscriptTextView: NSTextView {
     override func mouseUp(with event: NSEvent) {
         selection?.stopScrolling()
         defer { origin = nil; pressed = nil; tracking = false }
-        guard let origin, event.clickCount == 1, !event.modifierFlags.contains(.shift) else { return }
+        guard origin != nil, event.clickCount == 1, !event.modifierFlags.contains(.shift) else { return }
         if let tap { tap(); return }
-        guard unchanged else { return }
-        if let index = character(at: origin),
+        guard unchanged, let pressed else { return }
+        if let index = pressed.character,
            let url = textStorage?.attribute(.link, at: index, effectiveRange: nil) as? URL {
             open?(url)
             return
         }
-        selection?.begin(self, offset: offset(origin), clicks: 1, extending: false)
+        selection?.begin(self, offset: pressed.offset, clicks: 1, extending: false)
     }
     private var unchanged: Bool {
         guard let pressed else { return false }

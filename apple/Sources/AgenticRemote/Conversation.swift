@@ -390,6 +390,7 @@ struct Transcript: View {
                     if item.index == 0 { metadata(message, p) }
                     if let document = item.document {
                         ReadingBlocks(document: document, blockIndex: item.index)
+                            .onAppear { selection.present(TranscriptPresentation(), at: TranscriptSlot(block: .init(message: message.id, block: 0), call: .primary)) }
                     } else {
                         MessageText(text: message.content, markdown: true, oracle: oracle, mode: .conversation) { document in
                             documents[message.id] = (message.content, message.role, document)

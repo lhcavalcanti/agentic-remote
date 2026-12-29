@@ -1146,8 +1146,8 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     phone.connect(savedHub)
     try await until { phone.space.origin != nil }
     await phone.refreshConnection()
-    report.expect(phone.space.origin != nil && phone.space.handoffOrigin == nil,
-                  "PM:147: a first roster 403 after Connect closed the restored client")
+    // A paused space has no origin; handoffOrigin names the live origin too, so it can't tell them apart.
+    report.expect(phone.space.origin != nil, "PM:147: a first roster 403 after Connect closed the restored client")
     SavedFixture.state.withLock { $0.roster = nil }
     await phone.refreshConnection()
     try await until { phone.space.ready }

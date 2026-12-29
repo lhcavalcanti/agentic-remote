@@ -1073,9 +1073,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 379,
+  "communities": 360,
   "community_algorithm": "louvain-seed-42",
-  "edges": 46873,
+  "edges": 46874,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -2125,7 +2125,7 @@
     "server/terminal-question.test.ts": "e4bf8e38b3659a4688d772e0f83170c10c057acb9a5a5a1feb1a07a4c7ebf49a",
     "server/terminal-queue-delivery.test.ts": "135b2fad6419ae1c8399cc437d9ee304808370940840f7d351eb4ec008c2e54e",
     "server/terminal-send-uncertainty.test.ts": "d77710dc918ad312a3d507435a6c5e31bdddc2d60f405860cd261aee93719d78",
-    "server/terminal-session.test.ts": "43a5ce7e9e3334a8d6e75528103237ca4e5ddfce59246f4050233c2e68b99cf1",
+    "server/terminal-session.test.ts": "6fa90b42c68fc547d543a5f65acd7381bff8826d973b4e37b264e2ca7cc4a801",
     "server/terminal-session.ts": "957c219d9b017b257fcbf6e59731af66686e815d88039040dec78d4eeb885754",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "a7b4a9f85293e3340bdbae8c4d7ca4bcb2688a2b765889580d6a5ef4ceaaafd2",
@@ -3039,13 +3039,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "2f3e1aac1d8a603419ee9777b681baf6c89f979596278de5c3e5ea5a1dc6e565",
-    "communities.json": "22228aa945073df9f7236edb13f16cf4f7b78b0fe2d74bf697855a129e7052e9",
-    "graph.html": "91b79db8e87adcbb9e4bdbaf0b7ec649ff735f749510dae1023cf12df247dfe3",
-    "graph.json": "b791e71a98bd1fc04ea7d37a0e98740a278d16c2d3c77761d1af44685900d0d3"
+    "GRAPH_REPORT.md": "7d97421c046eaa119feb2a3e2a4fad5f1c25c3f1623ce232aa6b2e4c51b4f8fb",
+    "communities.json": "d5869e6ebc509f590e8a4cc9751655b89a3cf84470c8f971320df328439d53cd",
+    "graph.html": "eb039e40fb54c228e62ce477a1289f91896fbe91315c41920fba95d5cb7be01b",
+    "graph.json": "c218bc87958161a75c3859583329cf07e502c1d53f51271078f3ebdde37e46b3"
   },
   "schema_version": 1,
-  "source_commit": "04a33cad27c749e648f8b8bd6c224e9e7700c137",
-  "source_fingerprint": "5ab17fbc30bb5a096d041714f947ac413de38c705c620ddca647fe342358deef",
-  "working_tree_changes": []
+  "source_commit": "1f2e32ca23f7235170e131c632424c296df08cad",
+  "source_fingerprint": "f51c4d038e8a47fe612879b173e07de8b42cf7b1467a3df7956d0fd0d278cfcc",
+  "working_tree_changes": [
+    "server/terminal-session.test.ts"
+  ]
 }

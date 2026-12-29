@@ -4748,6 +4748,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   sessionLoadFailedRef.current = sessionLoadError !== undefined
   const sessionLoadErrorRef = useRef<string | undefined>(undefined)
   sessionLoadErrorRef.current = sessionLoadError
+  // The last failed first load's words, kept past Retry's clearing of the banner.
+  const failedLoadTextRef = useRef<string | undefined>(undefined)
   // A no-answer error goes with the first load's banner that was hiding it, and
   // only then: a list that loads says nothing about the reads still failing.
   const clearSessionLoadError = () => {
@@ -8531,6 +8533,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           return
         }
         clearSessionLoadError()
+        // Loaded, the list's line no longer says this load failed; another read's reason stays.
+        const failedText = failedLoadTextRef.current
+        failedLoadTextRef.current = undefined
+        if (failedText !== undefined) {
+          setRefreshMessage((current) => current === failedText ? undefined : current)
+        }
         const whole = asked > snapshotApplied.current
         const { accepts } = fenceSessionSnapshot(listing, loadedComputers, startedAtSequence, asked, whole)
         const answeredIds = listing.answeredComputerIds.filter(accepts)
@@ -8621,6 +8629,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         if (!active) return
         // An installed app restarted on unlock fails here first, so this names the cause too.
         const message = firstLoadErrorMessage(caught)
+        failedLoadTextRef.current = message
         setSessionLoadError(message)
       })
       .finally(() => {

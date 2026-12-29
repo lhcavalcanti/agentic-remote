@@ -2248,8 +2248,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "e85f7bf7c01848b0609ba9878aa0acbcc99db8fc3f460759ef4071ebee22ef69",
-    "src/App.tsx": "48427f9abdcaced98a7df21d7bbdc6c54522c201162bbcb1899d612efb724879",
+    "src/App.test.tsx": "52ede9d3d93a689a29f97a110143488ee5558e6610548e207ec42e8ef823dca9",
+    "src/App.tsx": "e7c5d1add3e04562ab811ae6b4d2aaa5f0cc4d996e86dfad309958418c776cbe",
     "src/ConnectionNotice.tsx": "0cff470a4b325fb02f813597b1ec2f046d8afe56fbf26e63825e9075f5d073b1",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -3039,13 +3039,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "116e33bd78bdfee3a55fb68f0e2f1448a9bdca954a00f2a82d4b144e357281ea",
+    "GRAPH_REPORT.md": "bf1ec8c890174885281d2e9b00d11dd3e191d4d2da3b2f5f582c2815558c42d9",
     "communities.json": "22228aa945073df9f7236edb13f16cf4f7b78b0fe2d74bf697855a129e7052e9",
-    "graph.html": "1b060db1eff83ed3972beb1ef63ddac2f04489e42a7b51bc0fc91dc8b92520b4",
-    "graph.json": "28d7de802ac8c0a7bbf4203e860898402e9b89a047310f6b6cd7c23bb82ad076"
+    "graph.html": "653dbbccbb5664d5bda94b44014cc6d18bb87b981342f2f55cb0ec6f039e04cd",
+    "graph.json": "f6c9f5e38fe49034769d50c67b0aa4524d95d6e3b132eeff502257af23024b2a"
   },
   "schema_version": 1,
-  "source_commit": "0b7639fc143c33458757a86b96cf36864688896e",
-  "source_fingerprint": "f73b6783c98db8335e9a17b69944c1cb86045ca1a8f14ddce8654ed5fe43a7fb",
-  "working_tree_changes": []
+  "source_commit": "ef962b8b7702f543a51187115ec43c96ef2c434a",
+  "source_fingerprint": "df6e9c4669a0cac7c03430b6610a34b2e5d65a59d5a26dca55581c53bc086498",
+  "working_tree_changes": [
+    "src/App.test.tsx",
+    "src/App.tsx"
+  ]
 }

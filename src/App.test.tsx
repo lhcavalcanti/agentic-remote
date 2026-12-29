@@ -5084,6 +5084,33 @@ describe('App', () => {
     }
   })
 
+  it('drops the refused first load\'s words from the freshness line once Retry loads the list', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const words = 'The hub could not list the sessions.'
+    const listing = vi.mocked(listSessionListing).getMockImplementation()
+    vi.mocked(listSessionListing).mockRejectedValue(new Error(words))
+    try {
+      render(<App />)
+      const retry = await screen.findByRole('button', { name: 'Retry loading sessions' })
+      // The socket's first read fails in the same words and leaves them on the line.
+      act(() => MockWebSocket.instances.at(-1)!.onopen?.())
+      await waitFor(() => expect(vi.mocked(listSessionListing).mock.calls.length).toBeGreaterThan(1))
+      await act(async () => undefined)
+
+      vi.mocked(listSessionListing).mockImplementation(listing!)
+      fireEvent.click(retry)
+      await screen.findAllByText('Project chat')
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).toBeNull())
+      const line = screen.queryByRole('status', { name: 'Session data freshness' })
+      expect(line?.textContent ?? '').not.toContain(words)
+      expect(document.querySelector('.bottom-notices')?.textContent ?? '').not.toContain(words)
+    } finally {
+      vi.mocked(listSessionListing).mockImplementation(listing!)
+    }
+  })
+
   it('shows a failed Send beside a refused first load in the same words, the freshness line still not repeating them', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)

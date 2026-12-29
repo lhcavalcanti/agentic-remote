@@ -77,7 +77,7 @@ async function assertLayout(page: Page) {
       })),
     )
     .toEqual({ width: page.viewportSize()!.width, viewport: page.viewportSize()!.width })
-  await expect(page.locator('.error-banner:visible')).toHaveCount(0)
+  await expect(page.locator('.error-banner:visible, .update-toast--error:visible')).toHaveCount(0)
 }
 
 async function capture(page: Page, fixture: WorkspaceFixture, name: string) {

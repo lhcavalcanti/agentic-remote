@@ -446,19 +446,12 @@ button {
   white-space: nowrap;
 }
 
-/* The conversation carries the only banner while it is visible, so the panel
-   shows its own copy exactly when the conversation is covered. The sidebar is
-   permanent at this width too, so the way back to the files is only needed
-   where it slides away. */
+/* The sidebar is permanent at this width, so the way back to the files is
+   only needed where it slides away. */
 @media (min-width: 961px) {
-  .workspace--docked .knowledge-panel__error,
   .knowledge-panel__files {
     display: none;
   }
-}
-
-.knowledge-panel__error {
-  flex: 0 0 auto;
 }
 
 .knowledge-panel__body {
@@ -1367,7 +1360,7 @@ button {
 }
 
 /* Flush on purpose: the boxes already space the icons apart, and a gap here
-   would cost the order its whole label beside "Connection failed". */
+   would cost the order its whole label beside "Not connected". */
 .session-list__actions {
   display: flex;
   flex: 0 0 auto;
@@ -1596,21 +1589,6 @@ button {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-color: var(--border-strong) transparent;
-}
-
-.session-list__error {
-  flex: 0 0 auto;
-  margin: 0 4px 8px;
-  padding: 8px 9px;
-}
-
-/* A touch target for the list's Dismiss that leaves the banner's size as it is. */
-@media (pointer: coarse) {
-  .session-list__error button {
-    min-block-size: 40px;
-    min-inline-size: 40px;
-    margin: -9px;
-  }
 }
 
 .error-banner .error-banner__retry {
@@ -2928,11 +2906,11 @@ button {
 }
 
 /* In the composer's stack, above the message box: the area gives the sides. */
-.composer-context > .fork-status {
+.composer-context > .session-line {
   margin: 0 0 8px;
 }
 
-.fork-status__actions {
+.session-line__actions {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -2943,32 +2921,45 @@ button {
    long reason has the full width. In a short viewport the text keeps one line
    beside the actions (screen readers still get all of it), so the strip stays
    one row and its actions stay in view. */
-.fork-status__text {
+.session-line__text {
   flex: 1 1 auto;
   min-width: 0;
 }
 
 @container composer (max-width: 480px) {
-  .fork-status {
+  .session-line {
     flex-wrap: wrap;
     row-gap: 8px;
   }
 
-  .fork-status__text {
+  .session-line__text {
     flex-basis: 100%;
   }
 
-  .fork-status__actions {
+  .session-line__actions {
     margin-inline-start: auto;
   }
 }
 
 @media (max-height: 420px) {
-  .fork-status {
+  .session-line {
     flex-wrap: nowrap;
   }
 
-  .fork-status__text {
+  /* The bar keeps room for the open session's line too: one row of it, its
+     action's target with the line's padding, and its margin. */
+  .app-shell--bottom-notices:not(.app-shell--keyboard-open):has(.composer-area .session-line) {
+    --bottom-notices-reserve: calc(188px + var(--target-min, 32px) + 2 * var(--space-1, 4px) + 8px);
+  }
+
+  /* A phone on its side: a stopped session's retained queue waits for Reopen
+     (its buttons do too), so the line and Reopen keep the context's room.
+     It outranks v2's phone rule that shows the list (ui/v2/composer.css). */
+  :root .composer-area .composer-context:has(> .session-line--stopped) > .queued-prompts:not(.held-messages) {
+    display: none;
+  }
+
+  .session-line__text {
     display: -webkit-box;
     flex-basis: auto;
     overflow: hidden;
@@ -2977,10 +2968,16 @@ button {
   }
 }
 
+@media (max-height: 420px) and (min-width: 961px) {
+  .app-shell--bottom-notices:not(.app-shell--keyboard-open):has(.composer-area .session-line) {
+    --bottom-notices-reserve: calc(220px + var(--target-min, 32px) + 2 * var(--space-1, 4px) + 8px);
+  }
+}
+
 /* While the on-screen keyboard is open the strip waits, and comes back as it
    was once the keyboard closes; focus is in a text field meanwhile, so never
    in the strip. Its announcement doesn't wait. */
-.app-shell--keyboard-open .fork-status {
+.app-shell--keyboard-open .session-line {
   display: none;
 }
 
@@ -2993,12 +2990,12 @@ button {
 }
 
 @media (pointer: coarse) {
-  .fork-status__actions button {
-    min-block-size: 40px;
-    min-inline-size: 40px;
+  .session-line__actions button {
+    min-block-size: 44px;
+    min-inline-size: 44px;
   }
 
-  .fork-status__actions .error-banner__retry {
+  .session-line__actions .error-banner__retry {
     display: grid;
     place-items: center;
   }
@@ -3006,12 +3003,11 @@ button {
 
 /* The accent's text colour reads 4.3:1 on its own tint in Light; a step
    towards the ink makes it 4.5:1 or more. */
-.app-shell[data-appearance='light'] .fork-status.error-banner--recovery {
+.app-shell[data-appearance='light'] .session-line.error-banner--recovery {
   color: color-mix(in srgb, var(--accent-foreground) 65%, var(--text));
 }
 
 .error-banner {
-  grid-area: banner;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6416,7 +6412,7 @@ button {
   }
 }
 
-/* The sign-in, connection, refused-move, settings and update notices: a row
+/* The sign-in, connection, error, refused-move, settings and update notices: a row
    of the shell's own layout, which the panes lay out above. On a desktop it lies
    under the workspace alone, beside the list; on a phone it takes the width,
    above v2's navigation. More notices than its cap scroll within it. */
@@ -6533,14 +6529,15 @@ button {
   background: var(--panel-soft);
 }
 
-/* A category move the hub refused, until dismissed. */
-.category-refusal-toast {
+/* A failure: a request that failed, or a category move the hub refused,
+   until retried or dismissed. */
+.update-toast--error {
   background: color-mix(in srgb, rgb(239 129 111) 9%, transparent);
   box-shadow: inset 3px 0 0 rgb(239 129 111 / 85%);
 }
 
-.category-refusal-toast .update-toast__icon {
-  color: rgb(239 129 111);
+.update-toast--error .update-toast__icon {
+  color: var(--danger);
 }
 
 /* A dialog the notices wait behind reports in their look: classic App
@@ -10350,16 +10347,33 @@ button {
 
 /* While the on-screen keyboard is open the bar waits at no height, as main's
    notices waited behind the keyboard; its text stays in the accessibility tree,
-   and its actions wait out of the tab order. */
-.app-shell--keyboard-open > .bottom-notices {
+   and its actions wait out of the tab order. When the visible height fits it
+   under the message box (App.tsx), the first error shows alone and every other
+   notice waits the same way. */
+.app-shell--keyboard-open > .bottom-notices:not(.bottom-notices--above-keyboard),
+.app-shell--keyboard-open > .bottom-notices--above-keyboard > :not(.update-toast--error),
+.app-shell--keyboard-open > .bottom-notices--above-keyboard > .update-toast--error ~ .update-toast--error {
+  min-height: 0;
   max-height: 0;
   padding: 0;
   overflow: hidden;
   border: 0;
 }
 
-.app-shell--keyboard-open > .bottom-notices :is(button, a) {
+.app-shell--keyboard-open > .bottom-notices:not(.bottom-notices--above-keyboard) :is(button, a),
+.app-shell--keyboard-open > .bottom-notices--above-keyboard > :not(.update-toast--error) :is(button, a),
+.app-shell--keyboard-open > .bottom-notices--above-keyboard > .update-toast--error ~ .update-toast--error :is(button, a) {
   visibility: hidden;
+}
+
+/* The one error shown has no notice above it to divide from. */
+.app-shell--keyboard-open > .bottom-notices--above-keyboard > .update-toast--error {
+  border-top: 0;
+}
+
+/* The keyboard covers the home indicator, so an error above it keeps no safe-area gap. */
+.app-shell--keyboard-open > .bottom-notices {
+  padding-bottom: 0;
 }
 
 @media (max-width: 500px) {

@@ -307,7 +307,10 @@ describe('session navigation', () => {
     expect(screen.queryByRole('link', { name: /View run from schedule/ })).not.toBeInTheDocument()
   })
 
-  it('distinguishes loading from a failed connection without showing an empty list', () => {
+  it.each([
+    [true, 'Not connected'],
+    [false, 'Not loaded'],
+  ])('distinguishes loading from a failed first load without showing an empty list (no answer: %s)', (unanswered, label) => {
     const rendered = render(
       <NavigationHarness loading computerList={[]} sessions={new Map()} />,
     )
@@ -329,12 +332,13 @@ describe('session navigation', () => {
           onShowHiddenChange={vi.fn()}
           loading={false}
           loadingError="The gateway could not reach Agentic Remote."
+          loadingErrorUnanswered={unanswered}
           selectedKey={undefined}
           sort="custom"
         />
       </DndContext>,
     )
-    expect(screen.getByText('Connection failed')).toBeVisible()
+    expect(screen.getByText(label)).toBeVisible()
     expect(screen.queryByText('Loading sessions...')).toBeNull()
     expect(screen.queryByText('No sessions here.')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).toBeNull()
@@ -377,6 +381,38 @@ describe('session navigation', () => {
       name: 'Retry refreshing sessions and Oracle',
     }))
     expect(onRefresh).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['The hub refused the computer listing.', 'Data may be stale: The hub refused the computer listing.'],
+    [undefined, undefined],
+  ])('keeps a read’s own reason while the sign-in is expired (%s)', (refreshMessage, shown) => {
+    render(
+      <DndContext>
+        <SessionNavigation
+          {...actions}
+          backgroundTasks={backgroundTasks}
+          view={sessionNavigationView(computers, sessionsByComputer, backgroundTasks, '', 'all')}
+          query=""
+          filter="all"
+          showHidden={false}
+          showHiddenSaving={false}
+          onQueryChange={vi.fn()}
+          onFilterChange={vi.fn()}
+          onShowHiddenChange={vi.fn()}
+          loading={false}
+          onRefresh={vi.fn()}
+          refreshState="stale"
+          refreshMessage={refreshMessage}
+          signInExpired
+          selectedKey="studio:review"
+          sort="custom"
+        />
+      </DndContext>,
+    )
+    const freshness = screen.queryByRole('status', { name: 'Session data freshness' })
+    if (shown) expect(freshness).toHaveTextContent(shown)
+    else expect(freshness).toBeNull()
   })
 
   it('restores the session-list scroll position after a remount', () => {

@@ -198,9 +198,9 @@ package final class Hub {
                 // fails only that request. Logins without a bearer compare nil to nil.
                 if request.value(forHTTPHeaderField: "Authorization") != access?.authorization {
                     if roster { throw HubError.offline }
-                    // The same denials exchange reads as a sign-in gate: 401, 403, a redirect or an HTML page.
-                    if [401, 403].contains(http.statusCode) || (300...399).contains(http.statusCode) ||
-                        ((200...299).contains(http.statusCode) && http.mimeType == "text/html") {
+                    // Only a real denial: 401, 403 or Access's own redirect. Another redirect or an HTML page goes on
+                    // to exchange's captive-portal rule, so a write stays "not confirmed".
+                    if [401, 403].contains(http.statusCode) || ManagedAccess.accessRedirect(http) {
                         throw HubError.response(http.statusCode)
                     }
                 }

@@ -50,11 +50,116 @@ authentication, and requires a positive numeric `expires_in` rather than
 guessing the lifetime of an opaque token.
 Discovery alone cannot confirm the redirect allowlist or user entitlement.
 
-Grants stay in memory for that connection. Connect retries one initial
-roster timeout; background polls never start sign-in. The client uses the
+### Reopening native Sessions
+
+Connect once after upgrading from a build that kept sign-in only in memory.
+After a successful native roster load, reopening the app or selecting that
+profile reconnects to its exact HTTPS origin without opening a browser.
+Computers and Sessions are fetched again, not cached. A previous selection
+is restored passively only when the hub confirms the same computer pairing
+and open session. If that computer answers later, the app can still restore
+the selection unless you already navigated elsewhere. No notification is
+acknowledged or pending write retried. An unavailable last-opened selection
+does not block Sessions.
+If you switch to Settings or Oracle on iPhone during reconnect, the first
+roster and later computer responses leave that tab in place. Picking a
+saved profile in Settings keeps Settings visible without discarding the
+profile's selection for the next launch. **Connect** opens Sessions.
+Private HTTP still needs fresh approval. Trying the sample or a temporary
+Hub Web view does not disconnect the saved native login. WebKit and Safari
+stay separate.
+
+Saved logins follow five rules, each with its reason:
+
+1. **One saved record per profile:** its origin and sign-in method plus, for
+   Managed OAuth, the issuer, public client ID and refresh token; for a Dev
+   Tunnel, the CLI account fingerprint or the paired phone's grant. The
+   record is bound to the profile's origin; changing the address, mode or
+   provider removes it first. No released version saved logins, so there is
+   no older format to migrate. *Reason:* one record has one owner, so no
+   order of events can leave two that disagree.
+2. **The app never deletes a saved login by itself.** Only **Disconnect**,
+   removing the profile, changing its address, mode, provider or phone
+   pairing, or a completed new sign-in for that profile removes or replaces
+   it; no server answer, failed read or lost reply does. *Reason:* every
+   automatic deletion was a way to lose a good login in some order of
+   events.
+3. **Rotate, save, then go on.** The app checks that the hub and the issuer
+   still name the saved origin and issuer, exchanges the refresh token and
+   saves the rotated one. Every renewal asks the hub first, after a roster
+   challenge or by expiry alike, and never exchanges before that answer. The new bearer is used at once; no further
+   exchange happens until the token is saved. If the save fails, the
+   connection stays, one warning asks you to unlock the device ("Couldn’t
+   save this sign-in…"), and the app writes the same token again every 15
+   seconds, and before any later renewal (so a Mac in the background saves it
+   too), until it succeeds. Every renewal spends the newest token of that
+   login, so two restores of one profile never spend the same one.
+   *Reason:* an issuer that rotates tokens spends the old one, so only a
+   saved token can be exchanged next. *Limit:* quitting the Mac app (⌘Q)
+   within the second of an exchange can lose the rotated token and cost one
+   sign-in.
+4. **A refusal stops the profile for this run; anything else is retried.**
+   A refusal is what a server says in so many words (`invalid_grant`,
+   `invalid_client`, `unauthorized_client`; app or scoped metadata naming
+   another issuer or resource, the scoped one judged as soon as it's read,
+   and checked the same way before every renewal;
+   another token endpoint; a grant list without `refresh_token`, even an
+   empty one; a roster 401, or a roster challenge for a bearer the roster
+   never accepted; a protected hub answering without sign-in; a direct
+   hub's roster now redirecting to Access, on any snapshot) or a local
+   check (origin, a CLI answer naming another account, tunnel or port, phone
+   grant). The profile then says "Sign in
+   again" until the app quits; the refusal is kept in memory only. Network
+   failures, gateway errors, a 403, metadata naming no issuer or resource,
+   unreadable CLI output, and a lost or garbled exchange reply are retried. Only the roster speaks for or against a login: it accepts
+   a bearer only with a JSON roster that decodes, so an HTML page accepts
+   nothing; its answer for a bearer that a newer renewal replaced is a
+   route error and the next read decides. Any other answer stands whatever
+   bearer it carried; a denial for an older bearer fails only that request.
+   Another route's denial fails that read, or ends the connection when it
+   redirects to sign-in, and keeps the login. With a login the app holds,
+   saved or waiting to be saved (a sign-in without a refresh token holds
+   nothing and keeps the earlier behavior), a 403 on
+   any route but the roster, and a write's 401, fail that request alone and
+   never ask for sign-in; the hub stays open. A write whose authorization
+   fails before it is sent fails with 401 too. A tunnel roster's 401 for a
+   grant the roster already accepted in this run means the grant expired,
+   not a refusal: **Connect** restores it. A redirect or HTML page from
+   a managed or tunnel roster may be a captive portal, so it is not a
+   refusal either. *Reason:* if a lost reply
+   hid a rotation, the retry is refused and ends the same way; if it
+   didn't, you keep the login.
+5. **The next launch tries once more.** After a refusal, each launch makes
+   one attempt before showing "Sign in again"; choose **Connect** to sign
+   in or **Disconnect** to remove the login. While the saved login is
+   usable, **Connect**, **Reconnect**, **Sign In for Native** and the
+   iPhone's **Dev Tunnel Login** restore it instead of starting a new sign-in.
+   On the iPhone they also resume a connection paused by an expired tunnel
+   token and open Sessions as a sign-in does; a restore at launch stays where
+   the app is. A phone grant past its hour can't be restored, so **Dev Tunnel
+   Login** signs in at once. To switch accounts, choose **Disconnect** first,
+   as for the CLI. If
+   **Disconnect** can't remove
+   it (a locked device), the error shows, the login isn't used for the rest
+   of this run, and you can choose **Disconnect** again. *Reason:* a mark on
+   disk could itself hide a good login; one useless exchange per launch
+   costs less.
+
+The iPhone uses non-synchronizing, device-only Keychain storage. On Mac the
+sandbox stores a Secure Enclave sealed record excluded from backup, like
+encrypted drafts. Ad hoc Mac builds have no data-protection Keychain
+entitlement; classic Keychain access can prompt after a signing change.
+There is no plaintext fallback.
+
+Connect retries one initial roster timeout; background polls never start sign-in. The client uses the
 hub origin as the OAuth resource and refreshes expiring grants for API and
-live updates. If the event connection alone is refused after renewal,
-the app keeps polling the API and retries live updates on a new grant.
+live updates. If only the event connection is refused and the issuer check
+fails, the app keeps polling with the current HTTP grant until renewal is
+required. The existing live-update retry checks the issuer again after
+2 seconds, doubling the delay up to 30 seconds. It never retries the refused
+bearer. If the renewed grant is also refused, live updates wait for a new
+grant while HTTP polling continues. An HTTP refusal or a
+possibly submitted refresh never falls back to the rejected grant.
 It never repeats a write or notification acknowledgment to regain access.
 After cancellation, refusal or an expired grant, check the account and
 choose Connect again. Check
@@ -99,6 +204,10 @@ one-time code shown in the app on the provider's verification page. Some
 organizations restrict device codes. No browser or provider is substituted
 on failure. The CLI account is shared across profiles; the app doesn't
 sign you out on a refusal or change your Mac's default browser.
+Automatic reconnect uses only the helper's cached mode. It verifies the
+same provider and account before and after requesting a fresh connect
+grant. The app saves an account fingerprint, never the CLI token. If the CLI
+cannot identify the account, use Connect explicitly.
 
 **Open Web App** does not sign in to native Sessions. Other HTTPS gateways
 may redirect to GitHub or Microsoft in the app's private WebKit session;
@@ -113,9 +222,10 @@ and cancels unfinished sign-ins, including private WebKit login pages.
 Established native and Hub Web sessions stay connected. Choose **Connect**
 again to start a new sign-in attempt.
 Disconnect, remove or change the hub or sign-in method to end that profile's
-connection. A switch never signs in or reconnects a profile. Sign-ins stay
-in memory only; expired access requires sign-in again, and private HTTP
-connections pause on sleep or a network change.
+connection. Previously authorized native profiles can resume independently
+when the app reopens. A saved address alone never starts a connection.
+Switching never starts an interactive sign-in. Private HTTP connections
+pause on sleep or a network change.
 
 **Command-1** through **Command-9** open sessions
 in the current sidebar order, respecting filters and collapsed groups.
@@ -188,8 +298,11 @@ with the [Linux or WSL hub operator](../docs/phone-login.md). This one-time
 step exchanges only public keys. It requires a passcode-protected iPhone and
 an explicitly enabled hub. **Login** uses the system browser for Microsoft
 sign-in, then asks you to confirm the paired phone. The app checks the
-encrypted response, keeps the connect grant in memory and opens **Sessions**
-after the native roster loads. **Open web** stays in Safari and never signs
+encrypted response and opens **Sessions** after the native roster loads.
+The approved grant can be reused on this paired phone for at most one hour,
+subject to provider expiry or refusal. **Login** and operator approval are
+still required for a new grant. **Disconnect** removes the saved grant but
+keeps pairing. **Open web** stays in Safari and never signs
 the native client in. A missing, older or disabled issuer cannot authorize a
 phone. Close the browser and check pairing rather than entering a token.
 Entering a direct HTTPS hub from a tunnel profile creates a separate
@@ -208,6 +321,16 @@ protocol. It does not exercise Microsoft sign-in or Secure Enclave hardware.
 models and the Mac Dev Tunnel path. These checks use synthetic provider
 responses and inspect the actual event upgrade requests; they do not open
 external browsers, contact a real issuer or test a live Access WebSocket.
+
+`bash Tests/relaunch.sh` uses an isolated, nonactivating ad hoc Mac sandbox.
+After `make phone-build`, `bash Tests/simulator-relaunch.sh <iOS-runtime-identifier>`
+creates and deletes a dedicated simulator for a separate signed test host.
+Each step is a new process reading the real device vault: sign in, reopen,
+a refused renewal that keeps the saved login, the next launch trying once
+more, Disconnect, and an idle launch. The iPhone run also checks the
+profile picker and startup selection. They check device-only Keychain
+persistence across process termination, not physical-device pairing or the
+production callback. Use only trusted synthetic test builds.
 
 The bottom bar keeps **Settings**, **Sessions**, **Oracle** and **+** within
 reach in a conversation or Knowledge. It hides while typing. **Sessions**

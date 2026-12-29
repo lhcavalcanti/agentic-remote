@@ -784,6 +784,12 @@ describe('TmuxTerminalSessionController', () => {
     const owner = await inspectable.owner(fixture.sessionId, undefined, true)
     expect(owner).toBeDefined()
     expect(await fixture.controller.send(fixture.sessionId, 'Synthetic message in delivery', false)).toBe(true)
+    // Its Enter must arrive before the pane changes, or it counts as a key pressed afterwards. However long that
+    // takes, Stop comes right after the message.
+    await receiptWithSubmits(() => readFile(fixture.output, 'utf8'), 1)
+    const submittedAt = Reflect.get(fixture.controller, 'submittedAt') as Map<string, number>
+    expect(submittedAt.has(fixture.sessionId)).toBe(true)
+    submittedAt.set(fixture.sessionId, performance.now())
     // Not awaited: the pane changes while Stop is already deciding.
     const show = async (pane: string) => {
       await writeFile(fixture.replacementPath, pane)

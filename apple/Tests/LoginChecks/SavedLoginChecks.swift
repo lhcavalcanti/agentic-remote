@@ -32,6 +32,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         var token = ""
         var resourceIssuer: String?, resource: String?, serverIssuer: String?, tokenEndpoint: String?
         var scoped = false, scopedResource = savedHub + "/api/computers", scopedIssuer = savedTeam
+        var appMetadataDown = false, grantList: String?
         var issued = 0
         var live = Set<String>()
         var challenge = ""
@@ -136,12 +137,13 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         precondition(auth == nil)
         switch url.absoluteString {
         case savedHub + "/.well-known/oauth-protected-resource":
+            if run.appMetadataDown { return fail(.notConnectedToInternet) }
             reply(#"{"resource":"\#(run.resource ?? savedHub)","authorization_servers":["\#(run.resourceIssuer ?? savedTeam)"]}"#)
         case savedHub + "/.well-known/cloudflare-access-protected-resource/api/computers":
             reply(#"{"resource":"\#(run.scopedResource)","authorization_servers":["\#(run.scopedIssuer)"],"protected":true,"authentication_methods":[{"name":"oauth"}]}"#)
         case savedTeam + "/.well-known/oauth-authorization-server":
             if run.metadataDown { return fail(.notConnectedToInternet) }
-            let grants = run.refreshGrant ? #"["authorization_code","refresh_token"]"# : #"["authorization_code"]"#
+            let grants = run.grantList ?? (run.refreshGrant ? #"["authorization_code","refresh_token"]"# : #"["authorization_code"]"#)
             let token = run.tokenEndpoint ?? savedTeam + "/cdn-cgi/access/oauth/token"
             reply(#"{"issuer":"\#(run.serverIssuer ?? savedTeam)","authorization_endpoint":"\#(savedTeam)/cdn-cgi/access/oauth/authorization","registration_endpoint":"\#(savedTeam)/cdn-cgi/access/oauth/registration","token_endpoint":"\#(token)","response_types_supported":["code"],"grant_types_supported":\#(grants),"code_challenge_methods_supported":["S256"],"token_endpoint_auth_methods_supported":["none"]}"#)
         case savedTeam + "/cdn-cgi/access/oauth/registration":
@@ -294,9 +296,16 @@ private extension Result where Success == Hub? {
         ("another resource with the saved issuer (MA:218)", { $0.resource = "https://other.example" }),
         ("issuer metadata names another issuer (MA:285)", { $0.serverIssuer = "https://other.cloudflareaccess.com" }),
         ("issuer dropped refresh_token", { $0.refreshGrant = false }),
+        ("issuer lists no grant types (MA:232)", { $0.grantList = "[]" }),
         ("issuer moved its token endpoint", { $0.tokenEndpoint = "https://other.example/token" }),
         ("scoped metadata names another resource (MA:281)", { $0.scoped = true; $0.scopedResource = "https://other.example/api/computers" }),
         ("scoped metadata names another issuer", { $0.scoped = true; $0.scopedIssuer = "https://other.cloudflareaccess.com" }),
+        ("scoped metadata names another resource, app metadata unreachable (MA:210)", {
+            $0.scoped = true; $0.scopedResource = "https://other.example/api/computers"; $0.appMetadataDown = true
+        }),
+        ("scoped metadata names another issuer, app metadata unreachable", {
+            $0.scoped = true; $0.scopedIssuer = "https://other.cloudflareaccess.com"; $0.appMetadataDown = true
+        }),
         ("protected address answers without sign-in", { $0.open = true })
     ]
     for (name, arrange) in refusals {

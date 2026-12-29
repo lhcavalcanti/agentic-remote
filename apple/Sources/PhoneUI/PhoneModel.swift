@@ -121,10 +121,13 @@ package final class PhoneModel {
         catch { storageError = error.localizedDescription }
     }
 
-    package func restore() async {
+    /// A launch or a return to the foreground reopens the saved login and stays where the app is. An explicit
+    /// Connect, Reconnect or Login also resumes a space paused for this hub, as a sign-in does, and opens Sessions.
+    package func restore(explicit: Bool = false) async {
         guard let logins, storageError == nil else { return }
         logins.retryStorage()
-        guard !space.isSample, space.address == nil, space.lastRefresh == nil, space.handoffOrigin == nil,
+        let idle = space.lastRefresh == nil && space.handoffOrigin == nil
+        guard !space.isSample, space.address == nil, idle || (explicit && loginRequired != nil),
               safari == nil, !loggingIn, pendingChange == nil, !space.busy, restoring != space.epoch,
               logins.hasLogin(profiles.active.id) else { return }
         let epoch = space.epoch
@@ -141,7 +144,7 @@ package final class PhoneModel {
             guard current(), !Task.isCancelled else { client?.close(); return }
             problem = nil
             if let client, let origin = client.origin {
-                beginNative(origin, afterLogin: false, restored: client)
+                beginNative(origin, afterLogin: explicit, restored: client)
             }
         } catch {
             // A confirmation or Safari may be open; "Reconnecting" still follows this answer.
@@ -417,11 +420,13 @@ package final class PhoneModel {
         beginNative(origin, afterLogin: false, interactive: true)
     }
 
-    /// Connect, Reconnect and Dev Tunnel Login all end here before a browser opens: a usable saved login reopens.
+    /// Connect, Reconnect and Dev Tunnel Login all end here before a browser opens: a usable saved login reopens,
+    /// into a paused space too. A phone grant past its hour reopens nothing, so the sign-in starts at once.
     /// Switching accounts is Disconnect first.
     private func reopenSaved() -> Bool {
-        guard logins?.hasLogin(profiles.active.id) == true else { return false }
-        Task { await restore() }
+        let id = profiles.active.id
+        guard let logins, logins.hasLogin(id), !logins.expired(id) else { return false }
+        Task { await restore(explicit: true) }
         return true
     }
 

@@ -184,6 +184,11 @@ func transcriptSelectionChecks() throws {
     try check(mounted.survive(rows) && dragged.survive(rows) && mounted.text == all &&
               dragged.range(for: key("m1", 1), text: "Bring water and a map.") == NSRange(location: 0, length: 22),
               "the parsed reply keeps the selection and highlights again")
+    // Extending the drag after that reply mounts in its preview keeps the frozen reply too.
+    var growing = try select(rows, (key("m0"), 6, "Check the Cedar Loop route before departure."), (routeLabel.0, 4, routeLabel.2))
+    try check(growing.extend(to: key("m3"), offset: 3, text: "The northern trail is open. Watch for ice.", in: previewing) &&
+              growing.text.contains("Bring water and a map.") && growing.survive(rows) && growing.text.contains("Bring water and a map."),
+              "extending past a reply that started its preview keeps its frozen text")
     for (label, after) in [("an edited reply", try live(base(["m1": ["content": "## Trail briefing\n\nBring snacks."]]), parsingSlot)),
                            ("a streaming mark", try live(base(["m1": ["streaming": true]]), parsingSlot))] {
         var selected = try TranscriptExcerpt.all(in: rows).unwrap()

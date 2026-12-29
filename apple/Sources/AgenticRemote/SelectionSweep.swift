@@ -322,10 +322,19 @@ extension ConnectedSweep {
                 !responder.views.allObjects.contains { $0.window === window && $0.key.block.message == reply }
             }
             // A reply's preview of text the selection already holds isn't a change (rule 2): Copy keeps it.
+            // Select All's Copy exports Markdown asynchronously, so each read waits for it.
+            func copyAll(_ label: String) async -> String {
+                board.clearContents()
+                require(responder.tryToPerform(#selector(NSText.copy(_:)), with: nil), "missing Copy: \(label)")
+                await TranscriptClipboard.finishCopy()
+                return board.string(forType: .string) ?? ""
+            }
             require(responder.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil), "missing Select All")
-            let everything = copy("all before preview")
+            let everything = await copyAll("all before preview")
             responder.present(TranscriptPresentation(parsing: true), at: TranscriptSlot(block: .init(message: reply, block: 0), call: .primary))
-            require(!everything.isEmpty && copy("all while previewing") == everything, "a preview of selected text cleared the selection")
+            require(!everything.isEmpty, "Select All copied nothing")
+            let previewed = await copyAll("all while previewing")
+            require(previewed == everything, "a preview of selected text cleared the selection")
             await waitFor("cached reply did not remount") {
                 if responder.views.allObjects.contains(where: { $0.window === window && $0.key.block.message == reply }) { return true }
                 scroll.contentView.scroll(to: NSPoint(x: 0, y: scroll.documentVisibleRect.minY + 120))
@@ -333,7 +342,8 @@ extension ConnectedSweep {
                 return false
             }
             await settle()
-            require(copy("all after parse") == everything, "the parsed reply cleared the selection")
+            let parsed = await copyAll("all after parse")
+            require(parsed == everything, "the parsed reply cleared the selection")
             board.clearContents()
             require(responder.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil), "missing Select All")
             require(responder.tryToPerform(#selector(NSText.copy(_:)), with: nil), "missing Copy")

@@ -1223,7 +1223,7 @@
     "apple/Sources/AgenticRemote/Resources.swift": "0ed7a3741be37b1d1c8cdc482bb993993dfa9ea695427996f0b63f75764f0599",
     "apple/Sources/AgenticRemote/ReviewCard.swift": "56a4c7401add4db32d5c7b983500225e693a719d6276f7fb5952504b0dabb396",
     "apple/Sources/AgenticRemote/SampleCapture.swift": "6cdde835783237c73e1d1d578aaf330931e9e2a13fa5797dc967672bfbb09ad7",
-    "apple/Sources/AgenticRemote/SelectionSweep.swift": "5eedb9b3514f8955101720e263412b91a35efaa1ae94ea3d22fcd468fbdc861f",
+    "apple/Sources/AgenticRemote/SelectionSweep.swift": "22bdc53f273adea44663835cb4a1c9ea18f9f56c592989cc9a72ee23e7d513d1",
     "apple/Sources/AgenticRemote/SessionNavigation.swift": "8415a41f75b6990b51bfd5e11a65bcd479589e5b28475e4defe7c9c23b2f4266",
     "apple/Sources/AgenticRemote/SessionTools.swift": "ec1a985588c5a02557fb6e7a09d0fbbc9a5caf2ebf2c62add256d4da94c78fd1",
     "apple/Sources/AgenticRemote/SideComposer.swift": "9f1befbc5017d658a393000fa2bbcf90f58d16bf266de2ae47923f2903fd2f20",
@@ -3049,13 +3049,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "208857fb6d6738f76d31a9fcb498ee9c6736418a72574d5886da1ef13ec66864",
+    "GRAPH_REPORT.md": "545952e316107b4137f219d52d8e0c7a21f830b40feb43539894f74cbd70f753",
     "communities.json": "847aba05e7c516493eff647d7d2a711c993786db71c76361d66a4c409acc1b75",
-    "graph.html": "f9b4e821d1f63f405e49d1d812c9fac609838015b3bca005907139633fde70ae",
-    "graph.json": "1ca5855762a6ea14db4843245d7fbd2c7e5507584c11317afd6409bdee9bf399"
+    "graph.html": "9572227dfe5e5f23ae30cd3a250cae7806909fcf647f99f6e292d95c57ac9408",
+    "graph.json": "9a51c985255f5045a30b2a0fb16ebb1430e3a7bd9f96400681316474f34bf022"
   },
   "schema_version": 1,
-  "source_commit": "ec1b03999b9550a059d5ccdc908f8632fab86ace",
-  "source_fingerprint": "b7dacd9e1edd6e3501d8f58c2c8e72580b1216272d9d499f54a25c06a1dc1ef8",
+  "source_commit": "eedc273e0e2b4d25e7ac769c0baf1a9cdfb9d467",
+  "source_fingerprint": "4a1eda9f61e2d7b34389aad239d1015d0e7f4cd864716abf5ac821f5b66a0c40",
   "working_tree_changes": []
 }

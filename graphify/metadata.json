@@ -1077,9 +1077,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 363,
+  "communities": 367,
   "community_algorithm": "louvain-seed-42",
-  "edges": 47555,
+  "edges": 47551,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1116,7 +1116,7 @@
     "apple/.gitignore": "d29a27e449fc41aed5ee22b7b8b1e7ac8a5d2dd4a15176574321d7ca299699a3",
     "apple/Makefile": "6f4ea09013ce0f9cce1bb53536b3bc4accd25e76ea6399e9733c2f24c65102c7",
     "apple/Package.swift": "dfcbda2beb097eb480fce345b0e95e227b5c68dffd49d1ae16e2e7882791b20e",
-    "apple/README.md": "1331bec7f970dbcbc2f6784f06a35be0ab292e6673b64cd440061e3428894cb7",
+    "apple/README.md": "dd1f276df96a95d2de1c1ab225b9b37af59feb184094c1968fb286aa2ab3b84f",
     "apple/Resources/App.entitlements": "6f2871a518d83b36b5eff9844280e69d85167e2c597f319da20d2638d7b79d8d",
     "apple/Resources/Info.plist": "7bc20b05981424cf6c0da7b0f04135d75177b04288d19d05543272f9a76525d3",
     "apple/Resources/Login.entitlements": "8655b70658adaf994068289e7b5573e3ee751ef4d1af83557eaec74ccdd3e829",
@@ -1141,7 +1141,7 @@
     "apple/Sources/AgenticKit/DevTunnel.swift": "919bdc9a7af615a8221550b1fc6375996e35c039424f8751ffdaa7c841c06700",
     "apple/Sources/AgenticKit/DraftArchive.swift": "23dd04cc893951436abe3ef864f6e47d470be82d821053077b6d336775c4a1a4",
     "apple/Sources/AgenticKit/Events.swift": "97aa2ab4815bc358b9f9ea1df2e74ff0ba91b0fe1079b775502f1d85f959824b",
-    "apple/Sources/AgenticKit/Hub.swift": "e7de75b737ca1174430d4a4d8ff227de94e771314b7942f8184e38d2482bf641",
+    "apple/Sources/AgenticKit/Hub.swift": "6d13409ecc7dbaf73de041d16b77cd927405ad17ff536997aba4ad857ac0de05",
     "apple/Sources/AgenticKit/HubAdmin.swift": "ecbb104b16cae7979e3d6174e999d98cc77f75411bfbc8f1195e61ac1340a9a0",
     "apple/Sources/AgenticKit/HubAdminHistory.swift": "d05ca642cb4d06cdb7434dd0ebb97c32d3d95ee9e37e2d984a48106c90954a13",
     "apple/Sources/AgenticKit/HubAdminScheduleForm.swift": "43b1290b8d85bb4b2b7bd48fa8662ce13ba3f337e215a47458acc562bd5245f6",
@@ -2602,7 +2602,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 16348,
+  "nodes": 16347,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -3047,15 +3047,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "103662c2999f0d219a64300b0f2ae82ee1c77b081c6dd976d8baacee74180da2",
-    "communities.json": "b09204141678cbd6d3083d1ad3d3d06f47401c7a89b45f844d1369c2d64628bc",
-    "graph.html": "a3ec58edab166ff247a51874884cb946c7b19bc949e9b8179d0af611f9e41dc5",
-    "graph.json": "ee0d13c2b298d8b19dfc7f89c8c5b1e51cb8c6b9eb975692b4393e8f07b03e27"
+    "GRAPH_REPORT.md": "419935b9b24c83d709af1c7e020b5e851ab31c291d4006f478f57643b1f12f4a",
+    "communities.json": "a39231c3a2c63f2a0b362a3dc85bb36da348bbcc04ba4d40114d901a83e8fb7a",
+    "graph.html": "2e1bb59e0f55471e0ab2e92bb525964513fe446b4f1a657af873ff3409976cac",
+    "graph.json": "7169b907ec7bccac0115564f0fd1e3c7d726aac0fb60507512f8d3ca3a9767ac"
   },
   "schema_version": 1,
-  "source_commit": "d96db5bc37926a02eaa61656e450a42745996d32",
-  "source_fingerprint": "271311e95c72cf067ee0726dd0f9990a4a7634c98adb0b9a25c2e50cf61726c2",
+  "source_commit": "26a6bbc7962e2af71c25ead5e0c93e71cc9eb65e",
+  "source_fingerprint": "88c4f01e528dab7ebdc0c6906d23a758f828b3d9eeec6049515535b99af85919",
   "working_tree_changes": [
-    "apple/Tests/LoginChecks/SavedLoginChecks.swift"
+    "apple/README.md",
+    "apple/Sources/AgenticKit/Hub.swift"
   ]
 }

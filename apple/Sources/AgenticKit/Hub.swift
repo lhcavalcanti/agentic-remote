@@ -169,12 +169,6 @@ package final class Hub {
     private struct Refusal: Decodable { let uncertainDelivery: Bool?; let error: String? }
     struct NoContent: Decodable {}
 
-    /// A roster answer counts, for or against the login, only if it answered the bearer that is current now.
-    /// Logins without a bearer carry none, so their answers always count.
-    private func answersCurrentBearer(_ request: URLRequest) -> Bool {
-        request.value(forHTTPHeaderField: "Authorization") == access?.authorization
-    }
-
     private func perform(_ call: HubCall, canDispatch: () -> Bool) async throws -> (Data, HTTPURLResponse) {
         switch connection {
         case .direct(let network):
@@ -191,6 +185,11 @@ package final class Hub {
                 guard !closed, !Task.isCancelled, canDispatch() else { throw HubError.stale }
                 let (data, response) = try await network.data(for: request)
                 guard let http = response as? HTTPURLResponse, http.url == request.url else { throw HubError.malformed }
+                // An answer for a bearer that a newer renewal replaced says nothing: not its status, redirect or
+                // body. It is a route error and the next read decides. Logins without a bearer compare nil to nil.
+                guard request.value(forHTTPHeaderField: "Authorization") == access?.authorization else {
+                    throw HubError.offline
+                }
                 return (data, http)
             }
             var response: (Data, HTTPURLResponse)
@@ -224,8 +223,6 @@ package final class Hub {
             }
             var renewed = false
             while roster, let access, !closed, ManagedAccess.bearerChallenge(response.1) {
-                // A refusal of a bearer that a newer renewal replaced says nothing; the next read decides.
-                guard answersCurrentBearer(request) else { throw HubError.response(401) }
                 // Renew once if the roster accepted this bearer before; a fresh one refused means the login is.
                 guard !renewed, request.value(forHTTPHeaderField: "Authorization") == acceptedBearer else {
                     lease?.refuse()
@@ -235,13 +232,8 @@ package final class Hub {
                 try await access.authorize(&request, replacing: request.value(forHTTPHeaderField: "Authorization"))
                 response = try await send(request)
             }
-            if roster, !closed {
-                guard answersCurrentBearer(request) else {
-                    // A late answer for an older bearer neither accepts nor refuses the current one.
-                    if [401, 403].contains(response.1.statusCode) { throw HubError.response(response.1.statusCode) }
-                    return response
-                }
-                if response.1.statusCode == 200 { acceptedBearer = request.value(forHTTPHeaderField: "Authorization") }
+            if roster, !closed, response.1.statusCode == 200 {
+                acceptedBearer = request.value(forHTTPHeaderField: "Authorization")
             }
             return response
         case .signed(let channel):

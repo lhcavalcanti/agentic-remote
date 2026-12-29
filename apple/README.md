@@ -98,11 +98,12 @@ Saved logins follow five rules, each with its reason:
    now redirecting to Access) or a local check (origin, CLI account, phone
    grant). The profile then says "Sign in again" until the app quits; the
    refusal is kept in memory only. Network failures, gateway errors, a 403,
-   and a lost or garbled exchange reply are retried. A roster answer counts,
-   for or against the login, only if its request carried the bearer that is
-   current now; a late answer for an older bearer is a route error and the
-   next read decides. *Reason:* if a lost reply hid a rotation, the retry is
-   refused and ends the same way; if it didn't, you keep the login.
+   and a lost or garbled exchange reply are retried. An answer counts only
+   if its request carried the bearer that is current now; a late answer for
+   an older bearer (its status, redirect and body alike) is a route error
+   and the next read decides. *Reason:* if a lost reply hid a rotation,
+   the retry is refused and ends the same way; if it didn't, you keep the
+   login.
 5. **The next launch tries once more.** After a refusal, each launch makes
    one attempt before showing "Sign in again"; choose **Connect** to sign
    in or **Disconnect** to remove the login. If **Disconnect** can't remove

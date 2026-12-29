@@ -4030,7 +4030,8 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry loading sessions' }))
 
     await screen.findAllByText('Project chat')
-    expect(listSessionListing).toHaveBeenCalledTimes(2)
+    // The first load, its Retry, and the full refresh a loaded Retry runs once.
+    await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(3))
     expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).toBeNull()
   })
 

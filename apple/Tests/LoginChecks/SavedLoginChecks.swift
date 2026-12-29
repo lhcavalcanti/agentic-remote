@@ -424,7 +424,8 @@ private extension Result where Success == Hub? {
     let second = bench.launch()
     let restored = await attempt { try await bench.reopen(second) }
     report.expect(restored.connected, "unsaved rotation: connection did not stay")
-    report.expect(second.hasLogin(bench.profile.id) && second.warning != nil, "unsaved rotation: no warning or login lost")
+    report.expect(second.hasLogin(bench.profile.id) && second.warning?.contains("renewed sign-in") == true,
+                  "unsaved rotation: no rotation warning or login lost")
     if case .success(let hub?) = restored {
         let renewal = await attempt { _ = try await hub.eventRequest(replacing: "Bearer oauth:2"); return nil }
         report.expect(renewal.failed && SavedFixture.now.exchanges == 1, "unsaved rotation exchanged again (NL:511)")
@@ -481,6 +482,12 @@ private extension Result where Success == Hub? {
     report.expect(session.warning != nil && bench.vault.records == saved, "failed replacement save changed the record")
     let blocked = await attempt { _ = try await replacement.eventRequest(replacing: "Bearer oauth:2"); return nil }
     report.expect(blocked.failed && SavedFixture.now.exchanges == 0, "unsaved replacement rotated (NL:511)")
+    // NL:167: until its first save, a new sign-in keeps the stronger warning, however often the save fails.
+    for _ in 0..<2 {
+        report.expect(session.warning?.contains("previous login may reopen") == true,
+                      "unsaved replacement lost its warning after a failed retry (NL:167)")
+        session.retryStorage()
+    }
     bench.vault.failSave = false
     session.retryStorage()
     let renewed = await attempt { _ = try await replacement.eventRequest(replacing: "Bearer oauth:2"); return nil }

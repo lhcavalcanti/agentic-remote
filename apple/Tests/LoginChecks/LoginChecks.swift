@@ -170,6 +170,19 @@ struct LoginChecks {
                 }
                 preconditionFailure("silent account switch")
             } catch LoginIssue.accountChanged {}
+            // LoginKit:75: only a CLI answer naming another account changes it; one that can't be read is a failed read.
+            let name = github ? "GitHub" : "AAD"
+            for unreadable in [#"{"status":"Logged in","provider":"\#(name)"}"#,
+                               #"{"status":"Logged in","provider":"\#(name)","username":"two words"}"#,
+                               #"{"status":"Logged in","provider":"\#(name)","username":7}"#] {
+                do {
+                    _ = try TunnelLoginFlow.authorize(tunnel, provider: provider, mode: .cached, expected: Data(repeating: 1, count: 32)) { args, _ in
+                        precondition(args == status, "unreadable account was allowed to request access")
+                        return (0, Data(unreadable.utf8))
+                    }
+                    preconditionFailure("unreadable account accepted")
+                } catch LoginIssue.status {}
+            }
             do {
                 var issued = false
                 _ = try TunnelLoginFlow.authorize(tunnel, provider: provider, mode: .cached) { args, _ in

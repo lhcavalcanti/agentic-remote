@@ -345,7 +345,9 @@ private extension Result where Success == Hub? {
         ("lost exchange reply", { $0.token = "lost" }),
         ("garbled exchange reply", { $0.token = "garbled" }),
         ("issuer metadata unreachable", { $0.metadataDown = true }),
-        ("roster 403", { $0.roster = 403 })
+        ("roster 403", { $0.roster = 403 }),
+        ("app metadata names no issuer", { $0.resourceIssuer = "" }),
+        ("scoped metadata names no resource", { $0.scoped = true; $0.scopedResource = "" })
     ]
     for (name, arrange) in failures {
         SavedFixture.reset()
@@ -359,7 +361,7 @@ private extension Result where Success == Hub? {
         report.expect(bench.vault.records.count == 1, "\(name): saved login deleted")
         bench.close()
         SavedFixture.state.withLock { state in
-            state.token = ""; state.metadataDown = false; state.roster = nil
+            state.token = ""; state.metadataDown = false; state.roster = nil; state.resourceIssuer = nil; state.scoped = false
         }
         let retried = await attempt { try await bench.reopen(second) }
         report.expect(retried.connected, "\(name): the same run could not retry")

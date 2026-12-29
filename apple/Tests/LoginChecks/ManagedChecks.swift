@@ -24,6 +24,9 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         var registrations = 0, grants = 0, refreshes = 0, writes = 0
         var accessLists = 0, tunnelLists = 0
         var holdRead = false
+        /// Hold the first-bearer roster challenges until two arrive, and the refresh-token exchange's reply.
+        var holdRefresh = false
+        var challenged = [@Sendable () -> Void]()
         var held: (@Sendable () -> Void)?
         var effects = [String]()
         /// A cold launch keeps the token the previous process rotated.
@@ -143,7 +146,17 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 }
                 if scenario == "refused" || (["rotate", "transient", "not-sent"].contains(scenario) && auth == "Bearer oauth:first") ||
                     (scenario == "restore-events" && auth == "Bearer oauth:next") {
-                    return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
+                    let challenge: @Sendable () -> Void = { reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""]) }
+                    let pair: [@Sendable () -> Void]? = Self.run.withLock { run in
+                        guard run.holdRefresh, scenario == "rotate", url.path == "/api/computers" else { return nil }
+                        run.challenged.append(challenge)
+                        guard run.challenged.count == 2 else { return [] }
+                        defer { run.challenged = [] }
+                        return run.challenged
+                    }
+                    guard let pair else { return challenge() }
+                    pair.forEach { $0() }
+                    return
                 }
                 if scenario != "tunnel" {
                     precondition(url.absoluteString.hasPrefix(hubURL + "/api/"))
@@ -266,6 +279,16 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                     return reply(#"{"access_token":"oauth:restored","token_type":"Bearer","expires_in":900}"#)
                 }
                 if scenario == "transient" { return reply("", 503) }
+                let holding = Self.run.withLock { run in
+                    defer { run.holdRefresh = false }
+                    return run.holdRefresh
+                }
+                if holding {
+                    Self.run.withLock { run in
+                        run.held = { reply(#"{"access_token":"oauth:next","token_type":"Bearer","expires_in":900,"refresh_token":"renew2"}"#) }
+                    }
+                    return
+                }
                 return reply(#"{"access_token":"oauth:next","token_type":"Bearer","expires_in":900,"refresh_token":"renew2"}"#)
             }
             precondition(fields["grant_type"] == "authorization_code" && fields["redirect_uri"] == callback && fields["code"] == "safe+code")
@@ -931,20 +954,25 @@ private struct CheckFailure: Error, CustomStringConvertible {
             precondition(events.value(forHTTPHeaderField: "Authorization") == expected)
             precondition(events.value(forHTTPHeaderField: "X-Tunnel-Authorization") == nil && origin.link().absoluteString == hubURL)
             guard scenario == "managed" else { continue }
-            AccessFixture.run.withLock { $0.scenario = "rotate" }
+            // Both rosters are challenged together, and the exchange waits until both have checked their challenges.
+            AccessFixture.run.withLock { $0.scenario = "rotate"; $0.holdRefresh = true }
             async let a = client.computers()
             async let b = client.computers()
+            for _ in 0..<300 where AccessFixture.run.withLock({ $0.held == nil || $0.metadata < 3 }) {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let rotation = AccessFixture.run.withLock { run in defer { run.held = nil }; return run.held }
+            guard let rotation else { preconditionFailure("rotate: the exchange never started") }
+            rotation()
             _ = try await (a, b)
             let renewed = try await client.eventRequest()
             precondition(renewed.value(forHTTPHeaderField: "Authorization") == "Bearer oauth:next")
             _ = try await client.oracle()
             do { try await client.ask("Synthetic"); preconditionFailure("write accepted") }
             catch HubError.managedRefused {}
-            // Each challenged roster checks its challenge before it starts or joins the renewal (MA:309); the second
-            // roster may also start after the renewal and never be challenged. One exchange either way.
+            // Each challenged roster checks its challenge before it starts or joins the renewal (MA:309).
             AccessFixture.run.withLock {
-                precondition($0.registrations == 1 && $0.grants == 1 && (2...3).contains($0.metadata) && $0.refreshes == 1 &&
-                              $0.writes == 1)
+                precondition($0.registrations == 1 && $0.grants == 1 && $0.metadata == 3 && $0.refreshes == 1 && $0.writes == 1)
             }
         }
     }

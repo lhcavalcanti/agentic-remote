@@ -72,6 +72,7 @@ package final class Workspace {
     package private(set) var eventsLive = false
     @ObservationIgnored private var eventRun = UUID()
     @ObservationIgnored private var resumeFocus: (UUID, URL, Key, String?)?
+    @ObservationIgnored package private(set) var awaitingFocus = false
     private var reading = UUID()
     @ObservationIgnored private(set) var selectionVisit = UUID()
     @ObservationIgnored private(set) var readingVisit: UUID? = UUID()
@@ -161,6 +162,7 @@ package final class Workspace {
     package var address: URL? { hub?.address }
     package var signedIn: Bool { hub?.signedIn == true }
     package var tunnelConnected: Bool { hub?.authenticatedTunnel == true }
+    package var resuming: Bool { hub?.restoring == true && lastRefresh == nil }
     package var oracleTarget: Target { Target(epoch: epoch, key: nil, generation: nil) }
     package var ready: Bool { isSample || (lastRefresh != nil && error == nil && hub?.fresh == true) }
     package var needs: [Session] { data.sessions.filter(\.needsYou) }
@@ -235,6 +237,7 @@ package final class Workspace {
     }
 
     package func disconnect() {
+        awaitingFocus = false
         discardSideThreads()
         voice?.interrupt()
         conversation.reset()
@@ -338,7 +341,8 @@ package final class Workspace {
         hub == nil && pausedDesktopAddress == address && connectionProfile == profile
     }
 
-    package func beginConnection(client: Hub, archive: DraftArchive? = nil, profile: UUID? = nil) {
+    package func beginConnection(client: Hub, archive: DraftArchive? = nil, profile: UUID? = nil,
+                                 restoreFocus: Bool = true) {
         let identity = archive?.profile ?? profile
         // Resume only a paused phone connection to the exact same origin. Its draft
         // targets and delivery checks still belong to the current workspace epoch.
@@ -360,6 +364,7 @@ package final class Workspace {
         }
         hub = client
         connectionProfile = identity
+        awaitingFocus = restoreFocus && client.restoring && client.lease?.hasFocus == true
         self.archive = archive
         do {
             for entry in try archive?.load() ?? [] {
@@ -396,12 +401,18 @@ package final class Workspace {
 
     package func observeEvents(_ observe: (URLRequest) async throws -> Void) async throws {
         guard let client = hub else { throw HubError.stale }
+        let retrying = client.awaitingEventRenewal
         let request = try await eventRequest()
         do { try await observe(request) }
         catch EventUpgradeError.unauthorized {
             guard hub === client, !Task.isCancelled,
                   let rejected = request.value(forHTTPHeaderField: "Authorization")
             else { throw EventUpgradeError.unauthorized }
+            if retrying {
+                // A delayed renewal gets the same single upgrade attempt as an immediate one.
+                client.refuseEvents(for: request)
+                throw EventUpgradeError.unauthorized
+            }
             let renewed = try await client.eventRequest(replacing: rejected)
             guard hub === client, !Task.isCancelled else { throw HubError.stale }
             do { try await observe(renewed) }
@@ -413,6 +424,12 @@ package final class Workspace {
     }
 
     package func followEvents() async {
+        // URLProtocol can intercept HTTP, but not URLSession's WebSocket transport.
+        guard let client = hub, !client.signedIn, client.transport == nil else { return }
+        await followEvents { request in try await client.feed.observe(request, space: self) }
+    }
+
+    package func followEvents(_ observe: (URLRequest) async throws -> Void) async {
         guard let client = hub, !client.signedIn else { return }
         let run = UUID()
         eventRun = run
@@ -426,7 +443,7 @@ package final class Workspace {
             do {
                 try await observeEvents { request in
                     guard eventRun == run, hub === client, !Task.isCancelled else { throw HubError.stale }
-                    try await client.feed.observe(request, space: self)
+                    try await observe(request)
                 }
             }
             catch {
@@ -651,15 +668,19 @@ package final class Workspace {
                 }
                 if let old, old == selection, !stillPresent(old) {
                     returnToList()
-                } else if old == nil && initial && hub.policy == .desktop {
+                } else if old == nil && (awaitingFocus || (initial && hub.policy == .desktop && !hub.restoring)) {
                     let eligible = filtered(.all, "").filter { data.current($0.computerId) && $0.launchStopping != true }
                     let prior = resumeFocus.flatMap { profile, address, key, pairing in
                         profile == connectionProfile && address == hub.address && pairing == data.generation(key.computer) ? key : nil
                     }
                     resumeFocus = nil
-                    let first = eligible.first { $0.key == prior } ?? eligible.first { $0.key == snapshot.lastOpened } ??
-                        eligible.max { $0.updatedAt < $1.updatedAt }
-                    if let first { select(first.key) }
+                    if hub.restoring {
+                        if let key = hub.lease?.selected(eligible, in: data) { select(key) }
+                    } else if hub.policy == .desktop {
+                        let first = eligible.first { $0.key == prior } ?? eligible.first { $0.key == snapshot.lastOpened } ??
+                            eligible.max { $0.updatedAt < $1.updatedAt }
+                        if let first { select(first.key) }
+                    }
                 }
                 let latest = selection?.key.flatMap(data.session)
                 if let latest { reconcileHandoff(latest) }
@@ -749,6 +770,8 @@ package final class Workspace {
     }
 
     package func returnToList() {
+        awaitingFocus = false
+        hub?.lease?.select(nil)
         selection = nil
         clearDetail()
     }
@@ -826,10 +849,12 @@ package final class Workspace {
 
     package func select(_ key: Key) {
         guard let row = data.session(key) else { return }
+        awaitingFocus = false
         let next = Target(epoch: epoch, key: key, generation: data.generation(key.computer))
         guard selection != next else { return }
         clearDetail()
         selection = next
+        hub?.lease?.select(next)
         #if !os(iOS) || (DEBUG && targetEnvironment(simulator))
         if isSample {
             detail = row

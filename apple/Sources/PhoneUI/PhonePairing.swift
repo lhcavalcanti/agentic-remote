@@ -2,6 +2,7 @@
 import AgenticKit
 import CryptoKit
 import Foundation
+import LocalAuthentication
 import Security
 
 struct PhonePairing: Hashable, Sendable {
@@ -66,6 +67,9 @@ struct PhonePairing: Hashable, Sendable {
     @concurrent func load() async throws -> Keys? {
         guard Self.supported else { throw Failure.unsupported }
         var lookup = query
+        let auth = LAContext()
+        auth.interactionNotAllowed = true
+        lookup[kSecUseAuthenticationContext as String] = auth
         lookup[kSecReturnData as String] = true
         lookup[kSecMatchLimit as String] = kSecMatchLimitOne
         var value: CFTypeRef?
@@ -74,7 +78,7 @@ struct PhonePairing: Hashable, Sendable {
         guard status == errSecSuccess, let data = value as? Data,
               let record = try? PropertyListDecoder().decode(Record.self, from: data),
               Self.validIssuer(record.issuer),
-              let device = try? DeviceKey(dataRepresentation: record.representation)
+              let device = try? DeviceKey(dataRepresentation: record.representation, authenticationContext: auth)
         else { throw Failure.storage }
         return Keys(device: device, issuer: record.issuer)
     }

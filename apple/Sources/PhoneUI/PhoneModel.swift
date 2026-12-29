@@ -168,7 +168,7 @@ package final class PhoneModel {
     /// A removal that fails changes nothing: the pairing stays, and Disconnect can retry.
     package func pairingChanged(_ entry: TunnelEntry) throws {
         guard tunnelEntry == entry else { throw ProfileError.stale }
-        if logins?.forget(entry.profile) == false { throw RemovalFailed() }
+        if logins?.forget(entry.profile) == false { throw RemovalFailed(errorDescription: NativeLogins.removeFailed) }
         restoring = nil
         reconnecting = false
     }
@@ -521,5 +521,5 @@ extension Workspace {
 }
 
 private struct RemovalFailed: LocalizedError {
-    var errorDescription: String? { NativeLogins.removeFailed }
+    let errorDescription: String?
 }

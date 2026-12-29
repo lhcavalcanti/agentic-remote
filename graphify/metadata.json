@@ -1078,9 +1078,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 398,
+  "communities": 383,
   "community_algorithm": "louvain-seed-42",
-  "edges": 47699,
+  "edges": 47698,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1251,7 +1251,7 @@
     "apple/Sources/PhoneUI/OraclePage.swift": "d2782dba8defa2afc76ff0192d994c10a2e56c7d020bb04ca3ac3edb37065953",
     "apple/Sources/PhoneUI/PhoneComposer.swift": "d5fe0411bc8d995f1bec9166d8f46e3f8b6a7e49976f1596073f4aabcbee70b7",
     "apple/Sources/PhoneUI/PhoneDocument.swift": "02361b712e95e00eb96281ffb46e5685cc66be110b34c3f6188493d14cc87dd8",
-    "apple/Sources/PhoneUI/PhoneModel.swift": "903a9a1ffa157df0405e22a621b3bdb130650e40581975d1f345a93c2c06bf0d",
+    "apple/Sources/PhoneUI/PhoneModel.swift": "ef7a6a5831ac2b230f99e37e38330594201749756f205e20ce5d5449bb160a26",
     "apple/Sources/PhoneUI/PhonePairing.swift": "6735ef0fe40e848284601f4eec2e4e98500103ec46ecb68f2bb5ce84d006319c",
     "apple/Sources/PhoneUI/PhoneRoot.swift": "9ad6fe98b81094f23f07e7bf03872fb7558a9cc4ab52c7d9d95eea35c1f6c74e",
     "apple/Sources/PhoneUI/PhoneSystemBrowser.swift": "96d7599ce61a30a589be8a0b75ca4241c3df70f6e86f23b57ebe25866f47e865",
@@ -2604,7 +2604,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 16371,
+  "nodes": 16370,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -3049,13 +3049,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "193d9173c5f013a8e6fcc3f709ed6a63989714d585c183532b5cd58d789892da",
-    "communities.json": "337c12fa070b0c5ba0ab8dfc674737043f3894fe211a0645e5b9b7334a5901b9",
-    "graph.html": "042c702869383204083ac0842fb035a7d51f550b57cd27c6c9771a15d5632015",
-    "graph.json": "a007bd8fa6d9fb116f1df7bc6b8e5902f3e661fa0b09817e5add58b8ed25c6be"
+    "GRAPH_REPORT.md": "65819c9561be7a8f5891275bbd5aab296418d1f4bc341cb848b0d4f9dd047edd",
+    "communities.json": "664d9326136c8e5bd234ac9c9de1ab10ca9aa997f482e3b96c400a0eebc673a7",
+    "graph.html": "cb008aeb4eea9c813ed45cc60090b11e6322ade8164b84242912c4f7027e09b6",
+    "graph.json": "62aafacb15fb6c9e0b5844aa97daa081a5e7a024bc023483528204f71fcd8738"
   },
   "schema_version": 1,
-  "source_commit": "63af5c77b6f530d37bc75edbc9ead018d250b2c3",
-  "source_fingerprint": "b27cbbf4e4a55633b9b8f5265afb63c4bde40fde7ddf3c686ff8f951b580f5b8",
+  "source_commit": "d86c0215c5e965f36069be91a98ae45bf6051eff",
+  "source_fingerprint": "7c81cdc3a8bcb461a167ac1a20c26e88a9a1f3e939743b831165230e641dae7b",
   "working_tree_changes": []
 }

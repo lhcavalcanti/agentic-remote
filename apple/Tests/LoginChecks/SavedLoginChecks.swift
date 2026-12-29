@@ -684,6 +684,17 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     report.expect(!logins.hasLogin(bench.profile.id) && bench.vault.records.count == 1, "Hub:241: not refused or deleted")
     bench.close()
 
+    // Hub:346: Access's own redirect on a restored OAuth hub's first roster is a refusal from the first read on.
+    SavedFixture.reset()
+    bench = try Bench()
+    _ = try await savedRecord(bench, report)
+    logins = bench.launch()
+    SavedFixture.state.withLock { $0.redirected = ["oauth:1", "oauth:2"] }
+    let accessFirst = await attempt { try await bench.reopen(logins) }
+    let managedGate = if case .failure(let error) = accessFirst { error as? HubError == .managedRefused } else { false }
+    report.expect(managedGate, "Hub:346: Access's own redirect before the first restored snapshot was retried as offline")
+    bench.close()
+
     // MA:321: losing refresh_token support during a session is a refusal, not an outage.
     SavedFixture.reset()
     bench = try Bench()
@@ -1293,6 +1304,33 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     try tunnelMac.apply(.disconnect, from: tunnelMac.ticket)
     report.expect(tunnelMac.guide == nil && !macTunnelLogins.hasLogin(tunnelMac.active.id) &&
                   macTunnelBench.vault.records.isEmpty, "PS:223: Disconnect with the tunnel page open kept the saved login")
+
+    // PS:231: Remove clears the drafts first; if that fails, the saved login stays.
+    SavedFixture.reset()
+    let removeBench = try Bench()
+    var removable = Profiles()
+    try removable.add("Second")
+    var removableItem = removable.active
+    removableItem.origin = try Origin(savedHub)
+    try removable.update(removableItem)
+    try removable.save(to: removeBench.defaults)
+    removeBench.profile = removable.active
+    let removeLogins = removeBench.launch()
+    _ = try await removeBench.signIn(removeLogins)
+    removeBench.close()
+    let removeRoot = FileManager.default.temporaryDirectory.appending(path: "saved-remove-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: removeRoot, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: removeRoot) }
+    // A symbolic link where the drafts live makes their cleanup fail.
+    try FileManager.default.createSymbolicLink(at: removeRoot.appending(path: removeBench.profile.id.uuidString),
+                                               withDestinationURL: removeRoot)
+    let removing = ProfileSession(defaults: removeBench.defaults, archiveRoot: removeRoot, transport: SavedFixture.self,
+                                  logins: removeLogins)
+    removing.space.inspector = .none
+    let profileRemoval = Result { try removing.apply(.remove, from: removing.ticket) { _ in true } }
+    let removalFailed = if case .failure = profileRemoval { true } else { false }
+    report.expect(removalFailed && removeLogins.hasLogin(removeBench.profile.id) && removeBench.vault.records.count == 1,
+                  "PS:231: a failed draft cleanup on Remove had already removed the saved login")
     #endif
 
     // PM:171: the pairing's own change goes first. A failed pairing save, or unchanged keys, keep the grant;
@@ -1347,6 +1385,7 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     tunnelBench.close()
     let (pairingGate, openPairing) = AsyncStream<Void>.makeStream()
     let (changeGate, openChange) = AsyncStream<Void>.makeStream()
+    let (changeStarted, startedChange) = AsyncStream<Void>.makeStream()
     let gated = PhoneModel(store: tunnelBench.defaults, transport: SavedFixture.self, logins: tunnelBench.launch(),
                            pairing: { _, _ in
                                for await _ in pairingGate {}
@@ -1357,9 +1396,12 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
         let inFlight = Task { await gated.restore() }
         try await until { gated.reconnecting }
         let pairingChange = Task {
-            try await gated.changePairing(gatedEntry, changed: true) { for await _ in changeGate {} }
+            try await gated.changePairing(gatedEntry, changed: true) {
+                startedChange.yield(())
+                for await _ in changeGate {}
+            }
         }
-        try await Task.sleep(for: .milliseconds(50))
+        for await _ in changeStarted { break }
         openPairing.finish()
         await inFlight.value
         openChange.finish()
@@ -1372,6 +1414,16 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     } else {
         report.expect(false, "PM:165: no tunnel entry")
     }
+
+    // PM:391: forgetting a tunnel address removes the pairing first; if that fails, the saved grant stays.
+    _ = try await tunnelBench.signIn(pairedLogins, grant: grant, policy: .phone)
+    tunnelBench.close()
+    let unpairable = PhoneModel(store: tunnelBench.defaults, transport: SavedFixture.self, logins: tunnelBench.launch(),
+                                pairing: { _, _ in binding }, removePairing: { _, _ in throw HubError.offline })
+    unpairable.space.inspector = .none
+    unpairable.forget()
+    report.expect(tunnelBench.vault.records[pairedID] != nil && unpairable.profiles.active.origin != nil,
+                  "PM:391: a failed pairing removal had already removed the saved grant")
 
     // PM:142: a restore refused while a confirmation is open does not leave "Reconnecting" behind.
     SavedFixture.reset()

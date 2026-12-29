@@ -158,7 +158,7 @@ package final class PhoneModel {
         }
     }
 
-    func pairingChanged(_ entry: TunnelEntry) throws {
+    package func pairingChanged(_ entry: TunnelEntry) throws {
         guard tunnelEntry == entry else { throw ProfileError.stale }
         logins?.forget(entry.profile)
         restoring = nil

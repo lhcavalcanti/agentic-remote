@@ -46,6 +46,8 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         var holdBearer: String?, holdPath = "/api/computers"
         /// Hold the next unauthenticated roster probe, or the next refresh-token exchange.
         var holdProbe = false, holdToken = false
+        /// The roster offers side questions, or names one computer twice.
+        var sideQuestions = false, malformedRoster = false
         var held: (@Sendable () -> Void)?
         var exchanges = 0, codes = 0, requests = 0
     }
@@ -80,7 +82,11 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
     private func routes(_ path: String) {
         let session = #"{"id":"one","title":"North loop","cwd":"/fixture","provider":"copilot","computerId":"forge","computerName":"Forge","status":"idle","updatedAt":"2026-12-17T18:31:00Z","messages":[]}"#
         switch path {
-        case "/api/computers": reply(#"{"computers":[{"id":"forge","name":"Forge","isLocal":true,"online":true,"lifecycleGeneration":"g","providers":[]}]}"#)
+        case "/api/computers":
+            let run = Self.now
+            let providers = run.sideQuestions ? #"[{"id":"copilot","available":true,"supportsSideQuestions":true}]"# : "[]"
+            let forge = #"{"id":"forge","name":"Forge","isLocal":true,"online":true,"lifecycleGeneration":"g","providers":\#(providers)}"#
+            reply(#"{"computers":[\#(forge)\#(run.malformedRoster ? "," + forge : "")]}"#)
         case "/api/sessions": reply(#"{"sessions":[\#(session)],"answeredComputerIds":["forge"],"pairingGenerations":{"forge":"g"}}"#)
         case "/api/session-order": reply(#"{"sessionOrder":{"revision":1,"order":{}}}"#)
         case "/api/settings": reply(#"{"settings":{"profileId":"fixture","revision":1,"values":{}}}"#)
@@ -449,6 +455,14 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     let before = SavedFixture.now.exchanges
     let reopened = try await bench.reopen(third)
     report.expect(reopened != nil && SavedFixture.now.exchanges == before + 1, "the replacing sign-in was not restored")
+    bench.close()
+
+    // Hub:414: a roster that names one computer twice is malformed before it completes a sign-in; it never
+    // replaces the saved login.
+    let kept = bench.vault.records
+    SavedFixture.state.withLock { $0.malformedRoster = true }
+    let malformed = await attempt { try await bench.signIn(bench.launch()) }
+    report.expect(malformed.failed && bench.vault.records == kept, "Hub:414: a malformed roster replaced the saved login")
     bench.close()
 }
 
@@ -949,6 +963,31 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     let next = await attempt { try await bench.reopen(bench.launch()) }
     report.expect(next.connected, "the completed new sign-in did not reopen")
     bench.close()
+
+    // MA:309: a roster challenge that joins a running renewal gets restore's check of THIS challenge too.
+    // Its roster read is out with bearer 1 when an event renewal starts; the hub then changes issuers.
+    SavedFixture.reset()
+    bench = try Bench()
+    logins = bench.launch()
+    let joinHub = try await bench.signIn(logins)
+    SavedFixture.state.withLock { $0.refused = ["oauth:1"]; $0.holdPath = "/api/computers"; $0.holdBearer = "oauth:1" }
+    let follower = Task { await attempt { _ = try await joinHub.computers(); return nil } }
+    try await waitHeld()
+    let rosterAnswer = SavedFixture.state.withLock { state in defer { state.held = nil }; return state.held }
+    SavedFixture.state.withLock { $0.holdToken = true }
+    let leader = Task { await attempt { _ = try await joinHub.eventRequest(replacing: "Bearer oauth:1"); return nil } }
+    try await waitHeld()
+    SavedFixture.state.withLock { $0.resourceIssuer = "https://other.cloudflareaccess.com" }
+    rosterAnswer?()
+    // The 401 is answered in process; its renewal joins the held exchange long before this ends.
+    try await Task.sleep(for: .milliseconds(300))
+    release()
+    _ = await leader.value
+    let joinedResult = await follower.value
+    report.expect(joinedResult.failed && !logins.hasLogin(bench.profile.id),
+                  "MA:309: a challenge that joined a running renewal skipped the check of that challenge")
+    report.expect(SavedFixture.now.exchanges == 1 && bench.vault.records.count == 1, "MA:309: exchanged again, or deleted")
+    bench.close()
 }
 
 // Direct HTTPS logins: only the roster speaks. Its 401 or a new Access redirect refuses the login, on the
@@ -1131,7 +1170,7 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     report.expect(!opened.browser && phone.space.ready && logins.hasLogin(phone.profiles.active.id),
                   "PM:404: Connect opened a browser sign-in over a usable saved login")
     // PM:144: an explicit Connect goes to Sessions like a sign-in; a launch restore stays where the app is.
-    report.expect(phone.sessionsLoaded(first: false, inSettings: false), "PM:144: Connect over a saved login did not open Sessions")
+    report.expect(phone.sessionsLoaded(first: false, inSettings: true), "PM:144: Connect over a saved login did not open Sessions")
     phone.space.disconnect()
     let launched = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: bench.launch())
     launched.space.inspector = .none
@@ -1139,7 +1178,7 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     try await until { launched.space.origin != nil }
     await launched.refreshConnection()
     try await until { launched.space.ready }
-    report.expect(launched.space.ready && !launched.sessionsLoaded(first: false, inSettings: false),
+    report.expect(launched.space.ready && !launched.sessionsLoaded(first: false, inSettings: true),
                   "PM:144: a launch restore moved the app to Sessions")
     launched.space.disconnect()
     // PM:147: an explicit restore checks like the launch one: a first roster 403 keeps the restored client polling.
@@ -1152,7 +1191,7 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     SavedFixture.state.withLock { $0.roster = nil }
     await phone.refreshConnection()
     try await until { phone.space.ready }
-    report.expect(phone.space.ready && phone.sessionsLoaded(first: false, inSettings: false),
+    report.expect(phone.space.ready && phone.sessionsLoaded(first: false, inSettings: true),
                   "PM:147: the restored client did not recover after a 403, or did not open Sessions")
     phone.space.disconnect()
     // PM:147 (LOW): a tab chosen while an explicit restore is pending wins over Sessions.
@@ -1161,9 +1200,93 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     try await until { phone.space.origin != nil }
     await phone.refreshConnection()
     try await until { phone.space.ready }
-    report.expect(phone.space.ready && !phone.sessionsLoaded(first: false, inSettings: false),
+    report.expect(phone.space.ready && !phone.sessionsLoaded(first: false, inSettings: true),
                   "PM:147: a late explicit restore went to Sessions over the tab chosen meanwhile")
     phone.space.disconnect()
+
+    // PM:320: Reconnect on a paused HTTPS hub with a saved login restores INTO the paused workspace: its draft
+    // stays. A failed try says how to sign in again; the 15 s loop doesn't retry over unsent work (I); two
+    // Reconnects during one held restore connect once (H).
+    SavedFixture.reset()
+    bench = try Bench()
+    let drafting = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: bench.launch())
+    drafting.space.inspector = .none
+    drafting.managedBrowser = savedApprove
+    drafting.connect(savedHub)
+    await drafting.refreshConnection()
+    try await until { drafting.space.ready }
+    let note = drafting.space.oracleTarget
+    drafting.space.edit("Keep this draft", for: note)
+    drafting.space.pauseConnection("Paused for the check.")
+    let pausedEpoch = drafting.space.epoch
+    SavedFixture.state.withLock { $0.metadataDown = true }
+    drafting.reconnect()
+    try await until { drafting.issue?.contains("Disconnect to sign in again") == true }
+    report.expect(drafting.issue?.contains("Disconnect to sign in again") == true && drafting.reconnecting,
+                  "PM:320: Reconnect on a paused hub did not try the saved login")
+    SavedFixture.state.withLock { $0.metadataDown = false }
+    await drafting.restore()
+    report.expect(drafting.space.origin == nil, "I: the 15 s loop retried over a paused space with a draft")
+    SavedFixture.state.withLock { $0.holdProbe = true }
+    let exchangesBefore = SavedFixture.now.exchanges
+    drafting.reconnect()
+    try await until { SavedFixture.state.withLock { $0.held != nil } }
+    drafting.reconnect()
+    let probeAnswer = SavedFixture.state.withLock { state in defer { state.held = nil }; return state.held }
+    probeAnswer?()
+    try await until { drafting.space.origin != nil }
+    await drafting.refreshConnection()
+    try await until { drafting.space.ready }
+    report.expect(drafting.space.ready && drafting.space.epoch == pausedEpoch &&
+                  drafting.space.draft(note) == "Keep this draft",
+                  "PM:320: Reconnect over a paused hub with a saved login lost its draft")
+    report.expect(SavedFixture.now.exchanges <= exchangesBefore + 1, "H: two Reconnects restored twice")
+    drafting.space.disconnect()
+
+    // C: an unreadable vault is not a usable login for an explicit Connect: it signs in.
+    let unreadable = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: bench.launch())
+    unreadable.space.inspector = .none
+    let unreadableOpened = Opened()
+    unreadable.managedBrowser = { _ in unreadableOpened.browser = true; throw HubError.managedCancelled }
+    bench.vault.failLoad = true
+    await unreadable.restore()
+    report.expect(unreadable.reconnecting, "C: a launch with an unreadable vault is not Reconnecting")
+    unreadable.connect(savedHub)
+    try await until { unreadable.space.origin != nil }
+    await unreadable.refreshConnection()
+    try await until { unreadableOpened.browser }
+    report.expect(unreadableOpened.browser, "C: Connect with an unreadable vault did not sign in")
+    bench.vault.failLoad = false
+    unreadable.space.disconnect()
+
+    // E: an explicit restore opens the list, not the last conversation, and goes to Sessions only from
+    // Settings. NL:60: the focus is kept by profile, so forget() clears it with no lease loaded.
+    SavedFixture.reset()
+    bench = try Bench()
+    let focused = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: bench.launch())
+    focused.space.inspector = .none
+    focused.managedBrowser = savedApprove
+    focused.connect(savedHub)
+    await focused.refreshConnection()
+    try await until { focused.space.ready }
+    focused.space.select(Key(computer: "forge", session: "one"))
+    focused.space.disconnect()
+    let focusSuite = bench.defaults
+    func focusKeys() -> Bool { focusSuite.dictionaryRepresentation().keys.contains { $0.hasPrefix("focus.") } }
+    report.expect(focusKeys(), "NL:60: the focus was not saved")
+    let explicitPhone = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: bench.launch())
+    explicitPhone.space.inspector = .none
+    explicitPhone.connect(savedHub)
+    try await until { explicitPhone.space.origin != nil }
+    await explicitPhone.refreshConnection()
+    try await until { explicitPhone.space.ready }
+    report.expect(explicitPhone.space.ready && explicitPhone.space.selection == nil,
+                  "E: an explicit restore reopened the last conversation")
+    report.expect(!explicitPhone.sessionsLoaded(first: false, inSettings: false),
+                  "E: an explicit restore went to Sessions from outside Settings")
+    explicitPhone.space.disconnect()
+    report.expect(bench.launch().forget(focused.profiles.active.id) && !focusKeys(),
+                  "NL:60: forget() without a loaded lease kept the focus")
 
     #if os(macOS)
     // PS:257: the same on the Mac.
@@ -1192,12 +1315,52 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     report.expect(!macOpened.browser && mac.space.ready && macLogins.hasLogin(mac.active.id),
                   "PS:257: Connect opened a browser sign-in over a usable saved login")
     mac.space.disconnect()
-    // Sign In for Native ends in the same check: the saved login reopens; no web sign-in page.
+    // B: Sign In for Native is always a real sign-in, saved login or not.
     try mac.apply(.signIn, from: mac.ticket)
-    try await until { mac.space.ready }
-    report.expect(mac.web == nil && !macOpened.browser && mac.space.ready,
-                  "PS:257: Sign In for Native opened a web sign-in over a usable saved login")
-    mac.space.disconnect()
+    report.expect(mac.web != nil, "PS:257: Sign In for Native reopened the saved login instead of signing in")
+    try mac.apply(.disconnect, from: mac.ticket)
+
+    // PS:259: Connect on a paused direct hub with a saved login restores into it and keeps its side question.
+    SavedFixture.reset()
+    SavedFixture.state.withLock { $0.direct = true; $0.sideQuestions = true }
+    bench = try Bench()
+    let side = ProfileSession(defaults: bench.defaults, transport: SavedFixture.self, logins: bench.launch())
+    side.space.inspector = .none
+    var sideItem = side.active
+    sideItem.origin = try Origin(savedHub)
+    try side.apply(.save(sideItem, connect: true), from: side.ticket)
+    try await until { side.space.ready }
+    report.expect(bench.vault.records.count == 1, "PS:259: direct login not saved")
+    let sideKey = Key(computer: "forge", session: "one")
+    side.space.select(sideKey)
+    if let sideTarget = side.space.selection, side.space.openSide(sideTarget) {
+        side.space.editSide("Keep my side question", for: sideTarget)
+    } else {
+        report.expect(false, "PS:259: no side question to keep")
+    }
+    side.space.pauseConnection("Paused for the check.")
+    try side.apply(.connect, from: side.ticket)
+    try await until { side.space.ready }
+    report.expect(side.space.ready && side.space.hasDraft(sideKey),
+                  "PS:259: Connect on a paused direct hub lost its side question")
+    side.space.disconnect()
+
+    // A: a Mac tunnel never resumes on Connect: the tunnel page tries the saved CLI login itself.
+    SavedFixture.reset()
+    let macTunnelBench = try Bench(savedTunnel)
+    let macTunnelLogins = macTunnelBench.launch()
+    let tunnelMac = ProfileSession(defaults: macTunnelBench.defaults, transport: SavedFixture.self, logins: macTunnelLogins)
+    tunnelMac.space.inspector = .none
+    var tunnelItem = tunnelMac.active
+    tunnelItem.origin = try Origin(savedTunnel)
+    try tunnelMac.apply(.save(tunnelItem), from: tunnelMac.ticket)
+    macTunnelBench.profile = tunnelMac.active
+    let macGrant = try TunnelGrant(try Origin(savedTunnel).tunnel!, data: tunnelSecret, account: Data(repeating: 1, count: 32))
+    _ = try await macTunnelBench.signIn(macTunnelLogins, grant: macGrant)
+    macTunnelBench.close()
+    report.expect(macTunnelLogins.hasLogin(tunnelMac.active.id), "A: Mac CLI login not saved")
+    try tunnelMac.apply(.connect, from: tunnelMac.ticket)
+    report.expect(tunnelMac.guide != nil, "A: Connect on a Mac tunnel did not open the tunnel page")
     #endif
 
     // PM:414: Dev Tunnel Login with a usable saved phone grant restores it; no browser opens.
@@ -1222,8 +1385,13 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     tunnelBench.close()
     report.expect(tunnelBench.vault.records.count == 1, "PM:414: phone grant not saved")
     let tunnelLogins = tunnelBench.launch()
+    @MainActor final class PairingLock { var on = false }
+    let pairingLock = PairingLock()
     let tunnelPhone = PhoneModel(store: tunnelBench.defaults, transport: SavedFixture.self, logins: tunnelLogins,
-                                 pairing: { _, _ in binding })
+                                 pairing: { _, _ in
+                                     if pairingLock.on { throw HubError.offline }
+                                     return binding
+                                 })
     tunnelPhone.space.inspector = .none
     let watching = Watching()
     await tunnelPhone.login(device: P256.KeyAgreement.PrivateKey(), issuer: "synthetic", browser: watching)
@@ -1245,26 +1413,28 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     try await until { tunnelPhone.space.origin != nil }
     await tunnelPhone.refreshConnection()
     try await until { tunnelPhone.space.ready }
-    report.expect(!paused.opened && tunnelPhone.space.ready && tunnelPhone.sessionsLoaded(first: false, inSettings: false),
+    report.expect(!paused.opened && tunnelPhone.space.ready && tunnelPhone.sessionsLoaded(first: false, inSettings: true),
                   "PM:222: Login did nothing over a paused tunnel with a usable saved grant")
-    // PM:130: a vault read that fails after Login over a paused tunnel stays "Reconnecting"; the 15 s loop's
-    // restore retries it over the paused space, and Sessions still opens.
+    // PM:130: a pairing-key read that fails after Login over a paused tunnel stays "Reconnecting"; the 15 s
+    // loop's restore retries it over the paused space (nothing in it can be lost), and Sessions still opens.
     SavedFixture.state.withLock { $0.tunnelStatus = 401 }
     await tunnelPhone.space.refresh()
     SavedFixture.state.withLock { $0.tunnelStatus = nil }
-    tunnelBench.vault.failLoad = true
+    pairingLock.on = true
     let locked = Watching()
     await tunnelPhone.login(device: P256.KeyAgreement.PrivateKey(), issuer: "synthetic", browser: locked)
     try await until { tunnelPhone.issue?.hasPrefix("Reconnecting") == true }
     report.expect(!locked.opened && tunnelPhone.reconnecting && tunnelPhone.space.origin == nil &&
-                  tunnelPhone.space.handoffOrigin != nil, "PM:130: a failed vault read after Login did not stay Reconnecting")
-    tunnelBench.vault.failLoad = false
+                  tunnelPhone.space.handoffOrigin != nil, "PM:130: a failed pairing read after Login did not stay Reconnecting")
+    report.expect(tunnelPhone.issue?.hasSuffix("or Disconnect to sign in again.") == true,
+                  "B: the iPhone's Reconnecting text does not say how to sign in again")
+    pairingLock.on = false
     await tunnelPhone.restore()
     try await until { tunnelPhone.space.origin != nil }
     await tunnelPhone.refreshConnection()
     try await until { tunnelPhone.space.ready }
     report.expect(tunnelPhone.space.ready && !tunnelPhone.reconnecting &&
-                  tunnelPhone.sessionsLoaded(first: false, inSettings: false),
+                  tunnelPhone.sessionsLoaded(first: false, inSettings: true),
                   "PM:130: the 15 s loop did not retry the explicit restore over the paused space")
     tunnelPhone.space.disconnect()
 
@@ -1298,6 +1468,18 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
                             issuer: PhoneLoginKeys.encode(P256.KeyAgreement.PrivateKey().publicKey), browser: signing)
     report.expect(signing.opened, "PM:222: Login over an expired saved phone grant did not start the sign-in")
     lapsedBench.close()
+    // PM:163: a pairing change whose login removal fails throws and changes nothing.
+    lapsedBench.vault.failRemove = true
+    if let entry = lapsedPhone.tunnelEntry {
+        let wasReconnecting = lapsedPhone.reconnecting
+        var threw = false
+        do { try lapsedPhone.pairingChanged(entry) } catch { threw = true }
+        report.expect(threw && lapsedBench.vault.records[lapsedID] != nil && lapsedPhone.reconnecting == wasReconnecting,
+                      "PM:163: a failed removal after a pairing change did not throw, or changed state")
+    } else {
+        report.expect(false, "PM:163: no tunnel entry")
+    }
+    lapsedBench.vault.failRemove = false
 
     // PM:142: a restore refused while a confirmation is open does not leave "Reconnecting" behind.
     SavedFixture.reset()

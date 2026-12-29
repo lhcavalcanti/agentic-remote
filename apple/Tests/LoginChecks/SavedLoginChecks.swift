@@ -225,8 +225,11 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
 
 @MainActor private final class MemoryVault: LoginVault {
     var records = [UUID: Data]()
-    var failSave = false, failRemove = false, throwAfterSave = false
-    func load(_ id: UUID) throws -> Data? { records[id] }
+    var failSave = false, failRemove = false, throwAfterSave = false, failLoad = false
+    func load(_ id: UUID) throws -> Data? {
+        guard !failLoad else { throw HubError.offline }
+        return records[id]
+    }
     func save(_ data: Data, id: UUID, paired: Bool) throws {
         guard !failSave else { throw HubError.offline }
         records[id] = data
@@ -299,6 +302,14 @@ private extension Result where Success == Hub? {
     /// Offline: neither accepted nor refused. A late answer for a superseded bearer ends this way, as does an outage.
     var offline: Bool { if case .failure(let error) = self { error as? HubError == .offline } else { false } }
     var connected: Bool { if case .success(.some) = self { true } else { false } }
+}
+
+/// Replaces the phone authorization inside a saved record's property list; the record type is private.
+private func replacingAuthorization(_ value: Any, with authorization: Any) -> Any {
+    guard var fields = value as? [String: Any] else { return value }
+    if fields["expires"] != nil { return authorization }
+    for (key, inner) in fields { fields[key] = replacingAuthorization(inner, with: authorization) }
+    return fields
 }
 
 @MainActor private func savedRecord(_ bench: Bench, _ report: Report) async throws -> [UUID: Data] {
@@ -1119,6 +1130,28 @@ private extension Result where Success == Hub? {
     report.expect(launched.space.ready && !launched.sessionsLoaded(first: false, inSettings: false),
                   "PM:144: a launch restore moved the app to Sessions")
     launched.space.disconnect()
+    // PM:147: an explicit restore checks like the launch one: a first roster 403 keeps the restored client polling.
+    SavedFixture.state.withLock { $0.roster = 403 }
+    phone.connect(savedHub)
+    try await until { phone.space.origin != nil }
+    await phone.refreshConnection()
+    report.expect(phone.space.origin != nil && phone.space.handoffOrigin == nil,
+                  "PM:147: a first roster 403 after Connect closed the restored client")
+    SavedFixture.state.withLock { $0.roster = nil }
+    await phone.refreshConnection()
+    try await until { phone.space.ready }
+    report.expect(phone.space.ready && phone.sessionsLoaded(first: false, inSettings: false),
+                  "PM:147: the restored client did not recover after a 403, or did not open Sessions")
+    phone.space.disconnect()
+    // PM:147 (LOW): a tab chosen while an explicit restore is pending wins over Sessions.
+    phone.connect(savedHub)
+    phone.chooseTab(changing: false)
+    try await until { phone.space.origin != nil }
+    await phone.refreshConnection()
+    try await until { phone.space.ready }
+    report.expect(phone.space.ready && !phone.sessionsLoaded(first: false, inSettings: false),
+                  "PM:147: a late explicit restore went to Sessions over the tab chosen meanwhile")
+    phone.space.disconnect()
 
     #if os(macOS)
     // PS:257: the same on the Mac.
@@ -1202,6 +1235,25 @@ private extension Result where Success == Hub? {
     try await until { tunnelPhone.space.ready }
     report.expect(!paused.opened && tunnelPhone.space.ready && tunnelPhone.sessionsLoaded(first: false, inSettings: false),
                   "PM:222: Login did nothing over a paused tunnel with a usable saved grant")
+    // PM:130: a vault read that fails after Login over a paused tunnel stays "Reconnecting"; the 15 s loop's
+    // restore retries it over the paused space, and Sessions still opens.
+    SavedFixture.state.withLock { $0.tunnelStatus = 401 }
+    await tunnelPhone.space.refresh()
+    SavedFixture.state.withLock { $0.tunnelStatus = nil }
+    tunnelBench.vault.failLoad = true
+    let locked = Watching()
+    await tunnelPhone.login(device: P256.KeyAgreement.PrivateKey(), issuer: "synthetic", browser: locked)
+    try await until { tunnelPhone.issue?.hasPrefix("Reconnecting") == true }
+    report.expect(!locked.opened && tunnelPhone.reconnecting && tunnelPhone.space.origin == nil &&
+                  tunnelPhone.space.handoffOrigin != nil, "PM:130: a failed vault read after Login did not stay Reconnecting")
+    tunnelBench.vault.failLoad = false
+    await tunnelPhone.restore()
+    try await until { tunnelPhone.space.origin != nil }
+    await tunnelPhone.refreshConnection()
+    try await until { tunnelPhone.space.ready }
+    report.expect(tunnelPhone.space.ready && !tunnelPhone.reconnecting &&
+                  tunnelPhone.sessionsLoaded(first: false, inSettings: false),
+                  "PM:130: the 15 s loop did not retry the explicit restore over the paused space")
     tunnelPhone.space.disconnect()
 
     // PM:222: a saved phone grant past its hour reopens nothing: Login starts the sign-in at once.
@@ -1213,11 +1265,20 @@ private extension Result where Success == Hub? {
     setup.space.inspector = .none
     setup.saveTunnel(savedTunnel)
     lapsedBench.profile = setup.profiles.active
-    let closing = TunnelGrant.PhoneAuthorization(data: tunnelSecret, binding: binding, now: Date(timeIntervalSinceNow: -3598.5))
-    _ = try await lapsedBench.signIn(lapsedLogins, grant: TunnelGrant(tunnel, data: tunnelSecret, pairing: closing), policy: .phone)
+    let fresh = TunnelGrant.PhoneAuthorization(data: tunnelSecret, binding: binding)
+    _ = try await lapsedBench.signIn(lapsedLogins, grant: TunnelGrant(tunnel, data: tunnelSecret, pairing: fresh), policy: .phone)
     lapsedBench.close()
-    try await Task.sleep(for: .seconds(2))
-    let lapsedPhone = PhoneModel(store: lapsedBench.defaults, transport: SavedFixture.self, logins: lapsedBench.launch(),
+    // The same record, written back with an hour that is over: no clock, no margin.
+    let lapsedID = lapsedBench.profile.id
+    let over = TunnelGrant.PhoneAuthorization(data: tunnelSecret, binding: binding, now: Date(timeIntervalSinceNow: -3660))
+    let stored = try PropertyListSerialization.propertyList(from: lapsedBench.vault.records[lapsedID]!, format: nil)
+    let lapsedAuthorization = try PropertyListSerialization.propertyList(from: PropertyListEncoder().encode(over), format: nil)
+    lapsedBench.vault.records[lapsedID] = try PropertyListSerialization.data(
+        fromPropertyList: replacingAuthorization(stored, with: lapsedAuthorization), format: .binary, options: 0)
+    let relaunched = lapsedBench.launch()
+    report.expect(relaunched.hasLogin(lapsedID) && relaunched.expired(lapsedID),
+                  "PM:222: the saved phone grant was not written back past its hour")
+    let lapsedPhone = PhoneModel(store: lapsedBench.defaults, transport: SavedFixture.self, logins: relaunched,
                                  pairing: { _, _ in binding })
     lapsedPhone.space.inspector = .none
     let signing = Watching()

@@ -1031,12 +1031,21 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     for (name, expires, paired) in [("expired phone grant", true, binding), ("re-paired phone", false, Data(repeating: 6, count: 32))] {
         SavedFixture.reset()
         bench = try Bench(savedTunnel)
-        let issued = expires ? Date(timeIntervalSinceNow: -3598.5) : Date.now
-        let pairing = TunnelGrant.PhoneAuthorization(data: tunnelSecret, binding: binding, now: issued)
+        let pairing = TunnelGrant.PhoneAuthorization(data: tunnelSecret, binding: binding)
         _ = try await bench.signIn(bench.launch(), grant: TunnelGrant(tunnel, data: tunnelSecret, pairing: pairing), policy: .phone)
         bench.close()
         report.expect(bench.vault.records.count == 1, "\(name): not saved")
-        if expires { try await Task.sleep(for: .seconds(2)) }
+        if expires {
+            // The same record, written back with an hour that is over: no clock, no margin.
+            let id = bench.profile.id
+            let lapsedPairing = TunnelGrant.PhoneAuthorization(data: tunnelSecret, binding: binding,
+                                                               now: Date(timeIntervalSinceNow: -3660))
+            let record = try PropertyListSerialization.propertyList(from: bench.vault.records[id]!, format: nil)
+            let replacement = try PropertyListSerialization.propertyList(from: PropertyListEncoder().encode(lapsedPairing), format: nil)
+            bench.vault.records[id] = try PropertyListSerialization.data(
+                fromPropertyList: replacingAuthorization(record, with: replacement), format: .binary, options: 0)
+            report.expect(bench.launch().expired(id), "\(name): not written back past its hour")
+        }
         let phone = bench.launch()
         let requests = SavedFixture.now.requests
         let result = await attempt { try await bench.reopen(phone, policy: .phone, pairing: { _, _ in paired }) }
@@ -1048,12 +1057,14 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     // Hub:181: a phone grant that expires during the run is a local refusal; the record stays.
     SavedFixture.reset()
     bench = try Bench(savedTunnel)
-    let closing = TunnelGrant.PhoneAuthorization(data: tunnelSecret, binding: binding, now: Date(timeIntervalSinceNow: -3596))
+    // A live hub holds its grant in memory, so this one has to lapse by the clock: 8 s for setup, then wait for it.
+    let closing = TunnelGrant.PhoneAuthorization(data: tunnelSecret, binding: binding, now: Date(timeIntervalSinceNow: -3592))
     _ = try await bench.signIn(bench.launch(), grant: TunnelGrant(tunnel, data: tunnelSecret, pairing: closing), policy: .phone)
     bench.close()
     let running = bench.launch()
     let live = try await bench.reopen(running, policy: .phone, pairing: { _, _ in binding })
-    try await Task.sleep(for: .seconds(5))
+    report.expect(live != nil, "Hub:181: setup took longer than the grant's remaining 8 s")
+    while closing.valid() { try await Task.sleep(for: .milliseconds(100)) }
     let lapsed = await attempt { _ = try await live?.snapshot(); return live }
     report.expect(lapsed.failed && !running.hasLogin(bench.profile.id) && bench.vault.records.count == 1,
                   "Hub:181: a phone grant that expired during the run was not refused, or was deleted")

@@ -4034,14 +4034,22 @@ Priority order:
   closes. An expired sign-in waits there too: its notice is announced at once,
   and drafts stay. The one exception: while the bar holds an error (a failed
   request, the first load's failure, a failed session start) and the visible
-  height is at least 420 px (the header, the status line, a one-line message
-  box and a notice row), the whole bar shows above the keyboard, capped as usual, so Send's
-  failure is in sight at once. A shorter window, a phone on its side among
-  them, is below that: there the error waits and is announced.
+  height is at least 382 px (310 px for the header, the status line and a
+  one-line message box, plus one notice), only the first error shows above
+  the keyboard, so Send's failure is in sight at once; every other notice
+  waits as the whole bar does, in the tree and announced. The bar is capped to
+  the visible height less those 310 px, so a longer error scrolls within it
+  with its Dismiss in reach, and Send and the message box stay above it. A
+  shorter window, a phone on its side among them, is below that: there the
+  error waits and is announced.
 - In a short window with the keyboard closed, at every width, the bar MUST
   leave a one-line message box with nothing above it (no fork strip or held
   queue's line) and Send in sight as long as the window also fits one notice
-  row (48 px), scrolling its own notices instead. In a window too short for
+  row (48 px), scrolling its own notices instead. In a window 420 px tall or
+  shorter the open session's own line (an expired request, a recovering or
+  stopped session) keeps one row of its own above the box as well: the bar
+  leaves room for it, so on a phone on its side (844x390) with two notices
+  Send, and a stopped session's Reopen, stay in sight. In a window too short for
   all of it (a v2 phone on its side at 300 px has 204 px above the navigation,
   and the header and message box alone need 208), one notice row stays: hiding
   it would lose the notice. Send is then mostly out of sight until the notice

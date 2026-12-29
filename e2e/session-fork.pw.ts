@@ -3,6 +3,7 @@ import {
   createWorkspaceFixtureState, FIXTURE_NOW, fixtureComputers, IDLE_SESSION_ID, OFFLINE_SESSION_ID, SELECTED_SESSION_ID, setupWorkspaceFixture,
 } from './workspace-fixtures'
 import { uiContextOptions } from './ui-scenes'
+import { PWA_UPDATE_EVENT } from '../src/pwa'
 
 test.use(uiContextOptions)
 
@@ -263,7 +264,7 @@ for (const viewport of [
           await expect(fork).toBeEnabled()
           // The parent keeps the outcome for when it is opened.
           await rowButton.click()
-          const status = page.locator('.fork-status')
+          const status = page.locator('.session-line')
           await expect(status).toContainText(`Forked as ${rowTitle} (fork).`)
           await status.getByRole('button', { name: 'Open', exact: true }).click()
           await expect(page.locator('.conversation-header')).toContainText(`${rowTitle} (fork)`)
@@ -290,7 +291,7 @@ for (const viewport of [
             await expect(row.locator('.session-state')).toHaveText(label)
             await expect(rowButton).toHaveAccessibleName(new RegExp(label))
             await rowButton.click()
-            const status = page.locator('.fork-status')
+            const status = page.locator('.session-line')
             await expect(status).toContainText(message)
             await expect(status.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(outcome === 'refused' ? 1 : 0)
           } finally { fixture.assertHealthy() }
@@ -363,7 +364,7 @@ for (const viewport of [
           if (ui === 'v2') await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
           else await expect(page.locator('.app-shell')).not.toHaveAttribute('data-ui', 'v2')
           const header = page.locator('.conversation-header')
-          const status = page.locator('.fork-status')
+          const status = page.locator('.session-line')
           const actions = page.getByRole('button', { name: 'Session actions', exact: true })
           await actions.click()
           await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
@@ -448,7 +449,7 @@ for (const viewport of [
         await page.goto(fixture.url)
         const actions = page.getByRole('button', { name: 'Session actions', exact: true })
         const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
-        const status = page.locator('.fork-status')
+        const status = page.locator('.session-line')
         const fork = async () => {
           await actions.click()
           await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
@@ -505,7 +506,7 @@ for (const viewport of [
           await route.fallback()
         })
         const timeline = page.locator('.timeline')
-        const status = page.locator('.fork-status')
+        const status = page.locator('.session-line')
         const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
         const fork = async (name: string) => {
           await page.getByRole('button', { name: 'Session actions', exact: true }).click()
@@ -539,7 +540,7 @@ for (const viewport of [
           expect(await textContrast(status.locator('span').first())).toBeGreaterThanOrEqual(4.5)
           // Directly above the message box, after the transcript in reading and tab order.
           const message = page.getByRole('textbox', { name: 'Message', exact: true })
-          await expect(page.locator('.composer-area .fork-status')).toBeVisible()
+          await expect(page.locator('.composer-area .session-line')).toBeVisible()
           expect((await status.boundingBox())!.y + (await status.boundingBox())!.height)
             .toBeLessThanOrEqual((await message.boundingBox())!.y)
           expect(await status.evaluate((strip) => {
@@ -616,7 +617,7 @@ for (const viewport of [
         const reason = 'The parent folder is busy with another checkout. '.repeat(5).trim()
         await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
           route.fulfill({ status: 409, json: { error: reason } }))
-        const status = page.locator('.fork-status')
+        const status = page.locator('.session-line')
         const shell = page.locator('.app-shell')
         const message = page.getByRole('textbox', { name: 'Message', exact: true })
         const send = page.getByRole('button', { name: 'Send message', exact: true })
@@ -681,7 +682,7 @@ for (const viewport of [
             expect([await box(message), await box(send)]).toEqual(withoutStrip[index])
             await closeKeyboard(width)
             await expect(status).toBeVisible()
-            await expect(status.locator('.fork-status__text')).toHaveText(`Couldn’t fork: ${reason}`)
+            await expect(status.locator('.session-line__text')).toHaveText(`Couldn’t fork: ${reason}`)
           }
 
           // A narrow phone of normal height puts the actions on their own row under the text.
@@ -689,8 +690,8 @@ for (const viewport of [
           await expect(shell).not.toHaveClass(/app-shell--keyboard-open/)
           await afterPaint(page)
           await actionsReachable()
-          const text = (await status.locator('.fork-status__text').boundingBox())!
-          const actions = (await status.locator('.fork-status__actions').boundingBox())!
+          const text = (await status.locator('.session-line__text').boundingBox())!
+          const actions = (await status.locator('.session-line__actions').boundingBox())!
           expect(actions.y).toBeGreaterThanOrEqual(text.y + text.height - 1)
           await dismiss()
 
@@ -716,7 +717,7 @@ for (const viewport of [
             if (ui === 'v2') await expect(statusRow).toBeVisible()
             await fork()
             await actionsReachable()
-            const strip = status.locator('.fork-status__text')
+            const strip = status.locator('.session-line__text')
             const line = await strip.evaluate((element) => parseFloat(getComputedStyle(element).lineHeight) || 18)
             const oneLine = (await strip.boundingBox())!
             expect(oneLine.height).toBeLessThanOrEqual(line * 1.5)
@@ -750,7 +751,7 @@ for (const viewport of [
         })
         await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
           route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
-        const status = page.locator('.fork-status')
+        const status = page.locator('.session-line')
         const statusRow = page.locator('.conversation > .phone-statusline')
         const timeline = page.locator('.timeline')
         const layout = async () => [
@@ -884,7 +885,7 @@ for (const viewport of [
             await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
             await page.getByRole('dialog', { name: 'Fork session', exact: true })
               .getByRole('button', { name: 'Fork', exact: true }).click()
-            await expect(page.locator('.fork-status')).toContainText('busy with another checkout')
+            await expect(page.locator('.session-line')).toContainText('busy with another checkout')
             await inReach()
           } finally { fixture.assertHealthy() }
         })
@@ -1012,7 +1013,7 @@ for (const viewport of [
         })
         await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
           route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
-        const status = page.locator('.fork-status')
+        const status = page.locator('.session-line')
         const statusRow = page.locator('.conversation > .web-statusline')
         const fillsRow = async () => {
           await afterPaint(page)
@@ -1059,7 +1060,7 @@ for (const viewport of [
         })
         await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
           route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
-        const status = page.locator('.fork-status')
+        const status = page.locator('.session-line')
         const statusRow = page.locator('.conversation > .web-statusline')
         const tasks = statusRow.locator('.web-statusline__tasks')
         try {
@@ -1180,7 +1181,7 @@ for (const viewport of [
         })
         await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
           route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
-        const status = page.locator('.fork-status')
+        const status = page.locator('.session-line')
         const statusRow = page.locator('.conversation > .phone-statusline')
         const fillsRow = async () => {
           await expect(status).toContainText('The parent folder is busy.')
@@ -1218,6 +1219,112 @@ for (const viewport of [
           await fillsRow()
         } finally { fixture.assertHealthy() }
       })
+
+      // #1190: on its side a stopped session's retained queue waits for
+      // Reopen, so the line isn't squeezed into the context's scroller.
+      for (const statusline of [true, false]) {
+        test(`${ui}: on its side${statusline ? '' : ' without the status row'}, a stopped session with a retained queue keeps Reopen in sight`, async ({ page, baseURL }) => {
+          test.skip(ui !== 'v2' || !viewport.isMobile, 'The v2 phone on its side')
+          const state = createWorkspaceFixtureState()
+          state.settings.values.previewFeatures = { uiV2: true }
+          if (!statusline) state.settings.values.statusline = { enabled: false }
+          Object.assign(state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!, {
+            status: 'idle',
+            activity: undefined,
+            interruption: { detectedAt: FIXTURE_NOW, previousStatus: 'idle' },
+            queuedPrompts: [
+              { id: 'synthetic-q1', content: 'Synthetic queued message one', createdAt: FIXTURE_NOW },
+              { id: 'synthetic-q2', content: 'Synthetic queued message two', createdAt: FIXTURE_NOW },
+            ],
+            queuedCount: 2,
+          })
+          const fixture = await setupWorkspaceFixture(page, {
+            baseUrl: baseURL!, state, knowledgeMode: 'hidden',
+          })
+          const reopen = page.getByRole('button', { name: 'Reopen session', exact: true })
+          const retained = page.getByRole('region', { name: 'Retained prompts' })
+          try {
+            await page.setViewportSize({ width: 844, height: 390 })
+            await page.goto(fixture.url)
+            await expect(reopen).toBeVisible()
+            await expect(retained).toBeHidden()
+            await afterPaint(page)
+            const box = (await reopen.boundingBox())!
+            expect(box.height).toBeGreaterThanOrEqual(44)
+            expect(box.y).toBeGreaterThanOrEqual(0)
+            expect(box.y + box.height).toBeLessThanOrEqual(390)
+            const context = (await page.locator('.composer-context').boundingBox())!
+            if (await reopen.evaluate((button) => Boolean(button.closest('.composer-context')) &&
+                getComputedStyle(button.closest('.session-line')!).position !== 'absolute')) {
+              expect(box.y).toBeGreaterThanOrEqual(context.y - 0.5)
+              expect(box.y + box.height).toBeLessThanOrEqual(context.y + context.height + 0.5)
+            }
+            expect(await tappable(reopen)).toBe(true)
+
+            // Taller, the retained queue shows again beside the line.
+            await page.setViewportSize({ width: 844, height: 700 })
+            await expect(retained).toBeVisible()
+          } finally { fixture.assertHealthy() }
+        })
+      }
+
+      // #1190: on its side with two notices, the bar leaves room for the
+      // open session's line as well as the message box and Send.
+      for (const line of ['expired', 'stopped'] as const) {
+        test(`${ui}: on its side with two notices, ${line === 'expired' ? 'an expired request' : 'a stopped session without the status row'} keeps ${line === 'expired' ? 'Send' : 'Reopen and Send'} in sight`, async ({ page, baseURL }) => {
+          test.skip(ui !== 'v2' || !viewport.isMobile, 'The v2 phone on its side')
+          const state = createWorkspaceFixtureState()
+          state.settings.values.previewFeatures = { uiV2: true }
+          const selected = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+          if (line === 'expired') {
+            const permission = state.sessions.find(({ pendingPermission }) => pendingPermission)!.pendingPermission!
+            Object.assign(selected, { pendingPermission: { ...permission, stale: true } })
+          } else {
+            state.settings.values.statusline = { enabled: false }
+            Object.assign(selected, {
+              status: 'idle',
+              activity: undefined,
+              interruption: { detectedAt: FIXTURE_NOW, previousStatus: 'idle' },
+            })
+          }
+          const fixture = await setupWorkspaceFixture(page, {
+            baseUrl: baseURL!, state, knowledgeMode: 'hidden',
+          })
+          const send = page.getByRole('button', { name: 'Send message', exact: true })
+          const reopen = page.getByRole('button', { name: 'Reopen session', exact: true })
+          const reason = line === 'expired'
+            ? 'The hub could not hand the message to the session.'
+            : 'The hub could not reopen the session.'
+          try {
+            await page.setViewportSize({ width: 844, height: 390 })
+            await page.goto(fixture.url)
+            await expect(line === 'expired'
+              ? page.locator('.session-line').filter({ hasText: 'Previous request expired' })
+              : page.locator('.session-line--stopped')).toBeVisible()
+            await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
+            // The stopped session's box waits for Reopen, so there the error
+            // is a refused Reopen, and Reopen stays in reach to try again.
+            await page.route((url) => url.pathname.endsWith(line === 'expired' ? '/messages' : '/open'), async (route) => {
+              if (route.request().method() !== 'POST') return route.fallback()
+              await route.fulfill({ status: 500, json: { error: reason, uncertainDelivery: false } })
+            })
+            if (line === 'expired') {
+              await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A synthetic message the hub refuses.')
+              await send.click()
+            } else await reopen.click()
+            await expect(page.locator('.bottom-notices').getByRole('alert').filter({ hasText: reason })).toHaveCount(1)
+            await expect(page.locator('.bottom-notices > .update-toast')).toHaveCount(2)
+            await afterPaint(page)
+            const barTop = await page.locator('.bottom-notices').evaluate((element) => element.getBoundingClientRect().top)
+            for (const [control, name] of (line === 'stopped' ? [[send, 'Send'], [reopen, 'Reopen']] : [[send, 'Send']]) as [Locator, string][]) {
+              const box = (await control.boundingBox())!
+              expect(box.y, `${name} below the top`).toBeGreaterThanOrEqual(0)
+              expect(box.y + box.height, `${name} above the bar`).toBeLessThanOrEqual(barTop + 0.5)
+              expect(await tappable(control), `${name} tappable`).toBe(true)
+            }
+          } finally { fixture.assertHealthy() }
+        })
+      }
 
       test(`${ui}: offers the parent’s context size and forks with a chosen one`, async ({ page, baseURL }) => {
         const state = createWorkspaceFixtureState()
@@ -1257,7 +1364,7 @@ for (const viewport of [
             title: `${parentTitle} (fork)`, workspace: 'same-folder', contextTier: 'default',
           })
           await expect(dialog).toBeHidden()
-          await expect(page.locator('.fork-status')).toContainText(`Forked as ${parentTitle} (fork).`)
+          await expect(page.locator('.session-line')).toContainText(`Forked as ${parentTitle} (fork).`)
         } finally { fixture.assertHealthy() }
       })
     }

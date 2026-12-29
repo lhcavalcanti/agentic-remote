@@ -538,17 +538,17 @@
     min-block-size: calc(var(--target-min) + 2 * var(--space-1));
   }
 
-  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .conversation:has(.composer-area .fork-status) > :is(.phone-statusline, .web-statusline) {
+  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .conversation:has(.composer-area .session-line) > :is(.phone-statusline, .web-statusline) {
     visibility: hidden;
   }
 
-  :root[data-ui="v2"] .conversation:has(> :is(.phone-statusline, .web-statusline)) .composer-context > .fork-status {
+  :root[data-ui="v2"] .conversation:has(> :is(.phone-statusline, .web-statusline)) .composer-context > .session-line {
     position: absolute;
     inset-block-end: 100%;
     inset-inline: max(var(--composer-gutter), var(--app-safe-area-left)) max(var(--composer-gutter), var(--app-safe-area-right));
     box-sizing: border-box;
     /* Fills the row's cell, however tall the row is (App.tsx copies its height). */
-    block-size: max(calc(var(--target-min) + 2 * var(--space-1)), var(--fork-status-row-size, 0px));
+    block-size: max(calc(var(--target-min) + 2 * var(--space-1)), var(--session-line-row-size, 0px));
     margin: 0;
     padding-block: var(--space-1);
   }
@@ -559,12 +559,12 @@
      task count leads to the commands it waits for, unless a strip is there
      too: covering the row's cell, the strip would cover that line. The
      notices' bar (#1013) takes it too, unless a strip covers that row. */
-  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .conversation:has(.composer-area > .queue-hold > .queue-hold__actions, .composer-area > .queue-hold ~ .composer-context > .fork-status) > :is(.phone-statusline, .web-statusline),
-  :root[data-ui="v2"] .app-shell--bottom-notices:not(.app-shell--keyboard-open) .conversation:not(:has(.composer-area .fork-status)) > :is(.phone-statusline, .web-statusline) {
+  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .conversation:has(.composer-area > .queue-hold > .queue-hold__actions, .composer-area > .queue-hold ~ .composer-context > .session-line) > :is(.phone-statusline, .web-statusline),
+  :root[data-ui="v2"] .app-shell--bottom-notices:not(.app-shell--keyboard-open) .conversation:not(:has(.composer-area .session-line)) > :is(.phone-statusline, .web-statusline) {
     display: none;
   }
 
-  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .conversation:has(.composer-area > .queue-hold) .composer-context > .fork-status {
+  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .conversation:has(.composer-area > .queue-hold) .composer-context > .session-line {
     position: static;
     block-size: auto;
     margin: 0 0 8px;

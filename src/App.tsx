@@ -134,7 +134,6 @@ import {
   Bookmark,
   BookOpen,
   Bot,
-  CircleAlert,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -403,6 +402,7 @@ import { HUB_EVENT_KEEPALIVE } from '../shared/event-socket'
 import { HUB_EVENT_MAX_RECONNECT_MS, hubEventReconnectDelay, watchHubEventSocket } from './hub-event-watchdog'
 import { SignInExpiredNotice } from './SignInExpiredNotice'
 import { ConnectionNotice } from './ConnectionNotice'
+import { ErrorNotice } from './ErrorNotice'
 import { noteConnectionDrop, sendConnectionDrop } from './connection-record'
 import { type ConnectionCause, connectionNoticeDelay, firstLoadErrorMessage, isNoAnswerMessage } from './connection-cause'
 import { innermostDialogFrame, subscribeDialogFrames } from './components/dialog-stack'
@@ -578,7 +578,7 @@ function fillStatusRow(strip: HTMLDivElement | null) {
     || typeof MutationObserver !== 'function') return
   let row: Element | null = null
   const sizes = new ResizeObserver(() => {
-    if (row) strip.style.setProperty('--fork-status-row-size', `${row.getBoundingClientRect().height}px`)
+    if (row) strip.style.setProperty('--session-line-row-size', `${row.getBoundingClientRect().height}px`)
   })
   const followRow = () => {
     const next = conversation.querySelector(':scope > :is(.phone-statusline, .web-statusline)')
@@ -586,7 +586,7 @@ function fillStatusRow(strip: HTMLDivElement | null) {
     if (row) sizes.unobserve(row)
     row = next
     if (row) sizes.observe(row)
-    else strip.style.removeProperty('--fork-status-row-size')
+    else strip.style.removeProperty('--session-line-row-size')
   }
   const rows = new MutationObserver(followRow)
   rows.observe(conversation, { childList: true })
@@ -4160,6 +4160,14 @@ const HUB_UNREACHABLE_GRACE_MS = 30_000
 const HUB_UNREACHABLE_MESSAGE = "Can't reach the hub. Retrying automatically…"
 const HUB_RESTARTING_MESSAGE = "Can't reach the hub. It may be restarting. Retrying automatically…"
 const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
+// With the phone keyboard open an error shows above it while the visible height
+// keeps the room v2's header (122), status line (52) and a one-line message box
+// (131) need, with slack, plus one notice (72, a two-line error), plus the
+// tallest top inset (62, iPhone's Dynamic Island): the shell sits below the
+// inset, so what remains fits on every phone. The bar is capped to what is
+// left of the shell above that room; a longer error scrolls within it.
+const KEYBOARD_ERROR_ROOM = 310
+const KEYBOARD_ERROR_MIN_HEIGHT = KEYBOARD_ERROR_ROOM + 72 + 62
 // The resume loop's own words are said only for reads the hub never answered.
 const isNoAnswerText = (text: string) =>
   text === HUB_UNREACHABLE_MESSAGE || text === HUB_RESTARTING_MESSAGE || isNoAnswerMessage(text)
@@ -4825,7 +4833,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // id while it starts, then under its own key until each has been handed over.
   const [heldQueues, setHeldQueues] = useState<HeldQueues>({})
   const heldQueuesRef = useRef(heldQueues)
-  const [sessionCreationError, setSessionCreationError] = useState<string>()
+  // The last failed start, by its ID; where it is drawn decides whether it shows.
+  const [sessionCreationError, setSessionCreationError] = useState<{ id: string, message: string }>()
+  const clearSessionCreationError = (id: string) =>
+    setSessionCreationError((current) => current?.id === id ? undefined : current)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
   const settingsOpener = useRef<HTMLElement | (() => HTMLElement | null) | null>(null)
@@ -4979,6 +4990,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [settingsSection, setSettingsSection] = useState<string>()
   const [statuslineOpen, setStatuslineOpen] = useState(false)
   const [backgroundTasksOpen, setBackgroundTasksOpen] = useState(false)
+  // The dialog says its own failures; the app's error row is behind it.
+  // The Background tasks dialog's own failure, with the session it belongs to.
+  const [backgroundTasksError, setBackgroundTasksError] = useState<{ key: string; message: string }>()
   const [loadingBackgroundTasks, setLoadingBackgroundTasks] = useState(false)
   const [cancellingBackgroundTask, setCancellingBackgroundTask] =
     useState<{ ownerKey: string; taskId: string }>()
@@ -5374,8 +5388,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // A keyboard move the hub refused, reported in a notice that every layout
   // shows, the list staying open, until dismissed or a later change commits.
   const [refusedCategoryMove, setRefusedCategoryMove] = useState<RefusedCategoryMove>()
-  // The sign-in, connection, refused-move, settings and update notices share
-  // one bar in the shell's own layout: the panes lay out in the height it leaves,
+  // A session still being started, open in its place until it exists.
+  const selectedStart = isPendingSessionKey(selectedKey)
+    ? pendingSessionCreations.find((pending) => pending.id === selectedKey)
+    : undefined
+  // The sign-in, connection, error, refused-move, settings and update notices
+  // share one bar in the shell's own layout: the panes lay out in the height it leaves,
   // so none of their controls, or the focus, is ever under it.
   const bottomNoticesRef = useRef<HTMLDivElement>(null)
   const noticeToast = updateRegistration && !updateToastDismissed
@@ -5384,31 +5402,79 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const shownConnectionNotice = signInExpired ? undefined : connectionNotice
   // The notice names the cause; a load banner that got no answer then waits.
   const loadNoAnswer = sessionLoadError !== undefined && isNoAnswerText(sessionLoadError)
-  const loadErrorShown = sessionLoadError && !signInExpired && !(shownConnectionNotice && loadNoAnswer)
+  // It is a cause of its own, so it asks the row's question without itself.
+  // A no-answer load waits behind either notice; one refused in its own words still shows.
+  const loadErrorShown = sessionLoadError && !(signInExpired && sessionLoadError === HUB_SIGN_IN_EXPIRED_MESSAGE)
+    && !((signInExpired || shownConnectionNotice) && loadNoAnswer)
     ? sessionLoadError : undefined
   // A notice or the load banner already names the cause; a failed read then says only what failed.
   const connectionCauseShown = Boolean(signInExpired || shownConnectionNotice || loadNoAnswer)
-  const errorShown = error && !signInExpired && !(connectionCauseShown && isNoAnswerText(error)) ? error : undefined
-  const bottomNotices = Boolean(signInExpired || noticeToast || refusedCategoryMove || shownConnectionNotice)
+  // A text is hidden only when it repeats the row: an expired sign-in, or a
+  // read the hub never answered while the row names why. Any other refusal
+  // says why.
+  const repeatsNotice = (text: string) => (signInExpired && text === HUB_SIGN_IN_EXPIRED_MESSAGE)
+    || (connectionCauseShown && (isNoAnswerText(text) || text === HUB_RECONNECTING_MESSAGE))
+  const errorShown = error && !repeatsNotice(error) ? error : undefined
+  // A read's own reason comes first; a lost socket's "reconnecting" fills in only without one.
+  // Only the listing's own line is compared with the listing's own error.
+  const ownRefreshMessage = refreshMessage && refreshMessage !== loadErrorShown && !repeatsNotice(refreshMessage)
+    ? refreshMessage : undefined
+  const freshnessMessage = ownRefreshMessage && ownRefreshMessage !== HUB_RECONNECTING_MESSAGE
+    ? ownRefreshMessage
+    : hubSocketLost && !connectionCauseShown ? HUB_RECONNECTING_MESSAGE : ownRefreshMessage
+  // What covers the reader's workspace (it is inert then), and whether the
+  // open conversation is really in view: no dialog or v2 Settings page is over
+  // it, expanded Knowledge doesn't hide it, and on a phone neither the
+  // Sessions drawer, Oracle nor Knowledge (each full screen there) is open.
+  const workspaceCovered = phoneOracleOpen || (v2Phone && sidebarOpen) || (v2Desktop && settingsOpen)
+  const conversationOnScreen = !workspaceCovered && !modalOpen && !(uiV2 && settingsOpen)
+    && workspaceMode !== 'expanded'
+    && !(!desktopLayout && (sidebarOpen || (oracleOpen && oracleIndicator.available) || workspaceMode !== 'hidden'))
+  // A failed start, unless the new-session dialog or that start's own view on screen says it.
+  // Once that start's own view has said it, it has been read.
+  const creationViewShown = Boolean(sessionCreationError) && !newSessionOpen
+    && selectedKey === sessionCreationError?.id && conversationOnScreen
+  useEffect(() => {
+    if (creationViewShown && sessionCreationError) clearSessionCreationError(sessionCreationError.id)
+  }, [creationViewShown, sessionCreationError])
+  const creationErrorShown = sessionCreationError && !newSessionOpen && !creationViewShown
+    && !repeatsNotice(sessionCreationError.message)
+    ? sessionCreationError.message
+    : undefined
+  // The start's own view, covered, keeps its copy quiet while the row says it.
+  const creationRowStartId = creationErrorShown ? sessionCreationError?.id : undefined
+  // With the phone keyboard open the bar waits, unless it holds an error and
+  // the visible height still fits it under the message box.
+  const errorsAboveKeyboard = keyboardOpen && viewportHeight >= KEYBOARD_ERROR_MIN_HEIGHT
+    && Boolean(loadErrorShown || errorShown || creationErrorShown)
+  // A token carries what the notice is about and its words, so one that
+  // replaces another arrives too, even in the same words.
   const shownNotices = [
     signInExpired && 'sign-in',
-    shownConnectionNotice && 'connection',
-    refusedCategoryMove && !signInExpired && 'refused-move',
+    shownConnectionNotice && `connection ${shownConnectionNotice.kind}`,
+    loadErrorShown && `load-error ${loadErrorShown}`,
+    errorShown && `error ${errorShown}`,
+    creationErrorShown && `creation-error ${sessionCreationError?.id} ${creationErrorShown}`,
+    refusedCategoryMove && !signInExpired
+      && `refused-move ${refusedCategoryMove.key} ${refusedCategoryMove.categoryId ?? ''} ${refusedCategoryMove.message}`,
     noticeToast,
-  ].filter(Boolean).join(' ')
-  const shownNoticesBefore = useRef('')
+  ].filter((notice): notice is string => Boolean(notice))
+  const bottomNotices = shownNotices.length > 0
+  const shownNoticesKey = JSON.stringify(shownNotices)
+  const shownNoticesBefore = useRef<string[]>([])
   // A notice that arrives takes the row to its top, so a row scrolled down to
   // a later one shows it, unless the focus is in the row: then that stays in
   // sight, though the new notice pushes it down. One that goes moves nothing.
   useLayoutEffect(() => {
-    const before = shownNoticesBefore.current.split(' ')
-    shownNoticesBefore.current = shownNotices
+    const before = shownNoticesBefore.current
+    const notices = JSON.parse(shownNoticesKey) as string[]
+    shownNoticesBefore.current = notices
     const bar = bottomNoticesRef.current
-    if (!bar || !shownNotices.split(' ').some((notice) => notice && !before.includes(notice))) return
+    if (!bar || !notices.some((notice) => !before.includes(notice))) return
     const focused = document.activeElement
     if (focused && bar.contains(focused)) focused.scrollIntoView?.({ block: 'nearest' })
     else bar.scrollTop = 0
-  }, [shownNotices])
+  }, [shownNoticesKey])
   const [bottomNoticeHeight, setBottomNoticeHeight] = useState(0)
   useLayoutEffect(() => {
     const bar = bottomNotices ? bottomNoticesRef.current : null
@@ -5569,10 +5635,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     retired?: boolean
   }>())
   const newSessionOpenRef = useRef(false)
-  const backgroundTaskRequestsRef = useRef(new Map<string, { work: Promise<void>; reportFailure: boolean }>())
+  const backgroundTaskRequestsRef = useRef(new Map<string, { work: Promise<void>; reportFailure: boolean; asked: boolean }>())
   // Set from the page returning until the hub answers; see the hub event effect.
   const resumeRecoveringRef = useRef(false)
-  const queuedBackgroundTaskRefreshesRef = useRef(new Set<string>())
+  // A refresh queued behind a running read, and whether the dialog asked for it.
+  const queuedBackgroundTaskRefreshesRef = useRef(new Map<string, boolean>())
   const backgroundTaskEventSequenceRef = useRef(new Map<string, number>())
   const sessionEventSequenceRef = useRef(new Map<string, number>())
 
@@ -6268,10 +6335,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     session.id === forkedFrom.sessionId && session.computerId === forkComputerId &&
       listsAsOpen(session, new Set(computers.map(({ id }) => id)))
   ), [computers, forkComputerId, forkedFrom, sessions])
-  // A session still being started, open in its place until it exists.
-  const selectedStart = isPendingSessionKey(selectedKey)
-    ? pendingSessionCreations.find((pending) => pending.id === selectedKey)
-    : undefined
   // What its composer is drawn for. Nothing is ever sent to it: what is sent
   // there is held until the session exists.
   const startingComposerSession = useMemo(
@@ -6676,7 +6739,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // is there: the open on-screen keyboard. Whatever leaves its saying to the
   // line reads this too.
   const holdLineHidden = keyboardOpen
-
   // Opening another session finishes dictation into the one it started in, and
   // drops a send waiting on its words, even if the reader comes back before
   // they arrive: they stay in its draft.
@@ -6794,9 +6856,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     [selected?.messages, selected?.carriedMessages],
   )
   const hasRunningTool = currentTool?.activityStatus === 'running'
+  // A question or permission still waiting for an answer; an expired one is
+  // only said in the session's line, so it brings nothing into view.
   const pendingActionId =
-    selected?.pendingPermission?.requestId ||
-    selected?.pendingUserInput?.requestId
+    (selected?.pendingPermission?.stale ? undefined : selected?.pendingPermission?.requestId) ||
+    (selected?.pendingUserInput?.stale ? undefined : selected?.pendingUserInput?.requestId)
   const selectedComputerId = selected?.computerId
   const selectedSessionId = selected?.id
   const selectedComputerOnline = computers.some(
@@ -6905,6 +6969,31 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         selected.provider,
       ) || selectedBackgroundTasks?.supported === true
     : false
+  // The open session's one line above the message box: its own state first,
+  // then a fork's progress or outcome, which waits behind it.
+  const sessionLine = !selected ? undefined
+    : !signInExpired && selected.restartRecovery?.state === 'recovering' ? 'recovering'
+      : !signInExpired && selected.restartRecovery?.state !== 'waiting-permission'
+        && (selected.interruption || selected.archivedAt) ? 'stopped'
+        : selectedHasStaleInteraction && !selectedShowsRecovery ? 'expired'
+          : selectedForking ? 'forking' : selectedForkOutcome ? 'fork-outcome' : undefined
+  // A request the session can no longer answer; the stopped line always names
+  // it, since the store marks it stale in the same write that stops the session.
+  const selectedExpiredRequest = selectedHasStaleInteraction
+    ? selected?.pendingPermission?.title || selected?.pendingUserInput?.question : undefined
+  // A title that ends its own sentence gets no second full stop.
+  const expiredRequestSentence = selectedExpiredRequest
+    && `Previous request expired: ${selectedExpiredRequest}${/[.?!]$/.test(selectedExpiredRequest) ? '' : '.'}`
+  // The recovering or stopped line's own words.
+  const sessionLineText = !selected ? undefined
+    : sessionLine === 'recovering'
+      ? selected.restartRecovery?.message || 'Recovering the SDK session. Queued work will wait until recovery finishes.'
+      : sessionLine === 'stopped' ? selected.restartRecovery?.message || retainedSessionNotice(selected) : undefined
+  // What the recovering, stopped or expired line says, drawn by the line and
+  // said by one always-mounted region, so the two can't differ.
+  const sessionLineSentence = sessionLine === 'recovering' ? sessionLineText
+    : sessionLine === 'stopped' ? `${sessionLineText}${expiredRequestSentence ? ` ${expiredRequestSentence}` : ''}`
+      : sessionLine === 'expired' ? `${expiredRequestSentence} Send a new prompt to continue.` : ''
   const selectedCanRecover =
     selectedShowsRecovery &&
     selectedComputerOnline &&
@@ -6989,8 +7078,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     [],
   )
 
+  // A failure goes into the dialog while it is open for that session, otherwise to the app.
+  const backgroundTasksFailed = useCallback((caught: unknown, ownerKey: string) => {
+    const message = caught instanceof Error ? caught.message : String(caught)
+    if (backgroundTasksOpenRef.current && selectedKeyStateRef.current === ownerKey) setBackgroundTasksError({ key: ownerKey, message })
+    else setError(message)
+  }, [])
   const loadBackgroundTasks = useCallback(
-    async (session: ManagedSession, force = false, reportFailure = true): Promise<void> => {
+    // `asked`: the Background tasks dialog asked for this read (opening it, Refresh).
+    async (session: ManagedSession, force = false, reportFailure = true, asked = false): Promise<void> => {
       const key = sessionKey(session)
       if (
         !supportsBackgroundTasks(
@@ -7005,9 +7101,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const active = backgroundTaskRequestsRef.current.get(key)
       if (active) {
         if (force) {
-          queuedBackgroundTaskRefreshesRef.current.add(key)
+          const queuedRefreshes = queuedBackgroundTaskRefreshesRef.current
+          queuedRefreshes.set(key, (queuedRefreshes.get(key) ?? false) || asked)
         }
         active.reportFailure &&= reportFailure
+        active.asked ||= asked
         return active.work
       }
       if (!force && backgroundTaskSnapshotsRef.current[key]) {
@@ -7020,6 +7118,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           backgroundTasksOpenRef.current &&
           selectedKeyStateRef.current === key
         ) {
+          // A read the dialog asked for replaces its last failure; any other leaves it.
+          if (request.asked) setBackgroundTasksError(undefined)
           setLoadingBackgroundTasks(true)
         }
         try {
@@ -7032,8 +7132,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           }
         } catch (caught) {
           failure = caught
+          // The dialog says what it asked for, also while the page recovers.
+          if (request.asked) backgroundTasksFailed(caught, key)
           // While the page recovers from a return, unreachability is retried, not shown.
-          if (request.reportFailure && !(resumeRecoveringRef.current && isHubUnreachable(caught))) {
+          else if (request.reportFailure && !(resumeRecoveringRef.current && isHubUnreachable(caught))) {
             setError(caught instanceof Error ? caught.message : String(caught))
           }
         } finally {
@@ -7045,15 +7147,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             setLoadingBackgroundTasks(false)
           }
         }
+        const queuedAsked = queuedBackgroundTaskRefreshesRef.current.get(key)
         const queued = queuedBackgroundTaskRefreshesRef.current.delete(key)
-        if (queued && (!failure || request.reportFailure)) return loadBackgroundTasks(session, true, request.reportFailure)
+        // The queued load asks as whoever queued it, not as the read it waited for.
+        if (queued && (!failure || request.reportFailure || request.asked)) {
+          return loadBackgroundTasks(session, true, request.reportFailure, queuedAsked)
+        }
         if (failure) throw failure
       }
-      const request = { work: Promise.resolve().then(read), reportFailure }
+      const request = { work: Promise.resolve().then(read), reportFailure, asked }
       backgroundTaskRequestsRef.current.set(key, request)
       return request.work
     },
-    [applyBackgroundTaskSnapshot],
+    [applyBackgroundTaskSnapshot, backgroundTasksFailed],
   )
 
   useEffect(() => {
@@ -7127,8 +7233,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         timers.add(timer)
       }
     }
-    const handleFocusIn = () => {
-      keyboardFocusGapUntilRef.current = 0
+    // Only an editor ends the gap: a press on Send or Dismiss keeps the keyboard's
+    // layout for the gap, so its release lands where the press was (#1200).
+    const handleFocusIn = (event: FocusEvent) => {
+      if (event.target instanceof HTMLElement && event.target.matches('input, textarea, select, [contenteditable="true"]')) {
+        keyboardFocusGapUntilRef.current = 0
+      }
       handleViewportChange()
     }
     const handleFocusOut = () => {
@@ -12784,7 +12894,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return
     }
     setBackgroundTasksOpen(true)
-    void loadBackgroundTasks(selected, true)
+    refreshBackgroundTasks(selected)
+  }
+
+  function refreshBackgroundTasks(session: ManagedSession) {
+    setBackgroundTasksError(undefined)
+    // The read says its own failure, and still runs a refresh queued behind it.
+    void loadBackgroundTasks(session, true, true, true).catch(() => undefined)
   }
 
   // Reaching the panel from the sidebar count keeps it available by touch,
@@ -12793,7 +12909,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   function openTasksForSession(session: ManagedSession) {
     selectSession(session)
     setBackgroundTasksOpen(true)
-    void loadBackgroundTasks(session, true)
+    refreshBackgroundTasks(session)
   }
 
   /**
@@ -12829,7 +12945,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const target = selected
     const ownerKey = sessionKey(target)
     setCancellingBackgroundTask({ ownerKey, taskId })
-    setError(undefined)
+    setBackgroundTasksError(undefined)
     const startedAtSequence = eventSequenceRef.current
     try {
       const snapshot = await cancelBackgroundTask(
@@ -12841,7 +12957,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         applyBackgroundTaskSnapshot(target, snapshot, startedAtSequence)
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      backgroundTasksFailed(caught, ownerKey)
     } finally {
       setCancellingBackgroundTask((current) =>
         current?.ownerKey === ownerKey && current.taskId === taskId
@@ -12925,8 +13041,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   function selectPendingCreation(id: string) {
     const start = pendingSessionCreationsRef.current.find((entry) => entry.id === id)
     if (!start) return
-    // Its own view says why it did not start.
-    if (start.failure) setSessionCreationError(undefined)
     openPendingSession(id)
   }
 
@@ -13039,13 +13153,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         pending.id === id ? { ...pending, failure: message, pairingRetired } : pending,
       ),
     )
-    // Its own view says why; anywhere else it is said where the reader is.
-    if (selectedKeyStateRef.current !== id || newSessionOpenRef.current) {
-      setSessionCreationError(message)
-      if (!newSessionOpenRef.current) {
-        setSidebarView('sessions')
-      }
-    }
+    setSessionCreationError({ id, message })
   }
 
   function retireSessionCreation(id: string) {
@@ -13069,7 +13177,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           : pending,
       ),
     )
-    setSessionCreationError(undefined)
+    clearSessionCreationError(id)
     void sendSessionCreation(id)
   }
 
@@ -13088,7 +13196,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return remaining
     })
     forgetKnowledgeSession(id)
-    setSessionCreationError(undefined)
+    clearSessionCreationError(id)
     if (selectedKeyStateRef.current !== id) return
     // What was open before it, or what that has become since.
     const previous = entry.previousKey && followReplacementsRef.current(entry.previousKey)
@@ -16778,7 +16886,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     ])) {
       if (!keepSessionKey(key)) {
         backgroundTaskEventSequenceRef.current.set(key, removedAtSequence)
-        if (backgroundTaskRequestsRef.current.has(key)) queuedBackgroundTaskRefreshesRef.current.add(key)
+        const queuedRefreshes = queuedBackgroundTaskRefreshesRef.current
+        if (backgroundTaskRequestsRef.current.has(key)) queuedRefreshes.set(key, queuedRefreshes.get(key) ?? false)
       }
     }
     sessionsRef.current = sessionsRef.current.filter(keepSession)
@@ -16966,17 +17075,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 }}
                 onShowHiddenChange={changeShowHiddenSessions}
                 onRefresh={refreshAuthoritative}
-                // The list follows the event socket too, also when it was already stale.
-                refreshMessage={hubSocketLost && !signInExpired ? HUB_RECONNECTING_MESSAGE : refreshMessage}
+                // The list follows the event socket too, also when it was already stale;
+                // with a notice up, the read's own error, unless it repeats the notice.
+                refreshMessage={freshnessMessage}
                 refreshState={hubSocketLost && !signInExpired && refreshState !== 'refreshing' ? 'stale' : refreshState}
-                creationError={
-                  !signInExpired && !newSessionOpen && sidebarOpen && sidebarView === 'sessions'
-                    ? sessionCreationError
-                    : undefined
-                }
                 signInExpired={signInExpired}
                 loadingError={sessionLoadError}
-                onDismissCreationError={() => setSessionCreationError(undefined)}
+                loadingErrorUnanswered={sessionLoadError !== undefined && isNoAnswerText(sessionLoadError)}
                 onNewSession={openNewSession}
                 loading={loading}
                 pendingCreations={placedSessionCreations}
@@ -17125,7 +17230,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                             ? row.message || 'Loading...'
                             : row.variant === 'empty'
                               ? 'Empty folder'
-                              : connectionCauseShown
+                              : row.message && repeatsNotice(row.message)
                                 ? "Couldn't load this folder."
                                 : row.message}</span>
                           {row.variant === 'error' ? (
@@ -17255,6 +17360,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 '--visual-viewport-height': `${viewportHeight}px`,
                 '--visual-viewport-top': `${viewportOffsetTop}px`,
               }),
+          ...(errorsAboveKeyboard ? { '--bottom-notices-reserve': `${KEYBOARD_ERROR_ROOM}px` } : {}),
           '--sidebar-width': `${sidebarWidth}px`,
           ...(v2Desktop ? { '--v2-rail-width': `${railWidth}px` } : {}),
           '--oracle-panel-width': `${oraclePanelWidth ?? 440}px`,
@@ -17347,6 +17453,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       <div aria-live="polite" className="visually-hidden fork-announcement" role="status">
         {forkAnnouncement}
       </div>
+      {/* Mounted before the open session's line comes, and outside the strip
+          the keyboard hides, so a new line is said at once. */}
+      <div aria-live="polite" className="visually-hidden session-line-announcement" role="status">
+        {sessionLineSentence}
+      </div>
 
       {sidebarOpen ? (
         <button
@@ -17387,7 +17498,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         />
       ) : null}
 
-      <ReaderWorkspace inert={phoneOracleOpen || (v2Phone && sidebarOpen) || (v2Desktop && settingsOpen)}
+      <ReaderWorkspace inert={workspaceCovered}
         mode={workspaceMode} sidePanel={v2Desktop}>
       <main className="conversation" hidden={workspaceMode === 'expanded'}>
         <header className="conversation-header">
@@ -17550,10 +17661,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 </button>
               ) : null}
               {/* The status line's task count opens them; while it's hidden, this does. A v2 short
-                  screen gives the status row to a fork strip, a held queue's line or the notices'
-                  bar, so each lists them here too. */}
+                  screen gives the status row to the session's line, a held queue's line or the
+                  notices' bar, so each lists them here too. */}
               {selectedSupportsBackgroundTasks && (!(statusline.enabled && statusline.backgroundTasks) ||
-                (uiV2 && (bottomNotices || selectedForking || selectedForkOutcome || Boolean(selected && queueHold(selected))))) ? (
+                (uiV2 && (bottomNotices || sessionLine || Boolean(selected && queueHold(selected))))) ? (
                 <button className="session-action" onClick={openBackgroundTasks} type="button">
                   <ListTodo aria-hidden="true" size={17} />
                   <span>Background tasks</span>
@@ -17688,70 +17799,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         </header>
         {forkedFrom ? <ForkOrigin origin={forkedFrom} parent={forkParent} onOpen={selectSession} /> : null}
 
-        {loadErrorShown ? (
-          <div className="error-banner" role="alert">
-            <span>{loadErrorShown}</span>
-            <button
-              aria-label="Retry loading sessions"
-              className="error-banner__retry"
-              onClick={() => {
-                setLoading(true)
-                clearSessionLoadError()
-                setSessionLoadAttempt((current) => current + 1)
-              }}
-              type="button"
-            >
-              Retry
-            </button>
-          </div>
-        ) : null}
-        {signInExpired ? null : selected?.restartRecovery?.state === 'recovering' ? (
-          <div className="error-banner error-banner--recovery" role="status">
-            <span>{selected.restartRecovery.message || 'Recovering the SDK session. Queued work will wait until recovery finishes.'}</span>
-          </div>
-        ) : selected?.restartRecovery?.state === 'waiting-permission' ? null
-          : selected?.interruption || selected?.archivedAt ? (
-          <div className="error-banner" role="status">
-            <span>{selected.restartRecovery?.message || retainedSessionNotice(selected)}</span>
-            <button
-              className="error-banner__retry"
-              disabled={!selectedComputerOnline || reopening}
-              onClick={() => void reopenInterruptedSession()}
-              type="button"
-            >
-              {reopening ? 'Reopening...' : 'Reopen session'}
-            </button>
-          </div>
-        ) : null}
-        {errorShown ? (
-          <div className="error-banner" role="alert">
-            <span>{error}</span>
-            <button aria-label="Dismiss error" onClick={() => setError(undefined)}>
-              <X size={16} />
-            </button>
-          </div>
-        ) : null}
-        {sessionCreationError &&
-        !signInExpired &&
-        !newSessionOpen &&
-        // A starting view that failed says why itself, with what to do next.
-        !selectedStart?.failure &&
-        (!sidebarOpen || sidebarView !== 'sessions') ? (
-          <div className="error-banner" role="alert">
-            <span>{sessionCreationError}</span>
-            <button
-              aria-label="Dismiss session creation error"
-              onClick={() => setSessionCreationError(undefined)}
-            >
-              <X size={16} />
-            </button>
-          </div>
-        ) : null}
-
         <div className="timeline" onScroll={timelineScrolled} ref={timelineRef}>
           {!selected && selectedStart ? (
             <SessionStart
-              announceFailure={!newSessionOpen}
+              announceFailure={!newSessionOpen && creationRowStartId !== selectedStart.id}
               drafted={Boolean(composerDrafts[selectedStart.id]?.text.trim())}
               held={heldQueues[selectedStart.id]?.messages.length ?? 0}
               onDiscard={() => discardSessionCreation(selectedStart.id)}
@@ -17816,7 +17867,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               />
             </PauseFollowingContext.Provider>
           )}
-          {selectedHasStaleInteraction && selectedShowsRecovery ? (
+          {/* A stopped session's line names the request; the card comes with Reopen, when its button works. */}
+          {selectedHasStaleInteraction && selectedShowsRecovery && sessionLine !== 'stopped' ? (
             <StaleInteractionRecoveryCard
               disabled={!selectedCanRecover || recovering}
               onRecover={() => void recoverSelectedConversation()}
@@ -17826,11 +17878,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 'The provider is waiting on an expired request'
               }
             />
-          ) : null}
-          {selectedHasStaleInteraction && !selectedShowsRecovery ? (
-            <div className="error-banner" role="status">
-              <span>Previous request expired: {selected?.pendingPermission?.title || selected?.pendingUserInput?.question}. Reopen the session, then send a new prompt to continue. Queued work remains retained.</span>
-            </div>
           ) : null}
           {uiV2 && selected ? (
             <ConversationPermission
@@ -17869,6 +17916,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             )
           ) : null}
           {selected?.activity &&
+          // Nothing runs while the line says recovering or stopped, so the
+          // activity is that state again; only a recovery brief's own words differ.
+          !((sessionLine === 'recovering' || sessionLine === 'stopped') && !selected.recoverySeedState) &&
           !selected.pendingPermission &&
           !selected.pendingUserInput &&
           !hasRunningTool ? (
@@ -17928,21 +17978,39 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         {selected || startingComposerSession ? (
           <Composer
             selected={selected ?? startingComposerSession!}
-            // A fork's progress and outcome sit just above the message box, so the
+            // The open session's line sits just above the message box, so the
             // transcript gives up its bottom edge and nothing being read moves.
-            notice={selected && selectedForking ? (
-              <div className="error-banner error-banner--recovery fork-status" ref={fillStatusRow}>
-                <span className="fork-status__text">Forking this session…</span>
+            notice={!selected ? null : sessionLine === 'recovering' ? (
+              <div className="error-banner error-banner--recovery session-line" key={sessionLine} ref={fillStatusRow}>
+                <span className="session-line__text">{sessionLineSentence}</span>
               </div>
-            ) : selected && selectedForkOutcome ? (
-              <div className={`error-banner fork-status${selectedForkOutcome.child ? ' error-banner--recovery' : ''}`}
-                ref={fillStatusRow}>
-                <span className="fork-status__text">
+            ) : sessionLine === 'stopped' ? (
+              <div className="error-banner session-line session-line--stopped" key={sessionLine} ref={fillStatusRow}>
+                <span className="session-line__text">{sessionLineSentence}</span>
+                <span className="session-line__actions">
+                  <button className="error-banner__retry" disabled={!selectedComputerOnline || reopening}
+                    onClick={() => void reopenInterruptedSession()} type="button">
+                    {reopening ? 'Reopening...' : 'Reopen session'}
+                  </button>
+                </span>
+              </div>
+            ) : sessionLine === 'expired' ? (
+              <div className="error-banner session-line" key={sessionLine} ref={fillStatusRow}>
+                <span className="session-line__text">{sessionLineSentence}</span>
+              </div>
+            ) : sessionLine === 'forking' ? (
+              <div className="error-banner error-banner--recovery session-line" key={sessionLine} ref={fillStatusRow}>
+                <span className="session-line__text">Forking this session…</span>
+              </div>
+            ) : sessionLine === 'fork-outcome' && selectedForkOutcome ? (
+              <div className={`error-banner session-line${selectedForkOutcome.child ? ' error-banner--recovery' : ''}`}
+                key={sessionLine} ref={fillStatusRow}>
+                <span className="session-line__text">
                   {selectedForkOutcome.message}
                   {selectedForkOutcome.retry && selectedForkBlocked
                     ? <span id="fork-retry-blocked"> {selectedForkBlocked}</span> : null}
                 </span>
-                <span className="fork-status__actions">
+                <span className="session-line__actions">
                   {selectedForkOutcome.child ? (
                     <button className="error-banner__retry"
                       onClick={() => openForkedSession(selected, selectedForkOutcome.child!)} type="button">Open</button>
@@ -18227,14 +18295,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             <X size={16} />
           </button>
         </header>}
-        {errorShown ? (
-          <div className="error-banner knowledge-panel__error">
-            <span>{error}</span>
-            <button aria-label="Dismiss error" onClick={() => setError(undefined)}>
-              <X size={16} />
-            </button>
-          </div>
-        ) : null}
         <div className="knowledge-panel__body">
           <div className="knowledge-panel__reader">
             {sessionRootSwitching && !sessionKnowledgeRoot.error ? (
@@ -18251,9 +18311,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   : sessionKnowledgeRoot.error
                     ? 'Could not load the session root'
                     : 'Give this session a place to read'}</h3>
-                <p>{sessionRootUnavailable
-                  ? 'The folder is no longer available in this library. Choose another root or retry without replacing its saved reference.'
-                  : sessionKnowledgeRoot.error || 'Use the current working folder or choose a folder already in Knowledge.'}</p>
+                {/* A notice already says why the hub didn't answer; the heading says what failed. */}
+                {sessionKnowledgeRoot.error && !sessionRootUnavailable && repeatsNotice(sessionKnowledgeRoot.error) ? null : (
+                  <p>{sessionRootUnavailable
+                    ? 'The folder is no longer available in this library. Choose another root or retry without replacing its saved reference.'
+                    : sessionKnowledgeRoot.error || 'Use the current working folder or choose a folder already in Knowledge.'}</p>
+                )}
                 {displayedKnowledgeRoot ? (
                   <p className="knowledge-root-location">{displayedKnowledgeRoot.computerName}<br />{displayedKnowledgeRoot.path}</p>
                 ) : selected ? (
@@ -18454,7 +18517,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ) : null}
       <NewSessionDialog
         computers={computers}
-        creationError={newSessionOpen ? sessionCreationError : undefined}
+        creationError={newSessionOpen ? sessionCreationError?.message : undefined}
         defaultComputerId={defaultComputerId}
         defaultRuntimes={defaultRuntimes}
         defaultSessionFolders={defaultSessionFolders}
@@ -18493,11 +18556,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               ? cancellingBackgroundTask.taskId
               : undefined
           }
+          // The dialog carries the sign-in notice itself; anything else is said here, the bar being behind it.
+          error={backgroundTasksError?.key === sessionKey(selected)
+            && !(signInExpired && backgroundTasksError.message === HUB_SIGN_IN_EXPIRED_MESSAGE)
+            ? backgroundTasksError.message : undefined}
           loading={loadingBackgroundTasks}
           onAskToStop={askToStopBackgroundTask}
           onCancel={(taskId) => void cancelSelectedBackgroundTask(taskId)}
           onClose={() => setBackgroundTasksOpen(false)}
-          onRefresh={() => void loadBackgroundTasks(selected, true)}
+          onRefresh={() => refreshBackgroundTasks(selected)}
           open={backgroundTasksOpen}
           ownerKey={sessionKey(selected)}
           readTask={(taskId) => readBackgroundTask(selected.computerId, selected.id, taskId)}
@@ -18603,7 +18670,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       {bottomNotices ? (
         // A row of the shell's layout, not a layer over it. A dialog covers the
         // app; the notices wait behind it, keeping their place.
-        <div className="bottom-notices" inert={modalOpen} ref={bottomNoticesRef}>
+        <div
+          className={`bottom-notices${errorsAboveKeyboard ? ' bottom-notices--above-keyboard' : ''}`}
+          inert={modalOpen}
+          ref={bottomNoticesRef}
+        >
           {/* Everything else would fail the same way, so it hides what would repeat it. */}
           {signInExpired ? <SignInExpiredNotice onFocusLost={refocusLostQueueHold} /> : null}
           {shownConnectionNotice ? (
@@ -18614,20 +18685,50 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               onRetry={() => reconnectHubRef.current()}
             />
           ) : null}
+          {loadErrorShown ? (
+            <ErrorNotice
+              action={(
+                <button
+                  aria-label="Retry loading sessions"
+                  className="primary-button"
+                  onClick={() => {
+                    setLoading(true)
+                    clearSessionLoadError()
+                    setSessionLoadAttempt((current) => current + 1)
+                  }}
+                  type="button"
+                >
+                  Retry
+                </button>
+              )}
+              onFocusLost={refocusLostQueueHold}
+            >
+              {loadErrorShown}
+            </ErrorNotice>
+          ) : null}
+          {errorShown ? (
+            <ErrorNotice
+              label="Dismiss error"
+              onDismiss={() => setError(undefined)}
+              onFocusLost={refocusLostQueueHold}
+            >
+              {errorShown}
+            </ErrorNotice>
+          ) : null}
+          {creationErrorShown ? (
+            <ErrorNotice
+              label="Dismiss session creation error"
+              onDismiss={() => setSessionCreationError(undefined)}
+              onFocusLost={refocusLostQueueHold}
+            >
+              {creationErrorShown}
+            </ErrorNotice>
+          ) : null}
           {refusedCategoryMove && !signInExpired ? (
             // An expired sign-in is the whole story, and its own notice says it.
-            <div className="update-toast category-refusal-toast" role="alert">
-              <CircleAlert aria-hidden="true" className="update-toast__icon" size={16} />
-              <span>{refusedCategoryMove.message}</span>
-              <button
-                aria-label="Dismiss category error"
-                className="update-toast__dismiss"
-                onClick={dismissCategoryRefusal}
-                type="button"
-              >
-                <X size={16} />
-              </button>
-            </div>
+            <ErrorNotice label="Dismiss category error" onDismiss={dismissCategoryRefusal}>
+              {refusedCategoryMove.message}
+            </ErrorNotice>
           ) : null}
           {noticeToast === 'settings' ? (
             <SettingsNotice message={settingsNotice(settingsProfile)!} onDismiss={() => settingsClient.dismissNotice()} />
@@ -18720,6 +18821,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         />
       ) : null}
       <ManagerAssistant
+        repeatsNotice={repeatsNotice}
         connectionEpoch={0}
         scheduleProposalEpoch={scheduleProposalEpoch}
         controlRef={oracleControlRef}

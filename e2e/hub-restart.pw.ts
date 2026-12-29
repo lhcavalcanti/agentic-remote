@@ -23,15 +23,17 @@ test('recovers the session list from a release-time gateway failure without losi
   fixture.assertHealthy()
 })
 
-test('shows one red banner when the hub is down at first load', async ({ page, baseURL }) => {
+test('shows one error, in the bottom row, when the hub is down at first load', async ({ page, baseURL }) => {
   const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL!, knowledgeMode: 'hidden' })
   // Every read the first load makes, not only the list, meets the gateway.
   await page.route((url) => url.pathname.startsWith('/api/'), (route) =>
     route.request().method() === 'GET' ? route.fulfill({ status: 502, body: 'Bad Gateway' }) : route.fallback())
   await page.goto(fixture.url)
   await page.waitForTimeout(6_000)
-  const banners = page.locator('.error-banner[role="alert"]')
-  await expect(banners).toHaveCount(1)
-  await expect(banners).toContainText("The hub isn't answering. It may be restarting.")
+  const errors = page.locator('.bottom-notices .update-toast--error')
+  await expect(errors).toHaveCount(1)
+  await expect(errors).toContainText("The hub isn't answering. It may be restarting.")
+  await expect(page.getByRole('button', { name: 'Retry loading sessions' })).toBeVisible()
+  await expect(page.locator('.error-banner')).toHaveCount(0)
   await expect(page.getByText(/The gateway could not reach/)).toHaveCount(0)
 })

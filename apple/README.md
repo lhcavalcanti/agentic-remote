@@ -137,7 +137,8 @@ Saved logins follow five rules, each with its reason:
    refusal, each launch makes one attempt before showing "Sign in again";
    choose **Connect** to sign in or **Disconnect** to remove the login. A
    restore at launch stays where the app is. Cancel on the Mac's tunnel page
-   only closes the page. If **Disconnect** can't remove
+   only closes the page; **Disconnect** always removes the login, page open
+   or not. If **Disconnect** can't remove
    it (a locked device), the error shows, the login isn't used for the rest
    of this run, and you can choose **Disconnect** again. *Reason:* a mark on
    disk could itself hide a good login; one useless exchange per launch

@@ -9,7 +9,7 @@ package final class ProfileSession {
     package enum Action {
         case pick(UUID), add(String), install([ProfileOffer]), remove
         case save(Profile, connect: Bool = false)
-        case connect, signIn, openWeb, disconnect, sample
+        case connect, signIn, openWeb, disconnect, dismissGuide, sample
     }
 
     package struct Ticket: Equatable {
@@ -174,6 +174,11 @@ package final class ProfileSession {
             connect = .web
         case .disconnect, .sample:
             persist = false
+        case .dismissGuide:
+            // Cancel on the tunnel page closes the page: no confirmation, and the saved login stays.
+            guard current.guide != nil else { return false }
+            current.guide = nil
+            return true
         }
         if persist && storageError != nil { throw ProfileError.unavailable }
         if connect != nil && next.active.address == nil { throw ProfileError.missingOrigin }
@@ -219,8 +224,7 @@ package final class ProfileSession {
             lanClient = Hub(approved: approval)
         }
         var disconnecting = false
-        // Cancel on the tunnel page only dismisses it.
-        if case .disconnect = action, current.guide == nil { disconnecting = true }
+        if case .disconnect = action { disconnecting = true }
         // Only the user removes a saved login. If that fails, keep the profile so Disconnect can retry.
         if remove || disconnecting || (active.id == next.active.id && (active.address != next.active.address ||
             active.mode != next.active.mode || active.tunnelProvider != next.active.tunnelProvider)),

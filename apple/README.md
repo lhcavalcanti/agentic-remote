@@ -133,8 +133,12 @@ Saved logins follow five rules, each with its reason:
    one attempt before showing "Sign in again"; choose **Connect** to sign
    in or **Disconnect** to remove the login. While the saved login is
    usable, **Connect**, **Reconnect**, **Sign In for Native** and the
-   iPhone's **Dev Tunnel Login** restore it instead of starting a new sign-in; to
-   switch accounts, choose **Disconnect** first, as for the CLI. If
+   iPhone's **Dev Tunnel Login** restore it instead of starting a new sign-in.
+   On the iPhone they also resume a connection paused by an expired tunnel
+   token and open Sessions as a sign-in does; a restore at launch stays where
+   the app is. A phone grant past its hour can't be restored, so **Dev Tunnel
+   Login** signs in at once. To switch accounts, choose **Disconnect** first,
+   as for the CLI. If
    **Disconnect** can't remove
    it (a locked device), the error shows, the login isn't used for the rest
    of this run, and you can choose **Disconnect** again. *Reason:* a mark on

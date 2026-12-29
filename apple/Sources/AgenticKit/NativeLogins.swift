@@ -139,6 +139,17 @@ private struct LoginRecord: Codable {
         do { return try vault.load(profile) != nil } catch { return true }
     }
 
+    /// The saved login is a phone grant past its hour: it can reopen nothing, so Login signs in at once.
+    package func expired(_ profile: UUID) -> Bool {
+        var authorization = leases[profile]?.unsaved
+        if authorization == nil, let data = try? vault.load(profile),
+           let record = try? PropertyListDecoder().decode(LoginRecord.self, from: data) {
+            authorization = record.authorization
+        }
+        guard case .phone(let grant)? = authorization else { return false }
+        return !grant.valid()
+    }
+
     /// The saved login was refused in this run: the profile says "Sign in again".
     package func needsSignIn(_ profile: UUID) -> Bool { refused.contains(profile) }
 

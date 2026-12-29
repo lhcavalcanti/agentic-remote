@@ -55,6 +55,8 @@ package final class PhoneModel {
     private let pairing: NativeLogins.Pairing
     private var restoring: UUID?
     private var tabChosen = false
+    /// Set by an explicit Connect, Reconnect or Login over a saved login: the next loaded sessions open Sessions once.
+    private var opensSessions = false
     package private(set) var reconnecting = false
     var loginWarning: String? { logins?.warning }
     package var canDisconnect: Bool {
@@ -122,12 +124,13 @@ package final class PhoneModel {
     }
 
     /// A launch or a return to the foreground reopens the saved login and stays where the app is. An explicit
-    /// Connect, Reconnect or Login also resumes a space paused for this hub, as a sign-in does, and opens Sessions.
+    /// Connect, Reconnect or Login also resumes a space paused for this hub; while it is still "Reconnecting",
+    /// the 15 s loop retries it there. Every restore checks the same way; opening Sessions is `opensSessions`.
     package func restore(explicit: Bool = false) async {
         guard let logins, storageError == nil else { return }
         logins.retryStorage()
         let idle = space.lastRefresh == nil && space.handoffOrigin == nil
-        guard !space.isSample, space.address == nil, idle || (explicit && loginRequired != nil),
+        guard !space.isSample, space.address == nil, idle || ((explicit || reconnecting) && loginRequired != nil),
               safari == nil, !loggingIn, pendingChange == nil, !space.busy, restoring != space.epoch,
               logins.hasLogin(profiles.active.id) else { return }
         let epoch = space.epoch
@@ -144,7 +147,7 @@ package final class PhoneModel {
             guard current(), !Task.isCancelled else { client?.close(); return }
             problem = nil
             if let client, let origin = client.origin {
-                beginNative(origin, afterLogin: explicit, restored: client)
+                beginNative(origin, afterLogin: false, restored: client)
             }
         } catch {
             // A confirmation or Safari may be open; "Reconnecting" still follows this answer.
@@ -269,13 +272,14 @@ package final class PhoneModel {
 
     package func chooseTab(changing: Bool) {
         tabChosen = true
+        opensSessions = false
         if space.selection != nil || space.awaitingFocus { path = [] }
         else if changing { space.interruptVoice() }
     }
 
     package func sessionsLoaded(first: Bool, inSettings: Bool) -> Bool {
-        defer { checkingSessions = false }
-        return checkingSessions || (first && inSettings && !tabChosen)
+        defer { checkingSessions = false; opensSessions = false }
+        return checkingSessions || opensSessions || (first && inSettings && !tabChosen)
     }
 
     package func refreshConnection() async {
@@ -344,6 +348,7 @@ package final class PhoneModel {
                 reconnecting = false
                 safari = nil
                 checkingSessions = false
+                opensSessions = false
                 space.disconnect()
                 if !removed { problem = NativeLogins.removeFailed }
                 return
@@ -397,6 +402,7 @@ package final class PhoneModel {
             reconnecting = false
             safari = nil
             checkingSessions = false
+            opensSessions = false
             space.disconnect()
             profiles = next
             switch change {
@@ -426,6 +432,7 @@ package final class PhoneModel {
     private func reopenSaved() -> Bool {
         let id = profiles.active.id
         guard let logins, logins.hasLogin(id), !logins.expired(id) else { return false }
+        opensSessions = true
         Task { await restore(explicit: true) }
         return true
     }

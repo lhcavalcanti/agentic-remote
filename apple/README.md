@@ -135,8 +135,11 @@ Saved logins follow five rules, each with its reason:
    usable, **Connect**, **Reconnect**, **Sign In for Native** and the
    iPhone's **Dev Tunnel Login** restore it instead of starting a new sign-in.
    On the iPhone they also resume a connection paused by an expired tunnel
-   token and open Sessions as a sign-in does; a restore at launch stays where
-   the app is. A phone grant past its hour can't be restored, so **Dev Tunnel
+   token, and retry it every 15 seconds while it says "Reconnecting". Every
+   restore checks the hub the same way, at launch or after a button. After a
+   button the app then opens Sessions once, unless you chose a tab meanwhile;
+   a restore at launch stays where the app is. A phone grant past its hour
+   can't be restored, so **Dev Tunnel
    Login** signs in at once. To switch accounts, choose **Disconnect** first,
    as for the CLI. If
    **Disconnect** can't remove

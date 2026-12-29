@@ -45,6 +45,8 @@ private struct LoginRecord: Codable {
     fileprivate let id: UUID
     /// A rotated or new token that could not be saved yet. Nothing rotates it again until it is.
     fileprivate(set) var unsaved: NativeAuthorization?
+    /// A new sign-in not saved yet: until its first save, the previous login is what reopens next time.
+    fileprivate var newSignIn = false
     var renewal: Task<ManagedAccess.Grant, Error>?
     fileprivate(set) var verified = false
 
@@ -164,10 +166,11 @@ private struct LoginRecord: Codable {
                            paired: lease.scope.phone && lease.scope.origin.tunnel != nil)
         } catch {
             lease.keep(authorization)
-            warning = Self.unsavedRotation
+            warning = lease.newSignIn ? Self.unsavedSignIn : Self.unsavedRotation
             return false
         }
         lease.keep(nil)
+        lease.newSignIn = false
         if [Self.unsavedRotation, Self.unsavedSignIn].contains(warning),
            leases.values.allSatisfy({ $0.unsaved == nil }) { warning = nil }
         return true
@@ -187,7 +190,8 @@ private struct LoginRecord: Codable {
         }
         leases[profile] = lease
         refused.remove(profile)
-        if !write(authorization, for: lease) { warning = Self.unsavedSignIn }
+        lease.newSignIn = true
+        write(authorization, for: lease)
     }
 
     package func remember(_ client: Hub, profile: Profile) {

@@ -70,9 +70,11 @@ package enum TunnelLoginFlow {
             }
             guard exitCode == 0 else { throw LoginIssue.status }
             guard active == provider else { throw expected == nil ? LoginIssue.status : LoginIssue.accountChanged }
-            guard let user = try JSONDecoder().decode(Identity.self, from: data).username,
+            // Only an answer naming another account changes it; one that can't be read is a failed read.
+            guard let answer = try? JSONDecoder().decode(Identity.self, from: data) else { throw LoginIssue.status }
+            guard let user = answer.username,
                   (1...320).contains(user.utf8.count), !user.contains(where: \.isWhitespace) else {
-                guard expected == nil else { throw LoginIssue.accountChanged }
+                guard expected == nil else { throw LoginIssue.status }
                 return nil
             }
             let scope = "shared-cli-v1|\(provider.rawValue)|\(tunnel.origin.url.absoluteString)|\(user)"

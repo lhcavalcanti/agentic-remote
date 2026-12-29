@@ -97,10 +97,10 @@ Saved logins follow five rules, each with its reason:
    support; a roster 401, or a roster challenge for a bearer the roster
    never accepted; a protected hub answering without sign-in; a direct
    hub's roster now redirecting to Access, on any snapshot) or a local
-   check (origin, CLI account, phone grant). The profile then says "Sign in
+   check (origin, CLI account, tunnel and port, phone grant). The profile then says "Sign in
    again" until the app quits; the refusal is kept in memory only. Network
    failures, gateway errors, a 403, metadata naming no issuer or resource,
-   and a lost or garbled exchange reply are retried. Only the roster speaks for or against a login: it accepts
+   unreadable CLI output, and a lost or garbled exchange reply are retried. Only the roster speaks for or against a login: it accepts
    a bearer only with a JSON roster that decodes, so an HTML page accepts
    nothing; its answer for a bearer that a newer renewal replaced is a
    route error and the next read decides. Any other answer stands whatever

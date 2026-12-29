@@ -69,8 +69,8 @@ struct LoginChecks {
             } catch LoginIssue.grant {}
         }
         for invalid in [
-            #"{"ports":[]}"#, #"{"ports":[{"portNumber":4318}]}"#,
-            #"{"ports":[{"portNumber":4317},{"portNumber":4318}]}"#,
+            #"{"ports":[]}"#, #"{"ports":[{"portNumber":4318,"protocol":"http"}]}"#,
+            #"{"ports":[{"portNumber":4317,"protocol":"http"},{"portNumber":4318,"protocol":"http"}]}"#,
             #"{"ports":[{"portNumber":4317,"protocol":"ssh"}]}"#,
             #"{"ports":[{"portNumber":4317,"protocol":"http","tunnelId":"other"}]}"#,
             #"{"ports":[{"portNumber":4317,"protocol":"http","clusterId":"euw"}]}"#

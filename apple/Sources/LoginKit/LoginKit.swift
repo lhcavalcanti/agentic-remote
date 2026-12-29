@@ -120,8 +120,8 @@ package enum PortCheck {
         let tunnel: Tunnel
     }
     package static func verify(_ data: Data, tunnel: DevTunnel) throws {
-        guard let details = try? JSONDecoder().decode(Details.self, from: data),
-              details.tunnel.tunnelId == tunnel.qualifiedID else { throw LoginIssue.ports }
+        guard let details = try? JSONDecoder().decode(Details.self, from: data) else { throw LoginIssue.status }
+        guard details.tunnel.tunnelId == tunnel.qualifiedID else { throw LoginIssue.ports }
         try validate(details.tunnel.ports, tunnel: tunnel)
     }
 

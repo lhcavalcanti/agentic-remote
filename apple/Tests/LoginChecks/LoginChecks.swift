@@ -28,6 +28,13 @@ struct LoginChecks {
                 preconditionFailure("response accepted for another tunnel")
             } catch LoginIssue.ports {}
         }
+        // Unreadable CLI output is no answer about the tunnel: not .ports, which refuses a saved login.
+        for garbled in ["", "not json", #"{"status":"ok"}"#] {
+            do {
+                try PortCheck.verify(Data(garbled.utf8), tunnel: tunnel)
+                preconditionFailure("accepted unreadable tunnel details")
+            } catch LoginIssue.status {}
+        }
         let fixture = Data(#"{"token":"synthetic.fixture.only","scope":"connect"}"#.utf8)
         let data = try PortCheck.connectGrant(fixture)
         var call = URLRequest(url: origin.url.appending(path: "api/computers"))

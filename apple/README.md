@@ -116,7 +116,9 @@ Saved logins follow five rules, each with its reason:
    a bearer only with a valid JSON roster (unique, valid computer IDs), so
    an HTML page or a malformed roster accepts nothing; its answer for a bearer that a newer renewal replaced is a
    route error and the next read decides. Any other answer stands whatever
-   bearer it carried; a denial for an older bearer fails only that request.
+   bearer it carried; a denial (401, 403 or Access's own redirect) for an
+   older bearer fails only that request, and a captive portal's answer is
+   offline, as below.
    Another route's denial fails that read, or ends the connection when it
    redirects to sign-in, and keeps the login. With a login the app holds,
    saved or waiting to be saved (a sign-in without a refresh token holds

@@ -166,11 +166,15 @@ package final class PhoneModel {
         // its guard, and a running one fails current().
         let hold = UUID()
         restoring = hold
-        defer { if restoring == hold { restoring = nil } }
+        defer {
+            if restoring == hold {
+                restoring = nil
+                reconnecting = false
+            }
+        }
         try await change()
         guard changed else { return }
         if logins?.forget(entry.profile) == false { throw RemovalFailed() }
-        reconnecting = false
     }
 
     package var browserURL: URL? {
@@ -386,17 +390,18 @@ package final class PhoneModel {
             guard storageError == nil else { throw ProfileError.unavailable }
             space.flushDrafts()
             if space.draftWarning != nil && !confirmed { pendingChange = change; return }
+            if next.active.id == profiles.active.id, let tunnel = profiles.active.origin?.tunnel,
+               next.active.origin != tunnel.origin {
+                // Delete before saving so an interrupted replacement can't resurrect an old enrollment. A failed
+                // removal throws before the saved grant is touched.
+                try removePairing(profiles.active.id, tunnel.origin.url)
+            }
             if next.active.id == profiles.active.id,
                next.active.origin != profiles.active.origin || next.active.mode != profiles.active.mode,
                logins?.forget(profiles.active.id) == false {
                 // Keep the profile, so Disconnect can retry removing its saved login.
                 problem = NativeLogins.removeFailed
                 return
-            }
-            if next.active.id == profiles.active.id, let tunnel = profiles.active.origin?.tunnel,
-               next.active.origin != tunnel.origin {
-                // Delete before saving so an interrupted replacement can't resurrect an old enrollment.
-                try removePairing(profiles.active.id, tunnel.origin.url)
             }
             try next.save(to: store)
             restoring = nil

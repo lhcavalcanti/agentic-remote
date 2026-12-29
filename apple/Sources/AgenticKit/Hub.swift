@@ -343,7 +343,8 @@ package final class Hub {
                 // With a login the app holds, a redirect or page that isn't Access's own is a captive portal (hotel
                 // Wi-Fi): offline at any time, on any route. Polling goes on; nothing is paused or cleared.
                 if !denied, lease?.held == true, !ManagedAccess.accessRedirect(http) { throw HubError.offline }
-                if restoring && catalogDate == nil && !denied {
+                // Access's own redirect to an OAuth hub is a refusal from the first read on.
+                if restoring && catalogDate == nil && !denied && !(access != nil && ManagedAccess.accessRedirect(http)) {
                     // Another route of it asking for sign-in ends this connection; only the roster speaks for the login.
                     if accessGate && Self.readingSnapshot { throw HubError.access }
                     throw HubError.offline

@@ -167,7 +167,7 @@ package final class Hub {
     }
 
     private struct Refusal: Decodable { let uncertainDelivery: Bool?; let error: String? }
-    struct NoContent: Decodable {}
+    package struct NoContent: Decodable, Sendable {}
 
     private func perform(_ call: HubCall, canDispatch: () -> Bool) async throws -> (Data, HTTPURLResponse) {
         switch connection {
@@ -185,10 +185,16 @@ package final class Hub {
                 guard !closed, !Task.isCancelled, canDispatch() else { throw HubError.stale }
                 let (data, response) = try await network.data(for: request)
                 guard let http = response as? HTTPURLResponse, http.url == request.url else { throw HubError.malformed }
-                // An answer for a bearer that a newer renewal replaced says nothing: not its status, redirect or
-                // body. It is a route error and the next read decides. Logins without a bearer compare nil to nil.
-                guard request.value(forHTTPHeaderField: "Authorization") == access?.authorization else {
-                    throw HubError.offline
+                // Only the roster speaks for or against a login, so a roster answer for a bearer that a newer
+                // renewal replaced is a route error and the next read decides. Any other answer stands; a denial
+                // fails only that request. Logins without a bearer compare nil to nil.
+                if request.value(forHTTPHeaderField: "Authorization") != access?.authorization {
+                    if roster { throw HubError.offline }
+                    // The same denials exchange reads as a sign-in gate: 401, 403, a redirect or an HTML page.
+                    if [401, 403].contains(http.statusCode) || (300...399).contains(http.statusCode) ||
+                        ((200...299).contains(http.statusCode) && http.mimeType == "text/html") {
+                        throw HubError.response(http.statusCode)
+                    }
                 }
                 return (data, http)
             }
@@ -242,11 +248,11 @@ package final class Hub {
         }
     }
 
-    func request<Value: Decodable & Sendable>(_ path: String, body: Data? = nil,
-                                             generation: String? = nil, method: String? = nil,
-                                             contentType: String = "application/json",
-                                             speechPin: SpeechModelPin? = nil, conflictIsRefusal: Bool = false,
-                                             canDispatch: () -> Bool = { true }) async throws -> Value {
+    package func request<Value: Decodable & Sendable>(_ path: String, body: Data? = nil,
+                                                     generation: String? = nil, method: String? = nil,
+                                                     contentType: String = "application/json",
+                                                     speechPin: SpeechModelPin? = nil, conflictIsRefusal: Bool = false,
+                                                     canDispatch: () -> Bool = { true }) async throws -> Value {
         try await exchange(path, body: body, generation: generation, method: method,
                            contentType: contentType, speechPin: speechPin, phoneAction: false,
                            conflictIsRefusal: conflictIsRefusal, canDispatch: canDispatch)

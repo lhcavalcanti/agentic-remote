@@ -1,4 +1,4 @@
-@testable import AgenticKit
+import AgenticKit
 import CryptoKit
 import Foundation
 import Synchronization

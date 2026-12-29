@@ -134,7 +134,10 @@ A selection is a snapshot of the rows between its two ends:
    details, a fold's grouping, spinner or failure colour, a prompt's delivery
    state or attachments) clears the selection, and so does a frozen row
    being removed, inserted or reordered. A new revision with the same text
-   keeps it. Rows outside the selection never affect it.
+   keeps it, and so does a reply that starts showing its preview of the text
+   the selection already holds (a reply first shown after Select All or a
+   long drag); it highlights again once parsed. Rows outside the selection
+   never affect it.
 3. Copy copies the snapshot, even when its rows have scrolled away. A copy
    still being prepared finishes whatever happens to the selection, also
    when Sent history replaces the transcript or a panel (Settings, Tasks,

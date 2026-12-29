@@ -388,7 +388,8 @@ final class TranscriptSelection: NSView {
                     moved = scroll
                     break
                 }
-                guard let moved else { return }
+                // The last scroll's text is laid out only now: extend to it once more before stopping.
+                guard let moved else { drag(event, within: scope); return }
                 // Once the chat scrolls, the diff moves away from the pointer: the chat keeps
                 // the drag and hit-testing searches the whole transcript.
                 if moved === outer { scope = nil }

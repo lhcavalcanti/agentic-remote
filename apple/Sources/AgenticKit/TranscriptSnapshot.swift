@@ -385,9 +385,13 @@ package struct TranscriptExcerpt {
             guard source.id == frozen.source.id else { return false }
             if source != frozen.source {
                 guard source.grouping == frozen.source.grouping, source.disclosure == frozen.source.disclosure,
-                      source.badges.elementsEqual(frozen.source.badges, by: exact), source.styled == frozen.source.styled,
-                      source.previewing == frozen.source.previewing,
-                      live.fields(row) == frozen.fields else { return false }
+                      source.badges.elementsEqual(frozen.source.badges, by: exact), source.styled == frozen.source.styled
+                else { return false }
+                // A preview of text the snapshot already holds (a reply first mounted after the selection)
+                // isn't a change: the frozen row stays as it is, and the view highlights again once parsed.
+                if source.previewing, !frozen.source.previewing, source.message == frozen.source.message,
+                   exact(source.name, frozen.source.name), exact(source.stamp, frozen.source.stamp) { continue }
+                guard source.previewing == frozen.source.previewing, live.fields(row) == frozen.fields else { return false }
                 let kept = Frozen(live, row)
                 _ = kept.fields // already derived above; reading it lets go of this revision
                 rows[offset] = kept

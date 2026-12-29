@@ -123,7 +123,7 @@ private struct LoginRecord: Codable {
     package func warning(_ profile: UUID) -> String? {
         unsaved.isEmpty ? notes[profile] : Self.unsavedText
     }
-    package static let removeFailed = "Couldn’t remove the saved sign-in. Unlock this device and try again."
+    package nonisolated static let removeFailed = "Couldn’t remove the saved sign-in. Unlock this device and try again."
     private static let unsavedText = "Couldn’t save this sign-in. Unlock this device before quitting, or you’ll need to sign in again."
 
     package init(defaults: UserDefaults, vault: (any LoginVault)? = nil) {
@@ -136,28 +136,10 @@ private struct LoginRecord: Codable {
         !refused.contains(profile) && saved(profile)
     }
 
-    /// An explicit Connect reopens only a login it can read now: not refused, and loaded or waiting to be saved.
-    package func usable(_ profile: UUID) -> Bool {
-        guard !refused.contains(profile) else { return false }
-        if leases[profile]?.unsaved != nil { return true }
-        return (try? vault.load(profile)) != nil
-    }
-
     /// Whether Disconnect has anything to remove, refused or not.
     package func saved(_ profile: UUID) -> Bool {
         if leases[profile]?.unsaved != nil { return true }
         do { return try vault.load(profile) != nil } catch { return true }
-    }
-
-    /// The saved login is a phone grant past its hour: it can reopen nothing, so Login signs in at once.
-    package func expired(_ profile: UUID) -> Bool {
-        var authorization = leases[profile]?.unsaved
-        if authorization == nil, let data = try? vault.load(profile),
-           let record = try? PropertyListDecoder().decode(LoginRecord.self, from: data) {
-            authorization = record.authorization
-        }
-        guard case .phone(let grant)? = authorization else { return false }
-        return !grant.valid()
     }
 
     /// The saved login was refused in this run: the profile says "Sign in again".

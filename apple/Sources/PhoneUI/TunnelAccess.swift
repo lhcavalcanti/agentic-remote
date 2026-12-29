@@ -38,8 +38,6 @@ struct TunnelAccess: View {
 
     private func login() {
         guard !reading, !phone.loggingIn, entry == phone.tunnelEntry else { return }
-        // A usable saved grant reopens at the tap, before the keys are read.
-        if phone.reopenLogin() { return }
         reading = true
         issue = nil
         Task {
@@ -57,7 +55,7 @@ struct TunnelAccess: View {
 }
 
 private struct PairingSheet: View {
-    private struct PublicKeys {
+    private struct PublicKeys: Equatable {
         let device: String
         let issuer: String
 
@@ -186,18 +184,18 @@ private struct PairingSheet: View {
         guard verified else { return }
         let keys = PhonePairing.Keys(device: device, issuer: issuer)
         perform {
-            try phone.pairingChanged(entry)
-            try await pairing.save(keys)
-            saved = PublicKeys(keys)
-            pending = nil
+            try await phone.changePairing(entry, changed: saved != PublicKeys(keys)) {
+                try await pairing.save(keys)
+                saved = PublicKeys(keys)
+                pending = nil
+            }
         }
     }
 
     private func forget() {
         perform {
             phone.cancelLogin()
-            try phone.pairingChanged(entry)
-            try await pairing.forget()
+            try await phone.changePairing(entry, changed: true) { try await pairing.forget() }
             dismiss()
         }
     }

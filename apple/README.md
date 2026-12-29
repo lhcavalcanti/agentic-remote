@@ -80,7 +80,8 @@ Saved logins follow five rules, each with its reason:
    order of events can leave two that disagree.
 2. **The app never deletes a saved login by itself.** Only **Disconnect**,
    removing the profile, changing its address, mode, provider or phone
-   pairing, or a completed new sign-in for that profile removes or replaces
+   pairing (once the pairing itself is saved or removed, and only if its
+   keys changed), or a completed new sign-in for that profile removes or replaces
    it; no server answer, failed read or lost reply does. *Reason:* every
    automatic deletion was a way to lose a good login in some order of
    events.
@@ -112,8 +113,8 @@ Saved logins follow five rules, each with its reason:
    again" until the app quits; the refusal is kept in memory only. Network
    failures, gateway errors, a 403, metadata naming no issuer or resource,
    unreadable CLI output, and a lost or garbled exchange reply are retried. Only the roster speaks for or against a login: it accepts
-   a bearer only with a JSON roster that decodes, so an HTML page accepts
-   nothing; its answer for a bearer that a newer renewal replaced is a
+   a bearer only with a valid JSON roster (unique, valid computer IDs), so
+   an HTML page or a malformed roster accepts nothing; its answer for a bearer that a newer renewal replaced is a
    route error and the next read decides. Any other answer stands whatever
    bearer it carried; a denial for an older bearer fails only that request.
    Another route's denial fails that read, or ends the connection when it
@@ -124,27 +125,19 @@ Saved logins follow five rules, each with its reason:
    never ask for sign-in; the hub stays open. A write whose authorization
    fails before it is sent fails with 401 too. A tunnel roster's 401 for a
    grant the roster already accepted in this run means the grant expired,
-   not a refusal: **Connect** restores it. A redirect or HTML page from
-   a managed or tunnel roster may be a captive portal, so it is not a
-   refusal either. *Reason:* if a lost reply
+   not a refusal: the next launch or return restores it. A redirect or HTML
+   page from a managed or tunnel roster may be a captive portal, so it is
+   not a refusal either; after the first snapshot it ends the connection,
+   as before, and the saved login reopens at the next launch or return. *Reason:* if a lost reply
    hid a rotation, the retry is refused and ends the same way; if it
    didn't, you keep the login.
-5. **The next launch tries once more.** After a refusal, each launch makes
-   one attempt before showing "Sign in again"; choose **Connect** to sign
-   in or **Disconnect** to remove the login. An explicit **Connect**,
-   **Reconnect** or **Login** reopens the saved login only when it can be
-   read now and isn't a Mac tunnel; **Sign In for Native** is always a real
-   sign-in; switching accounts is **Disconnect** first, as for the CLI. A
-   Mac tunnel's **Connect** tries the saved CLI login itself and shows the
-   real error with **Sign In Again**. A paused connection resumes in place,
-   with its drafts and side questions. On the iPhone, while it says
-   "Reconnecting", the 15-second loop retries it only when nothing in it can
-   be lost. Every restore checks the hub the same way, at launch or after a
-   button. After a button the app opens the list, and Sessions only from
-   Settings, unless you chose a tab meanwhile; a restore at launch stays
-   where the app is. A phone grant past its hour can't be restored, so
-   **Dev Tunnel Login** signs in at once. If
-   **Disconnect** can't remove
+5. **The next launch tries once more.** A saved login reopens by itself at
+   launch and on return (the 15 s loop); **Connect**, **Reconnect**,
+   **Login** and **Sign In** always start a sign-in, as before. After a
+   refusal, each launch makes one attempt before showing "Sign in again";
+   choose **Connect** to sign in or **Disconnect** to remove the login. A
+   restore at launch stays where the app is. Cancel on the Mac's tunnel page
+   only closes the page. If **Disconnect** can't remove
    it (a locked device), the error shows, the login isn't used for the rest
    of this run, and you can choose **Disconnect** again. *Reason:* a mark on
    disk could itself hide a good login; one useless exchange per launch

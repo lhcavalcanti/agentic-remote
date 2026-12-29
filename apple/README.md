@@ -127,7 +127,9 @@ Saved logins follow five rules, each with its reason:
    never ask for sign-in; the hub stays open. A write whose authorization
    fails before it is sent fails with 401 too. A tunnel roster's 401 for a
    grant the roster already accepted in this run means the grant expired,
-   not a refusal: the next launch or return restores it. With a login the
+   not a refusal: the workspace is paused and needs one **Connect** or
+   **Login**; the automatic restore (launch, return, the 15 s loop) only
+   goes into an idle workspace. With a login the
    app holds, a redirect or HTML page that isn't Access's own is a captive
    portal (hotel Wi-Fi): offline at any time, on any route. Polling goes
    on, nothing is paused or cleared, and a write that gets one stays "not
@@ -135,7 +137,7 @@ Saved logins follow five rules, each with its reason:
    hid a rotation, the retry is refused and ends the same way; if it
    didn't, you keep the login.
 5. **The next launch tries once more.** A saved login reopens by itself at
-   launch and on return (the 15 s loop); **Connect**, **Reconnect**,
+   launch and on return (the 15 s loop), into an idle workspace; **Connect**, **Reconnect**,
    **Login** and **Sign In** always start a sign-in, as before. After a
    refusal, each launch makes one attempt before showing "Sign in again";
    choose **Connect** to sign in or **Disconnect** to remove the login. A

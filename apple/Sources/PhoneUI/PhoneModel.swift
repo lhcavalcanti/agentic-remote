@@ -390,18 +390,18 @@ package final class PhoneModel {
             guard storageError == nil else { throw ProfileError.unavailable }
             space.flushDrafts()
             if space.draftWarning != nil && !confirmed { pendingChange = change; return }
-            if next.active.id == profiles.active.id, let tunnel = profiles.active.origin?.tunnel,
-               next.active.origin != tunnel.origin {
-                // Delete before saving so an interrupted replacement can't resurrect an old enrollment. A failed
-                // removal throws before the saved grant is touched.
-                try removePairing(profiles.active.id, tunnel.origin.url)
-            }
+            // The login first: it costs one sign-in to get back; pairing keys don't come back.
             if next.active.id == profiles.active.id,
                next.active.origin != profiles.active.origin || next.active.mode != profiles.active.mode,
                logins?.forget(profiles.active.id) == false {
                 // Keep the profile, so Disconnect can retry removing its saved login.
                 problem = NativeLogins.removeFailed
                 return
+            }
+            if next.active.id == profiles.active.id, let tunnel = profiles.active.origin?.tunnel,
+               next.active.origin != tunnel.origin {
+                // Delete before saving so an interrupted replacement can't resurrect an old enrollment.
+                try removePairing(profiles.active.id, tunnel.origin.url)
             }
             try next.save(to: store)
             restoring = nil

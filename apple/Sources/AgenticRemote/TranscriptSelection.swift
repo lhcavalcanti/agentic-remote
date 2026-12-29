@@ -290,10 +290,7 @@ final class TranscriptSelection: NSView {
         guard view.participates, session != nil, window?.makeFirstResponder(self) == true else { return false }
         // Move SwiftUI focus too, before the composer's deferred resignation can clear it.
         focus?.wrappedValue = .transcript
-        if extending, excerpt != nil {
-            extend(to: view, offset: offset)
-            return true
-        }
+        if extending, excerpt != nil { return extend(to: view, offset: offset) }
         clear()
         startingScroll = view.enclosingScrollView
         var range = NSRange(location: offset, length: 0)
@@ -401,11 +398,14 @@ final class TranscriptSelection: NSView {
     }
 
     // Rows in an unmounted gap come from the live transcript, not from views.
-    private func extend(to view: TranscriptTextView, offset: Int) {
-        guard var next = excerpt, next.extend(to: view.key, offset: offset, text: view.string, in: live) else { return }
+    /// Returns whether the selection moved; a stale view's text can't end it.
+    @discardableResult
+    private func extend(to view: TranscriptTextView, offset: Int) -> Bool {
+        guard var next = excerpt, next.extend(to: view.key, offset: offset, text: view.string, in: live) else { return false }
         excerpt = next
         selectedAll = nil
         for view in views.allObjects { restore(view) }
+        return true
     }
 
     @objc func copy(_ sender: Any?) {
@@ -507,6 +507,8 @@ final class TranscriptTextView: NSTextView {
     var open: ((URL) -> Void)?
     private var highlightRange: NSRange?
     private var origin: NSPoint?
+    // What the press landed on. A live row can change before the first drag event or the release.
+    private var pressed: (key: TranscriptKey, text: String)?
     private var tracking = false
 
     override var acceptsFirstResponder: Bool { false }
@@ -555,6 +557,7 @@ final class TranscriptTextView: NSTextView {
     override func mouseDown(with event: NSEvent) {
         selection?.stopScrolling()
         origin = event.locationInWindow
+        pressed = (key, string)
         let extend = event.modifierFlags.contains(.shift)
         tracking = false
         if event.clickCount > 1 || extend {
@@ -566,23 +569,29 @@ final class TranscriptTextView: NSTextView {
         if let origin {
             let point = event.locationInWindow
             guard hypot(point.x - origin.x, point.y - origin.y) >= 3 else { return }
-            tracking = selection?.begin(self, offset: offset(origin), clicks: 1, extending: false) == true
             self.origin = nil
+            guard unchanged else { return }
+            tracking = selection?.begin(self, offset: offset(origin), clicks: 1, extending: false) == true
         }
         guard tracking else { return }
         selection?.track(event, in: enclosingScrollView)
     }
     override func mouseUp(with event: NSEvent) {
         selection?.stopScrolling()
-        defer { origin = nil; tracking = false }
+        defer { origin = nil; pressed = nil; tracking = false }
         guard let origin, event.clickCount == 1, !event.modifierFlags.contains(.shift) else { return }
         if let tap { tap(); return }
+        guard unchanged else { return }
         if let index = character(at: origin),
            let url = textStorage?.attribute(.link, at: index, effectiveRange: nil) as? URL {
             open?(url)
             return
         }
         selection?.begin(self, offset: offset(origin), clicks: 1, extending: false)
+    }
+    private var unchanged: Bool {
+        guard let pressed else { return false }
+        return pressed.key == key && exact(pressed.text, string)
     }
     private func character(at location: NSPoint) -> Int? {
         guard let layoutManager, let textContainer, !string.isEmpty else { return nil }

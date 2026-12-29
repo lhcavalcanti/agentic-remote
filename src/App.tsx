@@ -4162,10 +4162,12 @@ const HUB_RESTARTING_MESSAGE = "Can't reach the hub. It may be restarting. Retry
 const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
 // With the phone keyboard open an error shows above it while the visible height
 // keeps the room v2's header (122), status line (52) and a one-line message box
-// (131) need, with slack, plus one notice (72, a two-line error). The bar is
-// capped to what is left above that room; a longer error scrolls within it.
+// (131) need, with slack, plus one notice (72, a two-line error), plus the
+// tallest top inset (62, iPhone's Dynamic Island): the shell sits below the
+// inset, so what remains fits on every phone. The bar is capped to what is
+// left of the shell above that room; a longer error scrolls within it.
 const KEYBOARD_ERROR_ROOM = 310
-const KEYBOARD_ERROR_MIN_HEIGHT = KEYBOARD_ERROR_ROOM + 72
+const KEYBOARD_ERROR_MIN_HEIGHT = KEYBOARD_ERROR_ROOM + 72 + 62
 // The resume loop's own words are said only for reads the hub never answered.
 const isNoAnswerText = (text: string) =>
   text === HUB_UNREACHABLE_MESSAGE || text === HUB_RESTARTING_MESSAGE || isNoAnswerMessage(text)

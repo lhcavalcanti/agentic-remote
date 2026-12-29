@@ -669,6 +669,26 @@ private extension Result where Success == Hub? {
         bench.close()
     }
 
+    // MA:331: a renewal without a challenge checks the hub first, too. The challenge lookup failed, the hub has
+    // changed issuers since, and the next read renews by expiry: refused for this run, no exchange.
+    SavedFixture.reset()
+    bench = try Bench()
+    logins = bench.launch()
+    SavedFixture.state.withLock { $0.expiresIn = 16 }
+    hub = try await bench.signIn(logins)
+    SavedFixture.state.withLock { $0.challengeMetadata = "https://elsewhere.example/metadata"; $0.refused = ["oauth:1"] }
+    let lookup = await attempt { _ = try await hub.computers(); return nil }
+    report.expect(lookup.failed && logins.hasLogin(bench.profile.id), "MA:331: a failed challenge lookup was not a retry")
+    SavedFixture.state.withLock { state in
+        state.challengeMetadata = nil; state.refused = []; state.resourceIssuer = "https://other.cloudflareaccess.com"
+    }
+    try await Task.sleep(for: .milliseconds(1500))
+    let byExpiry = await attempt { _ = try await hub.computers(); return nil }
+    report.expect(byExpiry.failed && SavedFixture.now.exchanges == 0,
+                  "MA:331: a renewal without a challenge asked only the old issuer and exchanged")
+    report.expect(!logins.hasLogin(bench.profile.id) && bench.vault.records.count == 1, "MA:331: not refused, or deleted")
+    bench.close()
+
     // Hub:331: a 403 on any request but the roster refuses that request alone, read or write.
     struct Refusable: Decodable, Sendable {}
     let forbiddenCalls: [(String, @MainActor (Hub) async throws -> Void)] = [
@@ -709,6 +729,21 @@ private extension Result where Success == Hub? {
     let afterWrite = await attempt { _ = try await hub.computers(); return nil }
     report.expect(refusedAlone(unauthorized) && !afterWrite.failed && logins.hasLogin(bench.profile.id),
                   "Hub:331: a write's 401 did more than refuse that request")
+    bench.close()
+
+    // Hub:332: a sign-in without a refresh token has a lease but saved nothing, so a 403 is the sign-in gate, as on main.
+    SavedFixture.reset()
+    bench = try Bench()
+    logins = bench.launch()
+    SavedFixture.state.withLock { $0.noRefresh = true }
+    hub = try await bench.signIn(logins)
+    SavedFixture.state.withLock { $0.forbidden = ["/api/settings"] }
+    let nothingSaved = await attempt {
+        let _: Refusable = try await hub.request("settings", body: Data(#"{"changes":{}}"#.utf8), method: "PATCH")
+        return nil
+    }
+    let gate = if case .failure(let error) = nothingSaved { error as? HubError == .managedRefused } else { false }
+    report.expect(gate && bench.vault.records.isEmpty, "Hub:332: a 403 without a saved login was taken as a saved login's")
     bench.close()
 
     // Hub:180: a write whose authorization failed before it left was not sent: refused, not "not confirmed".
@@ -1101,7 +1136,46 @@ private extension Result where Success == Hub? {
     report.expect(!macOpened.browser && mac.space.ready && macLogins.hasLogin(mac.active.id),
                   "PS:257: Connect opened a browser sign-in over a usable saved login")
     mac.space.disconnect()
+    // Sign In for Native ends in the same check: the saved login reopens; no web sign-in page.
+    try mac.apply(.signIn, from: mac.ticket)
+    try await until { mac.space.ready }
+    report.expect(mac.web == nil && !macOpened.browser && mac.space.ready,
+                  "PS:257: Sign In for Native opened a web sign-in over a usable saved login")
+    mac.space.disconnect()
     #endif
+
+    // PM:414: Dev Tunnel Login with a usable saved phone grant restores it; no browser opens.
+    @MainActor final class Watching: PhoneLoginBrowser {
+        var opened = false
+        func authenticate(_ url: URL, proof: String?) async throws -> URL { opened = true; throw CancellationError() }
+        func cancel() {}
+    }
+    SavedFixture.reset()
+    let tunnelBench = try Bench(savedTunnel)
+    let binding = Data(repeating: 5, count: 32)
+    let pairedLogins = tunnelBench.launch()
+    let paired = PhoneModel(store: tunnelBench.defaults, transport: SavedFixture.self, logins: pairedLogins,
+                            pairing: { _, _ in binding })
+    paired.space.inspector = .none
+    paired.saveTunnel(savedTunnel)
+    tunnelBench.profile = paired.profiles.active
+    let tunnel = try Origin(savedTunnel).tunnel!
+    let grant = TunnelGrant(tunnel, data: tunnelSecret,
+                            pairing: TunnelGrant.PhoneAuthorization(data: tunnelSecret, binding: binding))
+    _ = try await tunnelBench.signIn(pairedLogins, grant: grant, policy: .phone)
+    tunnelBench.close()
+    report.expect(tunnelBench.vault.records.count == 1, "PM:414: phone grant not saved")
+    let tunnelPhone = PhoneModel(store: tunnelBench.defaults, transport: SavedFixture.self, logins: tunnelBench.launch(),
+                                 pairing: { _, _ in binding })
+    tunnelPhone.space.inspector = .none
+    let watching = Watching()
+    await tunnelPhone.login(device: P256.KeyAgreement.PrivateKey(), issuer: "synthetic", browser: watching)
+    try await until { tunnelPhone.space.origin != nil }
+    await tunnelPhone.refreshConnection()
+    try await until { tunnelPhone.space.ready }
+    report.expect(!watching.opened && tunnelPhone.space.ready,
+                  "PM:414: Dev Tunnel Login opened a browser over a usable saved phone grant")
+    tunnelPhone.space.disconnect()
 
     // PM:142: a restore refused while a confirmation is open does not leave "Reconnecting" behind.
     SavedFixture.reset()

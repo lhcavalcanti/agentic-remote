@@ -549,7 +549,7 @@ private extension Result where Success == Hub? {
                     before: (inout SavedFixture.State) -> Void = { _ in },
                     release: (inout SavedFixture.State) -> Void = { _ in },
                     accept: Bool = false, beforeNext: (inout SavedFixture.State) -> Void = { _ in },
-                    _ call: @escaping @MainActor @Sendable (Hub) async throws -> Void = { _ = try await $0.computers() })
+                    calling call: @escaping @MainActor @Sendable (Hub) async throws -> Void = { _ = try await $0.computers() })
         async throws -> Late {
         SavedFixture.reset()
         let bench = try Bench()
@@ -783,19 +783,19 @@ private extension Result where Success == Hub? {
     // Hub:191: only the roster speaks for or against a login. Another request's answer stands whatever bearer
     // it carried; a denial for a superseded bearer fails only that request and leaves the hub open.
     struct Accepted: Decodable, Sendable {}
-    let setting = try await lateAnswer("/api/settings") { hub in
+    let setting = try await lateAnswer("/api/settings", calling: { hub in
         let _: Accepted = try await hub.request("settings", body: Data(#"{"changes":{}}"#.utf8), method: "PATCH")
-    }
+    })
     report.expect(!setting.late.failed && !setting.next.failed && setting.kept,
                   "Hub:191: a settings save answered after a renewal was not reported saved")
-    let upload = try await lateAnswer("/api/manager/files/draft") { hub in
+    let upload = try await lateAnswer("/api/manager/files/draft", calling: { hub in
         let _: Hub.NoContent = try await hub.request("manager/files/draft", method: "DELETE")
-    }
+    })
     report.expect(!upload.late.failed && !upload.next.failed && upload.kept,
                   "Hub:191: an upload deletion answered after a renewal was not reported deleted")
-    let message = try await lateAnswer("/api/sessions/one/messages", before: { $0.denied = ["oauth:1"] }) { hub in
+    let message = try await lateAnswer("/api/sessions/one/messages", before: { $0.denied = ["oauth:1"] }, calling: { hub in
         let _: Accepted = try await hub.request("sessions/one/messages", body: Data(#"{"content":"synthetic"}"#.utf8))
-    }
+    })
     let turnedAway = if case .failure(let error) = message.late { error as? HubError == .response(401) } else { false }
     report.expect(turnedAway && !message.next.failed && message.kept,
                   "Hub:191: a message denied for a superseded bearer was not refused alone with the hub kept open")
@@ -1160,7 +1160,7 @@ private extension Result where Success == Hub? {
     paired.saveTunnel(savedTunnel)
     tunnelBench.profile = paired.profiles.active
     let tunnel = try Origin(savedTunnel).tunnel!
-    let grant = TunnelGrant(tunnel, data: tunnelSecret,
+    let grant = try TunnelGrant(tunnel, data: tunnelSecret,
                             pairing: TunnelGrant.PhoneAuthorization(data: tunnelSecret, binding: binding))
     _ = try await tunnelBench.signIn(pairedLogins, grant: grant, policy: .phone)
     tunnelBench.close()

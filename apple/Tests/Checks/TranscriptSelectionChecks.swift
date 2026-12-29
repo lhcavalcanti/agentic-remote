@@ -174,6 +174,21 @@ func transcriptSelectionChecks() throws {
         let after = try live(base(["m1": ["content": content]]), parsing ? parsingSlot : [:])
         try check(!across.survive(after), "\(label) inside the snapshot clears the selection")
     }
+    // A reply first mounted after the selection shows its preview: a preview of text the snapshot already
+    // holds isn't a change, so the frozen row stays as it is and is copied whole.
+    var mounted = try TranscriptExcerpt.all(in: rows).unwrap()
+    var dragged = try select(rows, (key("m0"), 6, "Check the Cedar Loop route before departure."), (routeLabel.0, 4, routeLabel.2))
+    let (all, across) = (mounted.text, dragged.text)
+    try check(mounted.survive(previewing) && dragged.survive(previewing) && mounted.text == all && dragged.text == across &&
+              mounted.parsing.isEmpty, "a preview of selected text keeps the selection")
+    try check(mounted.survive(rows) && dragged.survive(rows) && mounted.text == all &&
+              dragged.range(for: key("m1", 1), text: "Bring water and a map.") == NSRange(location: 0, length: 22),
+              "the parsed reply keeps the selection and highlights again")
+    for (label, after) in [("an edited reply", try live(base(["m1": ["content": "## Trail briefing\n\nBring snacks."]]), parsingSlot)),
+                           ("a streaming mark", try live(base(["m1": ["streaming": true]]), parsingSlot))] {
+        var selected = try TranscriptExcerpt.all(in: rows).unwrap()
+        try check(!selected.survive(after), "\(label) under a new preview still clears the selection")
+    }
     let edited = try live(base(["m1": ["content": "---"]]), parsingSlot)
     var byline = try select(previewing, (key("m1", 0, [-2]), 0, "Copilot"), (key("m1", 0, [-1]), 4, "4:20 PM"))
     var previewAll = try TranscriptExcerpt.all(in: previewing).unwrap()

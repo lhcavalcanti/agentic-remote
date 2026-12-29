@@ -311,14 +311,21 @@ extension ConnectedSweep {
             // the start is reached, not a monotone sequence of pixel offsets.
             await waitFor("autoscroll stopped when source unmounted") { scroll.documentVisibleRect.minY < 2 }
             log("SCROLL retired at \(before), ended at \(scroll.documentVisibleRect.minY)")
+            // The scroll that reached the top is laid out only after it: the drag extends once more when nothing moves.
+            await settle()
             view.mouseUp(with: event(.leftMouseUp, past))
-            require(copy("held drag").contains("Check the Cedar Loop"), "held drag missed original prompt")
+            let held = copy("held drag")
+            require(held.contains("Check the Cedar Loop") && held.contains("**First"), "held drag missed the rows of its last scroll")
             // A reply drawn again from its cached blocks isn't a parsing preview, whatever an earlier preview left.
             let reply = "m1"
             await waitFor("cached reply still mounted at the top") {
                 !responder.views.allObjects.contains { $0.window === window && $0.key.block.message == reply }
             }
+            // A reply's preview of text the selection already holds isn't a change (rule 2): Copy keeps it.
+            require(responder.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil), "missing Select All")
+            let everything = copy("all before preview")
             responder.present(TranscriptPresentation(parsing: true), at: TranscriptSlot(block: .init(message: reply, block: 0), call: .primary))
+            require(!everything.isEmpty && copy("all while previewing") == everything, "a preview of selected text cleared the selection")
             await waitFor("cached reply did not remount") {
                 if responder.views.allObjects.contains(where: { $0.window === window && $0.key.block.message == reply }) { return true }
                 scroll.contentView.scroll(to: NSPoint(x: 0, y: scroll.documentVisibleRect.minY + 120))
@@ -326,6 +333,7 @@ extension ConnectedSweep {
                 return false
             }
             await settle()
+            require(copy("all after parse") == everything, "the parsed reply cleared the selection")
             board.clearContents()
             require(responder.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil), "missing Select All")
             require(responder.tryToPerform(#selector(NSText.copy(_:)), with: nil), "missing Copy")

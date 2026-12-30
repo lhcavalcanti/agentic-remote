@@ -280,9 +280,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   that predates it leaves each browser its own. Each open names its browser and its
   place among that browser's opens, so a browser MUST know its own open without
   comparing clocks, and one that reaches the hub after a later open of the same
-  browser changes nothing. Where the hub restarted between the two, the browser
-  could not store its count, or two of its tabs opened one at the same instant,
-  the order they arrive in decides. An open page MUST NOT change its session because another
+  browser changes nothing. Where a restarted hub no longer knows that later one,
+  because another browser's had replaced it, the browser could not store its
+  count, or two of its tabs opened one at the same instant, the order they
+  arrive in decides. An open page MUST NOT change its session because another
   browser opened one.
 - The app keeps the open session in the address, so an address alone does not
   ask for it: a restored tab, a bookmark, or the browser completing an address

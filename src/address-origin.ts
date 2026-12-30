@@ -5,8 +5,9 @@ import type { LastOpenedSession } from '../shared/contracts'
  * session in the address, so the address alone doesn't say:
  *
  * - `asked`: the reader followed a link or a notification to it, went Back to
- *   it, or gave an address that also names a document to read in it.
- * - `kept`: the reader was in the page showing it moments ago, and reloaded it.
+ *   it from elsewhere, or gave an address that also names a document in it.
+ * - `kept`: the reader was in the page showing it moments ago, and reloaded it
+ *   or came Back to it. A browser that restores a tab this soon says the same.
  * - `left`: this tab showed it when the page went away, and is back, restored
  *   with the browser or returned from signing in.
  * - `typed`: none of these, such as an address the browser completed from its
@@ -77,8 +78,7 @@ export function readAddressOrigin(key: string, memory = readTabMemory(), now = D
   if (navigation?.type === 'reload' || navigation?.type === 'back_forward') {
     // A restored tab is at the address it was left on; Back to another entry asks for that one.
     if (!here) return navigation.type === 'reload' ? 'kept' : 'asked'
-    if (now - (memory.hiddenAt ?? now) > MOMENTS_MS) return 'left'
-    return navigation.type === 'reload' ? 'kept' : 'asked'
+    return now - (memory.hiddenAt ?? now) > MOMENTS_MS ? 'left' : 'kept'
   }
   if (linkedFrom(document.referrer, here)) return 'asked'
   if (here) return 'left'

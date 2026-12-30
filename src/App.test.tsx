@@ -34221,10 +34221,9 @@ describe('App', () => {
 
         render(<App />)
         await waitFor(() => expect(activeTitle()).toContain(title))
-        // Going Back to it opens it; a reload or a restored tab opens nothing.
-        const opens = type === 'back_forward' && title === 'Busy chat'
+        // It may be the browser that restored the tab: only using it opens it.
         await settle()
-        expect(saveLastOpenedSession).toHaveBeenCalledTimes(opens ? 1 : 0)
+        expect(saveLastOpenedSession).not.toHaveBeenCalled()
       })
 
       it.each([

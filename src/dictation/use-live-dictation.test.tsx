@@ -35,6 +35,7 @@ function setup(options: {
   caret?: [number, number]
   capabilities?: DictationCapabilities | Error
   owner?: AudioOwnerPin
+  rowSays?: boolean
   audioWorklet?: boolean
   microphone?: boolean
   failure?: Error | Promise<Error>
@@ -44,7 +45,7 @@ function setup(options: {
   const announcements: string[] = []
   const errors: string[] = []
   const startFallback = vi.fn()
-  const kept = { append: vi.fn(), end: vi.fn(), leave: vi.fn() }
+  const kept = { append: vi.fn(), end: vi.fn(), leave: vi.fn(async (_failure?: unknown) => options.rowSays ?? false) }
   const keepAudio = vi.fn(() => kept)
   const onEnd = vi.fn()
   const fetchCapabilities = vi.fn(async () => {
@@ -316,7 +317,7 @@ describe('ending beside other changes', () => {
     const harness = setup({ draft: 'Note:' })
     await harness.begin()
     harness.text('kept words', 'maybe')
-    act(() => {
+    await act(async () => {
       const { callbacks } = harness.client()
       callbacks.onError({ code: 'engine_failed', message: 'Live dictation could not decode three times in a row', fatal: true })
       callbacks.onError({ code: 'unavailable', message: 'The dictation connection closed', fatal: true })
@@ -354,6 +355,20 @@ describe('keeping the audio', () => {
     expect(harness.kept[how]).toHaveBeenCalledOnce()
     expect(harness.kept[how === 'end' ? 'leave' : 'end']).not.toHaveBeenCalled()
     if (harness.errors.length > 0) expect(harness.kept.leave).toHaveBeenCalledWith(failure.message)
+  })
+})
+
+describe('saying why it failed', () => {
+  it.each([[false, ['The dictation connection closed']], [true, []]])('leaves that to the row where it does (%s)', async (rowSays, errors) => {
+    const harness = setup({ rowSays })
+    await harness.begin()
+    harness.client().callbacks.onAudio?.(new Int16Array(1_600))
+    await act(async () => {
+      harness.client().callbacks.onError({ code: 'unavailable', message: 'The dictation connection closed', fatal: true })
+      harness.client().callbacks.onFinal('all of')
+    })
+    expect(harness.errors).toEqual(errors)
+    expect(harness.announcements).toContain('Dictation stopped')
   })
 })
 

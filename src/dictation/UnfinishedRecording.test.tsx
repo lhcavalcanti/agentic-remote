@@ -2,12 +2,12 @@
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { discardRecording, finishRecording, unfinishedRecordings, type Recording } from './kept-audio'
+import { discardRecording, finishRecording, rows, unfinishedRecordings, type Recording } from './kept-audio'
 import { UnfinishedRecording } from './UnfinishedRecording'
 
 vi.mock('./kept-audio', async (importOriginal) => ({
   reasonOf: (await importOriginal<typeof import('./kept-audio')>()).reasonOf,
-  RECORDINGS_CHANGED: 'changed', unfinishedRecordings: vi.fn(), finishRecording: vi.fn(), discardRecording: vi.fn(),
+  rows: new Set(), RECORDINGS_CHANGED: 'changed', unfinishedRecordings: vi.fn(), finishRecording: vi.fn(), discardRecording: vi.fn(),
 }))
 
 const at = (hour: number, minute: number) => new Date(2026, 11, 30, hour, minute).getTime()
@@ -76,7 +76,7 @@ describe('an unfinished recording', () => {
     await show()
     vi.mocked(unfinishedRecordings).mockResolvedValue([{ ...recording('first', at(16, 12)), reason: 'The audio file could not be decoded' }])
     await act(async () => { fireEvent.click(button('Get the text')) })
-    expect(row()).toHaveTextContent('Recording from 4:12 PM wasn’t finished (0:42). The audio file could not be decoded')
+    expect(row()).toHaveTextContent('Recording from 4:12 PM wasn’t finished (0:42). The audio file could not be decoded.')
     expect(discardRecording).not.toHaveBeenCalled()
     fireEvent.click(button('Discard'))
     expect(discardRecording).toHaveBeenCalledExactlyOnceWith('first')
@@ -101,6 +101,21 @@ describe('an unfinished recording', () => {
     vi.mocked(unfinishedRecordings).mockResolvedValue(left)
     await act(async () => { returnTo() })
     expect(row()).toHaveTextContent('Recording from 4:12 PM')
+  })
+
+  it.each([
+    ['when nothing is in its place', true, {}, 'studio:one'],
+    ['but not of another session', false, {}, 'studio:two'],
+    ['but not while the keyboard hides it', false, { hidden: true }, 'studio:one'],
+    ['but not behind the line of a held queue', false, { behind: true }, 'studio:one'],
+    ['but not behind an older recording', false, {}, 'studio:one', true],
+  ] as const)('alone says why the text of a recording did not come, %s', async (_label, says, props, target, older?: boolean) => {
+    vi.mocked(unfinishedRecordings).mockResolvedValue(older ? [recording('older', at(16, 0))] : [])
+    render(<UnfinishedRecording belongs={(other) => other === 'studio:one'} place={place} {...props} />)
+    await act(async () => undefined)
+    expect([...rows].some((takes) => takes(target))).toBe(says)
+    cleanup()
+    expect(rows.size).toBe(0)
   })
 
   it('says so when it cannot be deleted', async () => {

@@ -428,12 +428,15 @@ test.describe('live dictation', () => {
       await page.getByRole('button', { name: 'Start microphone recording' }).click()
       await expect.poll(async () => (await storedAudio(page))[0]).toBe(Math.max(kept, 1))
       await page.getByRole('button', { name: /Stop & transcribe/ }).click()
-      await expect(page.getByRole('alert').filter({ hasText: reason })).toBeVisible()
+      // The first one kept brings the row, which alone says why; it goes on showing that one, the oldest.
+      const error = page.getByRole('alert').filter({ hasText: reason })
+      if (kept === 1) await expect(row).toContainText('wasn’t finished (0:02). Answer 422.')
+      else await expect(error).toBeVisible()
+      await expect(error).toHaveCount(kept === 1 ? 0 : 1)
       await expect.poll(async () => (await storedAudio(page))[0]).toBe(kept)
       await expect(row).toHaveCount(Math.min(kept, 1))
     }
-    // The oldest that was kept, all of it.
-    await expect(row).toContainText('Answer 422')
+    // All of it.
     await row.getByRole('button', { name: 'Get the text' }).click()
     await expect(composer).toHaveValue('Transcribed fixture note')
     expect(upload).toMatch(/filename="recording\.webm"[^]*synthetic audio 2 synthetic audio 2 /)

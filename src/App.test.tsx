@@ -14248,7 +14248,7 @@ describe('App', () => {
   })
 
   /** A microphone, its recorder, and what becomes of the audio kept of it; only the first counts. */
-  function keepingAudio() {
+  function keepingAudio(rowSays = false) {
     class MockMediaRecorder extends EventTarget {
       static isTypeSupported = () => true
       state: RecordingState = 'inactive'
@@ -14271,7 +14271,7 @@ describe('App', () => {
     })
     const became = vi.fn()
     const append = vi.fn()
-    vi.mocked(keepAudio).mockReturnValueOnce({ append, end: () => became('end'), leave: (failure) => became('leave', failure) })
+    vi.mocked(keepAudio).mockReturnValueOnce({ append, end: () => became('end'), leave: async (failure) => { became('leave', failure); return rowSays } })
     return { append, became }
   }
 
@@ -14289,7 +14289,18 @@ describe('App', () => {
     await waitFor(() => expect(became.mock.calls[0]).toEqual(outcome))
     expect(keepAudio).toHaveBeenLastCalledWith('computer-1:session-1', 'audio/mp4')
     expect(append).toHaveBeenCalledExactlyOnceWith(expect.any(Blob))
-    if (failure) expect(screen.getByRole('alert')).toHaveTextContent('Load failed')
+    if (failure) expect(await screen.findByRole('alert')).toHaveTextContent('Load failed')
+  })
+
+  it('leaves it to the row to say why the text of a recording did not come, where that does', async () => {
+    const { became } = keepingAudio(true)
+    vi.mocked(transcribeAudio).mockRejectedValueOnce(new TypeError('Load failed'))
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop & transcribe' }))
+    await waitFor(() => expect(became).toHaveBeenCalled())
+    expect(await screen.findByRole('button', { name: 'Start microphone recording' })).toBeEnabled()
+    expect(screen.queryByText(/Load failed/)).not.toBeInTheDocument()
   })
 
   it.each(['is transcribed', 'is refused', 'is still recorded'])('deletes the audio of a recording whose computer is unpaired while it %s', async (when) => {

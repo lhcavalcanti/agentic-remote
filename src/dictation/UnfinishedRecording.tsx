@@ -2,14 +2,16 @@ import { useCallback, useEffect, useState } from 'react'
 import { DeliveryWaitLine } from '../composer/QueueHoldLine'
 import { messageTimeParts } from '../message-time'
 import { recordingDuration } from '../voice-recorder'
-import { discardRecording, finishRecording, reasonOf, RECORDINGS_CHANGED, unfinishedRecordings, type Recording } from './kept-audio'
+import { discardRecording, finishRecording, reasonOf, RECORDINGS_CHANGED, rows, unfinishedRecordings, type Recording } from './kept-audio'
 
 /** Offers the text of a recording whose page ended before it came. Nothing happens to it by itself. */
-export function UnfinishedRecording({ belongs, place, hidden, onFocusLost }: {
+export function UnfinishedRecording({ belongs, place, hidden, behind, onFocusLost }: {
   belongs: (target: string) => boolean
   /** Puts the text where a finished recording's goes; false when that could not be saved. */
   place: (text: string) => boolean
   hidden?: boolean
+  /** Another line above the box is answered first where there is room for one. */
+  behind?: boolean
   onFocusLost?: () => void
 }) {
   const [found, setFound] = useState<Recording[]>([])
@@ -26,7 +28,14 @@ export function UnfinishedRecording({ belongs, place, hidden, onFocusLost }: {
   }, [look])
   const working = reading.find(({ target }) => belongs(target))
   const recording = working ?? found.find(({ target }) => belongs(target))
+  const free = !hidden && !behind && !recording
+  useEffect(() => {
+    const takes = (target: string) => free && belongs(target)
+    rows.add(takes)
+    return () => { rows.delete(takes) }
+  }, [free, belongs])
   if (!recording) return null
+  const reason = recording.reason?.replace(/[^.!?…]$/, '$&.')
   const explain = (reason: string) => setFound((left) => left.map((other) =>
     other.id === recording.id ? { ...other, reason } : other))
   const get = () => {
@@ -45,7 +54,7 @@ export function UnfinishedRecording({ belongs, place, hidden, onFocusLost }: {
       label="Unfinished recording"
       other={{ text: 'Discard', disabled: Boolean(working), onClick: discard }}
       reason={working ? 'Getting the text…'
-        : `Recording from ${time} wasn’t finished (${recordingDuration(recording.seconds)}).${recording.reason ? ` ${recording.reason}` : ''}`}
+        : `Recording from ${time} wasn’t finished (${recordingDuration(recording.seconds)}).${reason ? ` ${reason}` : ''}`}
     />
   )
 }

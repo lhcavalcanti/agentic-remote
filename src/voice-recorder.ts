@@ -66,8 +66,7 @@ export function useVoiceRecorder({
       if (result.transcript.trim()) callbacks.current.onTranscript(result.transcript.trim())
       kept.end()
     } catch (caught) {
-      kept.leave(caught)
-      callbacks.current.onError(caught instanceof Error ? caught.message : String(caught))
+      if (!await kept.leave(caught)) callbacks.current.onError(caught instanceof Error ? caught.message : String(caught))
     } finally {
       setTranscribing(false)
     }
@@ -142,10 +141,10 @@ export function useVoiceRecorder({
       recorder.addEventListener('error', () => {
         // What was recorded before the failure is transcribed only when asked for.
         discardRef.current = true
-        kept.leave('The microphone recording failed')
+        const failure = 'The microphone recording failed'
+        void kept.leave(failure).then((said) => { if (!said) callbacks.current.onError(failure) })
         if (recorder.state !== 'inactive') recorder.stop()
         else release()
-        callbacks.current.onError('The microphone recording failed')
       })
       recorder.start(1_000)
       const startedAt = Date.now()
@@ -181,7 +180,7 @@ export function useVoiceRecorder({
       disposedRef.current = true
       if (acquiringRef.current) acquiringRef.current.wanted = false
       discardRef.current = true
-      keptRef.current?.leave()
+      void keptRef.current?.leave()
       microphoneRef.current?.release(false)
       const recorder = recorderRef.current
       if (recorder && recorder.state !== 'inactive') recorder.stop()

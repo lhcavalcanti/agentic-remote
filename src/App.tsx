@@ -17,7 +17,7 @@ import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
 import type { QueueHoldAction } from './composer/QueueHoldLine'
-import { queueHold } from './queue-hold'
+import { deliveryWait, queueHold, stoppedQueue } from './queue-hold'
 import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
 import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import {
@@ -8290,7 +8290,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (recordingStartupRef.current) recordingStartupRef.current.cancelled = true
       letGo()
       discardRecordingRef.current = true
-      recordingKeptRef.current?.leave()
+      void recordingKeptRef.current?.leave()
       recordingMicrophoneRef.current?.release(false)
       if (recordingTimerRef.current !== undefined) {
         window.clearInterval(recordingTimerRef.current)
@@ -14063,7 +14063,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const result = await (owner ? transcribeAudio(file, owner) : transcribeAudio(file))
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
       if (!appendComposerForKey(targetKey, result.transcript)) {
-        kept?.leave(removedSessions.current.has(followReplacementsRef.current(targetKey)) ? undefined
+        void kept?.leave(removedSessions.current.has(followReplacementsRef.current(targetKey)) ? undefined
           : 'Its text is in the message, but this browser could not save it.')
       }
       if (
@@ -14073,7 +14073,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         window.requestAnimationFrame(() => focusComposer(targetKey))
       }
     } catch (caught) {
-      if (!unpairedSince(targetSession.computerId, intakeSequence)) kept?.leave(caught)
+      if (!unpairedSince(targetSession.computerId, intakeSequence) && await kept?.leave(caught)) return
       const reportError = reportBatchError ?? setError
       reportError(caught instanceof Error ? caught.message : String(caught))
     } finally {
@@ -18233,6 +18233,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             unfinishedRecording={selectedKey && (
               <UnfinishedRecording
                 belongs={(target) => followReplacementsRef.current(target) === selectedKey}
+                behind={Boolean(selected && (queueHold(selected) || deliveryWait(selected) || stoppedQueue(selected)))}
                 hidden={holdLineHidden}
                 onFocusLost={refocusLostQueueHold}
                 place={(text) => appendComposerForKey(selectedKey, text, true, true)}

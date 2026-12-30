@@ -83,10 +83,11 @@ test('offers Send it beside background commands', async ({ page, baseURL }) => {
   fixture.assertHealthy()
 })
 
-test.describe('on a phone held sideways', () => {
-  test.use({ hasTouch: true, viewport: { width: 844, height: 390 } })
+// A short phone has no room for both, or Send and the microphone leave the window.
+for (const [width, height, waits] of [[844, 390, true], [320, 568, true], [375, 667, false]] as const) test.describe(`at ${width}x${height}`, () => {
+  test.use({ hasTouch: true, viewport: { width, height } })
 
-  test('an unfinished recording waits for the held queue, so that Send stays in view', async ({ page, baseURL }) => {
+  test(`an unfinished recording ${waits ? 'waits for' : 'shows beside'} the held queue, with Send and the microphone in view`, async ({ page, baseURL }) => {
     const state = createWorkspaceFixtureState()
     state.settings = { revision: 1, values: { previewFeatures: { uiV2: true } }, keyRevisions: { previewFeatures: 1 } }
     const session = state.sessions[0]!
@@ -115,14 +116,18 @@ test.describe('on a phone held sideways', () => {
       }
     }), `${session.computerId}:${session.id}`)
     const row = page.getByRole('group', { name: 'Unfinished recording', includeHidden: true })
-    const send = page.getByRole('button', { name: 'Send message' })
+    const inView = async () => {
+      for (const name of ['Send message', 'Start microphone recording']) {
+        await expect(page.getByRole('button', { name })).toBeInViewport({ ratio: 1 })
+      }
+    }
     await expect(row).toHaveCount(1)
-    await expect(row).toBeHidden()
-    await expect(send).toBeInViewport({ ratio: 1 })
+    await expect(row).toBeVisible({ visible: !waits })
+    await inView()
 
     await held.getByRole('button', { name: 'Send it' }).click()
     await expect(row).toBeVisible()
-    await expect(send).toBeInViewport({ ratio: 1 })
+    await inView()
     fixture.assertHealthy()
   })
 })

@@ -2948,8 +2948,13 @@ clear replacement IDs without losing, duplicating, or reordering content.
     every open tab MUST follow what one of them does with it. One whose reading
     tab or window was closed MUST be offered again in another once the person
     returns to it.
-  - In a window 420 px high or less the row MUST wait while a held queue's line
-    shows, so that Send stays in view.
+  - In a window 420 px high or less, or 600 px where it is upright, the row MUST
+    wait while a held queue's line shows, so that Send and the microphone stay
+    in view.
+  - The reason a text did not come MUST be said once: by the row alone where the
+    row comes into view, else (another session is open, the keyboard hides it,
+    or another line or an older recording has its place) by the error at the
+    bottom as well.
   - Audio a day old MUST be deleted when a message box opens or a capture ends.
     One that cannot be deleted MUST NOT hide the others.
 - Limits of that row, accepted: up to the last second may be missing; words that

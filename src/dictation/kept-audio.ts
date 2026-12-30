@@ -26,9 +26,15 @@ export interface KeptAudio {
   append(audio: Int16Array | Blob): void
   /** It ended as it should: its audio is deleted. Whichever of this and `leave` is first counts. */
   end(): void
-  /** It did not, so its audio waits with the reason, unless nothing was said in it. */
-  leave(failure?: unknown): void
+  /**
+   * It did not, so its audio waits with the reason, unless nothing was said in
+   * it. Resolves to whether its row now says why, so that nothing else has to.
+   */
+  leave(failure?: unknown): Promise<boolean>
 }
+
+/** The rows on screen: whether each would show what is left for a target now. */
+export const rows = new Set<(target: string) => boolean>()
 
 let opening: Promise<IDBDatabase> | undefined
 
@@ -79,7 +85,7 @@ const changed = () => {
 
 /** Stores what is being said a second at a time, under a lock that says it is live. */
 export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
-  if (!supported()) return { append() {}, end() {}, leave() {} }
+  if (!supported()) return { append() {}, end() {}, leave: async () => false }
   const recording: Recording = { id: crypto.randomUUID(), target, startedAt: Date.now(), type, seconds: 0 }
   let release!: () => void
   const over = new Promise<void>((resolve) => { release = resolve })
@@ -102,13 +108,18 @@ export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
   }
   const flush = () => { if (frames.length > 0) store(new Blob(frames.splice(0))) }
   const finish = async (forget: boolean, failure?: unknown) => {
-    if (ended) return
+    if (ended) return false
     flush()
     ended = true
-    await stored.then(() => failure === undefined || recording.seconds === 0 ? undefined
-      : run((recordings) => recordings.put({ ...recording, reason: reasonOf(failure) }))).catch(() => undefined)
+    const shows = !forget && [...rows].some((takes) => takes(target))
+    const says = await stored.then(async () => {
+      if (failure === undefined || recording.seconds === 0) return false
+      await run((recordings) => recordings.put({ ...recording, reason: reasonOf(failure) }))
+      return shows
+    }).catch(() => false)
     if (forget) await remove(recording.id).catch(() => undefined)
     release()
+    return says
   }
   return {
     append(audio) {
@@ -117,7 +128,7 @@ export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
       if (frames.push(muLaw(audio)) === 10) flush()
     },
     end: () => void finish(true),
-    leave: (failure) => void finish(failure instanceof SubmissionError && failure.code === NO_SPEECH, failure),
+    leave: (failure) => finish(failure instanceof SubmissionError && failure.code === NO_SPEECH, failure),
   }
 }
 

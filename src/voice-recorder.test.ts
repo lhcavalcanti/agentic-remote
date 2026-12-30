@@ -37,7 +37,8 @@ describe('useVoiceRecorder', () => {
   let track: { stop: ReturnType<typeof vi.fn> }
   /** Told what became of the audio; only the first counts. */
   const became = vi.fn()
-  const kept = { append: vi.fn(), end: () => became('end'), leave: (...failure: unknown[]) => became('leave', ...failure) }
+  const kept = { append: vi.fn(), end: () => became('end'), leave: async (...failure: unknown[]) => { became('leave', ...failure); return rowSays } }
+  let rowSays = false
 
   beforeEach(() => {
     FakeRecorder.last = undefined
@@ -54,6 +55,7 @@ describe('useVoiceRecorder', () => {
     vi.mocked(transcribeAudio).mockReset()
     kept.append.mockReset()
     became.mockReset()
+    rowSays = false
     vi.mocked(keepAudio).mockReset().mockReturnValue(kept)
   })
 
@@ -223,6 +225,19 @@ describe('useVoiceRecorder', () => {
     expect(became).not.toHaveBeenCalled()
     unmount()
     expect(became.mock.calls[0]).toEqual(['leave'])
+  })
+
+  it.each([false, true])('leaves it to the row to say why it failed, where that does (%s)', async (says) => {
+    rowSays = says
+    vi.mocked(transcribeAudio).mockRejectedValue(new Error('Answer 503'))
+    const onError = vi.fn()
+    const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError }))
+    await act(() => result.current.start())
+    await act(async () => result.current.stop())
+    await act(() => result.current.start())
+    await act(async () => { FakeRecorder.last!.dispatchEvent(new Event('error')) })
+    expect(onError.mock.calls).toEqual(says ? [] : [['Answer 503'], ['The microphone recording failed']])
+    expect(result.current.transcribing).toBe(false)
   })
 
   it('reports a transcription that fails', async () => {

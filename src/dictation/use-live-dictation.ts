@@ -176,8 +176,10 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       const settled = settleSpan(stream.span, optionsRef.current.getDraft(), result, selection ?? [result.length, result.length])
       optionsRef.current.setDraft(settled.draft, settled.selection)
     }
-    if (outcome === 'failed') stream.kept?.leave(stream.failure)
-    else stream.kept?.end()
+    const { failure } = stream
+    if (outcome === 'failed') {
+      void stream.kept?.leave(failure).then((said) => { if (failure && !said) optionsRef.current.onError(failure) })
+    } else stream.kept?.end()
     optionsRef.current.onEnd?.(outcome)
   }, [stopTimer])
 
@@ -324,7 +326,6 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
         // The first fatal error says why; a closing connection after it adds nothing.
         if (stream.ended || !error.fatal || stream.failure !== undefined) return
         stream.failure = error.message
-        optionsRef.current.onError(error.message)
       },
       onInterrupted: () => {
         if (stream.ended) return
@@ -386,7 +387,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     if (!stream || stream.ended) return
     stream.ended = true
     stream.client?.cancel()
-    stream.kept?.leave()
+    void stream.kept?.leave()
     stopTimer()
   }, [stopTimer])
 

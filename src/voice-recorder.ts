@@ -49,8 +49,9 @@ export function useVoiceRecorder({
       window.clearInterval(timerRef.current)
       timerRef.current = undefined
     }
-    microphoneRef.current?.release()
+    microphoneRef.current?.release(chunksRef.current.length > 0)
     microphoneRef.current = undefined
+    chunksRef.current = []
     recorderRef.current = undefined
     setAwake(false)
     setRecording(false)
@@ -116,7 +117,6 @@ export function useVoiceRecorder({
         const chunks = chunksRef.current
         const discarded = discardRef.current
         const mimeType = recorder.mimeType || chunks[0]?.type || 'audio/webm'
-        chunksRef.current = []
         release()
         if (discarded || chunks.length === 0) return
         const extension = mimeType.includes('mp4') ? 'm4a' : 'webm'
@@ -139,6 +139,7 @@ export function useVoiceRecorder({
         if (elapsed >= MAX_SECONDS && recorder.state !== 'inactive') recorder.stop()
       }, 250)
     } catch (caught) {
+      microphoneRef.current?.release(false)
       release()
       if (acquisition.wanted && !disposedRef.current) {
         callbacks.current.onError(
@@ -161,10 +162,10 @@ export function useVoiceRecorder({
       disposedRef.current = true
       if (acquiringRef.current) acquiringRef.current.wanted = false
       discardRef.current = true
+      microphoneRef.current?.release(false)
       const recorder = recorderRef.current
       if (recorder && recorder.state !== 'inactive') recorder.stop()
       if (timerRef.current !== undefined) window.clearInterval(timerRef.current)
-      microphoneRef.current?.release()
     }
   }, [])
 

@@ -135,6 +135,25 @@ describe('VoiceCapture', () => {
     expect(capture.context.close).not.toHaveBeenCalled()
   })
 
+  it.each(['cancelled', 'refused'])('stops the microphone when its voice model is %s before it listens, also where the browser asks each time', async (outcome) => {
+    vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'prompt' }) } })
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }))
+    vi.stubGlobal('window', new EventTarget())
+    const capture = harness()
+    let load!: (vad: VoiceVad) => void
+    let refuse!: (error: Error) => void
+    capture.createVad.mockReturnValueOnce(new Promise((resolve, reject) => { load = resolve; refuse = reject }))
+    const starting = capture.start().catch(() => undefined)
+    await vi.waitFor(() => expect(capture.createVad).toHaveBeenCalledOnce())
+    if (outcome === 'cancelled') {
+      await capture.stop()
+      expect(capture.track.stop).toHaveBeenCalledOnce()
+      load(capture.vad)
+    } else refuse(new Error('The voice model could not be loaded'))
+    await starting
+    expect(capture.track.stop).toHaveBeenCalledOnce()
+  })
+
   it('restores playback after a VAD misfire without sending buffered audio', async () => {
     const capture = harness()
     await capture.start()

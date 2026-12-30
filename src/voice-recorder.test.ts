@@ -171,7 +171,10 @@ describe('useVoiceRecorder', () => {
     expect(onError).toHaveBeenCalledWith(expect.stringMatching(/transcription computer changed/i))
   })
 
-  it('releases the microphone when a recorder cannot be made for it', async () => {
+  it('releases the microphone when a recorder cannot be made for it, also where the browser asks each time', async () => {
+    const track = Object.assign(new EventTarget(), { enabled: true, muted: false, readyState: 'live', stop: vi.fn() })
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValue({ getTracks: () => [track] } as unknown as MediaStream)
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'prompt' }) } })
     vi.stubGlobal('MediaRecorder', Object.assign(function Broken() {
       throw new Error('Recording is not available')
     }, { isTypeSupported: () => false }))
@@ -181,6 +184,19 @@ describe('useVoiceRecorder', () => {
     expect(track.stop).toHaveBeenCalled()
     expect(onError).toHaveBeenCalledWith('Recording is not available')
     expect(result.current.recording).toBe(false)
+  })
+
+  it('stops the microphone of a recording that failed before it began, also where the browser asks each time', async () => {
+    const track = Object.assign(new EventTarget(), { enabled: true, muted: false, readyState: 'live', stop: vi.fn() })
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValue({ getTracks: () => [track] } as unknown as MediaStream)
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'prompt' }) } })
+    const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
+    await act(() => result.current.start())
+    await act(async () => {
+      FakeRecorder.last!.state = 'inactive'
+      FakeRecorder.last!.dispatchEvent(new Event('error'))
+    })
+    expect(track.stop).toHaveBeenCalledOnce()
   })
 
   it('never transcribes a recording that failed', async () => {
@@ -236,17 +252,19 @@ describe('useVoiceRecorder', () => {
     Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'prompt' }) } })
     const live = createPcmCapture({
       audioWorkletSupported: () => true,
-      createAudioContext: () => { throw new Error('no audio') },
+      createAudioContext: () => Object.assign(new EventTarget(), {
+        state: 'suspended', resume: async () => undefined, close: async () => undefined,
+      }) as unknown as AudioContext,
     })
-    await expect(live.start(vi.fn(), vi.fn())).rejects.toMatchObject({ code: 'capture-failed' })
+    await expect(live.start(vi.fn(), vi.fn())).rejects.toMatchObject({ code: 'audio-suspended' })
 
     const { result, unmount } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
     await act(() => result.current.start({ owner: originalOwner }))
     expect(result.current.recording).toBe(true)
     expect(microphone.enabled).toBe(true)
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledOnce()
+    // Leaving never keeps it on.
     unmount()
-    window.dispatchEvent(new Event('pagehide'))
     expect(microphone.stop).toHaveBeenCalledOnce()
   })
 

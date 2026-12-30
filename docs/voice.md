@@ -27,7 +27,9 @@ An iPhone or iPad asks for the microphone once each time the app on the Home
 Screen is opened. So that it does not ask before every recording, the
 microphone stays ready, muted, for up to five minutes after one, and the orange
 dot can stay on that long; leaving the app turns it off. In a Safari tab, set
-Microphone to Allow in the website settings and it stops asking.
+Microphone to Allow in the website settings and it stops asking. Other browsers
+that ask each time keep it ready the same way; Settings > Speech to text says
+how yours stops asking.
 
 One live stream runs at a time per transcription computer. With that computer
 offline or on an older release, with another stream running, or in a browser

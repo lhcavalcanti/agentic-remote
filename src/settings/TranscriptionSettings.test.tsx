@@ -147,11 +147,27 @@ describe('Speech to text models', () => {
 })
 
 describe('Microphone permission', () => {
-  it('explains how to keep a prompted permission', async () => {
+  const ready = (sign: string) =>
+    `After a recording, the microphone stays on but muted for up to 5 minutes and records nothing, so ${sign} can stay on that long.`
+
+  it.each([
+    ['Chrome', 'Google Inc.', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
+      'To stop being asked, choose “Allow while visiting the site” when the browser asks.'],
+    ['Firefox', '', 'Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0',
+      'To stop being asked, tick “Remember this decision” when Firefox asks.'],
+    ['Safari', 'Apple Computer, Inc.', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+      'To stop being asked, set Microphone to Allow in Safari’s Settings for This Website.'],
+  ])('says how %s stops asking, and that the microphone stays ready until then', async (_browser, vendor, userAgent, way) => {
+    vi.spyOn(navigator, 'vendor', 'get').mockReturnValue(vendor)
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent)
     setup({ queryMicrophonePermission: async () => 'prompt' })
     expect(await screen.findByText('Asks each time')).toBeVisible()
-    expect(screen.getByText(/Allow while visiting the site/)).toBeVisible()
-    expect(screen.getByText(/Home Screen/)).toBeVisible()
+    expect(screen.getByText(/^To stop being asked/)).toHaveTextContent(`${way} ${ready('the browser’s microphone sign')}`)
+    cleanup()
+    // One that does not say is kept ready the same way.
+    setup({ queryMicrophonePermission: async () => 'unknown' })
+    expect(await screen.findByText(/^To stop being asked/)).toHaveTextContent(ready('the browser’s microphone sign'))
+    vi.restoreAllMocks()
   })
 
   describe('on an iPhone or iPad', () => {
@@ -173,7 +189,7 @@ describe('Microphone permission', () => {
       device(userAgent, true)
       setup({ queryMicrophonePermission: async () => 'prompt' })
       expect(await screen.findByText(/^iPhone and iPad ask once each time you open the installed app\./)).toHaveTextContent(
-        'After a recording, the microphone stays ready but muted for up to 5 minutes, so the orange dot can stay on that long.',
+        ready('the orange dot'),
       )
       expect(screen.queryByText(/Allow while visiting the site/)).not.toBeInTheDocument()
     })
@@ -182,7 +198,7 @@ describe('Microphone permission', () => {
       device(iPhone, false)
       setup({ queryMicrophonePermission: async () => 'prompt' })
       expect(await screen.findByText(/website settings/)).toHaveTextContent(
-        'To stop being asked, allow the microphone in the browser’s website settings.',
+        `To stop being asked, allow the microphone in the browser’s website settings. ${ready('the orange dot')}`,
       )
       expect(screen.queryByText(/Allow while visiting the site/)).not.toBeInTheDocument()
     })

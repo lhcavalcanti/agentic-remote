@@ -99,6 +99,7 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
       let node: AudioWorkletNode | undefined
       let source: MediaStreamAudioSourceNode | undefined
       let interrupted = false
+      let heard = false
       const interrupt = (reason: string) => {
         if (interrupted || release === undefined) return
         interrupted = true
@@ -113,7 +114,7 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
         const state = context?.state as string | undefined
         if (state === 'interrupted' || state === 'suspended') interrupt('The microphone was interrupted')
       }
-      const cleanup = async (used = true) => {
+      const cleanup = async (used: boolean) => {
         for (const track of tracks) {
           track.removeEventListener('ended', ended)
           track.removeEventListener('mute', muted)
@@ -126,6 +127,8 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
         node?.disconnect()
         if (context && context.state !== 'closed') await context.close().catch(() => undefined)
       }
+      // Stopped before it captures, it lets the microphone go at once.
+      release = () => cleanup(false)
       try {
         context = deps.createAudioContext()
         if (context.state === 'suspended') await resumeWithin(context, RESUME_TIMEOUT_MS)
@@ -139,7 +142,10 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
         node = deps.createWorkletNode(context)
         source.connect(node)
       } catch (error) {
-        await cleanup(current === run)
+        if (current === run) release = undefined
+        // Recording takes over from audio that did not start, without asking again.
+        const handsOver = current === run && error instanceof PcmCaptureError && error.code === 'audio-suspended'
+        await cleanup(handsOver)
         throw error instanceof PcmCaptureError ? error : new PcmCaptureError('capture-failed', errorMessage(error))
       }
 
@@ -147,6 +153,7 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
       const meter = onLevel && createPcmLevelMeter(context.sampleRate, onLevel)
       let pending = new Int16Array(0)
       node.port.onmessage = (event: MessageEvent<Float32Array>) => {
+        heard = true
         if (!interrupted) meter?.(event.data)
         const samples = resampler.push(event.data)
         if (samples.length === 0) return
@@ -170,7 +177,7 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
       }
       deps.document?.addEventListener('visibilitychange', visibility)
       context.addEventListener('statechange', statechange)
-      release = cleanup
+      release = () => cleanup(heard)
     },
 
     async stop() {

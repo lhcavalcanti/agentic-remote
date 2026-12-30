@@ -8285,6 +8285,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     () => () => {
       if (recordingStartupRef.current) recordingStartupRef.current.cancelled = true
       discardRecordingRef.current = true
+      recordingMicrophoneRef.current?.release(false)
       if (recordingTimerRef.current !== undefined) {
         window.clearInterval(recordingTimerRef.current)
       }
@@ -8292,7 +8293,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (recorder && recorder.state !== 'inactive') {
         recorder.stop()
       }
-      recordingMicrophoneRef.current?.release()
     },
     [],
   )
@@ -14074,7 +14074,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       window.clearInterval(recordingTimerRef.current)
       recordingTimerRef.current = undefined
     }
-    recordingMicrophoneRef.current?.release()
+    recordingMicrophoneRef.current?.release(recordingChunksRef.current.length > 0)
     recordingMicrophoneRef.current = undefined
     mediaRecorderRef.current = undefined
     setRecordingAwake(false)
@@ -14214,6 +14214,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }, 250)
     } catch (caught) {
       if (startup.cancelled) return
+      recordingMicrophoneRef.current?.release(false)
       releaseRecording()
       setError(
         caught instanceof DOMException && caught.name === 'NotAllowedError'

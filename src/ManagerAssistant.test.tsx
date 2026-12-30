@@ -2751,6 +2751,37 @@ describe('ManagerAssistant', () => {
       expect(list.scrollTop).toBe(2400)
     })
 
+    it('measures a reader\'s way up from the end itself, also after coming back near it or to a new confirmation', async () => {
+      const { emit } = setup(conversation)
+      await openPanel()
+      const list = screen.getByRole('list', { name: 'Oracle conversation' })
+      const jump = () => screen.queryByRole('button', { name: 'Scroll to latest' })
+      scrollTo(list, 600)
+      scrollTo(list, 1560)
+      expect(jump()).not.toBeInTheDocument()
+      fireEvent.wheel(list, { deltaY: -20 })
+      scrollTo(list, 1540)
+      expect(jump()).toBeInTheDocument()
+
+      scrollTo(list, 1600)
+      fireEvent.wheel(list, { deltaY: -10 })
+      scrollTo(list, 1590)
+      measure(list, 2400, 1590)
+      emit({
+        type: 'manager.message',
+        message: {
+          id: 'c1', role: 'activity', content: 'Close "Docs"? Its PR merged.', createdAt: 't', tool: 'close_session', sessionRefs: [docs],
+          confirmation: { kind: 'close-session', ...docs, state: 'pending' },
+        },
+      })
+      expect(list.scrollTop).toBe(2400)
+      scrollTo(list, 2000, 2400)
+      expect(jump()).not.toBeInTheDocument()
+      fireEvent.wheel(list, { deltaY: -60 })
+      scrollTo(list, 1940, 2400)
+      expect(jump()).toBeInTheDocument()
+    })
+
     it('offers Scroll to latest away from the end until you return there or reopen Oracle', async () => {
       const { emit } = setup(conversation)
       await openPanel()

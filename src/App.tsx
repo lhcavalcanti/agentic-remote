@@ -5559,6 +5559,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Where the view last put the timeline's end. A scroll read there is the
   // content moving under a reader who stayed put, not the reader leaving.
   const pinnedScrollTopRef = useRef<number | undefined>(undefined)
+  // Where its end was when it last was in view, or near enough to follow.
+  const timelineEndRef = useRef(0)
   // Expanding a long sent message is the reader going somewhere, as a scroll
   // up would be: the view stops following the end until they return to it.
   const pauseFollowing = useCallback(() => {
@@ -9930,7 +9932,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return
     }
     timeline.scrollTop = timeline.scrollHeight
-    pinnedScrollTopRef.current = timeline.scrollTop
+    pinnedScrollTopRef.current = timelineEndRef.current = timeline.scrollTop
   }, [])
   const pinTimelineIfFollowing = useCallback(() => {
     if (!autoScrollRef.current) return
@@ -10068,11 +10070,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // As they scroll, up or a little back, only the reader's own way counts, from
     // where the end was: what came below it meanwhile waits (`waitsForReader`).
     const nearby = autoScrollRef.current && pinnedAt !== undefined &&
-      Boolean(timelineWatch.current?.readerScrolling()) && pinnedAt - timeline.scrollTop <= timelineBottomThreshold
+      Boolean(timelineWatch.current?.readerScrolling()) &&
+      timelineEndRef.current - timeline.scrollTop <= timelineBottomThreshold
     // Scrolling up stops the view following the conversation, and scrolling
     // back to the end takes it up again.
     const following = nearby || distanceFromBottom <= timelineBottomThreshold
     pinnedScrollTopRef.current = nearby ? pinnedAt : following ? timeline.scrollTop : undefined
+    if (following && !nearby) timelineEndRef.current = timeline.scrollTop + distanceFromBottom
     setFollowsLatest(following)
   }
 

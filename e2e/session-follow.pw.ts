@@ -274,6 +274,20 @@ test.describe('layout changes', () => {
     })
   }
 
+  test('a reader who comes back to just above the end leaves it at 48 px from it, not from there', async ({ page }, testInfo) => {
+    const { fixture } = await open(page, testInfo.project.use.baseURL!)
+    const jump = page.getByRole('button', { name: 'Scroll to latest' })
+    await page.locator('.timeline').hover()
+    await page.mouse.wheel(0, -500)
+    await expect(jump).toBeVisible()
+    await page.mouse.wheel(0, 460)
+    await expect(jump).toHaveCount(0)
+    expect(await belowView(page)).toBe(40)
+    await page.mouse.wheel(0, -20)
+    await expect(jump).toBeVisible()
+    fixture.assertHealthy()
+  })
+
   test('a wheel turned at the end does not lose it as the window grows and shrinks', async ({ page }, testInfo) => {
     const { fixture } = await open(page, testInfo.project.use.baseURL!)
     for (const conversation of ['.timeline', '.manager-transcript']) {

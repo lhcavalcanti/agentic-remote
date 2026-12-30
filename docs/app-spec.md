@@ -2961,7 +2961,8 @@ clear replacement IDs without losing, duplicating, or reordering content.
     bottom as well. A failed save MUST be said once too. Where the message holds
     the text, the message box's own alert says it, and the row asks to check
     whether the message has the text, which is right after a reload as well.
-    Where Get the text added nothing, the row alone says it.
+    Where Get the text added nothing, the row alone says it, as every failure of
+    that button: whoever opened another session meanwhile reads it on return.
   - Audio a day old MUST be deleted when a message box opens or a capture ends.
     One that cannot be deleted MUST NOT hide the others.
 - Limits of that row, accepted: up to the last second may be missing; words

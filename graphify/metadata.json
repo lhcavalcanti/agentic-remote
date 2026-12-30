@@ -1345,7 +1345,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "315f3a8061374d4fcbad9a375931d86423c04c85172d3a8d878523cadb1d9843",
+    "docs/app-spec.md": "6fd861d28c2ecf302af65e0defa003d3f98911f31ba0a707a3ffc8a26e72755b",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1431,7 +1431,7 @@
     "e2e/hub-restart.pw.ts": "10128e0e7df98c2ee549c396f4118b8f6bd35e800542414fa91928f1fff6ec13",
     "e2e/installed-viewport.pw.ts": "a84b0ac6ef41e0e1038e5f8f2356d3563af50513e766fab56dec1b8b2030ea37",
     "e2e/last-opened-session.pw.ts": "f943637b24f55822e5014b8c57825bddaaa9f525ed341ec9450d085866c0715a",
-    "e2e/live-dictation.pw.ts": "e44fa2aca3f47652666a2747eb9456288dd495f806d9ea91a8a48399fb48d897",
+    "e2e/live-dictation.pw.ts": "4dd4289e918b97b76e34ee0cd4d705219833d8f60b0b59f65eb419b8fb6b3a9c",
     "e2e/live-dictation.pw.ts-snapshots/v2-listening-bars-no-preference-chromium-linux.png": "7ced9493eb3f01847a5693730249ede1a093db75e0b6225282e7b0e9fcd2c554",
     "e2e/long-sent-message.pw.ts": "9699dec72def8df45b0d60cd93b9dd1ef72ead0d61b1c68280fa61e21e9f9344",
     "e2e/mermaid-viewer.pw.ts": "d094e297247eeaa55a226e3ca2215f0ad7b94e021d993ee6bdb271ff8d049c6c",
@@ -2365,7 +2365,7 @@
     "src/dictation/caret-line.ts": "da2d8bbf95f3af792f1d46c0361a22d62e42e60d2d27b34a7aed65b1a7173c09",
     "src/dictation/draft-span.test.ts": "98f3b9db6b6814e4c8581763b49657a479876bacc070b7e9955dbf567f5bef0c",
     "src/dictation/draft-span.ts": "4e24a321152b6082683bcb77377be790b09060e8a7352890dd52c7e1fb99a071",
-    "src/dictation/kept-audio.ts": "5ef788ad2284d7a97badf9dc717f9d3cbe24cc54dddf59e18165c6c4d6acbe27",
+    "src/dictation/kept-audio.ts": "4b044b8b70ecce56c1876ad1d574ab45bcae44e78bce5337322160c08f81af1d",
     "src/dictation/level.test.ts": "72d49e5a70e92d405b876322678eb6bce1ff5f780accf9555c4443b3beff3b40",
     "src/dictation/level.ts": "4ba116e1f0fb75da6ec39840e05db4ef6d7d7471c70664196d898d4686431523",
     "src/dictation/live-dictation-client.test.ts": "a8737c12342c5bb6a4d5b3cf87bcc41333f4481ce4d53a98863557284a9694fe",
@@ -3051,26 +3051,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "46007503ee37463e9cc714d897548f946cf87ab1f88ee13d4626b1e349a9f0b8",
+    "GRAPH_REPORT.md": "5e1ed61a2825015ba654043b799ae83de5c2d54e1cbd5cd9ab66d5814f45652e",
     "communities.json": "db237581f20ccdf2b7a685aeb83d5809018f1375ca344eea3694334f905f4a6a",
-    "graph.html": "b75b6a2559bb48b9d32fd59c807d65a750b2f3b396390b8373d56aca9096d212",
-    "graph.json": "614051aed24c1a039f8f44fbe4b8fbf7ffada806bde37f726e94b15201f09466"
+    "graph.html": "3742fdd857b1321ccabaa544988747d42f5ecc47a7f8d502fbafb99bcb2f8a82",
+    "graph.json": "4a60b6a5fde08c181a64084d1ea7eabe66d9975c889892474eacc991133a417e"
   },
   "schema_version": 1,
-  "source_commit": "1629dc791ecd930919a1c01ba51768c2abd938e3",
-  "source_fingerprint": "57f2bc5e6a30fddddc83ca74da742f508a8ab6e2a5daf82bf6d65767cdfc6228",
+  "source_commit": "c4d9b70f92ba944df091f739779851e3b3807ee7",
+  "source_fingerprint": "e1824237fb3659f0f31d293a90f66030746877d0207da200e12ca314394dcb30",
   "working_tree_changes": [
     "docs/app-spec.md",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/ManagerAssistant.test.tsx",
-    "src/ManagerAssistant.tsx",
-    "src/dictation/UnfinishedRecording.test.tsx",
-    "src/dictation/UnfinishedRecording.tsx",
-    "src/dictation/kept-audio.ts",
-    "src/dictation/use-live-dictation.test.tsx",
-    "src/dictation/use-live-dictation.ts",
-    "src/voice-recorder.test.ts",
-    "src/voice-recorder.ts"
+    "e2e/live-dictation.pw.ts",
+    "src/dictation/kept-audio.ts"
   ]
 }

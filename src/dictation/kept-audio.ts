@@ -111,11 +111,12 @@ export function keepAudio(origin: Origin, type = 'audio/wav'): KeptAudio {
   const store = (part: Blob) => {
     stored = stored.then(async () => {
       const data = await part.arrayBuffer()
-      recording.seconds += 1
+      const seconds = recording.seconds + 1
       await run((recordings, parts) => {
-        parts.put(data, [recording.id, recording.seconds])
-        return recordings.put(recording)
+        parts.put(data, [recording.id, seconds])
+        return recordings.put({ ...recording, seconds })
       })
+      recording.seconds = seconds
       // From now on every tab waits for its lock.
       if (recording.seconds === 1) changed()
     })

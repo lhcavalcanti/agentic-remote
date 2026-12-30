@@ -509,6 +509,22 @@ test.describe('live dictation', () => {
     expect(await storedAudio(page)).toEqual([0, 0])
     await expect(row).toHaveCount(0)
     connect()
+
+    // Nor does one of which nothing could be stored.
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put = function (value) {
+        if (!value?.reason) throw new DOMException('full', 'QuotaExceededError')
+        return put.call(this, value)
+      }
+    })
+    await start.click()
+    await expect(page.locator('.composer-dictation-status')).toContainText(/Listening · 0:0[1-9]/, { timeout: 15_000 })
+    await page.getByRole('button', { name: 'Cancel dictation' }).click()
+    await expect(start).toBeVisible()
+    await page.waitForTimeout(500)
+    expect(await storedAudio(page)).toEqual([0, 0])
+    await expect(row).toHaveCount(0)
     fixture.assertHealthy()
   })
 

@@ -269,7 +269,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   session last opened in any browser of the hub, else the one the address
   names, else the one last opened in this browser, each only while it is
   listed, not closing, and its computer answered, else the most recently active
-  one, without showing another session first. It waits up to 1.5 seconds for the
+  one, without showing another session first. When no last opened one can be
+  opened, an address whose computer has not answered keeps its session, which
+  the page waits for. It waits up to 1.5 seconds for the
   hub to name one, and longer while the session list has not come either. A
   session counts as opened when the reader opens it (selecting it, following a
   link or notification to it, going Back or Forward to it, or creating or

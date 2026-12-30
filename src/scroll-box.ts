@@ -10,7 +10,8 @@ export interface ScrollBoxWatch {
    * Whether a scroll is the browser's own, made as it laid the box out again
    * since its end was put in view at `top`: the box has a width `onLayout` has
    * not run for yet, or the view is past where the end then was, where no
-   * reader could have gone. At another height alone it moves only to the end.
+   * reader could have gone unless they opened something there. At another
+   * height alone it moves only to the end.
    */
   movedByLayout(top: number): boolean
   stop(): void
@@ -96,7 +97,8 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
 
   return {
     readerScrollingUp: scrollingUp,
-    movedByLayout: (top) => Boolean(sizes) && !scrollingUp() && (box.clientWidth !== width || box.scrollTop > top),
+    movedByLayout: (top) => Boolean(sizes) && !scrollingUp() && 
+      (box.clientWidth !== width || (!pressed?.opened && box.scrollTop > top)),
     stop() {
       sizes?.disconnect()
       children?.disconnect()

@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "bd888bbcf091693929c467d44bcf46a0a8abac64",
+  "built_at_commit": "1ff0c9e8ba1dae88bb5881d6cd6f68a7936c3c5f",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -537250,7 +537250,7 @@
       "relation": "contains",
       "source": "src_scroll_box",
       "source_file": "src/scroll-box.ts",
-      "source_location": "L29",
+      "source_location": "L30",
       "target": "src_scroll_box_watchscrollbox",
       "weight": 1.0
     },
@@ -537261,7 +537261,7 @@
       "relation": "method",
       "source": "src_scroll_box_scrollboxwatch",
       "source_file": "src/scroll-box.ts",
-      "source_location": "L15",
+      "source_location": "L16",
       "target": "src_scroll_box_scrollboxwatch_movedbylayout",
       "weight": 1.0
     },
@@ -537283,7 +537283,7 @@
       "relation": "method",
       "source": "src_scroll_box_scrollboxwatch",
       "source_file": "src/scroll-box.ts",
-      "source_location": "L16",
+      "source_location": "L17",
       "target": "src_scroll_box_scrollboxwatch_stop",
       "weight": 1.0
     },
@@ -537409,7 +537409,7 @@
       "relation": "references",
       "source": "src_scroll_box_watchscrollbox",
       "source_file": "src/scroll-box.ts",
-      "source_location": "L60",
+      "source_location": "L61",
       "target": "src_scroll_box_up_keys",
       "weight": 1.0
     },
@@ -753380,7 +753380,7 @@
       "label": ".movedByLayout()",
       "norm_label": ".movedbylayout()",
       "source_file": "src/scroll-box.ts",
-      "source_location": "L15"
+      "source_location": "L16"
     },
     {
       "_callable": true,
@@ -753404,7 +753404,7 @@
       "label": ".stop()",
       "norm_label": ".stop()",
       "source_file": "src/scroll-box.ts",
-      "source_location": "L16"
+      "source_location": "L17"
     },
     {
       "_origin": "ast",
@@ -753510,7 +753510,7 @@
       "label": "watchScrollBox()",
       "norm_label": "watchscrollbox()",
       "source_file": "src/scroll-box.ts",
-      "source_location": "L29"
+      "source_location": "L30"
     },
     {
       "_origin": "ast",

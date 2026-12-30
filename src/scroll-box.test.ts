@@ -91,6 +91,17 @@ describe('watchScrollBox', () => {
     watch.stop()
   })
 
+  it('takes a scroll past the end for the reader\'s own once they opened something below it', () => {
+    const watch = watchScrollBox(box, onLayout)
+    box.scrollTop = 300
+    expect(watch.movedByLayout(200)).toBe(true)
+    pressButton(80)
+    expect(watch.movedByLayout(200)).toBe(false)
+    client.width = 300
+    expect(watch.movedByLayout(200)).toBe(true)
+    watch.stop()
+  })
+
   it('leaves what was opened alone only until the next click anywhere', () => {
     const watch = watchScrollBox(box, onLayout)
     pressButton(80)

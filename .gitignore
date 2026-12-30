@@ -29,8 +29,8 @@ dist-ssr
 *.sln
 *.sw?
 
-# Native shell build output. Icons are generated from public/icons/icon-512.png
-# by `pnpm icons`, and the shell's own hub settings stay on the machine.
+# Build output of the removed native shell: a checkout that built it once stays
+# clean, so promotion can still update it.
 shell/src-tauri/target/
 shell/src-tauri/gen/
 shell/src-tauri/icons/

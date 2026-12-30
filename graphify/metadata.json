@@ -1072,9 +1072,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 367,
+  "communities": 358,
   "community_algorithm": "louvain-seed-42",
-  "edges": 48116,
+  "edges": 48117,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -2242,7 +2242,7 @@
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
     "src/App.test.tsx": "991a5c6a8f792316ac1ec1293239e008014a7214654dce3461a4a8d37aa4f2d1",
-    "src/App.tsx": "28d4f7289356bd1af01dcfa1bff4395eb5d0f28e4eee0eb89a35f2997809b8a1",
+    "src/App.tsx": "70aaf5781892397d39cb8f7ea9cfb212884fdee9215f259e4411c75ffc8f5717",
     "src/ConnectionNotice.tsx": "0cff470a4b325fb02f813597b1ec2f046d8afe56fbf26e63825e9075f5d073b1",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2254,7 +2254,7 @@
     "src/KnowledgeRootSelector.test.tsx": "817e7fdf9002ea5ed7c4869ef82a78627385729528699707daa79b0adf748f05",
     "src/KnowledgeRootSelector.tsx": "bf822308bd25c81dbfbc3de2ca99a95753c7bd8d360199bf9e00ad30225c76fc",
     "src/ManagerAssistant.test.tsx": "47c255ec2484a88282cf5da6450e7988ac0c92e10b5ae2330bb728e1e83276f2",
-    "src/ManagerAssistant.tsx": "d4814c14959a8baae7cb50af12b4aac9786ca3e823c2a6f445ad717f0e710d31",
+    "src/ManagerAssistant.tsx": "6bdf080832cdc23f36187768d45a988259f300724986a56fb542e024132744c3",
     "src/MarkdownCodeBlock.test.tsx": "f92210b2bad77a9df4da410e7b428737b033301ade52d5c08b610aafb2779885",
     "src/MarkdownCodeBlock.tsx": "d69989f2fb317145596010432b8ba5ae51e7733059d4e05e2c11625348fcdf7b",
     "src/MermaidDiagram.real.test.tsx": "ceb9a1f176b48b1c84b3cbf5174b16ac08dc833ce59b40613a380478588a2dcd",
@@ -2463,8 +2463,8 @@
     "src/scheduler/format.ts": "8d4ba4e8253658cfb274d171a3acfb343638e2d6800f53b4b03d28e55f1f246b",
     "src/scheduler/scheduler.css": "8d682fb8ab54b90f2c1ce45d3e28502c4b4a7f74da2fd0e2cdbaa6e0fa688a52",
     "src/scheduler/use-scheduler.ts": "019aecf3c2ac687ada09a4f306423959a1b00bc125ccd3ed229c66dd8f812d35",
-    "src/scroll-box.test.ts": "f93ac4d9c35cb57cc4e18e399d539f47031fdda5d59a259c51aa47306b9b787f",
-    "src/scroll-box.ts": "e2b51ab7b18564d10c1f9d7a8bd9af38305cf08e31f058ff16f7e4214813b727",
+    "src/scroll-box.test.ts": "f3446a6b85a4af99424118d91183cd581dfdb2ced1eb4061c6ca7ba2cdbc2fc4",
+    "src/scroll-box.ts": "b6288fac8cc490197e51975bc73e56a388f21a712c27c6f9663b8ec3d3c4e5b0",
     "src/sent-message.ts": "dae6a7760381979cd03fd55ede82c1ddd1b848ca85d65134e5c3589db6c546c0",
     "src/session-actions-focus.ts": "d16d055bcb0cd635747fe0a76f39b59ec05932ecadb8be70f0b00532e8635180",
     "src/session-fork-rows.css": "564873ef8cc25bf62fec43566ccf19f4acc2298af4570476523ad14694f33f47",
@@ -3031,16 +3031,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "81cd276dc4576542fced3fe378e36ad01a27224e75d7f09d43588aad50b09076",
-    "communities.json": "d19257cba3bac7eb4c3fa3514af2fa70380c0c35da220150384e68a7dde6cdac",
-    "graph.html": "c443869b9f70646cf1b40b21459dbb0066cf2b3cfcad0239cd4a9b595ebca61a",
-    "graph.json": "361aef368a433716253563e4ce0377543ed0af3db7ddcb153be063eab21b90da"
+    "GRAPH_REPORT.md": "cc0f2fe9068d7e063aeedf91d33393bed94cfce0c1f4c8f1213cefa491c20820",
+    "communities.json": "3e94078c69a104a2902f49e5ab4a6c1d08c9b26ae5fef77c13e04cd379143e50",
+    "graph.html": "306cfe8b9594cd5935e6fe8784f7537f123e51163fad06b7f0303013876e67fc",
+    "graph.json": "f5a748948e55dbc330f95a7d3de919146d89649bd593ba12f1dbde7f7e32961a"
   },
   "schema_version": 1,
-  "source_commit": "6c9a9766c2ed1554d2ed9543adddf72e2ea41922",
-  "source_fingerprint": "2972b7317695484ecfdf6bf8bd2f2a222412402d9c78e94cbc99383306bce225",
+  "source_commit": "59181b552a2235fe56057f44894bf88e0cb3ad88",
+  "source_fingerprint": "95249e26f9849b6f67aa40689d999bacbc2b8b3ee74d996e0e8a4d4659b9e1b6",
   "working_tree_changes": [
-    "e2e/session-follow.pw.ts",
+    "src/App.tsx",
     "src/ManagerAssistant.tsx",
     "src/scroll-box.test.ts",
     "src/scroll-box.ts"

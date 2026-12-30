@@ -9837,7 +9837,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     timelineWatch.current?.stop()
     timelineWatch.current = timeline
       ? watchScrollBox(timeline, () => {
-          if (timelineWatch.current?.readerScrolling()) pinTimelineIfFollowing()
+          if (timelineWatch.current?.readerScrollingUp()) pinTimelineIfFollowing()
           else if (autoScrollRef.current) pinTimeline()
         })
       : undefined

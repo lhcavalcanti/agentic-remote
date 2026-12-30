@@ -1,12 +1,12 @@
-/** A scroll this soon after the reader's last input, or after the scroll before it, is still theirs: momentum. */
+/** A scroll this soon after the reader's last move up, or after the scroll before it, is still theirs: momentum. */
 const READER_SCROLL_GAP_MS = 250
 /** What grows in the box this soon after a button in it is pressed is what the button opened. */
 const BUTTON_OPENS_MS = 250
-const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
+const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home'])
 
 export interface ScrollBoxWatch {
-  /** Whether the reader is scrolling now, by wheel, touch, key or scrollbar. */
-  readerScrolling(): boolean
+  /** Whether the reader is scrolling up now, by wheel, touch, key or scrollbar: nothing else leaves the end. */
+  readerScrollingUp(): boolean
   /**
    * Whether a scroll is the browser's own, made as it laid the box out again
    * since its end was put in view at `top`: the box has a width `onLayout` has
@@ -27,25 +27,33 @@ export interface ScrollBoxWatch {
  * that scroll event looks like the reader's. `movedByLayout` tells them apart.
  */
 export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBoxWatch {
-  let lastInput = -Infinity
+  let lastUp = -Infinity
   let lastButton = -Infinity
-  const scrolling = () => performance.now() - lastInput < READER_SCROLL_GAP_MS
-  const input = () => { lastInput = performance.now() }
+  let touchY = 0
+  const scrollingUp = () => performance.now() - lastUp < READER_SCROLL_GAP_MS
+  const move = (up: boolean) => { lastUp = up ? performance.now() : -Infinity }
+  const wheel = (event: WheelEvent) => { if (event.deltaY) move(event.deltaY < 0) }
+  const touch = (event: TouchEvent) => {
+    const y = event.touches[0]?.clientY ?? touchY
+    if (event.type === 'touchmove' && y !== touchY) move(y > touchY)
+    touchY = y
+  }
   const clicked = (event: Event) => {
     if (event.target instanceof Element && event.target.closest('button, summary')) lastButton = performance.now()
   }
-  const scrolled = () => { if (scrolling()) input() }
+  const scrolled = () => { if (scrollingUp()) move(true) }
   const key = (event: KeyboardEvent) => {
     const typing = event.target instanceof Element &&
       event.target.closest('input, textarea, select, button, [contenteditable="true"]')
-    if (SCROLL_KEYS.has(event.key) && !typing) input()
+    if ((UP_KEYS.has(event.key) || (event.key === ' ' && event.shiftKey)) && !typing) move(true)
   }
   // Only the scrollbar lies past the client width: a press on a link or a tool isn't a scroll.
   const press = (event: PointerEvent) => {
-    if (event.target === box && event.offsetX >= box.clientWidth) input()
+    if (event.target === box && event.offsetX >= box.clientWidth) move(true)
   }
-  box.addEventListener('wheel', input, { passive: true })
-  box.addEventListener('touchmove', input, { passive: true })
+  box.addEventListener('wheel', wheel, { passive: true })
+  box.addEventListener('touchstart', touch, { passive: true })
+  box.addEventListener('touchmove', touch, { passive: true })
   box.addEventListener('pointerdown', press)
   box.addEventListener('click', clicked, true)
   box.addEventListener('scroll', scrolled, { passive: true })
@@ -73,13 +81,14 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
   }
 
   return {
-    readerScrolling: scrolling,
-    movedByLayout: (top) => Boolean(sizes) && !scrolling() && (box.clientWidth !== width || box.scrollTop > top),
+    readerScrollingUp: scrollingUp,
+    movedByLayout: (top) => Boolean(sizes) && !scrollingUp() && (box.clientWidth !== width || box.scrollTop > top),
     stop() {
       sizes?.disconnect()
       children?.disconnect()
-      box.removeEventListener('wheel', input)
-      box.removeEventListener('touchmove', input)
+      box.removeEventListener('wheel', wheel)
+      box.removeEventListener('touchstart', touch)
+      box.removeEventListener('touchmove', touch)
       box.removeEventListener('pointerdown', press)
       box.removeEventListener('click', clicked, true)
       box.removeEventListener('scroll', scrolled)

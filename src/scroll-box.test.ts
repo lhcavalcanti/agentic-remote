@@ -55,7 +55,7 @@ describe('watchScrollBox', () => {
     watch.stop()
   })
 
-  it('takes a scroll at a new width for the browser\'s, unless the reader is scrolling', () => {
+  it('takes a scroll at a new width for the browser\'s, unless the reader is scrolling up', () => {
     const watch = watchScrollBox(box, onLayout)
     box.scrollTop = 100
     expect(watch.movedByLayout(200)).toBe(false)
@@ -64,16 +64,39 @@ describe('watchScrollBox', () => {
     client.width = 300
     expect(watch.movedByLayout(200)).toBe(true)
 
-    box.dispatchEvent(new Event('wheel'))
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: 40 }))
+    expect(watch.movedByLayout(200)).toBe(true)
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: -40 }))
     expect(watch.movedByLayout(200)).toBe(false)
     // Momentum goes on for as long as the scrolls follow each other.
     for (let step = 0; step < 5; step += 1) {
       vi.advanceTimersByTime(200)
       box.dispatchEvent(new Event('scroll'))
     }
-    expect(watch.readerScrolling()).toBe(true)
+    expect(watch.readerScrollingUp()).toBe(true)
     vi.advanceTimersByTime(300)
     expect(watch.movedByLayout(200)).toBe(true)
+    watch.stop()
+  })
+
+  it('reads a finger moving down, and the keys that go up, as scrolling up', () => {
+    const watch = watchScrollBox(box, onLayout)
+    const touch = (type: string, clientY: number) =>
+      box.dispatchEvent(Object.assign(new Event(type), { touches: [{ clientY }] }))
+    touch('touchstart', 300)
+    touch('touchmove', 280)
+    expect(watch.readerScrollingUp()).toBe(false)
+    touch('touchmove', 310)
+    expect(watch.readerScrollingUp()).toBe(true)
+    touch('touchmove', 290)
+    expect(watch.readerScrollingUp()).toBe(false)
+
+    const press = (init: KeyboardEventInit) => window.dispatchEvent(new KeyboardEvent('keydown', init))
+    press({ key: 'PageDown' })
+    press({ key: ' ' })
+    expect(watch.readerScrollingUp()).toBe(false)
+    press({ key: 'PageUp' })
+    expect(watch.readerScrollingUp()).toBe(true)
     watch.stop()
   })
 })

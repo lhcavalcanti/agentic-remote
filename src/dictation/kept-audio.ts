@@ -1,3 +1,4 @@
+import { NO_SPEECH } from '../../shared/audio-owners'
 import { SubmissionError } from '../../shared/submission-error'
 import { getTranscriptionOwner, transcribeAudio } from '../api'
 import { muLaw, wavFile } from './wav'
@@ -16,6 +17,8 @@ export interface Recording {
   type: string
   /** Its parts so far: each holds a second, under the key [id, second]. */
   seconds: number
+  /** Why its text did not come, where something said so. */
+  reason?: string
 }
 
 export interface KeptAudio {
@@ -23,7 +26,7 @@ export interface KeptAudio {
   append(audio: Int16Array | Blob): void
   /** It ended as it should: its audio is deleted. Whichever of this and `leave` is first counts. */
   end(): void
-  /** It did not, so its audio waits, unless the hub refused it and the person was told. */
+  /** It did not, so its audio waits with the reason, unless nothing was said in it. */
   leave(failure?: unknown): void
 }
 
@@ -64,6 +67,8 @@ const remove = (id: string) => run((recordings, parts) => {
   return recordings.delete(id)
 })
 
+const reasonOf = (failure: unknown) => failure instanceof Error ? failure.message : String(failure)
+
 const supported = () => Boolean(globalThis.navigator?.locks && globalThis.indexedDB)
 const changed = () => window.dispatchEvent(new Event(RECORDINGS_CHANGED))
 
@@ -92,11 +97,12 @@ export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
     stored.catch(() => undefined)
   }
   const flush = () => { if (frames.length > 0) store(new Blob(frames.splice(0))) }
-  const finish = async (forget: boolean) => {
+  const finish = async (forget: boolean, failure?: unknown) => {
     if (ended) return
     flush()
     ended = true
-    await stored.catch(() => undefined)
+    await stored.then(() => failure === undefined || recording.seconds === 0 ? undefined
+      : run((recordings) => recordings.put({ ...recording, reason: reasonOf(failure) }))).catch(() => undefined)
     if (forget) await remove(recording.id).catch(() => undefined)
     release()
   }
@@ -107,7 +113,7 @@ export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
       if (frames.push(muLaw(audio)) === 10) flush()
     },
     end: () => void finish(true),
-    leave: (failure) => void finish(failure instanceof SubmissionError && failure.statusCode < 500 && failure.statusCode !== 429),
+    leave: (failure) => void finish(failure instanceof SubmissionError && failure.code === NO_SPEECH, failure),
   }
 }
 
@@ -122,22 +128,27 @@ export async function unfinishedRecordings(): Promise<Recording[]> {
   return left.filter((recording) => !expired.includes(recording)).sort((one, other) => one.startedAt - other.startedAt)
 }
 
-/** Has a recording transcribed, and deletes it once `place` has put its text in a saved draft. */
-export async function finishRecording({ id, type }: Recording, place: (text: string) => boolean): Promise<void> {
+/** Has a recording transcribed, and deletes it once `place` has put its text in a saved draft; else it keeps the reason. */
+export async function finishRecording(recording: Recording, place: (text: string) => boolean): Promise<void> {
+  const { id, type } = recording
   await navigator.locks.request(LOCK + id, { ifAvailable: true }, async (lock) => {
-    if (!lock) throw new Error('Another tab is getting its text.')
-    const parts = await run<ArrayBuffer[]>((_, all) => all.getAll(partsOf(id)))
-    // Another tab got its text or discarded it.
+    // Another tab is getting its text, got it, or discarded it.
+    const parts = lock ? await run<ArrayBuffer[]>((_, all) => all.getAll(partsOf(id))) : []
     if (parts.length === 0) return
-    const file = type === 'audio/wav' ? wavFile(parts)
-      : new File(parts, `recording.${type.includes('mp4') ? 'm4a' : 'webm'}`, { type })
-    const { transcript } = await transcribeAudio(file, await getTranscriptionOwner())
-    if (!place(transcript.trim())) throw new Error('The text is in the message, but this browser could not save it.')
-    await remove(id)
-  }).finally(changed)
+    try {
+      const file = type === 'audio/wav' ? wavFile(parts)
+        : new File(parts, `recording.${type.includes('mp4') ? 'm4a' : 'webm'}`, { type })
+      const { transcript } = await transcribeAudio(file, await getTranscriptionOwner())
+      if (!place(transcript.trim())) throw new Error('The text is in the message, but this browser could not save it.')
+      await remove(id)
+    } catch (failure) {
+      await run((recordings) => recordings.put({ ...recording, reason: reasonOf(failure) }))
+    }
+  })
+  changed()
 }
 
 export async function discardRecording(id: string): Promise<void> {
-  await remove(id)
+  await navigator.locks.request(LOCK + id, { ifAvailable: true }, (lock) => lock ? remove(id) : undefined)
   changed()
 }

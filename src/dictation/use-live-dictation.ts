@@ -176,7 +176,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       const settled = settleSpan(stream.span, optionsRef.current.getDraft(), result, selection ?? [result.length, result.length])
       optionsRef.current.setDraft(settled.draft, settled.selection)
     }
-    if (outcome === 'failed') stream.kept?.leave()
+    if (outcome === 'failed') stream.kept?.leave(stream.failure)
     else stream.kept?.end()
     optionsRef.current.onEnd?.(outcome)
   }, [stopTimer])

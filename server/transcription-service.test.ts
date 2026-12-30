@@ -309,6 +309,7 @@ describe('LocalTranscriptionService engines', () => {
     await expect(service.transcribe(recording())).rejects.toMatchObject({
       statusCode: 422,
       message: 'No speech was detected in the recording',
+      code: 'NO_SPEECH',
     })
     expect(commands).toEqual(['ffprobe', 'ffmpeg'])
     expect(await jobsLeft(dataDirectory)).toEqual([])

@@ -13908,6 +13908,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     kept?: KeptAudio,
   ) {
     if (!targetSession || unpairedSince(targetSession.computerId, intakeSequence)) {
+      kept?.end()
       return
     }
     const targetKey = sessionKey(targetSession)
@@ -13921,7 +13922,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const result = await (owner ? transcribeAudio(file, owner) : transcribeAudio(file))
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
       appendComposerForKey(targetKey, result.transcript)
-      kept?.end()
       if (
         selectedRef.current &&
         sessionKey(selectedRef.current) === targetKey
@@ -13933,6 +13933,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const reportError = reportBatchError ?? setError
       reportError(caught instanceof Error ? caught.message : String(caught))
     } finally {
+      // Its text is there, or its session is gone with its computer.
+      kept?.end()
       setTranscribing(false)
       if (audioInputRef.current) {
         audioInputRef.current.value = ''

@@ -1,5 +1,6 @@
 import type { AudioTranscription, ComputerSummary } from '../shared/contracts.js'
 import type { ComputerManager } from './computer-manager.js'
+import { RemoteNodeRequestError } from './remote-node-errors.js'
 import {
   audioOwnerPin,
   migrateLegacyAudioOwner,
@@ -122,6 +123,7 @@ export class DelegatedTranscriptionService implements TranscriptionService {
           error instanceof Error ? error.message : 'request failed'
         }`,
         statusCodeOf(error) ?? 502,
+        error instanceof RemoteNodeRequestError ? error.code : undefined,
       )
     } finally {
       signal?.removeEventListener('abort', abort)

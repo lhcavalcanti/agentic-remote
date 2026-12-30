@@ -15,6 +15,7 @@ import { performance } from 'node:perf_hooks'
 import { pipeline } from 'node:stream/promises'
 import type { Readable } from 'node:stream'
 import { promisify } from 'node:util'
+import { NO_SPEECH } from '../shared/audio-owners.js'
 import type { AudioTranscription } from '../shared/contracts.js'
 import {
   PARAKEET_TRANSCRIPTION_TIMEOUT_MS,
@@ -104,6 +105,7 @@ export class TranscriptionError extends Error {
   constructor(
     message: string,
     readonly statusCode: number,
+    readonly code?: string,
   ) {
     super(message)
     this.name = 'TranscriptionError'
@@ -225,7 +227,7 @@ function elapsedMs(started: number): number {
 function spoken(transcript: string): string {
   const text = transcript.trim()
   if (!text) {
-    throw new TranscriptionError('No speech was detected in the recording', 422)
+    throw new TranscriptionError('No speech was detected in the recording', 422, NO_SPEECH)
   }
   return text
 }
@@ -421,7 +423,7 @@ export class LocalTranscriptionService implements TranscriptionService {
       return result
     } catch (error) {
       if (signal.aborted) outcome = 'cancelled'
-      else if (error instanceof TranscriptionError && error.statusCode === 422) outcome = 'no-speech'
+      else if (error instanceof TranscriptionError && error.code === NO_SPEECH) outcome = 'no-speech'
       throw error
     } finally {
       this.logger.info(

@@ -2893,19 +2893,21 @@ clear replacement IDs without losing, duplicating, or reordering content.
 - While live dictation or a recording runs, in a session or Oracle, its audio
   MUST also be stored in this browser's IndexedDB, a second at a time, with
   where it belongs and when it started. Oracle's Conversation MUST NOT be. The
-  audio MUST be deleted when the capture ends as it should: its text is in the
-  message box, it was cancelled, or the hub refused it and said why. A browser
-  without IndexedDB or Web Locks stores nothing and works as before.
-- Audio left by a capture that did not end so (the page was closed or
-  reloaded, the phone ended it, the connection broke, or the upload got no
-  answer) MUST be offered in a row above that session's or Oracle's message
-  box: "Recording from 4:12 PM wasn't finished (0:42)." with **Get the text**
-  and **Discard**, the oldest first and one at a time. Nothing MUST happen to
-  it by itself: no upload, retry, or insertion.
+  audio MUST be deleted when its text is in the message box, when it was
+  cancelled or discarded, when the hub answers that nothing was said in it
+  (`NO_SPEECH`, §7.2), when its session's computer is unpaired before the text
+  comes, and after 24 hours. No other answer or failure MUST delete it. A browser without
+  IndexedDB or Web Locks stores nothing and works as before.
+- Audio left by any other end (the page was closed or reloaded, the phone ended
+  it, the connection broke, or the hub refused it or gave no answer) MUST be
+  offered in a row above that session's or Oracle's message box: "Recording
+  from 4:12 PM wasn't finished (0:42)." and the reason, where there is one,
+  with **Get the text** and **Discard**, the oldest first and one at a time.
+  Nothing MUST happen to it by itself: no upload, retry, or insertion.
   - Get the text MUST upload the audio as a recording is, to the computer that
     transcribes now, and add the text where a finished recording's goes. The
-    audio MUST be deleted only once that draft was saved. A failure, also "No
-    speech", keeps the row and gives the reason.
+    audio MUST be deleted only once that draft was saved. A failure, here also
+    "No speech", keeps the row and gives the reason.
   - A recording another tab is still making or reading MUST NOT be offered.
   - Audio a day old MUST be deleted when the app opens or a capture starts.
 - Limits of that row, accepted: up to the last second may be missing; words that
@@ -3003,7 +3005,9 @@ This does not change the app's upload limits on other access paths.
   actionable `503` without disrupting chat. A hub MUST continue to accept
   transcripts and allow the previous timeout budget for older paired computers.
 - A successful (`200`) response MUST NOT carry an empty transcript; a recording
-  without recognized speech MUST fail with `422`.
+  without recognized speech MUST fail with `422` and the code `NO_SPEECH`, also
+  through a hub that relays it. No other failure carries that code, and a `422`
+  without it, as an older computer sends, says nothing about speech.
 - Setup, and so update and promotion, MUST install the `parakeet-ultra`
   profile with the voice installer's pinned and verified download before it
   restarts the service, printing the model's licence notices before any

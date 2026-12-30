@@ -404,18 +404,23 @@ test.describe('live dictation', () => {
     fixture.assertHealthy()
   })
 
-  test('keeps the audio of a recording that got no answer, and not of one the hub refused', async ({ page }, testInfo) => {
+  test('keeps the audio of a recording whose text did not come, with the reason, unless nothing was said', async ({ page }, testInfo) => {
     const { fixture, composer } = await open(page, testInfo.project.use.baseURL!, 'failed')
     const row = page.getByRole('group', { name: 'Unfinished recording' })
     let upload = ''
-    const answers = [422, 429, 503, 0]
+    // An older computer sends a bare 422, for silence too.
+    const answers = [
+      { status: 422, json: { error: 'No speech', code: 'NO_SPEECH' } },
+      ...[422, 413, 503].map((status) => ({ status, json: { error: `Answer ${status}` } })),
+      'none' as const,
+    ]
     await page.route('**/api/transcriptions/pinned', (route) => {
       upload = route.request().postDataBuffer()!.toString()
-      const status = answers.shift()
-      if (status === undefined) return route.fallback()
-      return status ? route.fulfill({ status, json: { error: `Answer ${status}` } }) : route.abort()
+      const answer = answers.shift()
+      if (!answer) return route.fallback()
+      return answer === 'none' ? route.abort() : route.fulfill(answer)
     })
-    for (const [reason, kept] of [['Answer 422', 0], ['Answer 429', 1], ['Answer 503', 2], [/./, 3]] as const) {
+    for (const [reason, kept] of [['No speech', 0], ['Answer 422', 1], ['Answer 413', 2], ['Answer 503', 3], [/./, 4]] as const) {
       await page.getByRole('button', { name: 'Start microphone recording' }).click()
       await expect.poll(async () => (await storedAudio(page))[0]).toBe(Math.max(kept, 1))
       await page.getByRole('button', { name: /Stop & transcribe/ }).click()
@@ -423,11 +428,13 @@ test.describe('live dictation', () => {
       await expect.poll(async () => (await storedAudio(page))[0]).toBe(kept)
       await expect(row).toHaveCount(Math.min(kept, 1))
     }
+    // The oldest that was kept, all of it.
+    await expect(row).toContainText('Answer 422')
     await row.getByRole('button', { name: 'Get the text' }).click()
     await expect(composer).toHaveValue('Transcribed fixture note')
-    // The oldest that was kept, all of it.
     expect(upload).toMatch(/filename="recording\.webm"[^]*synthetic audio 2 synthetic audio 2 /)
-    await expect.poll(async () => (await storedAudio(page))[0]).toBe(2)
+    await expect(row).toContainText('Answer 413')
+    await expect.poll(async () => (await storedAudio(page))[0]).toBe(3)
     fixture.assertHealthy()
   })
 

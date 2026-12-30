@@ -33,10 +33,12 @@ how yours stops asking.
 
 ## When a recording is cut off
 
-If the phone locks, the page closes, or the connection breaks while you talk,
-what you said is not lost. This browser keeps the audio of every dictation and
+If the phone locks, the page closes, the connection breaks, or the text cannot
+be made, what you said is not lost. This browser keeps the audio of every dictation and
 recording until its text is in the message box. If the text never came, a row
 above that message box says "Recording from 4:12 PM wasn't finished (0:42)."
+and why, where that is known. A recording in which nothing was said leaves no
+row.
 
 - **Get the text** transcribes it and adds the text to your message. After a
   broken connection, the words that were already there appear twice.

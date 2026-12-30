@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { discardRecording, finishRecording, unfinishedRecordings } from './kept-audio'
+import { discardRecording, finishRecording, unfinishedRecordings, type Recording } from './kept-audio'
 import { UnfinishedRecording } from './UnfinishedRecording'
 
 vi.mock('./kept-audio', () => ({
@@ -58,18 +58,24 @@ describe('an unfinished recording', () => {
     expect(discardRecording).not.toHaveBeenCalled()
 
     // Another recording ends meanwhile, and the list leaves out the one being read.
-    vi.mocked(unfinishedRecordings).mockResolvedValue([recording('second', at(16, 30))])
+    let listed!: (left: Recording[]) => void
+    vi.mocked(unfinishedRecordings).mockResolvedValueOnce([recording('second', at(16, 30))])
+      .mockReturnValueOnce(new Promise((resolve) => { listed = resolve }))
     await act(async () => { window.dispatchEvent(new Event('changed')) })
     expect(row()).toHaveTextContent('Getting the text…')
+    // It is not offered again for the moment until the list is there.
     await act(async () => done())
+    expect(row()).toHaveTextContent('Getting the text…')
+    await act(async () => listed([recording('second', at(16, 30))]))
     expect(row()).toHaveTextContent('Recording from 4:30 PM')
   })
 
   it('stays with the reason when that fails, until it works or is discarded', async () => {
-    vi.mocked(finishRecording).mockRejectedValueOnce(new Error('No speech was detected in the recording'))
+    vi.mocked(finishRecording).mockResolvedValue()
     await show()
+    vi.mocked(unfinishedRecordings).mockResolvedValue([{ ...recording('first', at(16, 12)), reason: 'The audio file could not be decoded' }])
     await act(async () => { fireEvent.click(button('Get the text')) })
-    expect(row()).toHaveTextContent('Recording from 4:12 PM wasn’t finished (0:42). No speech was detected in the recording')
+    expect(row()).toHaveTextContent('Recording from 4:12 PM wasn’t finished (0:42). The audio file could not be decoded')
     expect(discardRecording).not.toHaveBeenCalled()
     fireEvent.click(button('Discard'))
     expect(discardRecording).toHaveBeenCalledExactlyOnceWith('first')

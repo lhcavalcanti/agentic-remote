@@ -50,6 +50,7 @@ import type {
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import { TRANSCRIPTION_MODEL_ACTIONS, type SpeechModelId, type TranscriptionModelAction } from '../shared/transcription-models.js'
+import { NO_SPEECH } from '../shared/audio-owners.js'
 import type { DictationCapabilities } from '../shared/dictation.js'
 import type { RegisteredComputer } from './computer-registry.js'
 import type { CancelOptions } from './session-service.js'
@@ -1411,6 +1412,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       const payload = (await response.json().catch(() => null)) as
         | {
             error?: string
+            code?: unknown
             submission?: unknown
             terminalDraftConflict?: boolean
             uncertainDelivery?: boolean
@@ -1425,6 +1427,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         payload?.terminalDraftConflict,
         // A body that can't be read may have stated a doubt.
         payload ? definiteStatuses : undefined,
+        payload?.code === NO_SPEECH ? NO_SPEECH : undefined,
       )
     }
     if (markOnline) {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { DeliveryWaitLine } from '../composer/QueueHoldLine'
 import { messageTimeParts } from '../message-time'
 import { recordingDuration } from '../voice-recorder'
@@ -13,24 +13,22 @@ export function UnfinishedRecording({ belongs, place, hidden, onFocusLost }: {
   onFocusLost?: () => void
 }) {
   const [found, setFound] = useState<Recording[]>([])
-  const [work, setWork] = useState<{ recording: Recording; failure?: string }>()
+  const [reading, setReading] = useState<Recording>()
+  const look = useCallback(() => unfinishedRecordings().then(setFound).catch(() => undefined), [])
   useEffect(() => {
-    const look = () => void unfinishedRecordings().then(setFound, () => undefined)
-    look()
+    void look()
     window.addEventListener(RECORDINGS_CHANGED, look)
     return () => window.removeEventListener(RECORDINGS_CHANGED, look)
-  }, [])
-  const working = work && !work.failure && belongs(work.recording.target)
-  const recording = working ? work.recording : found.find(({ target }) => belongs(target))
+  }, [look])
+  const working = reading && belongs(reading.target)
+  const recording = working ? reading : found.find(({ target }) => belongs(target))
   if (!recording) return null
   const get = () => {
-    setWork({ recording })
-    finishRecording(recording, place).then(
-      () => setWork(undefined),
-      (error: unknown) => setWork({ recording, failure: error instanceof Error ? error.message : String(error) }),
-    )
+    setReading(recording)
+    // The list first, so that it is not offered again for a moment.
+    void finishRecording(recording, place).catch(() => undefined).then(look)
+      .then(() => setReading((now) => now === recording ? undefined : now))
   }
-  const failure = work?.recording.id === recording.id && work.failure ? ` ${work.failure}` : ''
   const time = messageTimeParts(new Date(recording.startedAt).toISOString())?.label
   return (
     <DeliveryWaitLine
@@ -40,7 +38,7 @@ export function UnfinishedRecording({ belongs, place, hidden, onFocusLost }: {
       label="Unfinished recording"
       other={{ text: 'Discard', disabled: Boolean(working), onClick: () => void discardRecording(recording.id) }}
       reason={working ? 'Getting the text…'
-        : `Recording from ${time} wasn’t finished (${recordingDuration(recording.seconds)}).${failure}`}
+        : `Recording from ${time} wasn’t finished (${recordingDuration(recording.seconds)}).${recording.reason ? ` ${recording.reason}` : ''}`}
     />
   )
 }

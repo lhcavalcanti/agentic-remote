@@ -15,8 +15,10 @@ export class RemoteNodeRequestError extends SubmissionError {
     uncertainDelivery?: boolean,
     terminalDraftConflict?: boolean,
     definiteStatuses?: ReadonlySet<number>,
+    code?: string,
   ) {
     super(message, statusCode, submission, {
+      code,
       terminalDraftConflict,
       uncertainDelivery: httpDeliveryUncertain(
         statusCode,

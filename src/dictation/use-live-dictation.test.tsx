@@ -335,7 +335,7 @@ describe('keeping the audio', () => {
     ['is deleted once the final text is stored', 'end', (harness: ReturnType<typeof setup>) => harness.client().callbacks.onFinal('all of it')],
     ['is deleted on Cancel', 'end', (harness: ReturnType<typeof setup>) => harness.hook.current.cancel()],
     ['is deleted when an edit takes the words over', 'end', (harness: ReturnType<typeof setup>) => harness.edit('al of', 2)],
-    ['stays when the final text does not come', 'leave', (harness: ReturnType<typeof setup>) => {
+    ['stays with the reason when the final text does not come', 'leave', (harness: ReturnType<typeof setup>) => {
       harness.client().callbacks.onError(failure)
       harness.client().callbacks.onFinal('all of')
     }],
@@ -353,6 +353,7 @@ describe('keeping the audio', () => {
     act(() => { end(harness) })
     expect(harness.kept[how]).toHaveBeenCalledOnce()
     expect(harness.kept[how === 'end' ? 'leave' : 'end']).not.toHaveBeenCalled()
+    if (harness.errors.length > 0) expect(harness.kept.leave).toHaveBeenCalledWith(failure.message)
   })
 })
 

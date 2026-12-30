@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getTranscriptionOwner, transcribeAudio } from './api'
 import { createPcmCapture } from './dictation/capture'
 import { keepAudio } from './dictation/kept-audio'
-import { SubmissionError } from '../shared/submission-error'
 import { openMicrophone } from './microphone'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
 
@@ -189,7 +188,6 @@ describe('useVoiceRecorder', () => {
   it.each([
     ['is deleted once its text is there', undefined, ['end']],
     ['is handed the reason of an upload that fails', new TypeError('Load failed'), ['leave', new TypeError('Load failed')]],
-    ['is handed a refusal too', new SubmissionError('No speech', 422), ['leave', new SubmissionError('No speech', 422)]],
   ] as const)('keeps the audio, which %s', async (_label, failure, outcome) => {
     if (failure) vi.mocked(transcribeAudio).mockRejectedValue(failure)
     else vi.mocked(transcribeAudio).mockResolvedValue({ transcript: 'said' } as Awaited<ReturnType<typeof transcribeAudio>>)

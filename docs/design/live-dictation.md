@@ -196,8 +196,10 @@ microphone ──▶ live stream or recorder ──▶ text in the draft ──�
   word errors with either (22 of 121). The file is cut at the 15 minutes the
   hub accepts.
 - A recorder's own chunks are stored as they come.
-- An answer from the hub under 500, except 429, is a refusal that was shown,
-  so the audio goes. No answer, 429, and 5xx keep it.
+- Only the hub's `NO_SPEECH` deletes the audio of a failed upload, so an
+  accidental tap leaves nothing. Every other failure keeps it, stored with the
+  reason the row shows. The code is needed because three failures are a `422`;
+  a bare `422` from an older computer keeps the audio.
 - Text and audio are not merged by the app: the row adds the whole text at the
   end, and only when asked.
 

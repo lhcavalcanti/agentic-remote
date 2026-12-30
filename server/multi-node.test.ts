@@ -63,9 +63,10 @@ import { ProviderSessionService } from './provider-session-service.js'
 import { SessionDirectoryError } from './session-directory.js'
 import type { SessionService } from './session-service.js'
 import { SessionStore } from './session-store.js'
-import type {
-  AudioUpload,
-  TranscriptionService,
+import {
+  TranscriptionError,
+  type AudioUpload,
+  type TranscriptionService,
 } from './transcription-service.js'
 
 class FakeSessionService extends EventEmitter implements SessionService {
@@ -3798,6 +3799,19 @@ describe('multi-node hub', () => {
       expect(transcribe).toHaveBeenCalledTimes(1)
       expect(hubTranscription.transcribe).not.toHaveBeenCalled()
 
+      // Only silence is told apart by a code; a computer without it says no more than 422.
+      for (const [code, answer] of [['NO_SPEECH', { code: 'NO_SPEECH' }], ['OTHER', {}], [undefined, {}]] as const) {
+        transcribe.mockRejectedValueOnce(new TranscriptionError('Nothing came of it', 422, code))
+        const refused = await hub.app.inject({
+          method: 'POST',
+          url: '/api/transcriptions/pinned',
+          ...multipartAudio('memo.m4a', 'audio/x-m4a', 'recorded audio', capture.json().owner),
+        })
+        expect(refused.statusCode).toBe(422)
+        expect(refused.json()).toEqual({ error: 'workstation could not transcribe the audio: Nothing came of it', ...answer })
+      }
+      transcribe.mockClear()
+
       const authorization = { authorization: `Bearer ${worker.identity.token}` }
       const unauthenticated = await worker.app.inject({
         method: 'POST',
@@ -3829,7 +3843,7 @@ describe('multi-node hub', () => {
       })
       expect(empty.statusCode).toBe(400)
       expect(empty.json().error).toContain('audio file is required')
-      expect(transcribe).toHaveBeenCalledTimes(1)
+      expect(transcribe).not.toHaveBeenCalled()
     } finally {
       await hub.app.close()
       await worker.app.close()

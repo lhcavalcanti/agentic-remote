@@ -14252,11 +14252,8 @@ describe('App', () => {
     expect(saved).toEqual([true, false])
   })
 
-  it.each([
-    ['its text arrives', undefined, 'Stop & transcribe', 'end'],
-    ['it is cancelled', undefined, 'Cancel', 'end'],
-    ['its upload fails', new TypeError('Load failed'), 'Stop & transcribe', 'leave'],
-  ] as const)('keeps the audio of a recording until %s', async (_label, failure, control, how) => {
+  /** A microphone, its recorder, and what becomes of the audio kept of it; only the first counts. */
+  function keepingAudio() {
     class MockMediaRecorder extends EventTarget {
       static isTypeSupported = () => true
       state: RecordingState = 'inactive'
@@ -14277,18 +14274,59 @@ describe('App', () => {
       vi.unstubAllGlobals()
       Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: originalMediaDevices })
     })
-    const kept = { append: vi.fn(), end: vi.fn(), leave: vi.fn() }
-    vi.mocked(keepAudio).mockReturnValueOnce(kept)
+    const became = vi.fn()
+    const append = vi.fn()
+    vi.mocked(keepAudio).mockReturnValueOnce({ append, end: () => became('end'), leave: (failure) => became('leave', failure) })
+    return { append, became }
+  }
+
+  it.each([
+    ['its text arrives', undefined, 'Stop & transcribe', ['end']],
+    ['it is cancelled', undefined, 'Cancel', ['end']],
+    ['its upload fails', new TypeError('Load failed'), 'Stop & transcribe', ['leave', new TypeError('Load failed')]],
+  ] as const)('keeps the audio of a recording until %s', async (_label, failure, control, outcome) => {
+    const { append, became } = keepingAudio()
     if (failure) vi.mocked(transcribeAudio).mockRejectedValueOnce(failure)
     else if (control !== 'Cancel') vi.mocked(transcribeAudio).mockResolvedValueOnce({ transcript: 'said', durationSeconds: 1 })
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
     fireEvent.click(await screen.findByRole('button', { name: control }))
-    await waitFor(() => expect(kept[how].mock.calls).toEqual([failure ? [failure] : []]))
+    await waitFor(() => expect(became.mock.calls[0]).toEqual(outcome))
     expect(keepAudio).toHaveBeenLastCalledWith('computer-1:session-1', 'audio/mp4')
-    expect(kept.append).toHaveBeenCalledExactlyOnceWith(expect.any(Blob))
-    expect(kept[how === 'end' ? 'leave' : 'end']).not.toHaveBeenCalled()
+    expect(append).toHaveBeenCalledExactlyOnceWith(expect.any(Blob))
     if (failure) expect(screen.getByRole('alert')).toHaveTextContent('Load failed')
+  })
+
+  it.each(['is transcribed', 'waits for an upload before it'])('deletes the audio of a recording whose computer is unpaired while it %s', async (when) => {
+    const { became } = keepingAudio()
+    const remoteSession = { ...session, id: 'remote-voice', computerId: secondComputer.id, computerName: secondComputer.name, title: 'Remote voice chat' }
+    vi.mocked(listComputers).mockResolvedValue([computer, secondComputer])
+    vi.mocked(listSessions).mockResolvedValue([session, remoteSession])
+    vi.mocked(getSession).mockImplementation(async (id) => id === secondComputer.id ? remoteSession : session)
+    let finish!: () => void
+    const held = new Promise<void>((resolve) => { finish = resolve })
+    const waits = when !== 'is transcribed'
+    if (waits) vi.mocked(uploadSessionFile).mockReturnValueOnce(held.then(() => ({ name: 'notes.txt', path: '/synthetic/notes.txt', size: 4 })))
+    else vi.mocked(transcribeAudio).mockReturnValueOnce(held.then(() => ({ transcript: 'said', durationSeconds: 1 })))
+    window.history.replaceState({}, '', `/?computer=${secondComputer.id}&session=${remoteSession.id}`)
+    render(<App />)
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Remote voice chat'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
+    const stop = await screen.findByRole('button', { name: 'Stop & transcribe' })
+    if (waits) {
+      fireEvent.change(screen.getByLabelText('File attachment'), { target: { files: [new File(['data'], 'notes.txt', { type: 'text/plain' })] } })
+      await waitFor(() => expect(uploadSessionFile).toHaveBeenCalledOnce())
+    }
+    fireEvent.click(stop)
+    if (!waits) await waitFor(() => expect(transcribeAudio).toHaveBeenCalledOnce())
+    act(() => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify({ type: 'computer.removed', computerId: secondComputer.id }) } as MessageEvent)
+    })
+    await waitFor(() => expect(screen.queryByText('Remote voice chat')).not.toBeInTheDocument())
+    expect(became).not.toHaveBeenCalled()
+    await act(async () => { finish() })
+    await waitFor(() => expect(became.mock.calls[0]).toEqual(['end']))
+    if (waits) expect(transcribeAudio).not.toHaveBeenCalled()
   })
 
   it('cancels microphone audio without transcribing it', async () => {

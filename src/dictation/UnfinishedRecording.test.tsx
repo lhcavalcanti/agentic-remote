@@ -90,13 +90,16 @@ describe('an unfinished recording', () => {
     expect(button('Get the text')).not.toHaveAttribute('aria-disabled')
   })
 
-  it('comes back in a tab the reader returns to, after the tab that was reading it was closed', async () => {
+  it.each([
+    ['tab', () => document.dispatchEvent(new Event('visibilitychange'))],
+    ['window beside it', () => window.dispatchEvent(new Event('focus'))],
+  ])('comes back in a %s the reader returns to, after the one that was reading it was closed', async (_label, returnTo) => {
     const left = await unfinishedRecordings()
     vi.mocked(unfinishedRecordings).mockResolvedValue([])
     await show()
     expect(row()).not.toBeInTheDocument()
     vi.mocked(unfinishedRecordings).mockResolvedValue(left)
-    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    await act(async () => { returnTo() })
     expect(row()).toHaveTextContent('Recording from 4:12 PM')
   })
 

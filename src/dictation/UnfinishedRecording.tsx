@@ -17,13 +17,12 @@ export function UnfinishedRecording({ belongs, place, hidden, onFocusLost }: {
   const look = useCallback(() => unfinishedRecordings().then(setFound).catch(() => undefined), [])
   useEffect(() => {
     void look()
-    window.addEventListener(RECORDINGS_CHANGED, look)
-    // A tab that was closed while it read one tells nobody.
-    document.addEventListener('visibilitychange', look)
-    return () => {
-      window.removeEventListener(RECORDINGS_CHANGED, look)
-      document.removeEventListener('visibilitychange', look)
-    }
+    const listening = new AbortController()
+    window.addEventListener(RECORDINGS_CHANGED, look, listening)
+    // A tab or window that was closed while it read one tells nobody.
+    document.addEventListener('visibilitychange', look, listening)
+    window.addEventListener('focus', look, listening)
+    return () => listening.abort()
   }, [look])
   const working = reading.find(({ target }) => belongs(target))
   const recording = working ?? found.find(({ target }) => belongs(target))

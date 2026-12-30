@@ -4,6 +4,12 @@ const READER_SCROLL_GAP_MS = 250
 const BUTTON_OPENS_MS = 250
 const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home'])
 
+/** What a button shows of having opened something: the disclosure it is, its state, or its label. */
+const shownState = (button: Element) => [
+  button.getAttribute('aria-expanded'), button.getAttribute('aria-pressed'),
+  button.closest('details')?.open, button.textContent,
+].join()
+
 export interface ScrollBoxWatch {
   /** Whether the reader is scrolling up now, by wheel, touch, key or scrollbar: nothing else leaves the end. */
   readerScrollingUp(): boolean
@@ -28,7 +34,7 @@ export interface ScrollBoxWatch {
  */
 export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBoxWatch {
   let lastUp = -Infinity
-  let lastButton = -Infinity
+  let pressed: { button: Element; state: string; at: number } | undefined
   let touchY = 0
   const scrollingUp = () => performance.now() - lastUp < READER_SCROLL_GAP_MS
   const move = (up: boolean) => { lastUp = up ? performance.now() : -Infinity }
@@ -39,7 +45,8 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
     touchY = y
   }
   const clicked = (event: Event) => {
-    if (event.target instanceof Element && event.target.closest('button, summary')) lastButton = performance.now()
+    const button = event.target instanceof Element ? event.target.closest('button, summary') : null
+    pressed = button ? { button, state: shownState(button), at: performance.now() } : undefined
   }
   const scrolled = () => { if (scrollingUp()) move(true) }
   const key = (event: KeyboardEvent) => {
@@ -66,7 +73,8 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
   if (typeof ResizeObserver === 'function') {
     sizes = new ResizeObserver(() => {
       const size = `${box.offsetWidth}x${box.offsetHeight}`
-      const opened = size === outer && performance.now() - lastButton < BUTTON_OPENS_MS
+      const opened = size === outer && pressed && performance.now() - pressed.at < BUTTON_OPENS_MS &&
+        shownState(pressed.button) !== pressed.state
       width = box.clientWidth
       outer = size
       if (!opened) onLayout()

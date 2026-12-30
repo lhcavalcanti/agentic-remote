@@ -36,7 +36,9 @@ describe('watchScrollBox', () => {
 
   it('leaves what a button opens alone, also when it brings up the scrollbar', () => {
     const watch = watchScrollBox(box, onLayout)
-    box.querySelector('button')!.click()
+    const button = box.querySelector('button')!
+    button.addEventListener('click', () => { button.textContent = 'Show less' })
+    button.click()
     client.width = 385
     resized()
     expect(onLayout).not.toHaveBeenCalled()
@@ -47,9 +49,9 @@ describe('watchScrollBox', () => {
     watch.stop()
   })
 
-  it('reports what grows after a click that opens nothing', () => {
+  it.each(['p', 'button'])('reports what grows after a click on a %s that opens nothing', (target) => {
     const watch = watchScrollBox(box, onLayout)
-    box.querySelector('p')!.click()
+    box.querySelector<HTMLElement>(target)!.click()
     resized()
     expect(onLayout).toHaveBeenCalledOnce()
     watch.stop()

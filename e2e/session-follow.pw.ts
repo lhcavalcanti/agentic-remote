@@ -183,7 +183,10 @@ test.describe('layout changes', () => {
     await timeline.evaluate((element) => {
       const stack = element.querySelector<HTMLElement>('.message-stack')!
       const button = Object.assign(document.createElement('button'), { textContent: 'Details' })
-      button.addEventListener('click', () => { stack.style.paddingBottom = '900px' })
+      button.addEventListener('click', () => {
+        button.ariaExpanded = 'true'
+        stack.style.paddingBottom = '900px'
+      })
       stack.querySelector('.message:last-of-type, :scope > :last-child')!.append(button)
       stack.addEventListener('dblclick', () => { stack.style.paddingBottom = '400px' })
     })

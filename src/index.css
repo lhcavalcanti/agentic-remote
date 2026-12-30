@@ -2946,6 +2946,12 @@ button {
     flex-wrap: nowrap;
   }
 
+  /* A phone on its side has room for one line above the box, or Send leaves
+     the window: an unfinished recording waits for the queue's line. */
+  .composer-area > .queue-hold:not([hidden]) ~ .queue-hold {
+    display: none;
+  }
+
   /* The bar keeps room for the open session's line too: one row of it, its
      action's target with the line's padding, and its margin. */
   .app-shell--bottom-notices:not(.app-shell--keyboard-open):has(.composer-area .session-line) {

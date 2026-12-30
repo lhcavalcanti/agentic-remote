@@ -148,7 +148,7 @@ import type { DocumentRenderEvent } from './markdown-document/pipeline'
 import { DocumentRendererContext } from './markdown-document/renderer'
 import type { DocumentRenderer } from './markdown-document/renderer'
 import { PWA_UPDATE_EVENT } from './pwa'
-import { finishRecording, keepAudio, unfinishedRecordings } from './dictation/kept-audio'
+import { discardRecordings, finishRecording, keepAudio, unfinishedRecordings } from './dictation/kept-audio'
 import { SessionPatchReceiver } from './session-patches'
 import { currentSessionEventSequence, rememberSessionResponse } from './session-response-order'
 import * as shell from './shell'
@@ -306,6 +306,7 @@ vi.mock('./dictation/kept-audio', async (importOriginal) => {
     keepAudio: vi.fn(actual.keepAudio),
     unfinishedRecordings: vi.fn(async () => []),
     finishRecording: vi.fn(),
+    discardRecordings: vi.fn(async () => undefined),
   }
 })
 
@@ -14291,17 +14292,16 @@ describe('App', () => {
     if (failure) expect(screen.getByRole('alert')).toHaveTextContent('Load failed')
   })
 
-  it.each(['is transcribed', 'is refused', 'waits for an upload before it'])('deletes the audio of a recording whose computer is unpaired while it %s', async (when) => {
+  it.each(['is transcribed', 'is refused', 'is still recorded'])('deletes the audio of a recording whose computer is unpaired while it %s', async (when) => {
     const { became } = keepingAudio()
     const remoteSession = { ...session, id: 'remote-voice', computerId: secondComputer.id, computerName: secondComputer.name, title: 'Remote voice chat' }
     vi.mocked(listComputers).mockResolvedValue([computer, secondComputer])
     vi.mocked(listSessions).mockResolvedValue([session, remoteSession])
     vi.mocked(getSession).mockImplementation(async (id) => id === secondComputer.id ? remoteSession : session)
+    const recorded = when === 'is still recorded'
     let finish!: () => void
     const held = new Promise<void>((resolve) => { finish = resolve })
-    const waits = when === 'waits for an upload before it'
-    if (waits) vi.mocked(uploadSessionFile).mockReturnValueOnce(held.then(() => ({ name: 'notes.txt', path: '/synthetic/notes.txt', size: 4 })))
-    else {
+    if (!recorded) {
       vi.mocked(transcribeAudio).mockReturnValueOnce(held.then(() => {
         if (when === 'is refused') throw new SubmissionError('The transcription computer changed', 409)
         return { transcript: 'said', durationSeconds: 1 }
@@ -14311,21 +14311,25 @@ describe('App', () => {
     render(<App />)
     await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Remote voice chat'))
     fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
-    const stop = await screen.findByRole('button', { name: 'Stop & transcribe' })
-    if (waits) {
-      fireEvent.change(screen.getByLabelText('File attachment'), { target: { files: [new File(['data'], 'notes.txt', { type: 'text/plain' })] } })
-      await waitFor(() => expect(uploadSessionFile).toHaveBeenCalledOnce())
+    const stop = () => screen.findByRole('button', { name: 'Stop & transcribe' })
+    await stop()
+    if (!recorded) {
+      fireEvent.click(await stop())
+      await waitFor(() => expect(transcribeAudio).toHaveBeenCalledOnce())
     }
-    fireEvent.click(stop)
-    if (!waits) await waitFor(() => expect(transcribeAudio).toHaveBeenCalledOnce())
+    vi.mocked(discardRecordings).mockClear()
     act(() => {
       MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify({ type: 'computer.removed', computerId: secondComputer.id }) } as MessageEvent)
     })
     await waitFor(() => expect(screen.queryByText('Remote voice chat')).not.toBeInTheDocument())
     expect(became).not.toHaveBeenCalled()
-    await act(async () => { finish() })
+    // What earlier recordings left there goes at once.
+    const belongs = vi.mocked(discardRecordings).mock.calls[0][0]
+    expect([belongs(`${secondComputer.id}:any`), belongs(`${session.computerId}:${session.id}`), belongs('oracle')]).toEqual([true, false, false])
+    if (recorded) fireEvent.click(await stop())
+    else await act(async () => { finish() })
     await waitFor(() => expect(became.mock.calls[0]).toEqual(['end']))
-    if (waits) expect(transcribeAudio).not.toHaveBeenCalled()
+    if (recorded) expect(transcribeAudio).not.toHaveBeenCalled()
   })
 
   it('leaves the audio of a recording whose session is closed before its text comes', async () => {

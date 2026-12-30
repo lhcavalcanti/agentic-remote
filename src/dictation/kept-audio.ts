@@ -5,7 +5,7 @@ import { muLaw, wavFile } from './wav'
 
 /** Where what is said to Oracle belongs; what is said to a session belongs to its key. */
 export const ORACLE = 'oracle'
-/** Dispatched on the window when a recording is left, read, or discarded. */
+/** Dispatched on the window when this tab or another leaves, reads, or discards a recording. */
 export const RECORDINGS_CHANGED = 'agentic-remote:recordings-changed'
 const KEPT_MS = 24 * 60 * 60_000
 const LOCK = 'agentic-remote.recording.'
@@ -70,7 +70,12 @@ const remove = (id: string) => run((recordings, parts) => {
 export const reasonOf = (failure: unknown) => failure instanceof Error ? failure.message : String(failure)
 
 const supported = () => Boolean(globalThis.navigator?.locks && globalThis.indexedDB)
-const changed = () => window.dispatchEvent(new Event(RECORDINGS_CHANGED))
+const tabs = supported() ? new BroadcastChannel(RECORDINGS_CHANGED) : undefined
+tabs?.addEventListener('message', () => window.dispatchEvent(new Event(RECORDINGS_CHANGED)))
+const changed = () => {
+  window.dispatchEvent(new Event(RECORDINGS_CHANGED))
+  tabs?.postMessage(null)
+}
 
 /** Stores what is being said a second at a time, under a lock that says it is live. */
 export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
@@ -138,6 +143,7 @@ export async function finishRecording(recording: Recording, place: (text: string
     // Another tab is getting its text, got it, or discarded it.
     const parts = lock ? await run<ArrayBuffer[]>((_, all) => all.getAll(partsOf(id))) : []
     if (parts.length === 0) return
+    changed()
     try {
       const file = type === 'audio/wav' ? wavFile(parts)
         : new File(parts, `recording.${type.includes('mp4') ? 'm4a' : 'webm'}`, { type })
@@ -154,4 +160,9 @@ export async function finishRecording(recording: Recording, place: (text: string
 export async function discardRecording(id: string): Promise<void> {
   await navigator.locks.request(LOCK + id, { ifAvailable: true }, (lock) => lock ? remove(id) : undefined)
   changed()
+}
+
+/** Deletes what was left of sessions that went with their computer. */
+export async function discardRecordings(belongs: (target: string) => boolean): Promise<void> {
+  for (const { id, target } of await unfinishedRecordings()) if (belongs(target)) await discardRecording(id)
 }

@@ -218,7 +218,7 @@ import {
   DeleteCategoryDialog,
 } from './SessionCategoryDialogs'
 import { useSessionCategories, type FailureReport } from './use-session-categories'
-import { keepAudio, type KeptAudio } from './dictation/kept-audio'
+import { discardRecordings, keepAudio, type KeptAudio } from './dictation/kept-audio'
 import { UnfinishedRecording } from './dictation/UnfinishedRecording'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { type ScrollBoxWatch, watchScrollBox } from './scroll-box'
@@ -14062,9 +14062,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const { owner } = capture
       const result = await (owner ? transcribeAudio(file, owner) : transcribeAudio(file))
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
-      appendComposerForKey(targetKey, result.transcript)
-      // Closed before its text came, a session took none, and may be opened again.
-      if (removedSessions.current.has(followReplacementsRef.current(targetKey))) kept?.leave()
+      // Its session was closed meanwhile, or its draft could not be saved.
+      if (!appendComposerForKey(targetKey, result.transcript)) kept?.leave()
       if (
         selectedRef.current &&
         sessionKey(selectedRef.current) === targetKey
@@ -16960,6 +16959,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    */
   function discardComputerLocalState(computerId: string) {
     const owned = (key: string) => key.startsWith(`${computerId}:`)
+    void discardRecordings(owned).catch(() => undefined)
     for (const [id, entry] of sessionStartRequests.current) {
       if (entry.pairing.computerId === computerId) retireSessionCreation(id)
     }

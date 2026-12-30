@@ -2,7 +2,7 @@ import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { captureOutputDirectory } from './fixture-frontend'
 import { installFakeDictationCapture } from './fixtures/fake-dictation'
-import { createWorkspaceFixtureState, SELECTED_SESSION_ID, setupWorkspaceFixture } from './workspace-fixtures'
+import { createWorkspaceFixtureState, FIXTURE_NOW, SELECTED_SESSION_ID, setupWorkspaceFixture } from './workspace-fixtures'
 
 const desktop = { name: 'desktop', viewport: { width: 1440, height: 900 }, hasTouch: false }
 const phone = { name: 'phone', viewport: { width: 390, height: 844 }, hasTouch: true }
@@ -421,6 +421,7 @@ test.describe('live dictation', () => {
       return answer === 'none' ? route.abort() : route.fulfill(answer)
     })
     for (const [reason, kept] of [['No speech', 0], ['Answer 422', 1], ['Answer 413', 2], ['Answer 503', 3], [/./, 4]] as const) {
+      await page.clock.setFixedTime(new Date(Date.parse(FIXTURE_NOW) + kept * 1_000))
       await page.getByRole('button', { name: 'Start microphone recording' }).click()
       await expect.poll(async () => (await storedAudio(page))[0]).toBe(Math.max(kept, 1))
       await page.getByRole('button', { name: /Stop & transcribe/ }).click()
@@ -435,6 +436,11 @@ test.describe('live dictation', () => {
     expect(upload).toMatch(/filename="recording\.webm"[^]*synthetic audio 2 synthetic audio 2 /)
     await expect(row).toContainText('Answer 413')
     await expect.poll(async () => (await storedAudio(page))[0]).toBe(3)
+
+    // What is left goes with the session's computer.
+    const { computerId } = createWorkspaceFixtureState().sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+    fixture.emit({ type: 'computer.removed', computerId })
+    await expect.poll(() => storedAudio(page)).toEqual([0, 0])
     fixture.assertHealthy()
   })
 
@@ -456,21 +462,34 @@ test.describe('live dictation', () => {
       expect(box!.x + box!.width).toBeLessThanOrEqual(320)
     }
     await shot(page, 'unfinished-320')
+    const other = await page.context().newPage()
+    await other.clock.setFixedTime(new Date(FIXTURE_NOW))
+    await other.goto(fixture.url)
+    const otherRow = other.getByRole('group', { name: 'Unfinished recording' })
+    await expect(otherRow).toBeVisible()
 
+    let answer!: () => void
+    const answered = new Promise<void>((resolve) => { answer = resolve })
     let sound: Buffer | null = null
     let refusals = 1
-    await page.route('**/api/transcriptions/pinned', (route) => {
+    await page.route('**/api/transcriptions/pinned', async (route) => {
       sound = route.request().postDataBuffer()
+      await answered
       return refusals-- > 0
         ? route.fulfill({ status: 503, json: { error: 'Parakeet is unavailable.' } })
         : route.fallback()
     })
     await row.getByRole('button', { name: 'Get the text' }).click()
+    await expect(row).toContainText('Getting the text…')
+    await expect(otherRow).toHaveCount(0)
+    answer()
     await expect(row).toContainText('Parakeet is unavailable.')
+    await expect(otherRow).toContainText('Parakeet is unavailable.')
     await expect(composer).toHaveValue('Notes:')
     await row.getByRole('button', { name: 'Get the text' }).click()
     await expect(composer).toHaveValue('Notes:\n\nTranscribed fixture note')
     await expect(row).toHaveCount(0)
+    await expect(otherRow).toHaveCount(0)
     expect(sound!.includes('RIFF')).toBe(true)
     expect(sound!.byteLength).toBeGreaterThan(32_000)
     await expect.poll(() => storedAudio(page)).toEqual([0, 0])

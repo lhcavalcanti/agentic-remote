@@ -962,6 +962,7 @@
     "src/scheduler/SchedulerView.tsx",
     "src/scheduler/format.ts",
     "src/scheduler/use-scheduler.ts",
+    "src/scroll-box.ts",
     "src/sent-message.ts",
     "src/session-actions-focus.ts",
     "src/session-fork.ts",
@@ -1070,9 +1071,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 374,
+  "communities": 356,
   "community_algorithm": "louvain-seed-42",
-  "edges": 48089,
+  "edges": 48111,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1333,7 +1334,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "f2db4d5dfd85239e01213c15dd19efa2ef61ad5afb97d4fd0cb982b66fa44349",
+    "docs/app-spec.md": "863cd09784038e33b01a71d5890cd586fb831b6da47f56adfe417932124717bc",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1442,7 +1443,7 @@
     "e2e/screenshot-stability.ts": "7f52b64902d7dc77c02cd11a69682dd46f3c6028d19221098794ef31d2c7e16a",
     "e2e/sdk-background-queue.pw.ts": "372f18c2ca1fd864e268d5e7dc3f4d9ed96c821ab3231a5cd5fc45086a32d2a2",
     "e2e/session-categories.pw.ts": "266754fbc4d91ae0e96e06cf66af0836973d24a1029165acd46b73bcc73a26f1",
-    "e2e/session-follow.pw.ts": "f9105d041e1eab6a81dbfc9faeb4858e70b70dc2cf012a7a0853a3647a5ef135",
+    "e2e/session-follow.pw.ts": "e418c380ba724187503707c21758ebe63cbf7b6c636fca515d1049ef4e946b5b",
     "e2e/session-fork.pw.ts": "da95bfec796f0bcf9e02b9a80c6d7700f4d405cd7680dc3c28265d152576d788",
     "e2e/session-hide.pw.ts": "52cf4aadfc0087bcf66e998aaa328486c009b3282c40b936b619e2624022f931",
     "e2e/session-list-deadline.pw.ts": "f6733eb9afd5b33ade660f7b6a1b3f75c0a7871ea3d4b3e43fc9e161f8161fbe",
@@ -1662,7 +1663,7 @@
     "e2e/ui-locks.pw.ts-snapshots/phone-new-session-dialog-chromium-linux.png": "72b6d259aa8aa2385c6f987f56b0e0640e3c071fb4ee24e601a0be4f8348e9f6",
     "e2e/ui-locks.pw.ts-snapshots/phone-notification-panel-chromium-linux.png": "0c760dc70119b2f55e778e3b6c722eef4858991ec49448778825a15f40fa1051",
     "e2e/ui-locks.pw.ts-snapshots/phone-oracle-panel-chromium-linux.png": "810814551caeb363ec6f481d2fa2176ef598458432d0987b3d38002f483fef9b",
-    "e2e/ui-locks.pw.ts-snapshots/phone-oracle-schedule-approval-chromium-linux.png": "4d21f252e19d802b14ab3e9bfdf2cc83bc3b2ba537533df54c5f6bec29cc468c",
+    "e2e/ui-locks.pw.ts-snapshots/phone-oracle-schedule-approval-chromium-linux.png": "faa317c76e39223941da04113d4f85f4dffad1da86eaebbf44447f24a796c71c",
     "e2e/ui-locks.pw.ts-snapshots/phone-preview-features-chromium-linux.png": "ea4deafaeba5adbd3875f0a809c819e7e79786b0bcce7c725bab546a5ee20b90",
     "e2e/ui-locks.pw.ts-snapshots/phone-recently-closed-chromium-linux.png": "a358ef981bf9a0ab907a5d4ade784894708dabbd83a59749d4fbddca2cf122c5",
     "e2e/ui-locks.pw.ts-snapshots/phone-recently-closed-expanded-chromium-linux.png": "93e4a2a0c13bfec6adb1ade2e6e52aa699a828646a36118d818061cadd27e06c",
@@ -2240,7 +2241,7 @@
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
     "src/App.test.tsx": "991a5c6a8f792316ac1ec1293239e008014a7214654dce3461a4a8d37aa4f2d1",
-    "src/App.tsx": "ff68310d85e3f46331b08ba6e4dc3c7b7c8ac8f25975524b162a0a1b015333a6",
+    "src/App.tsx": "28d4f7289356bd1af01dcfa1bff4395eb5d0f28e4eee0eb89a35f2997809b8a1",
     "src/ConnectionNotice.tsx": "0cff470a4b325fb02f813597b1ec2f046d8afe56fbf26e63825e9075f5d073b1",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2252,7 +2253,7 @@
     "src/KnowledgeRootSelector.test.tsx": "817e7fdf9002ea5ed7c4869ef82a78627385729528699707daa79b0adf748f05",
     "src/KnowledgeRootSelector.tsx": "bf822308bd25c81dbfbc3de2ca99a95753c7bd8d360199bf9e00ad30225c76fc",
     "src/ManagerAssistant.test.tsx": "47c255ec2484a88282cf5da6450e7988ac0c92e10b5ae2330bb728e1e83276f2",
-    "src/ManagerAssistant.tsx": "5a4419754692897956bf7db217bb3d903e7ef3a9d03c594ac3b0c9777f8b407d",
+    "src/ManagerAssistant.tsx": "ce4813d4308da38e16ca7ccccaf99aed6460721c9b2b7387fedd24556dc4a21b",
     "src/MarkdownCodeBlock.test.tsx": "f92210b2bad77a9df4da410e7b428737b033301ade52d5c08b610aafb2779885",
     "src/MarkdownCodeBlock.tsx": "d69989f2fb317145596010432b8ba5ae51e7733059d4e05e2c11625348fcdf7b",
     "src/MermaidDiagram.real.test.tsx": "ceb9a1f176b48b1c84b3cbf5174b16ac08dc833ce59b40613a380478588a2dcd",
@@ -2461,6 +2462,7 @@
     "src/scheduler/format.ts": "8d4ba4e8253658cfb274d171a3acfb343638e2d6800f53b4b03d28e55f1f246b",
     "src/scheduler/scheduler.css": "8d682fb8ab54b90f2c1ce45d3e28502c4b4a7f74da2fd0e2cdbaa6e0fa688a52",
     "src/scheduler/use-scheduler.ts": "019aecf3c2ac687ada09a4f306423959a1b00bc125ccd3ed229c66dd8f812d35",
+    "src/scroll-box.ts": "13a855929d5bebaf0a1df1681bbf3f96d12e4237aed40e499feac27d19de6a9d",
     "src/sent-message.ts": "dae6a7760381979cd03fd55ede82c1ddd1b848ca85d65134e5c3589db6c546c0",
     "src/session-actions-focus.ts": "d16d055bcb0cd635747fe0a76f39b59ec05932ecadb8be70f0b00532e8635180",
     "src/session-fork-rows.css": "564873ef8cc25bf62fec43566ccf19f4acc2298af4570476523ad14694f33f47",
@@ -2585,7 +2587,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 16352,
+  "nodes": 16361,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -3027,16 +3029,20 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "2f9bd9409ac5bde83974dc7bc499ea86d34abad373b5071e6f62981dafc67c12",
-    "communities.json": "c774725978c6e8500132cfc09e4e89b522a7ca9481a97fbc11069e6eaca001bb",
-    "graph.html": "b389eb0b25317fda78a2baeac94b84cfa9a1ac964fc7f62cd2e83794f5d9cb63",
-    "graph.json": "6e78e5c98fe8fd6ccfe257ce0997818f808f82867f974b337a637e9bf52e0ebd"
+    "GRAPH_REPORT.md": "926bc5fa062f9f4d50241eb753f45f89d55e8c466d1d19e1085c54d11726bf0f",
+    "communities.json": "3962620e38dc8f8a85435eddb603753c662739a35a556d9d063f814061fef7df",
+    "graph.html": "cbdca7e7db5dedbe547cc84c8968a870badd43cde2d642760b1ad513edb14858",
+    "graph.json": "b44700a33dbca9231fdfb18985d07c5c27add99da57033c9c36191119d443c19"
   },
   "schema_version": 1,
-  "source_commit": "60f9392a1b3f8fb35162b1f031fda6a097b14f76",
-  "source_fingerprint": "e7d09328f6ad122f647636b354e977d04507b31dfc6623d55091a1ca8702ee14",
+  "source_commit": "fcf49c95ad3f01ee4a9b655a7114f948f53f8dd8",
+  "source_fingerprint": "8e832ecea06b94760ca521c2a57217e4e46eeee1075caefa1667aaf8a0727955",
   "working_tree_changes": [
-    ".github/dependabot.yml",
-    ".gitignore"
+    "docs/app-spec.md",
+    "e2e/session-follow.pw.ts",
+    "e2e/ui-locks.pw.ts-snapshots/phone-oracle-schedule-approval-chromium-linux.png",
+    "src/App.tsx",
+    "src/ManagerAssistant.tsx",
+    "src/scroll-box.ts"
   ]
 }

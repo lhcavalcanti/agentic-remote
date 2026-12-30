@@ -1240,8 +1240,8 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   authorization to act without an explicit user request. Voice, proactive, and
   task turns do not accept attachments; session attachments are unchanged.
 - Oracle's conversation opens at its latest message and keeps its end in view
-  as the conversation changes only while the reader is within 48px of that end,
-  as a session's timeline does. Scrolling up stops following and offers **Scroll
+  as the conversation or its layout changes only while the reader is within
+  48px of that end, as a session's timeline does. Scrolling up stops following and offers **Scroll
   to latest** over the conversation's bottom right; returning to the end,
   Scroll to latest, or sending a message, typed or spoken in this tab's
   Conversation, follows again. A newly pending confirmation MUST come into
@@ -1829,9 +1829,12 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   typing indicator.
 - The timeline MUST open at its latest message and keep its end in view
   through any change to the session (messages, the agent's activity, cards,
-  the queue, or a sent message waiting in its terminal) while the reader is
+  the queue, or a sent message waiting in its terminal) and any change of
+  layout (the window or a panel beside it changing size, or a diagram, image,
+  or font arriving late) while the reader is
   within 48px of that end. Content moving under a reader who did not scroll
-  MUST NOT stop following. Scrolling up stops following and offers **Scroll
+  MUST NOT stop following, and neither MUST a scroll the browser makes as it
+  lays the timeline out again: only the reader's own does. Scrolling up stops following and offers **Scroll
   to latest**; returning to the end, Scroll to latest, or sending a message
   follows again.
 - A long session MUST open without its whole transcript. The browser reads a

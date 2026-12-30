@@ -219,6 +219,7 @@ import {
 } from './SessionCategoryDialogs'
 import { useSessionCategories, type FailureReport } from './use-session-categories'
 import { useLiveDictation } from './dictation/use-live-dictation'
+import { type ScrollBoxWatch, watchScrollBox } from './scroll-box'
 import { sessionListCollisions } from './session-list-collisions'
 import { sessionListAnnouncements } from './session-list-announcements'
 import {
@@ -5510,6 +5511,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     void authoritativeRefreshRef.current().catch(() => undefined)
   }, [])
   const timelineRef = useRef<HTMLDivElement>(null)
+  const timelineWatch = useRef<ScrollBoxWatch>(undefined)
   const bottomRef = useRef<HTMLDivElement>(null)
   const autoScrollRef = useRef(true)
   const [followingLatest, setFollowingLatest] = useState(true)
@@ -9827,6 +9829,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     pinTimeline()
   }, [pinTimeline])
+  // Whatever changes the size of the timeline or of what is in it -- the
+  // window, a panel beside it, a diagram drawn late -- a reader who is
+  // following stays at the end. A scroll they made this frame has been read.
+  const attachTimeline = useCallback((timeline: HTMLDivElement | null) => {
+    timelineRef.current = timeline
+    timelineWatch.current?.stop()
+    timelineWatch.current = timeline
+      ? watchScrollBox(timeline, () => {
+          if (timelineWatch.current?.readerScrolling()) pinTimelineIfFollowing()
+          else if (autoScrollRef.current) pinTimeline()
+        })
+      : undefined
+  }, [pinTimeline, pinTimelineIfFollowing])
   useEffect(() => {
     if (autoScrollSessionRef.current !== selectedKey) {
       autoScrollSessionRef.current = selectedKey
@@ -9916,6 +9931,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (autoScrollRef.current) {
         pinTimeline()
       }
+      return
+    }
+    // The browser moved the view as it laid the conversation out again.
+    if (autoScrollRef.current && pinnedAt !== undefined && timelineWatch.current?.movedByLayout(pinnedAt)) {
+      pinTimeline()
       return
     }
     const distanceFromBottom =
@@ -17802,7 +17822,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         </header>
         {forkedFrom ? <ForkOrigin origin={forkedFrom} parent={forkParent} onOpen={selectSession} /> : null}
 
-        <div className="timeline" onScroll={timelineScrolled} ref={timelineRef}>
+        <div className="timeline" onScroll={timelineScrolled} ref={attachTimeline}>
           {!selected && selectedStart ? (
             <SessionStart
               announceFailure={!newSessionOpen && creationRowStartId !== selectedStart.id}

@@ -4,13 +4,16 @@ import { messageTimeParts } from '../message-time'
 import { recordingDuration } from '../voice-recorder'
 import { discardRecording, finishRecording, reasonOf, RECORDINGS_CHANGED, rows, unfinishedRecordings, type Recording } from './kept-audio'
 
+/** Where index.css has this row wait for the line of a held queue. */
+const roomForOne = '(max-height: 420px), (max-height: 600px) and (orientation: portrait)'
+
 /** Offers the text of a recording whose page ended before it came. Nothing happens to it by itself. */
 export function UnfinishedRecording({ belongs, place, hidden, behind, onFocusLost }: {
   belongs: (target: string) => boolean
   /** Puts the text where a finished recording's goes; false when that could not be saved. */
   place: (text: string) => boolean
   hidden?: boolean
-  /** Another line above the box is answered first where there is room for one. */
+  /** The line of a held queue shows, which this waits for where there is room for one. */
   behind?: boolean
   onFocusLost?: () => void
 }) {
@@ -19,21 +22,16 @@ export function UnfinishedRecording({ belongs, place, hidden, behind, onFocusLos
   const look = useCallback(() => unfinishedRecordings().then(setFound).catch(() => undefined), [])
   useEffect(() => {
     void look()
-    const listening = new AbortController()
-    window.addEventListener(RECORDINGS_CHANGED, look, listening)
-    // A tab or window that was closed while it read one tells nobody.
-    document.addEventListener('visibilitychange', look, listening)
-    window.addEventListener('focus', look, listening)
-    return () => listening.abort()
+    window.addEventListener(RECORDINGS_CHANGED, look)
+    return () => window.removeEventListener(RECORDINGS_CHANGED, look)
   }, [look])
   const working = reading.find(({ target }) => belongs(target))
   const recording = working ?? found.find(({ target }) => belongs(target))
-  const free = !hidden && !behind && !recording
   useEffect(() => {
-    const takes = (target: string) => free && belongs(target)
+    const takes = (target: string) => belongs(target) && !hidden && !recording && !(behind && window.matchMedia(roomForOne).matches)
     rows.add(takes)
     return () => { rows.delete(takes) }
-  }, [free, belongs])
+  }, [belongs, hidden, behind, recording])
   if (!recording) return null
   const reason = recording.reason?.replace(/[^.!?…]$/, '$&.')
   const explain = (reason: string) => setFound((left) => left.map((other) =>

@@ -1082,9 +1082,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 380,
+  "communities": 386,
   "community_algorithm": "louvain-seed-42",
-  "edges": 48430,
+  "edges": 48433,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1345,7 +1345,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "3a13d78a297ff949278c8fb8d7e66caa71d796e446fa97a952e92e309145cf91",
+    "docs/app-spec.md": "bde3f0259ed971e3f98a2998e2fcded542b919c923a379948a68be8121c0a6b9",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1431,7 +1431,7 @@
     "e2e/hub-restart.pw.ts": "10128e0e7df98c2ee549c396f4118b8f6bd35e800542414fa91928f1fff6ec13",
     "e2e/installed-viewport.pw.ts": "a84b0ac6ef41e0e1038e5f8f2356d3563af50513e766fab56dec1b8b2030ea37",
     "e2e/last-opened-session.pw.ts": "f943637b24f55822e5014b8c57825bddaaa9f525ed341ec9450d085866c0715a",
-    "e2e/live-dictation.pw.ts": "f49a11c517d065ed8254127d719646d2304b1242707ba25c1d8d4819f91c35ff",
+    "e2e/live-dictation.pw.ts": "ff662866e7bad6c92c28fb6dbeb7efc795606bb84881c0421119ac4b04eca4ad",
     "e2e/live-dictation.pw.ts-snapshots/v2-listening-bars-no-preference-chromium-linux.png": "7ced9493eb3f01847a5693730249ede1a093db75e0b6225282e7b0e9fcd2c554",
     "e2e/long-sent-message.pw.ts": "9699dec72def8df45b0d60cd93b9dd1ef72ead0d61b1c68280fa61e21e9f9344",
     "e2e/mermaid-viewer.pw.ts": "d094e297247eeaa55a226e3ca2215f0ad7b94e021d993ee6bdb271ff8d049c6c",
@@ -2358,14 +2358,14 @@
     "src/dev-tunnels-upload.ts": "b60ecf8742d9d29015c2c044455e295912f53996cac201c15d58d7f021d4df8e",
     "src/dictation/DictationStatus.tsx": "898924d293f24e17a1054faf8b9cddd56693ba464f26443568991a8cffc5423d",
     "src/dictation/ListeningVisual.tsx": "e77acd2659e453dc9de83d11255274bb3a7d90eefcb747d659732663a43deb41",
-    "src/dictation/UnfinishedRecording.test.tsx": "cb80ee2bc9810752cfa01a24a9e8f94d1700515568e1240e873dc88f68af8e23",
-    "src/dictation/UnfinishedRecording.tsx": "d2bf407dacee6eeceebfdbec08ce25b5c03132f5c5571cc43bad9b404e3a9df6",
+    "src/dictation/UnfinishedRecording.test.tsx": "eb582a8cf1ef93b209923462b3b90d0e65e2c54c65b4e5de447080d9fd4edb52",
+    "src/dictation/UnfinishedRecording.tsx": "adf536d5004b906dae93102be0ccfec98d0bc8eb22f2a589540bb8061f01bdc8",
     "src/dictation/capture.test.ts": "675c0cfc7d24425df9f92f0d4cc312f880751df4225302cdb7805e476ab7f2cb",
     "src/dictation/capture.ts": "1ae7d62ad8e2445495422fe5aa7421f6fba9881d0f411992e8a642a6857b7310",
     "src/dictation/caret-line.ts": "da2d8bbf95f3af792f1d46c0361a22d62e42e60d2d27b34a7aed65b1a7173c09",
     "src/dictation/draft-span.test.ts": "98f3b9db6b6814e4c8581763b49657a479876bacc070b7e9955dbf567f5bef0c",
     "src/dictation/draft-span.ts": "4e24a321152b6082683bcb77377be790b09060e8a7352890dd52c7e1fb99a071",
-    "src/dictation/kept-audio.ts": "9a7cc9ed415e861903cdd310fe0eebb8a1a2eaa57199057487e7edbab00e86b4",
+    "src/dictation/kept-audio.ts": "5ddef5550cd6d424db68f9675471983c56ebc17377b854ae6512bb6b481bfc43",
     "src/dictation/level.test.ts": "72d49e5a70e92d405b876322678eb6bce1ff5f780accf9555c4443b3beff3b40",
     "src/dictation/level.ts": "4ba116e1f0fb75da6ec39840e05db4ef6d7d7471c70664196d898d4686431523",
     "src/dictation/live-dictation-client.test.ts": "a8737c12342c5bb6a4d5b3cf87bcc41333f4481ce4d53a98863557284a9694fe",
@@ -2609,7 +2609,7 @@
     "vite.config.ts": "58e72972023ecd22047a6b1602050a277b5f6f898b8923e179f447c84c416070"
   },
   "mode": "local-ast-only",
-  "nodes": 16450,
+  "nodes": 16451,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -3051,15 +3051,19 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "2e74f52d4e0c3f9da01927f508b579fe51b3196577cf76b49cc0680cb3db547b",
-    "communities.json": "10fdb06bdffb35844ab8eec3f695a35a923cefc9e9a6a1056e2dec7420da79b3",
-    "graph.html": "1a6b15d37c98b9cf91432a114ee2683d8bbdda2b2ea76b4a0536d8c099b1ed4d",
-    "graph.json": "184a9d2b3c05af2a895291fb372e8ccbaa1af16df02573e890a3627344ece432"
+    "GRAPH_REPORT.md": "588985dfeed9b91f76660d8f085d8d5777cbbe0ddca6ae1c42e509e1947ffcaa",
+    "communities.json": "e51367ede6f2e2fcfe9e52225940e071e0df9c7a66cc4f133b36d2caa351faa7",
+    "graph.html": "e824a069073108eb353c55076b871c1a8d2fe761590bbff22a0fc3d702dec4ea",
+    "graph.json": "ea1e40bbc65203a98b7102852699edda5673540ffed0564c260a1572e0a93522"
   },
   "schema_version": 1,
-  "source_commit": "2219f4d2409a0ea3404e75bf3af63c28f1684f50",
-  "source_fingerprint": "c272f5d9ae86a05931dda1a5a3a39dac24e29115cf493fe4e1f104d4b7273273",
+  "source_commit": "2294d71f87affa59f10fb7cfd7d6afbe4bcdce6e",
+  "source_fingerprint": "442d09f9d42d0229e7d497a9e41963992af7a719f9d72488a5e612f4f63d5e9f",
   "working_tree_changes": [
-    "src/dictation/UnfinishedRecording.test.tsx"
+    "docs/app-spec.md",
+    "e2e/live-dictation.pw.ts",
+    "src/dictation/UnfinishedRecording.test.tsx",
+    "src/dictation/UnfinishedRecording.tsx",
+    "src/dictation/kept-audio.ts"
   ]
 }

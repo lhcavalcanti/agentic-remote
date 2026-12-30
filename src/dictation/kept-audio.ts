@@ -77,9 +77,10 @@ export const reasonOf = (failure: unknown) => failure instanceof Error ? failure
 
 const supported = () => Boolean(globalThis.navigator?.locks && globalThis.indexedDB)
 const tabs = supported() ? new BroadcastChannel(RECORDINGS_CHANGED) : undefined
-tabs?.addEventListener('message', () => window.dispatchEvent(new Event(RECORDINGS_CHANGED)))
+const lookAgain = () => { window.dispatchEvent(new Event(RECORDINGS_CHANGED)) }
+tabs?.addEventListener('message', lookAgain)
 const changed = () => {
-  window.dispatchEvent(new Event(RECORDINGS_CHANGED))
+  lookAgain()
   tabs?.postMessage(null)
 }
 
@@ -111,11 +112,10 @@ export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
     if (ended) return false
     flush()
     ended = true
-    const shows = !forget && [...rows].some((takes) => takes(target))
     const says = await stored.then(async () => {
       if (failure === undefined || recording.seconds === 0) return false
       await run((recordings) => recordings.put({ ...recording, reason: reasonOf(failure) }))
-      return shows
+      return !forget && [...rows].some((takes) => takes(target))
     }).catch(() => false)
     if (forget) await remove(recording.id).catch(() => undefined)
     release()
@@ -136,11 +136,13 @@ export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
 export async function unfinishedRecordings(): Promise<Recording[]> {
   if (!supported()) return []
   // The locks before and after: one may begin or end while the list is read.
-  const locks = async () => (await navigator.locks.query()).held?.map(({ name }) => name) ?? []
+  const locks = async () => (await navigator.locks.query()).held?.flatMap(({ name, mode }) => mode === 'exclusive' ? name : []) ?? []
   const before = await locks()
   const all = await run<Recording[]>((recordings) => recordings.getAll())
   const live = new Set([...before, ...await locks()])
   const left = all.filter(({ id }) => !live.has(LOCK + id))
+  // The others are looked at again once their lock is gone, also when the tab that held it was closed.
+  for (const { id } of all) if (live.has(LOCK + id)) void navigator.locks.request(LOCK + id, { mode: 'shared' }, lookAgain)
   const expired = left.filter(({ startedAt }) => Date.now() - startedAt >= KEPT_MS)
   // One that cannot be deleted now is tried again the next time.
   await Promise.all(expired.map(({ id }) => remove(id).catch(() => undefined)))

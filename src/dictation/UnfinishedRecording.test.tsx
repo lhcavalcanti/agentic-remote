@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { discardRecording, finishRecording, rows, unfinishedRecordings, type Recording } from './kept-audio'
 import { UnfinishedRecording } from './UnfinishedRecording'
 
@@ -91,25 +91,15 @@ describe('an unfinished recording', () => {
   })
 
   it.each([
-    ['tab', () => document.dispatchEvent(new Event('visibilitychange'))],
-    ['window beside it', () => window.dispatchEvent(new Event('focus'))],
-  ])('comes back in a %s the reader returns to, after the one that was reading it was closed', async (_label, returnTo) => {
-    const left = await unfinishedRecordings()
-    vi.mocked(unfinishedRecordings).mockResolvedValue([])
-    await show()
-    expect(row()).not.toBeInTheDocument()
-    vi.mocked(unfinishedRecordings).mockResolvedValue(left)
-    await act(async () => { returnTo() })
-    expect(row()).toHaveTextContent('Recording from 4:12 PM')
-  })
-
-  it.each([
     ['when nothing is in its place', true, {}, 'studio:one'],
     ['but not of another session', false, {}, 'studio:two'],
     ['but not while the keyboard hides it', false, { hidden: true }, 'studio:one'],
-    ['but not behind the line of a held queue', false, { behind: true }, 'studio:one'],
+    ['also beside the line of a held queue', true, { behind: true }, 'studio:one'],
+    ['but not behind that line in a short window', false, { behind: true }, 'studio:one', false, true],
     ['but not behind an older recording', false, {}, 'studio:one', true],
-  ] as const)('alone says why the text of a recording did not come, %s', async (_label, says, props, target, older?: boolean) => {
+  ] as const)('alone says why the text of a recording did not come, %s', async (_label, says, props, target, older?: boolean, short?: boolean) => {
+    vi.stubGlobal('matchMedia', () => ({ matches: Boolean(short) }))
+    onTestFinished(() => { vi.unstubAllGlobals() })
     vi.mocked(unfinishedRecordings).mockResolvedValue(older ? [recording('older', at(16, 0))] : [])
     render(<UnfinishedRecording belongs={(other) => other === 'studio:one'} place={place} {...props} />)
     await act(async () => undefined)

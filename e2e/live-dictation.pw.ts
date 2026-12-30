@@ -454,6 +454,35 @@ test.describe('live dictation', () => {
     fixture.assertHealthy()
   })
 
+  test('says why at the bottom when another session is opened while the reason is stored', async ({ page }, testInfo) => {
+    const { fixture } = await open(page, testInfo.project.use.baseURL!, 'failed')
+    await page.route('**/api/transcriptions/pinned', (route) => route.fulfill({ status: 503, json: { error: 'Answer 503' } }))
+    // The write of a reason takes as long as the test needs.
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put
+      let held = true
+      addEventListener('fixture:stored', () => { held = false })
+      IDBObjectStore.prototype.put = function (value, key) {
+        if (value?.reason) {
+          const hold = () => { if (held) this.count().onsuccess = hold }
+          hold()
+          document.title = 'storing'
+        }
+        return key === undefined ? put.call(this, value) : put.call(this, value, key)
+      }
+    })
+    await page.getByRole('button', { name: 'Start microphone recording' }).click()
+    await expect.poll(async () => (await storedAudio(page))[0]).toBe(1)
+    await page.getByRole('button', { name: /Stop & transcribe/ }).click()
+    await expect(page).toHaveTitle('storing')
+    await page.getByRole('navigation', { name: 'Sessions', exact: true }).getByText('Review session recovery').click()
+    await expect(page.locator('.conversation-header__title')).toContainText('Review session recovery')
+    await page.evaluate(() => dispatchEvent(new Event('fixture:stored')))
+    await expect(page.getByRole('alert').filter({ hasText: 'Answer 503' })).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Unfinished recording' })).toHaveCount(0)
+    fixture.assertHealthy()
+  })
+
   test('offers the text of a dictation whose page was ended', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 320, height: 640 })
     const { fixture, composer } = await open(page, testInfo.project.use.baseURL!, 'ready', undefined, undefined, false, true)
@@ -472,11 +501,22 @@ test.describe('live dictation', () => {
       expect(box!.x + box!.width).toBeLessThanOrEqual(320)
     }
     await shot(page, 'unfinished-320')
-    const other = await page.context().newPage()
-    await other.clock.setFixedTime(new Date(FIXTURE_NOW))
-    await other.goto(fixture.url)
-    const otherRow = other.getByRole('group', { name: 'Unfinished recording' })
-    await expect(otherRow).toBeVisible()
+    const openTab = async () => {
+      const tab = await page.context().newPage()
+      await tab.clock.setFixedTime(new Date(FIXTURE_NOW))
+      await tab.goto(fixture.url)
+      const tabRow = tab.getByRole('group', { name: 'Unfinished recording' })
+      await expect(tabRow).toBeVisible()
+      return tabRow
+    }
+    // A tab closed while it reads one tells nobody, and this one stays in view and focused.
+    const closedRow = await openTab()
+    await closedRow.page().route('**/api/transcriptions/pinned', () => undefined)
+    await closedRow.getByRole('button', { name: 'Get the text' }).click()
+    await expect(row).toHaveCount(0)
+    await closedRow.page().close()
+    await expect(row).toBeVisible()
+    const otherRow = await openTab()
 
     let answer!: () => void
     let answered = new Promise<void>((resolve) => { answer = resolve })

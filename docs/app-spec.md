@@ -2945,9 +2945,8 @@ clear replacement IDs without losing, duplicating, or reordering content.
     saved MUST NOT be added either. A failure, here also "No speech", keeps the
     row and gives the reason, as a failed Discard does.
   - A recording another tab is still making or reading MUST NOT be offered, and
-    every open tab MUST follow what one of them does with it. One whose reading
-    tab or window was closed MUST be offered again in another once the person
-    returns to it.
+    every open tab MUST follow what one of them does with it, also when it is
+    closed while it does.
   - In a window 420 px high or less, or 600 px where it is upright, the row MUST
     wait while a held queue's line shows, so that Send and the microphone stay
     in view.

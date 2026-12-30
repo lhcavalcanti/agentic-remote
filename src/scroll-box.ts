@@ -5,6 +5,8 @@ const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home'])
 const DOWN_KEYS = new Set(['ArrowDown', 'PageDown', 'End', ' '])
 
 export interface ScrollBoxWatch {
+  /** Whether the reader is scrolling now, up or down. */
+  readerScrolling(): boolean
   /** Whether the reader is scrolling up now, by wheel, touch, key or scrollbar: nothing else leaves the end. */
   readerScrollingUp(): boolean
   /**
@@ -149,6 +151,7 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
   }
 
   return {
+    readerScrolling: scrolling,
     readerScrollingUp: scrollingUp,
     waitsForReader() {
       if (!scrollingUp()) return false

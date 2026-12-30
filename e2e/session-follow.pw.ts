@@ -233,9 +233,10 @@ test.describe('layout changes', () => {
   })
 
   for (const [reader, turns, leaves] of [
-    ['who scrolls up slowly while a reply is written is not pulled back', 12, true],
-    // The reply grows by far more than that between the two turns.
-    ['who only touches the wheel then stays at the end', 2, false],
+    ['who scrolls up slowly while a reply is written is not pulled back', Array(12).fill(-8), true],
+    // The reply grows by far more than that between two turns.
+    ['who only touches the wheel then stays at the end', [-8, -8], false],
+    ['who turns the wheel up and a little back then stays at the end', [-8, -8, -8, 4], false],
   ] as const) {
     test(`a reader ${reader}`, async ({ page }, testInfo) => {
       const { fixture } = await open(page, testInfo.project.use.baseURL!)
@@ -253,8 +254,8 @@ test.describe('layout changes', () => {
       })
       await page.waitForTimeout(300)
       const from = await timeline.evaluate((element) => element.scrollTop)
-      for (let turn = 0; turn < turns; turn += 1) {
-        await page.mouse.wheel(0, -8)
+      for (const turn of turns) {
+        await page.mouse.wheel(0, turn)
         await page.waitForTimeout(80)
       }
       const jump = page.getByRole('button', { name: 'Scroll to latest' })
@@ -272,6 +273,20 @@ test.describe('layout changes', () => {
       fixture.assertHealthy()
     })
   }
+
+  test('a reader who comes back to just above the end leaves it at 48 px from it, not from there', async ({ page }, testInfo) => {
+    const { fixture } = await open(page, testInfo.project.use.baseURL!)
+    const jump = page.getByRole('button', { name: 'Scroll to latest' })
+    await page.locator('.timeline').hover()
+    await page.mouse.wheel(0, -500)
+    await expect(jump).toBeVisible()
+    await page.mouse.wheel(0, 460)
+    await expect(jump).toHaveCount(0)
+    expect(await belowView(page)).toBe(40)
+    await page.mouse.wheel(0, -20)
+    await expect(jump).toBeVisible()
+    fixture.assertHealthy()
+  })
 
   test('a wheel turned at the end does not lose it as the window grows and shrinks', async ({ page }, testInfo) => {
     const { fixture } = await open(page, testInfo.project.use.baseURL!)

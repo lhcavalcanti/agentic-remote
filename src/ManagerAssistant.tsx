@@ -976,7 +976,7 @@ export function ManagerAssistant({
     followingRef.current = following
     setFollowingLatest(following)
   }, [])
-  // Where the transcript's end last was in view, put there or gone back to.
+  // Where the transcript's end was when it last was in view, or near enough to follow.
   const endAtRef = useRef(0)
   const pinEnd = useCallback((list: HTMLElement) => {
     list.scrollTop = list.scrollHeight
@@ -995,10 +995,11 @@ export function ManagerAssistant({
   const revealLatest = useCallback(() => {
     const list = listRef.current
     if (!list) return
+    if (followingRef.current) return pinEnd(list)
     const from = list.scrollTop
     list.scrollTop = list.scrollHeight
-    revealedAtRef.current = !followingRef.current && list.scrollTop !== from ? list.scrollTop : undefined
-  }, [])
+    revealedAtRef.current = list.scrollTop !== from ? list.scrollTop : undefined
+  }, [pinEnd])
   // Changing tabs is not a new conversation, and neither is the pane moving
   // between the side panel and the phone sheet. Keep a paused reader's place.
   const transcriptRef = useCallback((list: HTMLOListElement | null) => {
@@ -1473,13 +1474,14 @@ export function ManagerAssistant({
     if (revealedAt !== undefined && Math.abs(list.scrollTop - revealedAt) < 1) return
     // Scrolling up stops following the conversation, and back to its end takes it up again.
     // The browser holding what the reader opened in place does neither.
-    // On their way up only the reader's own way counts, not what came below meanwhile.
-    const climbing = followingRef.current && Boolean(watch?.readerScrollingUp()) &&
+    // As they scroll, up or a little back, only the reader's own way counts, not what came below meanwhile.
+    const nearby = followingRef.current && Boolean(watch?.readerScrolling()) &&
       endAtRef.current - list.scrollTop <= followThreshold
     if (moved) return
-    const atEnd = !climbing && list.scrollHeight - list.scrollTop - list.clientHeight <= followThreshold
-    if (atEnd) endAtRef.current = list.scrollTop
-    setFollowing(climbing || atEnd)
+    const end = list.scrollHeight - list.clientHeight
+    const atEnd = !nearby && end - list.scrollTop <= followThreshold
+    if (atEnd) endAtRef.current = end
+    setFollowing(nearby || atEnd)
   }
 
   /** Sends `content`, or the draft when none is given, as an Ask-only question when `onlyOracle`. */

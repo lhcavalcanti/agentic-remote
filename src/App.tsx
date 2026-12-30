@@ -10055,7 +10055,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     // The browser moved the view as it laid the conversation out again.
     if (autoScrollRef.current && pinnedAt !== undefined && timelineWatch.current?.movedByLayout(pinnedAt)) {
-      pinTimeline()
+      if (!timelineWatch.current.holdsOpened()) pinTimeline()
       return
     }
     const distanceFromBottom =

@@ -91,6 +91,28 @@ describe('watchScrollBox', () => {
     watch.stop()
   })
 
+  it('takes a scroll past the end for the reader\'s own only when they scroll on through what they opened', () => {
+    const watch = watchScrollBox(box, onLayout)
+    box.scrollTop = 300
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: 40 }))
+    expect(watch.movedByLayout(200)).toBe(true)
+    expect(watch.holdsOpened()).toBe(false)
+    vi.advanceTimersByTime(300)
+
+    pressButton(80)
+    expect(watch.holdsOpened()).toBe(true)
+    // The browser keeps what was opened in place as something above it grows.
+    expect(watch.movedByLayout(200)).toBe(true)
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: 40 }))
+    expect(watch.movedByLayout(200)).toBe(false)
+    vi.advanceTimersByTime(300)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown' }))
+    expect(watch.movedByLayout(200)).toBe(false)
+    client.width = 300
+    expect(watch.movedByLayout(200)).toBe(true)
+    watch.stop()
+  })
+
   it('leaves what was opened alone only until the next click anywhere', () => {
     const watch = watchScrollBox(box, onLayout)
     pressButton(80)
@@ -152,6 +174,29 @@ describe('watchScrollBox', () => {
     expect(watch.readerScrollingUp()).toBe(false)
     press({ key: 'PageUp' })
     expect(watch.readerScrollingUp()).toBe(true)
+    watch.stop()
+  })
+
+  it('counts the keys that scroll with a button focused, which takes Space alone, and none while typing', () => {
+    const watch = watchScrollBox(box, onLayout)
+    const press = (target: Element, init: KeyboardEventInit) => {
+      vi.advanceTimersByTime(300)
+      target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }))
+    }
+    const button = box.querySelector('button')!
+    press(button, { key: 'PageUp' })
+    expect(watch.readerScrollingUp()).toBe(true)
+    press(button, { key: ' ', shiftKey: true })
+    expect(watch.readerScrollingUp()).toBe(false)
+    const message = document.body.appendChild(document.createElement('textarea'))
+    press(message, { key: 'PageUp' })
+    expect(watch.readerScrollingUp()).toBe(false)
+    message.remove()
+
+    pressButton(80)
+    box.scrollTop = 300
+    press(button, { key: 'PageDown' })
+    expect(watch.movedByLayout(200)).toBe(false)
     watch.stop()
   })
 })

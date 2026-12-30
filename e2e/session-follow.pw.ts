@@ -207,6 +207,22 @@ test.describe('layout changes', () => {
     await expect.poll(() => belowView(page)).toBeGreaterThan(800)
     expect(await timeline.evaluate((element) => element.scrollTop)).toBe(at)
 
+    // The browser scrolls to keep it there as an image arrives above it, which
+    // neither moves the view to the end nor stops following.
+    await timeline.evaluate((element) => { element.scrollTop += 120 })
+    await page.waitForTimeout(300)
+    expect(await timeline.evaluate((element) => element.scrollTop)).toBe(at + 120)
+    await expect(page.getByRole('button', { name: 'Scroll to latest' })).toHaveCount(0)
+
+    // Reading on through it is not the browser moving the view.
+    await timeline.hover()
+    await page.mouse.wheel(0, 200)
+    await expect.poll(() => timeline.evaluate((element) => element.scrollTop)).toBeGreaterThan(at + 250)
+    await page.waitForTimeout(300)
+    expect(await belowView(page)).toBeGreaterThan(500)
+    await page.mouse.wheel(0, 3000)
+    await expect.poll(() => belowView(page)).toBeLessThanOrEqual(1)
+
     // Back in the message box, the reader is done with it.
     await page.getByRole('textbox', { name: 'Message', exact: true }).click()
     await timeline.evaluate((element) => {

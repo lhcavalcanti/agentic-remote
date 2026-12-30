@@ -8617,14 +8617,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   function reportComposerStorageFailure(
     error: string,
-    refusal?: string,
+    admissionBlocked = false,
     originalRestored = false,
   ) {
     setComposerStorageError(
-      `${refusal ? `${refusal} ` : ''}` +
+      `${admissionBlocked ? 'Message was not sent. ' : ''}` +
       `Draft changes could not be saved (${error}). ` +
       (originalRestored
-        ? 'Your original draft is still editable. Try again when storage is available.'
+        ? 'Your original draft is still editable. Retry sending when storage is available.'
         : 'Your text is still editable. Keep this page open and copy it before reloading; the saved copy may be out of date.'),
     )
   }
@@ -10603,7 +10603,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     update: (current: ComposerDrafts) => ComposerDrafts,
     requirePersistence = false,
     allowVolatileRecoveryAdmission = false,
-    refusal = 'Message was not sent.',
+    reports = true,
   ) {
     if (!composerMounted.current) {
       return false
@@ -10630,7 +10630,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
       }
       const restored = persistComposerDrafts(current)
-      reportComposerStorageFailure(persisted.error, refusal, restored.ok)
+      if (reports) reportComposerStorageFailure(persisted.error, true, restored.ok)
       return false
     }
     // Editing remains in memory even when storage is unavailable. Commit the
@@ -10764,7 +10764,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // handing its name to the replacement names a file that session has no
     // copy of.
     followsLineage = true,
-    // The draft is left as it was unless the text could also be saved.
+    // The draft is left as it was unless the text could also be saved, and whoever asks says so.
     mustSave = false,
   ): boolean {
     const targetKey = followsLineage
@@ -10786,7 +10786,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         text: `${existing.text}${separator}${value}`,
         pastes: existing.pastes,
       })
-    }, mustSave, false, 'The text was not added.')
+    }, mustSave, false, !mustSave)
   }
 
   function removeComposerBlock(targetKey: string, value: string) {

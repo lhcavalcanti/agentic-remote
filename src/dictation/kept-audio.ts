@@ -7,7 +7,8 @@ import { muLaw, wavFile } from './wav'
 export const ORACLE = 'oracle'
 /** Dispatched on the window when this tab or another leaves, reads, or discards a recording. */
 export const RECORDINGS_CHANGED = 'agentic-remote:recordings-changed'
-export const UNSAVED = 'Its text is in the message, but this browser could not save it.'
+/** The message box says itself that it could not be saved; this is right after a reload as well. */
+export const UNSAVED = 'Check whether the message has its text.'
 const PLACED = 'Its text is in the message. This browser could not delete the recording.'
 export const UNDELETED = 'This browser could not delete it.'
 const KEPT_MS = 24 * 60 * 60_000
@@ -126,7 +127,8 @@ export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
       await explain(reasonOf(failure))
       return [...rows].some((takes) => takes(target))
     }).catch(() => false)
-    if (forget) await remove(recording.id).catch(() => explain(undeleted)).catch(() => undefined)
+    // With nothing stored there is nothing to delete, nor to say why.
+    if (forget && recording.seconds > 0) await remove(recording.id).catch(() => explain(undeleted)).catch(() => undefined)
     release()
     return says
   }

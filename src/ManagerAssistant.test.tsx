@@ -1831,7 +1831,7 @@ describe('ManagerAssistant', () => {
         if (live) await act(async () => liveDictationFake.clients[0].callbacks.onFinal('what is running'))
         await waitFor(() => expect(input).toHaveValue('what is running'))
         await waitFor(() => expect(became.mock.calls[0]).toEqual(saves ? ['end']
-          : ['leave', 'Its text is in the message, but this browser could not save it.']))
+          : ['leave', 'Check whether the message has its text.']))
       } finally {
         full?.mockRestore()
         liveDictationFake.capabilities = undefined

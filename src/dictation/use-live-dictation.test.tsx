@@ -362,7 +362,7 @@ describe('keeping the audio', () => {
 })
 
 describe('keeping the audio until its text is saved', () => {
-  const unsaved = 'Its text is in the message, but this browser could not save it.'
+  const unsaved = 'Check whether the message has its text.'
   const finish = (harness: ReturnType<typeof setup>) => harness.client().callbacks.onFinal('all of it')
   const takeOver = (harness: ReturnType<typeof setup>) => harness.edit('al of', 2)
 

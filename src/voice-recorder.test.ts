@@ -212,7 +212,7 @@ describe('useVoiceRecorder', () => {
     await act(() => result.current.start())
     await act(async () => result.current.stop())
     expect(onTranscript).toHaveBeenCalledExactlyOnceWith('said')
-    expect(became.mock.calls[0]).toEqual(['leave', 'Its text is in the message, but this browser could not save it.'])
+    expect(became.mock.calls[0]).toEqual(['leave', 'Check whether the message has its text.'])
   })
 
   it('deletes the audio of a cancelled recording, and keeps what one had whose page went away', async () => {

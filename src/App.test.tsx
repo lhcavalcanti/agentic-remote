@@ -14236,7 +14236,8 @@ describe('App', () => {
     expect(saved).toEqual([true, false])
     // Not saved, so not added either: pressing again does not add it twice.
     expect(textarea).toHaveValue('Before\n\nNot lost')
-    expect(document.querySelector('#composer-storage-warning')).toHaveTextContent(/^The text was not added\./)
+    // The draft is as it was, so the row alone says why.
+    expect(document.querySelector('#composer-storage-warning')).not.toBeInTheDocument()
 
     // A text for a session that is gone went nowhere, so its audio must stay.
     act(() => {
@@ -14343,7 +14344,7 @@ describe('App', () => {
     if (recorded) expect(transcribeAudio).not.toHaveBeenCalled()
   })
 
-  it('leaves the audio of a recording whose text could not be saved, and says that the message has it', async () => {
+  it('leaves the audio of a recording whose text could not be saved, and leaves saying that to the message box', async () => {
     const { became } = keepingAudio()
     vi.mocked(transcribeAudio).mockResolvedValueOnce({ transcript: 'said', durationSeconds: 1 })
     render(<App />)
@@ -14352,8 +14353,9 @@ describe('App', () => {
     const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
     onTestFinished(() => full.mockRestore())
     fireEvent.click(stop)
-    await waitFor(() => expect(became.mock.calls[0]).toEqual(['leave', 'Its text is in the message, but this browser could not save it.']))
+    await waitFor(() => expect(became.mock.calls[0]).toEqual(['leave', 'Check whether the message has its text.']))
     expect(screen.getByLabelText('Message')).toHaveValue('said')
+    expect(document.querySelector('#composer-storage-warning')).toHaveTextContent(/^Draft changes could not be saved/)
   })
 
   it('leaves the audio of a recording whose session is closed before its text comes', async () => {

@@ -2953,7 +2953,10 @@ clear replacement IDs without losing, duplicating, or reordering content.
   - The reason a text did not come MUST be said once: by the row alone where the
     row comes into view, else (another session is open, the keyboard hides it,
     or another line or an older recording has its place) by the error at the
-    bottom as well.
+    bottom as well. A failed save MUST be said once too. Where the message holds
+    the text, the message box's own alert says it, and the row asks to check
+    whether the message has the text, which is right after a reload as well.
+    Where Get the text added nothing, the row alone says it.
   - Audio a day old MUST be deleted when a message box opens or a capture ends.
     One that cannot be deleted MUST NOT hide the others.
 - Limits of that row, accepted: up to the last second may be missing; words that
@@ -2966,12 +2969,12 @@ clear replacement IDs without losing, duplicating, or reordering content.
   audio offers it once more. Where the browser's own storage fails, a recording
   that cannot be deleted, also a cancelled one, is offered until it can be, and
   one whose text is in the message but could not be saved is offered too. The
-  row then says that the message has the text, and only Get the text adds it
-  again. Audio left before its session was deleted is out of reach, and goes
-  after 24 hours. Audio belongs to the session it was recorded for, by its
-  computer's ID: after an unpairing this browser did not see, or a new pairing
-  under the same ID, it may still be offered in that session until it is a day
-  old.
+  row then says that the message has the text, or asks to check that, and only
+  Get the text adds it again. Audio left before its session was deleted is out
+  of reach, and goes after 24 hours. Audio belongs to the session it was
+  recorded for, by its computer's ID: after an unpairing this browser did not
+  see, or a new pairing under the same ID, it may still be offered in that
+  session until it is a day old.
 
 ## 7. Attachments and audio
 

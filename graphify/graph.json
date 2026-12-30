@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "8d3b0f92478b00ee37201c193ceb0d0271767a19",
+  "built_at_commit": "3e1a0a77f6eef72f5a9d401f638b3042f23fdb13",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -496002,7 +496002,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L18238",
+      "source_location": "L18240",
       "target": "src_app_test_answeras",
       "weight": 1.0
     },
@@ -496123,7 +496123,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L37950",
+      "source_location": "L37952",
       "target": "src_app_test_emit",
       "weight": 1.0
     },
@@ -496222,7 +496222,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28762",
+      "source_location": "L28764",
       "target": "src_app_test_get",
       "weight": 1.0
     },
@@ -496310,7 +496310,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L14251",
+      "source_location": "L14252",
       "target": "src_app_test_keepingaudio",
       "weight": 1.0
     },
@@ -496365,7 +496365,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28514",
+      "source_location": "L28516",
       "target": "src_app_test_mockguideknowledge",
       "weight": 1.0
     },
@@ -496387,7 +496387,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L20463",
+      "source_location": "L20465",
       "target": "src_app_test_mockmediarecorder",
       "weight": 1.0
     },
@@ -496398,7 +496398,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28822",
+      "source_location": "L28824",
       "target": "src_app_test_mocksessiondocuments",
       "weight": 1.0
     },
@@ -496431,7 +496431,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28536",
+      "source_location": "L28538",
       "target": "src_app_test_openknowledgereadme",
       "weight": 1.0
     },
@@ -496442,7 +496442,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28949",
+      "source_location": "L28951",
       "target": "src_app_test_opennote",
       "weight": 1.0
     },
@@ -496464,7 +496464,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28833",
+      "source_location": "L28835",
       "target": "src_app_test_opensessionreadme",
       "weight": 1.0
     },
@@ -496475,7 +496475,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L20236",
+      "source_location": "L20238",
       "target": "src_app_test_opentargetedqueueeditor",
       "weight": 1.0
     },
@@ -496530,7 +496530,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28894",
+      "source_location": "L28896",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -496541,7 +496541,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L20216",
+      "source_location": "L20218",
       "target": "src_app_test_rendertargetedqueuesession",
       "weight": 1.0
     },
@@ -496574,7 +496574,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22530",
+      "source_location": "L22532",
       "target": "src_app_test_revealscrollstoend",
       "weight": 1.0
     },
@@ -496662,7 +496662,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28765",
+      "source_location": "L28767",
       "target": "src_app_test_set",
       "weight": 1.0
     },
@@ -496684,7 +496684,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L18218",
+      "source_location": "L18220",
       "target": "src_app_test_slowcreation",
       "weight": 1.0
     },
@@ -496695,7 +496695,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L37932",
+      "source_location": "L37934",
       "target": "src_app_test_slowfork",
       "weight": 1.0
     },
@@ -496728,7 +496728,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L18202",
+      "source_location": "L18204",
       "target": "src_app_test_started",
       "weight": 1.0
     },
@@ -496739,7 +496739,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L37953",
+      "source_location": "L37955",
       "target": "src_app_test_startfork",
       "weight": 1.0
     },
@@ -496750,7 +496750,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L18259",
+      "source_location": "L18261",
       "target": "src_app_test_startsession",
       "weight": 1.0
     },
@@ -496805,7 +496805,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L38631",
+      "source_location": "L38633",
       "target": "src_app_test_unanswered",
       "weight": 1.0
     },
@@ -496816,7 +496816,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22466",
+      "source_location": "L22468",
       "target": "src_app_test_updatewhilefollowing",
       "weight": 1.0
     },
@@ -497233,7 +497233,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_answeras",
       "source_file": "src/App.test.tsx",
-      "source_location": "L18242",
+      "source_location": "L18244",
       "target": "src_api_getsession",
       "weight": 1.0
     },
@@ -497245,7 +497245,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_answeras",
       "source_file": "src/App.test.tsx",
-      "source_location": "L18243",
+      "source_location": "L18245",
       "target": "src_api_sendmessage",
       "weight": 1.0
     },
@@ -497352,7 +497352,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_keepingaudio",
       "source_file": "src/App.test.tsx",
-      "source_location": "L14274",
+      "source_location": "L14275",
       "target": "src_dictation_kept_audio_keepaudio",
       "weight": 1.0
     },
@@ -497376,7 +497376,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28523",
+      "source_location": "L28525",
       "target": "src_api_listknowledgeentries",
       "weight": 1.0
     },
@@ -497388,7 +497388,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28526",
+      "source_location": "L28528",
       "target": "src_api_readknowledgefile",
       "weight": 1.0
     },
@@ -497400,7 +497400,7 @@
       "relation": "calls",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28523",
+      "source_location": "L28525",
       "target": "src_app_test_knowledgelistings",
       "weight": 1.0
     },
@@ -497412,7 +497412,7 @@
       "relation": "calls",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28515",
+      "source_location": "L28517",
       "target": "src_app_test_mockknowledgeroots",
       "weight": 1.0
     },
@@ -497435,7 +497435,7 @@
       "relation": "method",
       "source": "src_app_test_mockmediarecorder",
       "source_file": "src/App.test.tsx",
-      "source_location": "L20464",
+      "source_location": "L20466",
       "target": "src_app_test_mockmediarecorder_istypesupported",
       "weight": 1.0
     },
@@ -497446,7 +497446,7 @@
       "relation": "method",
       "source": "src_app_test_mockmediarecorder",
       "source_file": "src/App.test.tsx",
-      "source_location": "L20468",
+      "source_location": "L20470",
       "target": "src_app_test_mockmediarecorder_start",
       "weight": 1.0
     },
@@ -497457,7 +497457,7 @@
       "relation": "method",
       "source": "src_app_test_mockmediarecorder",
       "source_file": "src/App.test.tsx",
-      "source_location": "L20472",
+      "source_location": "L20474",
       "target": "src_app_test_mockmediarecorder_stop",
       "weight": 1.0
     },
@@ -497469,7 +497469,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_mocksessiondocuments",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28823",
+      "source_location": "L28825",
       "target": "src_api_readworkspacefile",
       "weight": 1.0
     },
@@ -497503,7 +497503,7 @@
       "relation": "calls",
       "source": "src_app_test_openknowledgereadme",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28537",
+      "source_location": "L28539",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -497515,7 +497515,7 @@
       "relation": "calls",
       "source": "src_app_test_opensessionreadme",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28834",
+      "source_location": "L28836",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -497527,7 +497527,7 @@
       "relation": "calls",
       "source": "src_app_test_opentargetedqueueeditor",
       "source_file": "src/App.test.tsx",
-      "source_location": "L20237",
+      "source_location": "L20239",
       "target": "src_app_test_rendertargetedqueuesession",
       "weight": 1.0
     },
@@ -497575,7 +497575,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28588",
+      "source_location": "L28590",
       "target": "src_app_test_emit",
       "weight": 1.0
     },
@@ -497587,7 +497587,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28588",
+      "source_location": "L28590",
       "target": "src_markdown_document_pipeline_documentparts",
       "weight": 1.0
     },
@@ -497599,7 +497599,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28488",
+      "source_location": "L28490",
       "target": "src_markdown_document_pipeline_documentrenderevents",
       "weight": 1.0
     },
@@ -497611,7 +497611,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28586",
+      "source_location": "L28588",
       "target": "src_markdown_document_pipeline_renderdocumenttree",
       "weight": 1.0
     },
@@ -497623,7 +497623,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_rendertargetedqueuesession",
       "source_file": "src/App.test.tsx",
-      "source_location": "L20230",
+      "source_location": "L20232",
       "target": "src_api_getsession",
       "weight": 1.0
     },
@@ -497635,7 +497635,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_rendertargetedqueuesession",
       "source_file": "src/App.test.tsx",
-      "source_location": "L20223",
+      "source_location": "L20225",
       "target": "src_api_listcomputers",
       "weight": 1.0
     },
@@ -497647,7 +497647,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_rendertargetedqueuesession",
       "source_file": "src/App.test.tsx",
-      "source_location": "L20229",
+      "source_location": "L20231",
       "target": "src_api_listsessions",
       "weight": 1.0
     },
@@ -497659,7 +497659,7 @@
       "relation": "calls",
       "source": "src_app_test_rendertargetedqueuesession",
       "source_file": "src/App.test.tsx",
-      "source_location": "L20231",
+      "source_location": "L20233",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -497839,7 +497839,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_slowcreation",
       "source_file": "src/App.test.tsx",
-      "source_location": "L18221",
+      "source_location": "L18223",
       "target": "src_api_createsession",
       "weight": 1.0
     },
@@ -497851,7 +497851,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_slowfork",
       "source_file": "src/App.test.tsx",
-      "source_location": "L37935",
+      "source_location": "L37937",
       "target": "src_api_forksession",
       "weight": 1.0
     },
@@ -497863,7 +497863,7 @@
       "relation": "calls",
       "source": "src_app_test_slowfork",
       "source_file": "src/App.test.tsx",
-      "source_location": "L37937",
+      "source_location": "L37939",
       "target": "src_session_response_order_currentsessioneventsequence",
       "weight": 1.0
     },
@@ -497875,7 +497875,7 @@
       "relation": "calls",
       "source": "src_app_test_slowfork",
       "source_file": "src/App.test.tsx",
-      "source_location": "L37938",
+      "source_location": "L37940",
       "target": "src_session_response_order_remembersessionresponse",
       "weight": 1.0
     },
@@ -497899,7 +497899,7 @@
       "relation": "calls",
       "source": "src_app_test_startfork",
       "source_file": "src/App.test.tsx",
-      "source_location": "L37954",
+      "source_location": "L37956",
       "target": "src_app_test_findsessionaction",
       "weight": 1.0
     },
@@ -497911,7 +497911,7 @@
       "relation": "calls",
       "source": "src_app_test_unanswered",
       "source_file": "src/App.test.tsx",
-      "source_location": "L38632",
+      "source_location": "L38634",
       "target": "src_connection_cause_remembernoanswerread",
       "weight": 1.0
     },
@@ -497923,7 +497923,7 @@
       "relation": "calls",
       "source": "src_app_test_updatewhilefollowing",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22467",
+      "source_location": "L22469",
       "target": "src_app_test_holdanimationframes",
       "weight": 1.0
     },
@@ -497935,7 +497935,7 @@
       "relation": "calls",
       "source": "src_app_test_updatewhilefollowing",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22469",
+      "source_location": "L22471",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -497947,7 +497947,7 @@
       "relation": "calls",
       "source": "src_app_test_updatewhilefollowing",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22471",
+      "source_location": "L22473",
       "target": "src_app_test_sizedtimeline",
       "weight": 1.0
     },
@@ -497959,7 +497959,7 @@
       "relation": "calls",
       "source": "src_app_test_updatewhilefollowing",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22475",
+      "source_location": "L22477",
       "target": "src_app_test_upsertsession",
       "weight": 1.0
     },
@@ -504872,7 +504872,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L88",
+      "source_location": "L89",
       "target": "src_dictation_kept_audio_changed",
       "weight": 1.0
     },
@@ -504883,7 +504883,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L47",
+      "source_location": "L48",
       "target": "src_dictation_kept_audio_database",
       "weight": 1.0
     },
@@ -504894,7 +504894,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L181",
+      "source_location": "L183",
       "target": "src_dictation_kept_audio_discardrecording",
       "weight": 1.0
     },
@@ -504905,7 +504905,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L187",
+      "source_location": "L189",
       "target": "src_dictation_kept_audio_discardrecordings",
       "weight": 1.0
     },
@@ -504916,7 +504916,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L162",
+      "source_location": "L164",
       "target": "src_dictation_kept_audio_finishrecording",
       "weight": 1.0
     },
@@ -504927,7 +504927,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L94",
+      "source_location": "L95",
       "target": "src_dictation_kept_audio_keepaudio",
       "weight": 1.0
     },
@@ -504938,7 +504938,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L27",
+      "source_location": "L28",
       "target": "src_dictation_kept_audio_keptaudio",
       "weight": 1.0
     },
@@ -504950,7 +504950,7 @@
       "relation": "indirect_call",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L87",
+      "source_location": "L88",
       "target": "src_dictation_kept_audio_lookagain",
       "weight": 1.0
     },
@@ -504972,7 +504972,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L76",
+      "source_location": "L77",
       "target": "src_dictation_kept_audio_partsof",
       "weight": 1.0
     },
@@ -504983,7 +504983,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L82",
+      "source_location": "L83",
       "target": "src_dictation_kept_audio_reasonof",
       "weight": 1.0
     },
@@ -504994,7 +504994,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L16",
+      "source_location": "L17",
       "target": "src_dictation_kept_audio_recording",
       "weight": 1.0
     },
@@ -505016,7 +505016,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L77",
+      "source_location": "L78",
       "target": "src_dictation_kept_audio_remove",
       "weight": 1.0
     },
@@ -505027,7 +505027,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L43",
+      "source_location": "L44",
       "target": "src_dictation_kept_audio_rows",
       "weight": 1.0
     },
@@ -505038,7 +505038,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L60",
+      "source_location": "L61",
       "target": "src_dictation_kept_audio_run",
       "weight": 1.0
     },
@@ -505049,7 +505049,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L84",
+      "source_location": "L85",
       "target": "src_dictation_kept_audio_supported",
       "weight": 1.0
     },
@@ -505060,7 +505060,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L12",
+      "source_location": "L13",
       "target": "src_dictation_kept_audio_undeleted",
       "weight": 1.0
     },
@@ -505071,7 +505071,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L145",
+      "source_location": "L147",
       "target": "src_dictation_kept_audio_unfinishedrecordings",
       "weight": 1.0
     },
@@ -505082,7 +505082,7 @@
       "relation": "contains",
       "source": "src_dictation_kept_audio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L10",
+      "source_location": "L11",
       "target": "src_dictation_kept_audio_unsaved",
       "weight": 1.0
     },
@@ -505130,7 +505130,7 @@
       "relation": "calls",
       "source": "src_dictation_kept_audio_changed",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L89",
+      "source_location": "L90",
       "target": "src_dictation_kept_audio_lookagain",
       "weight": 1.0
     },
@@ -505142,7 +505142,7 @@
       "relation": "calls",
       "source": "src_dictation_kept_audio_discardrecording",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L183",
+      "source_location": "L185",
       "target": "src_dictation_kept_audio_changed",
       "weight": 1.0
     },
@@ -505154,7 +505154,7 @@
       "relation": "calls",
       "source": "src_dictation_kept_audio_discardrecording",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L182",
+      "source_location": "L184",
       "target": "src_dictation_kept_audio_remove",
       "weight": 1.0
     },
@@ -505166,7 +505166,7 @@
       "relation": "indirect_call",
       "source": "src_dictation_kept_audio_discardrecordings",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L190",
+      "source_location": "L192",
       "target": "src_dictation_kept_audio_changed",
       "weight": 1.0
     },
@@ -505178,7 +505178,7 @@
       "relation": "calls",
       "source": "src_dictation_kept_audio_discardrecordings",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L190",
+      "source_location": "L192",
       "target": "src_dictation_kept_audio_remove",
       "weight": 1.0
     },
@@ -505190,68 +505190,8 @@
       "relation": "calls",
       "source": "src_dictation_kept_audio_discardrecordings",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L188",
+      "source_location": "L190",
       "target": "src_dictation_kept_audio_supported",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "src_dictation_kept_audio_finishrecording",
-      "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L172",
-      "target": "src_api_gettranscriptionowner",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "src_dictation_kept_audio_finishrecording",
-      "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L172",
-      "target": "src_api_transcribeaudio",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "INFERRED",
-      "confidence_score": 0.85,
-      "context": "argument",
-      "relation": "indirect_call",
-      "source": "src_dictation_kept_audio_finishrecording",
-      "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L178",
-      "target": "src_dictation_kept_audio_changed",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "src_dictation_kept_audio_finishrecording",
-      "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L166",
-      "target": "src_dictation_kept_audio_partsof",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "src_dictation_kept_audio_finishrecording",
-      "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L176",
-      "target": "src_dictation_kept_audio_reasonof",
       "weight": 1.0
     },
     {
@@ -505263,7 +505203,55 @@
       "source": "src_dictation_kept_audio_finishrecording",
       "source_file": "src/dictation/kept-audio.ts",
       "source_location": "L174",
-      "target": "src_dictation_kept_audio_remove",
+      "target": "src_api_gettranscriptionowner",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "src_dictation_kept_audio_finishrecording",
+      "source_file": "src/dictation/kept-audio.ts",
+      "source_location": "L174",
+      "target": "src_api_transcribeaudio",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "context": "argument",
+      "relation": "indirect_call",
+      "source": "src_dictation_kept_audio_finishrecording",
+      "source_file": "src/dictation/kept-audio.ts",
+      "source_location": "L180",
+      "target": "src_dictation_kept_audio_changed",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "src_dictation_kept_audio_finishrecording",
+      "source_file": "src/dictation/kept-audio.ts",
+      "source_location": "L168",
+      "target": "src_dictation_kept_audio_partsof",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "src_dictation_kept_audio_finishrecording",
+      "source_file": "src/dictation/kept-audio.ts",
+      "source_location": "L178",
+      "target": "src_dictation_kept_audio_reasonof",
       "weight": 1.0
     },
     {
@@ -505275,6 +505263,18 @@
       "source": "src_dictation_kept_audio_finishrecording",
       "source_file": "src/dictation/kept-audio.ts",
       "source_location": "L176",
+      "target": "src_dictation_kept_audio_remove",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "src_dictation_kept_audio_finishrecording",
+      "source_file": "src/dictation/kept-audio.ts",
+      "source_location": "L178",
       "target": "src_dictation_kept_audio_run",
       "weight": 1.0
     },
@@ -505286,7 +505286,7 @@
       "relation": "calls",
       "source": "src_dictation_kept_audio_finishrecording",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L170",
+      "source_location": "L172",
       "target": "src_dictation_wav_wavfile",
       "weight": 1.0
     },
@@ -505298,7 +505298,7 @@
       "relation": "indirect_call",
       "source": "src_dictation_kept_audio_keepaudio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L100",
+      "source_location": "L101",
       "target": "src_dictation_kept_audio_changed",
       "weight": 1.0
     },
@@ -505310,7 +505310,7 @@
       "relation": "calls",
       "source": "src_dictation_kept_audio_keepaudio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L126",
+      "source_location": "L127",
       "target": "src_dictation_kept_audio_reasonof",
       "weight": 1.0
     },
@@ -505322,7 +505322,7 @@
       "relation": "calls",
       "source": "src_dictation_kept_audio_keepaudio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L129",
+      "source_location": "L131",
       "target": "src_dictation_kept_audio_remove",
       "weight": 1.0
     },
@@ -505334,7 +505334,7 @@
       "relation": "calls",
       "source": "src_dictation_kept_audio_keepaudio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L109",
+      "source_location": "L110",
       "target": "src_dictation_kept_audio_run",
       "weight": 1.0
     },
@@ -505346,7 +505346,7 @@
       "relation": "calls",
       "source": "src_dictation_kept_audio_keepaudio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L95",
+      "source_location": "L96",
       "target": "src_dictation_kept_audio_supported",
       "weight": 1.0
     },
@@ -505357,7 +505357,7 @@
       "relation": "method",
       "source": "src_dictation_kept_audio_keptaudio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L29",
+      "source_location": "L30",
       "target": "src_dictation_kept_audio_keptaudio_append",
       "weight": 1.0
     },
@@ -505368,7 +505368,7 @@
       "relation": "method",
       "source": "src_dictation_kept_audio_keptaudio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L34",
+      "source_location": "L35",
       "target": "src_dictation_kept_audio_keptaudio_end",
       "weight": 1.0
     },
@@ -505379,7 +505379,7 @@
       "relation": "method",
       "source": "src_dictation_kept_audio_keptaudio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L39",
+      "source_location": "L40",
       "target": "src_dictation_kept_audio_keptaudio_leave",
       "weight": 1.0
     },
@@ -505391,7 +505391,7 @@
       "relation": "calls",
       "source": "src_dictation_kept_audio_remove",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L78",
+      "source_location": "L79",
       "target": "src_dictation_kept_audio_partsof",
       "weight": 1.0
     },
@@ -505403,7 +505403,7 @@
       "relation": "calls",
       "source": "src_dictation_kept_audio_remove",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L77",
+      "source_location": "L78",
       "target": "src_dictation_kept_audio_run",
       "weight": 1.0
     },
@@ -505415,7 +505415,7 @@
       "relation": "calls",
       "source": "src_dictation_kept_audio_run",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L62",
+      "source_location": "L63",
       "target": "src_dictation_kept_audio_database",
       "weight": 1.0
     },
@@ -505427,7 +505427,7 @@
       "relation": "indirect_call",
       "source": "src_dictation_kept_audio_unfinishedrecordings",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L154",
+      "source_location": "L156",
       "target": "src_dictation_kept_audio_lookagain",
       "weight": 1.0
     },
@@ -505439,7 +505439,7 @@
       "relation": "calls",
       "source": "src_dictation_kept_audio_unfinishedrecordings",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L157",
+      "source_location": "L159",
       "target": "src_dictation_kept_audio_remove",
       "weight": 1.0
     },
@@ -505451,7 +505451,7 @@
       "relation": "calls",
       "source": "src_dictation_kept_audio_unfinishedrecordings",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L146",
+      "source_location": "L148",
       "target": "src_dictation_kept_audio_supported",
       "weight": 1.0
     },
@@ -630263,7 +630263,7 @@
       "label": ".delete()",
       "norm_label": ".delete()",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L486"
+      "source_location": "L487"
     },
     {
       "_callable": true,
@@ -630275,7 +630275,7 @@
       "label": ".put()",
       "norm_label": ".put()",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L504"
+      "source_location": "L523"
     },
     {
       "_callable": true,
@@ -740439,7 +740439,7 @@
       "label": "answerAs()",
       "norm_label": "answeras()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L18238"
+      "source_location": "L18240"
     },
     {
       "_callable": true,
@@ -740570,7 +740570,7 @@
       "label": "emit()",
       "norm_label": "emit()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L37950"
+      "source_location": "L37952"
     },
     {
       "_callable": true,
@@ -740689,7 +740689,7 @@
       "label": "get()",
       "norm_label": "get()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28762"
+      "source_location": "L28764"
     },
     {
       "_origin": "ast",
@@ -740781,7 +740781,7 @@
       "label": "keepingAudio()",
       "norm_label": "keepingaudio()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L14251"
+      "source_location": "L14252"
     },
     {
       "_callable": true,
@@ -740839,7 +740839,7 @@
       "label": "mockGuideKnowledge()",
       "norm_label": "mockguideknowledge()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28514"
+      "source_location": "L28516"
     },
     {
       "_callable": true,
@@ -740876,7 +740876,7 @@
       "label": ".isTypeSupported()",
       "norm_label": ".istypesupported()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L14380"
+      "source_location": "L14382"
     },
     {
       "_callable": true,
@@ -740912,7 +740912,7 @@
       "label": "mockSessionDocuments()",
       "norm_label": "mocksessiondocuments()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28822"
+      "source_location": "L28824"
     },
     {
       "_callable": true,
@@ -740973,7 +740973,7 @@
       "label": "openKnowledgeReadme()",
       "norm_label": "openknowledgereadme()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28536"
+      "source_location": "L28538"
     },
     {
       "_callable": true,
@@ -740985,7 +740985,7 @@
       "label": "openNote()",
       "norm_label": "opennote()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28949"
+      "source_location": "L28951"
     },
     {
       "_callable": true,
@@ -741009,7 +741009,7 @@
       "label": "openSessionReadme()",
       "norm_label": "opensessionreadme()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28833"
+      "source_location": "L28835"
     },
     {
       "_callable": true,
@@ -741021,7 +741021,7 @@
       "label": "openTargetedQueueEditor()",
       "norm_label": "opentargetedqueueeditor()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L20236"
+      "source_location": "L20238"
     },
     {
       "_callable": true,
@@ -741082,7 +741082,7 @@
       "label": "render()",
       "norm_label": "render()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28487"
+      "source_location": "L28489"
     },
     {
       "_callable": true,
@@ -741094,7 +741094,7 @@
       "label": "renderTargetedQueueSession()",
       "norm_label": "rendertargetedqueuesession()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L20216"
+      "source_location": "L20218"
     },
     {
       "_callable": true,
@@ -741130,7 +741130,7 @@
       "label": "revealScrollsToEnd()",
       "norm_label": "revealscrollstoend()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22530"
+      "source_location": "L22532"
     },
     {
       "_callable": true,
@@ -741223,7 +741223,7 @@
       "label": "set()",
       "norm_label": "set()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L28765"
+      "source_location": "L28767"
     },
     {
       "_callable": true,
@@ -741247,7 +741247,7 @@
       "label": "slowCreation()",
       "norm_label": "slowcreation()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L18218"
+      "source_location": "L18220"
     },
     {
       "_callable": true,
@@ -741259,7 +741259,7 @@
       "label": "slowFork()",
       "norm_label": "slowfork()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L37932"
+      "source_location": "L37934"
     },
     {
       "_callable": true,
@@ -741295,7 +741295,7 @@
       "label": "started()",
       "norm_label": "started()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L18202"
+      "source_location": "L18204"
     },
     {
       "_callable": true,
@@ -741307,7 +741307,7 @@
       "label": "startFork()",
       "norm_label": "startfork()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L37953"
+      "source_location": "L37955"
     },
     {
       "_callable": true,
@@ -741319,7 +741319,7 @@
       "label": "startSession()",
       "norm_label": "startsession()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L18259"
+      "source_location": "L18261"
     },
     {
       "_callable": true,
@@ -741378,7 +741378,7 @@
       "label": "unanswered()",
       "norm_label": "unanswered()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L38631"
+      "source_location": "L38633"
     },
     {
       "_callable": true,
@@ -741390,7 +741390,7 @@
       "label": "updateWhileFollowing()",
       "norm_label": "updatewhilefollowing()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22466"
+      "source_location": "L22468"
     },
     {
       "_callable": true,
@@ -744190,7 +744190,7 @@
       "label": "changed()",
       "norm_label": "changed()",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L88"
+      "source_location": "L89"
     },
     {
       "_callable": true,
@@ -744202,7 +744202,7 @@
       "label": "database()",
       "norm_label": "database()",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L47"
+      "source_location": "L48"
     },
     {
       "_callable": true,
@@ -744214,7 +744214,7 @@
       "label": "discardRecording()",
       "norm_label": "discardrecording()",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L181"
+      "source_location": "L183"
     },
     {
       "_callable": true,
@@ -744226,7 +744226,7 @@
       "label": "discardRecordings()",
       "norm_label": "discardrecordings()",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L187"
+      "source_location": "L189"
     },
     {
       "_callable": true,
@@ -744238,7 +744238,7 @@
       "label": "finishRecording()",
       "norm_label": "finishrecording()",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L162"
+      "source_location": "L164"
     },
     {
       "_callable": true,
@@ -744250,7 +744250,7 @@
       "label": "keepAudio()",
       "norm_label": "keepaudio()",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L94"
+      "source_location": "L95"
     },
     {
       "_callable": true,
@@ -744263,7 +744263,7 @@
       "label": "KeptAudio",
       "norm_label": "keptaudio",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L27"
+      "source_location": "L28"
     },
     {
       "_callable": true,
@@ -744275,7 +744275,7 @@
       "label": ".append()",
       "norm_label": ".append()",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L29"
+      "source_location": "L30"
     },
     {
       "_callable": true,
@@ -744287,7 +744287,7 @@
       "label": ".end()",
       "norm_label": ".end()",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L34"
+      "source_location": "L35"
     },
     {
       "_callable": true,
@@ -744299,7 +744299,7 @@
       "label": ".leave()",
       "norm_label": ".leave()",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L39"
+      "source_location": "L40"
     },
     {
       "_callable": true,
@@ -744311,7 +744311,7 @@
       "label": "lookAgain()",
       "norm_label": "lookagain()",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L86"
+      "source_location": "L87"
     },
     {
       "_origin": "ast",
@@ -744334,7 +744334,7 @@
       "label": "partsOf()",
       "norm_label": "partsof()",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L76"
+      "source_location": "L77"
     },
     {
       "_callable": true,
@@ -744346,7 +744346,7 @@
       "label": "reasonOf()",
       "norm_label": "reasonof()",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L82"
+      "source_location": "L83"
     },
     {
       "_callable": true,
@@ -744359,7 +744359,7 @@
       "label": "Recording",
       "norm_label": "recording",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L16"
+      "source_location": "L17"
     },
     {
       "_origin": "ast",
@@ -744382,7 +744382,7 @@
       "label": "remove()",
       "norm_label": "remove()",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L77"
+      "source_location": "L78"
     },
     {
       "_origin": "ast",
@@ -744393,7 +744393,7 @@
       "label": "rows",
       "norm_label": "rows",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L43"
+      "source_location": "L44"
     },
     {
       "_callable": true,
@@ -744405,7 +744405,7 @@
       "label": "run()",
       "norm_label": "run()",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L60"
+      "source_location": "L61"
     },
     {
       "_callable": true,
@@ -744417,7 +744417,7 @@
       "label": "supported()",
       "norm_label": "supported()",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L84"
+      "source_location": "L85"
     },
     {
       "_origin": "ast",
@@ -744428,7 +744428,7 @@
       "label": "UNDELETED",
       "norm_label": "undeleted",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L12"
+      "source_location": "L13"
     },
     {
       "_callable": true,
@@ -744440,7 +744440,7 @@
       "label": "unfinishedRecordings()",
       "norm_label": "unfinishedrecordings()",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L145"
+      "source_location": "L147"
     },
     {
       "_origin": "ast",
@@ -744451,7 +744451,7 @@
       "label": "UNSAVED",
       "norm_label": "unsaved",
       "source_file": "src/dictation/kept-audio.ts",
-      "source_location": "L10"
+      "source_location": "L11"
     },
     {
       "_origin": "ast",

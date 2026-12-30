@@ -4,6 +4,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getTranscriptionOwner, transcribeAudio } from './api'
 import { createPcmCapture } from './dictation/capture'
+import { openMicrophone } from './microphone'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
 
 vi.mock('./api', () => ({ getTranscriptionOwner: vi.fn(), transcribeAudio: vi.fn() }))
@@ -101,7 +102,7 @@ describe('useVoiceRecorder', () => {
     expect(transcribeAudio).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ size: 10 }), originalOwner)
   })
 
-  it('keeps the microphone ready when a short recording is stopped twice before its audio arrives', async () => {
+  it.each(['heard', ''])('decides by the last audio (%j) whether a recording stopped twice leaves the microphone ready', async (audio) => {
     Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'prompt' }) } })
     const live = Object.assign(new EventTarget(), { stop: vi.fn(), enabled: true, muted: false, readyState: 'live' })
     vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValue({ getTracks: () => [live] } as unknown as MediaStream)
@@ -111,8 +112,49 @@ describe('useVoiceRecorder', () => {
     act(() => result.current.stop())
     act(() => result.current.stop())
     expect(live.stop).not.toHaveBeenCalled()
+    const recorder = FakeRecorder.last!
+    if (audio) recorder.dispatchEvent(Object.assign(new Event('dataavailable'), { data: new Blob([audio]) }))
+    vi.mocked(transcribeAudio).mockResolvedValue({ transcript: '' } as Awaited<ReturnType<typeof transcribeAudio>>)
+    await act(async () => { recorder.dispatchEvent(new Event('stop')) })
+    expect(live.stop).toHaveBeenCalledTimes(audio ? 0 : 1)
     window.dispatchEvent(new Event('pagehide'))
     expect(live.stop).toHaveBeenCalledOnce()
+  })
+
+  describe('taking over a microphone that is ready', () => {
+    const live = () => Object.assign(new EventTarget(), { stop: vi.fn(), enabled: true, muted: false, readyState: 'live' })
+    let ready: ReturnType<typeof live>
+    let provideOwner!: (owner: typeof originalOwner) => void
+
+    beforeEach(async () => {
+      Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'prompt' }) } })
+      ready = live()
+      vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValue({ getTracks: () => [ready] } as unknown as MediaStream)
+      ;(await openMicrophone()).release()
+      expect(ready.stop).not.toHaveBeenCalled()
+      vi.mocked(getTranscriptionOwner).mockReturnValue(new Promise((resolve) => { provideOwner = resolve }))
+    })
+
+    it('stops it at once when the recording is cancelled before it takes it', async () => {
+      const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
+      let starting!: Promise<void>
+      act(() => { starting = result.current.start({ owner: originalOwner }) })
+      act(() => result.current.stop(true))
+      expect(ready.stop).toHaveBeenCalledOnce()
+      provideOwner(originalOwner)
+      await act(() => starting)
+    })
+
+    it('stops it when the recording may not start', async () => {
+      const onError = vi.fn()
+      const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError }))
+      let starting!: Promise<void>
+      act(() => { starting = result.current.start({ owner: originalOwner }) })
+      provideOwner({ ...originalOwner, lifecycleGeneration: 'new-pairing' })
+      await act(() => starting)
+      expect(onError).toHaveBeenCalledOnce()
+      expect(ready.stop).toHaveBeenCalledOnce()
+    })
   })
 
   it('sends nothing of a recording cancelled after it was stopped, before its recorder has said so', async () => {

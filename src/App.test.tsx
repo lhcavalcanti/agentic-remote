@@ -13707,6 +13707,24 @@ describe('App', () => {
       expect(track.stop).toHaveBeenCalledOnce()
     })
 
+    it('stops the microphone of a recording that failed before it began, also where the browser asks each time', async () => {
+      liveDictationFake.capabilities = { live: false, computerName: 'Studio' }
+      const track = Object.assign(new EventTarget(), { readyState: 'live', stop: vi.fn() })
+      vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValue({ getTracks: () => [track] } as unknown as MediaStream)
+      const recorders: EventTarget[] = []
+      vi.stubGlobal('MediaRecorder', class extends EventTarget {
+        static isTypeSupported = () => true
+        state = 'inactive'
+        start() { recorders.push(this) }
+      })
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
+      await waitFor(() => expect(recorders).toHaveLength(1))
+      act(() => { recorders[0].dispatchEvent(new Event('error')) })
+      expect(await screen.findByRole('alert')).toHaveTextContent('The microphone recording failed')
+      expect(track.stop).toHaveBeenCalledOnce()
+    })
+
     it('records and uploads when the transcription computer cannot dictate live', async () => {
       liveDictationFake.capabilities = { live: false, reason: 'Studio is offline', computerName: 'Studio' }
       class MockMediaRecorder extends EventTarget {

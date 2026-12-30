@@ -201,6 +201,27 @@ describe('PCM capture', () => {
     expect(heard.track.stopped).toBe(true)
   })
 
+  it.each([
+    ['fails', async ({ load }: { load: { fail(): void } }) => load.fail()],
+    ['is cancelled', async ({ capture }: ReturnType<typeof setup>) => capture.stop()],
+  ])('stops the microphone at once when loading the worklet %s, also where the browser asks each time', async (_label, end) => {
+    vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'prompt' }) } })
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }))
+    vi.stubGlobal('window', new EventTarget())
+    const harness = setup()
+    const load = { fail: () => undefined as void, finish: () => undefined as void }
+    harness.context.audioWorklet.addModule.mockReturnValueOnce(new Promise((resolve, reject) => {
+      load.fail = () => reject(new Error('blocked'))
+      load.finish = () => resolve(undefined)
+    }))
+    const starting = harness.start().catch((error: unknown) => error)
+    await vi.waitFor(() => expect(harness.context.audioWorklet.addModule).toHaveBeenCalledOnce())
+    await end({ ...harness, load })
+    await vi.waitFor(() => expect(harness.track.stopped).toBe(true), { timeout: 100 })
+    load.finish()
+    expect(await starting).toMatchObject({ code: 'capture-failed' })
+  })
+
   it('refuses a browser without AudioWorklet before asking for the microphone', async () => {
     const { start, getUserMedia } = setup({ audioWorkletSupported: () => false })
     await expect(start()).rejects.toMatchObject({ code: 'audio-worklet-unavailable' })

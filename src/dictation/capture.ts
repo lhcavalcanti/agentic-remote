@@ -127,6 +127,8 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
         node?.disconnect()
         if (context && context.state !== 'closed') await context.close().catch(() => undefined)
       }
+      // Stopped before it captures, it lets the microphone go at once.
+      release = () => cleanup(false)
       try {
         context = deps.createAudioContext()
         if (context.state === 'suspended') await resumeWithin(context, RESUME_TIMEOUT_MS)
@@ -140,8 +142,10 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
         node = deps.createWorkletNode(context)
         source.connect(node)
       } catch (error) {
+        if (current === run) release = undefined
         // Recording takes over from audio that did not start, without asking again.
-        await cleanup(current === run)
+        const handsOver = current === run && error instanceof PcmCaptureError && error.code === 'audio-suspended'
+        await cleanup(handsOver)
         throw error instanceof PcmCaptureError ? error : new PcmCaptureError('capture-failed', errorMessage(error))
       }
 

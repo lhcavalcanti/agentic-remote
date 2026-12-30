@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
 import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import { getTranscriptionOwner, transcribeAudio } from './api'
-import { keepAudio, ORACLE, type KeptAudio } from './dictation/kept-audio'
+import { keepAudio, ORACLE, UNSAVED, type KeptAudio } from './dictation/kept-audio'
 import { useKeepAwake } from './keep-awake'
 import { letGo, openMicrophone, type OpenMicrophone } from './microphone'
 
@@ -23,7 +23,8 @@ export function useVoiceRecorder({
   onTranscript,
   onError,
 }: {
-  onTranscript: (text: string) => void
+  /** Puts it in the message, and answers whether the browser saved that. */
+  onTranscript: (text: string) => boolean
   onError: (message: string) => void
 }) {
   const [recording, setRecording] = useState(false)
@@ -63,8 +64,9 @@ export function useVoiceRecorder({
     setTranscribing(true)
     try {
       const result = await transcribeAudio(file, owner)
-      if (result.transcript.trim()) callbacks.current.onTranscript(result.transcript.trim())
-      kept.end()
+      const text = result.transcript.trim()
+      if (!text || callbacks.current.onTranscript(text)) kept.end(true)
+      else void kept.leave(UNSAVED)
     } catch (caught) {
       if (!await kept.leave(caught)) callbacks.current.onError(caught instanceof Error ? caught.message : String(caught))
     } finally {
@@ -139,12 +141,10 @@ export function useVoiceRecorder({
         void transcribe(new File(chunks, `recording.${extension}`, { type: mimeType }), owner, kept)
       })
       recorder.addEventListener('error', () => {
-        // What was recorded before the failure is transcribed only when asked for.
-        discardRef.current = true
-        const failure = 'The microphone recording failed'
-        void kept.leave(failure).then((said) => { if (!said) callbacks.current.onError(failure) })
+        // Its stop event follows, and what was recorded until then is transcribed.
         if (recorder.state !== 'inactive') recorder.stop()
         else release()
+        callbacks.current.onError('The microphone recording failed')
       })
       recorder.start(1_000)
       const startedAt = Date.now()

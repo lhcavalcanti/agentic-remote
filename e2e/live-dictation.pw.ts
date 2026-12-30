@@ -454,6 +454,45 @@ test.describe('live dictation', () => {
     fixture.assertHealthy()
   })
 
+  test('keeps the audio of a dictation whose text was not saved, and says what could not be deleted', async ({ page }, testInfo) => {
+    const { fixture, composer } = await open(page, testInfo.project.use.baseURL!, 'ready', undefined, undefined, false, true)
+    const start = page.getByRole('button', { name: 'Start microphone recording' })
+    const row = page.getByRole('group', { name: 'Unfinished recording' })
+    const dictate = async (end: string) => {
+      await start.click()
+      await expect.poll(async () => (await storedAudio(page))[1], { timeout: 15_000 }).toBeGreaterThan(1)
+      await page.getByRole('button', { name: end }).click()
+    }
+    const discard = async () => {
+      await row.getByRole('button', { name: 'Discard' }).click()
+      await expect.poll(() => storedAudio(page)).toEqual([0, 0])
+    }
+    const setItem = await page.evaluateHandle(() => Storage.prototype.setItem)
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError') }
+    })
+    await dictate('Stop dictation')
+    await expect(row).toContainText('Its text is in the message, but this browser could not save it.')
+    await expect(composer).toHaveValue(/^Draft the release/)
+    await page.evaluate((original) => { Storage.prototype.setItem = original }, setItem)
+    await discard()
+
+    for (const [end, reason] of [
+      ['Stop dictation', 'Its text is in the message. This browser could not delete the recording.'],
+      ['Cancel dictation', 'This browser could not delete it.'],
+    ] as const) {
+      const remove = await page.evaluateHandle(() => IDBObjectStore.prototype.delete)
+      await page.evaluate(() => {
+        IDBObjectStore.prototype.delete = () => { throw new DOMException('Internal error', 'UnknownError') }
+      })
+      await dictate(end)
+      await expect(row).toContainText(reason)
+      await page.evaluate((original) => { IDBObjectStore.prototype.delete = original }, remove)
+      await discard()
+    }
+    fixture.assertHealthy()
+  })
+
   test('says why at the bottom when another session is opened while the reason is stored', async ({ page }, testInfo) => {
     const { fixture } = await open(page, testInfo.project.use.baseURL!, 'failed')
     await page.route('**/api/transcriptions/pinned', (route) => route.fulfill({ status: 503, json: { error: 'Answer 503' } }))

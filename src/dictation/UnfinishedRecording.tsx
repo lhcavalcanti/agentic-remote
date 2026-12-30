@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { DeliveryWaitLine } from '../composer/QueueHoldLine'
 import { messageTimeParts } from '../message-time'
 import { recordingDuration } from '../voice-recorder'
-import { discardRecording, finishRecording, reasonOf, RECORDINGS_CHANGED, rows, unfinishedRecordings, type Recording } from './kept-audio'
+import { discardRecording, finishRecording, reasonOf, RECORDINGS_CHANGED, rows, UNDELETED, unfinishedRecordings, type Recording } from './kept-audio'
 
 /** Where index.css has this row wait for the line of a held queue. */
 const roomForOne = '(max-height: 420px), (max-height: 600px) and (orientation: portrait)'
@@ -42,7 +42,7 @@ export function UnfinishedRecording({ belongs, place, hidden, behind, onFocusLos
     void finishRecording(recording, place).then(look, (failure) => look().then(() => explain(reasonOf(failure))))
       .then(() => setReading((others) => others.filter((other) => other !== recording)))
   }
-  const discard = () => void discardRecording(recording.id).catch(() => explain('This browser could not delete it.'))
+  const discard = () => void discardRecording(recording.id).catch(() => explain(UNDELETED))
   const time = messageTimeParts(new Date(recording.startedAt).toISOString())?.label
   return (
     <DeliveryWaitLine

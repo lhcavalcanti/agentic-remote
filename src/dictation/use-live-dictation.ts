@@ -20,7 +20,7 @@ import {
   type LiveDictationCallbacks,
 } from './live-dictation-client'
 import { caretLine } from './caret-line'
-import { keepAudio, type KeptAudio } from './kept-audio'
+import { keepAudio, UNSAVED, type KeptAudio } from './kept-audio'
 import { createListeningLevelSource, type ListeningLevelSource } from './level'
 
 export type LiveDictationStatus = 'idle' | 'connecting' | 'listening' | 'finishing'
@@ -58,8 +58,11 @@ export interface UseLiveDictationOptions {
   textarea: () => HTMLTextAreaElement | null
   /** The stored draft, which dictation starts from. */
   getDraft: () => string
-  /** Stores the draft when dictation ends; tentative text never reaches it. */
-  setDraft: (draft: string, selection?: [number, number]) => void
+  /**
+   * Stores the draft when dictation ends; tentative text never reaches it.
+   * Answers whether the browser saved it, or nothing when it has no place any more.
+   */
+  setDraft: (draft: string, selection?: [number, number]) => boolean | undefined
   /** Where its audio belongs if its text never comes: a session's key, or Oracle. */
   target: () => string
   /** Today's record-and-upload dictation. */
@@ -91,6 +94,8 @@ export interface LiveDictation {
 interface Stream {
   client?: LiveDictationClientLike
   kept?: KeptAudio
+  /** An edit ended it, and the draft holds what was shown. */
+  takenOver?: boolean
   span?: DictationSpan
   rendered?: RenderedSpan
   text: string
@@ -172,14 +177,17 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     setListeningLevel(undefined)
     setStatus('idle')
     setSeconds(0)
+    let saved: boolean | undefined = true
     if (result !== undefined && stream.span) {
       const settled = settleSpan(stream.span, optionsRef.current.getDraft(), result, selection ?? [result.length, result.length])
-      optionsRef.current.setDraft(settled.draft, settled.selection)
+      saved = optionsRef.current.setDraft(settled.draft, settled.selection)
     }
-    const { failure } = stream
+    const { failure, kept } = stream
     if (outcome === 'failed') {
-      void stream.kept?.leave(failure).then((said) => { if (failure && !said) optionsRef.current.onError(failure) })
-    } else stream.kept?.end()
+      void kept?.leave(failure).then((said) => { if (failure && !said) optionsRef.current.onError(failure) })
+    } else if (outcome === 'cancelled' && !stream.takenOver) kept?.end()
+    else if (saved) kept?.end(true)
+    else void kept?.leave(saved === false ? UNSAVED : undefined)
     optionsRef.current.onEnd?.(outcome)
   }, [stopTimer])
 
@@ -367,6 +375,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     const rebased = rebaseSpan(stream.span, stream.rendered, previous, next, caret)
     if (rebased === 'takeover') {
       stream.client?.cancel()
+      stream.takenOver = true
       settle(stream, 'cancelled', next, [caret, caret])
       optionsRef.current.announce('Dictation stopped')
       return

@@ -31,10 +31,11 @@ import type { OracleConversation } from './use-oracle-conversation'
 import { useOracleAttachments } from './use-oracle-attachments'
 import { HubSignInExpiredError } from './hub-sign-in'
 import { PreviewFeaturesContext } from './preview-features'
-import { finishRecording, unfinishedRecordings } from './dictation/kept-audio'
+import { finishRecording, keepAudio, unfinishedRecordings } from './dictation/kept-audio'
 
 vi.mock('./dictation/kept-audio', async (importOriginal) => ({
   ...await importOriginal<typeof import('./dictation/kept-audio')>(),
+  keepAudio: vi.fn((await importOriginal<typeof import('./dictation/kept-audio')>()).keepAudio),
   unfinishedRecordings: vi.fn(async () => []),
   finishRecording: vi.fn(),
 }))
@@ -1801,6 +1802,39 @@ describe('ManagerAssistant', () => {
         expect(stored).toMatch(/Quick one: what is running now.*meanwhile/)
       } finally {
         vi.mocked(unfinishedRecordings).mockResolvedValue([])
+      }
+    })
+
+    it.each([
+      ['recorded', true], ['recorded', false], ['dictated', true], ['dictated', false],
+    ] as const)('deletes the audio of what was %s only when its text was saved (%s)', async (how, saves) => {
+      const became = vi.fn()
+      vi.mocked(keepAudio).mockReturnValueOnce({
+        append: vi.fn(), end: () => became('end'), leave: async (reason) => { became('leave', reason); return true },
+      })
+      const live = how === 'dictated'
+      if (live) {
+        liveDictationFake.capabilities = { live: true, computerName: 'Development' }
+        liveDictationFake.clients.length = 0
+        vi.stubGlobal('AudioWorkletNode', class {})
+      } else vi.mocked(transcribeAudio).mockResolvedValue({ transcript: 'what is running' } as Awaited<ReturnType<typeof transcribeAudio>>)
+      setup()
+      await openPanel()
+      const input = screen.getByRole('textbox', { name: 'Message Oracle' })
+      fireEvent.click(screen.getByRole('button', { name: 'Dictate to Oracle' }))
+      const stop = await screen.findByRole('button', { name: live ? 'Stop dictation' : /Stop & transcribe/ })
+      if (live) await screen.findByText('Listening · 0:00')
+      const full = saves ? undefined
+        : vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+      try {
+        fireEvent.click(stop)
+        if (live) await act(async () => liveDictationFake.clients[0].callbacks.onFinal('what is running'))
+        await waitFor(() => expect(input).toHaveValue('what is running'))
+        await waitFor(() => expect(became.mock.calls[0]).toEqual(saves ? ['end']
+          : ['leave', 'Its text is in the message, but this browser could not save it.']))
+      } finally {
+        full?.mockRestore()
+        liveDictationFake.capabilities = undefined
       }
     })
 

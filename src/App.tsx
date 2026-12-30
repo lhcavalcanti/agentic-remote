@@ -218,7 +218,7 @@ import {
   DeleteCategoryDialog,
 } from './SessionCategoryDialogs'
 import { useSessionCategories, type FailureReport } from './use-session-categories'
-import { discardRecordings, keepAudio, type KeptAudio } from './dictation/kept-audio'
+import { discardRecordings, keepAudio, UNSAVED, type KeptAudio } from './dictation/kept-audio'
 import { UnfinishedRecording } from './dictation/UnfinishedRecording'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { type ScrollBoxWatch, watchScrollBox } from './scroll-box'
@@ -5621,7 +5621,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     },
     setDraft: (draft, selection) => {
       const key = dictationTargetRef.current
-      if (key) storeDictatedDraft(key, draft, selection)
+      return key ? storeDictatedDraft(key, draft, selection) : undefined
     },
     target: () => dictationTargetRef.current!,
     startFallback: (owner) => void startRecording(owner),
@@ -14064,8 +14064,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
       if (!appendComposerForKey(targetKey, result.transcript)) {
         void kept?.leave(removedSessions.current.has(followReplacementsRef.current(targetKey)) ? undefined
-          : 'Its text is in the message, but this browser could not save it.')
-      }
+          : UNSAVED)
+      } else kept?.end(true)
       if (
         selectedRef.current &&
         sessionKey(selectedRef.current) === targetKey
@@ -14077,7 +14077,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const reportError = reportBatchError ?? setError
       reportError(caught instanceof Error ? caught.message : String(caught))
     } finally {
-      // Its text is there, or its session is gone with its computer. After `leave` it does nothing.
+      // Its session is gone with its computer. After the others it does nothing.
       kept?.end()
       setTranscribing(false)
       if (audioInputRef.current) {
@@ -14123,21 +14123,25 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   /** Stores what dictation leaves in a session's draft, as an edit of what is there. */
-  function storeDictatedDraft(rawKey: string, value: string, selection?: [number, number]) {
+  function storeDictatedDraft(rawKey: string, value: string, selection?: [number, number]): boolean | undefined {
     const targetKey = followReplacementsRef.current(rawKey)
-    if (removedSessions.current.has(targetKey)) return
-    updateComposerDrafts([targetKey], (current) => {
+    if (removedSessions.current.has(targetKey)) return undefined
+    let unchanged = false
+    const saved = updateComposerDrafts([targetKey], (current) => {
       const existing = current[targetKey] || { text: '', pastes: [] }
-      return writeComposerEdit(current, targetKey, reconcileComposerEdit(existing, value))
-    })
+      const next = writeComposerEdit(current, targetKey, reconcileComposerEdit(existing, value))
+      unchanged = next === current
+      return next
+    }) || unchanged
     reconcileComposerAttachmentRows(targetKey)
-    if (!selection) return
+    if (!selection) return saved
     window.requestAnimationFrame(() => {
       const textarea = composerRef.current
       if (textarea && document.activeElement === textarea && selectedKeyStateRef.current === targetKey) {
         textarea.setSelectionRange(selection[0], selection[1])
       }
     })
+    return saved
   }
 
   async function startRecording(owner: AudioOwnerPin | undefined) {

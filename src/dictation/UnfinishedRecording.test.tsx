@@ -6,7 +6,7 @@ import { discardRecording, finishRecording, rows, unfinishedRecordings, type Rec
 import { UnfinishedRecording } from './UnfinishedRecording'
 
 vi.mock('./kept-audio', async (importOriginal) => ({
-  reasonOf: (await importOriginal<typeof import('./kept-audio')>()).reasonOf,
+  ...await importOriginal<typeof import('./kept-audio')>(),
   rows: new Set(), RECORDINGS_CHANGED: 'changed', unfinishedRecordings: vi.fn(), finishRecording: vi.fn(), discardRecording: vi.fn(),
 }))
 

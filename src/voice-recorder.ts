@@ -51,7 +51,6 @@ export function useVoiceRecorder({
     }
     microphoneRef.current?.release(chunksRef.current.length > 0)
     microphoneRef.current = undefined
-    chunksRef.current = []
     recorderRef.current = undefined
     setAwake(false)
     setRecording(false)
@@ -118,6 +117,7 @@ export function useVoiceRecorder({
         const discarded = discardRef.current
         const mimeType = recorder.mimeType || chunks[0]?.type || 'audio/webm'
         release()
+        chunksRef.current = []
         if (discarded || chunks.length === 0) return
         const extension = mimeType.includes('mp4') ? 'm4a' : 'webm'
         void transcribe(new File(chunks, `recording.${extension}`, { type: mimeType }), owner)

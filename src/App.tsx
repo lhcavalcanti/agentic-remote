@@ -14069,12 +14069,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
-  function releaseRecording() {
+  function releaseRecording(used = recordingChunksRef.current.length > 0) {
     if (recordingTimerRef.current !== undefined) {
       window.clearInterval(recordingTimerRef.current)
       recordingTimerRef.current = undefined
     }
-    recordingMicrophoneRef.current?.release(recordingChunksRef.current.length > 0)
+    recordingMicrophoneRef.current?.release(used)
     recordingMicrophoneRef.current = undefined
     mediaRecorderRef.current = undefined
     setRecordingAwake(false)
@@ -14234,7 +14234,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (discard) discardRecordingRef.current = true
     const recorder = mediaRecorderRef.current
     if (!recorder || recorder.state === 'inactive') {
-      releaseRecording()
+      // Stopped before, with its last audio still to come.
+      releaseRecording(Boolean(recorder))
       return
     }
     recorder.stop()

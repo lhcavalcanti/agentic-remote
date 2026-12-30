@@ -101,6 +101,20 @@ describe('useVoiceRecorder', () => {
     expect(transcribeAudio).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ size: 10 }), originalOwner)
   })
 
+  it('keeps the microphone ready when a short recording is stopped twice before its audio arrives', async () => {
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'prompt' }) } })
+    const live = Object.assign(new EventTarget(), { stop: vi.fn(), enabled: true, muted: false, readyState: 'live' })
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValue({ getTracks: () => [live] } as unknown as MediaStream)
+    const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
+    await act(() => result.current.start())
+    FakeRecorder.last!.stop = () => { FakeRecorder.last!.state = 'inactive' }
+    act(() => result.current.stop())
+    act(() => result.current.stop())
+    expect(live.stop).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(live.stop).toHaveBeenCalledOnce()
+  })
+
   it('sends nothing of a recording cancelled after it was stopped, before its recorder has said so', async () => {
     const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
     await act(() => result.current.start())

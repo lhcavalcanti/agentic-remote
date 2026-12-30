@@ -167,6 +167,23 @@ describe('PCM capture', () => {
     }
   })
 
+  it('stops the microphone it was to hand over when dictation is cancelled as its audio closes', async () => {
+    vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'prompt' }) } })
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }))
+    vi.stubGlobal('window', new EventTarget())
+    const { capture, start, track, context } = setup()
+    context.state = 'suspended'
+    context.resume.mockImplementation(async () => undefined)
+    let closed!: () => void
+    context.close.mockImplementation(() => new Promise<void>((resolve) => { closed = resolve }))
+    const starting = start().catch((error: unknown) => error)
+    await vi.waitFor(() => expect(closed).toBeDefined())
+    await capture.stop()
+    closed()
+    expect(await starting).toMatchObject({ code: 'audio-suspended' })
+    expect(track.stopped).toBe(true)
+  })
+
   it('stops a microphone that arrives after it was stopped, also where the browser asks each time', async () => {
     vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'prompt' }) } })
     let grant!: () => void

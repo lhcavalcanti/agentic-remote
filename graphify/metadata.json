@@ -2360,8 +2360,8 @@
     "src/dictation/live-dictation-client.ts": "9ff033a69e48d51d82ae396120ce982762ae60d0a43e6b4b73d01e0cbc10a1ba",
     "src/dictation/pcm-capture-worklet.js": "d0d93d256c16926f7d34be3a505e7f7eea30332eb135117e9e06fa1f4088d7c6",
     "src/dictation/use-dictation-keyboard.ts": "a99aac03440d11e00077104b31397c537d95edf0f984fef1bcc29e0788e47046",
-    "src/dictation/use-live-dictation.test.tsx": "80407579dd0b824145520a8c895d403585ecd2b63b82347f4ef81722481d8180",
-    "src/dictation/use-live-dictation.ts": "eec2e0123cd05efa7cd874688fe23e51d4a0d3725007b06f143785f168f216d6",
+    "src/dictation/use-live-dictation.test.tsx": "212d0d997a457aa90cff3446fd706964e7530cb180934c897a6fba9c63b2a300",
+    "src/dictation/use-live-dictation.ts": "f33a355cbc88fe0a49113a5a50188215c084d48e274734b60f846151ca792459",
     "src/dreamer-api.test.ts": "63108ba015152a87a76c5cbfb76f3d4a3c601fdf452c569418c268cf77fb6a71",
     "src/dreamer-api.ts": "988cf2083930f029f01ea9074deb7dde68c12f770a440ecf7ff4bf1a3ce5b079",
     "src/dreamer.css": "7ad7aa8cb8775775ec14b7456f9e6890e70b45b7659c3a8c618dcc7c8a9e20ac",
@@ -2583,8 +2583,8 @@
     "src/use-session-knowledge-root.test.tsx": "4f80b53683ee9b270982608b2de9a8f7aa5b03baa03be3ce2a29f073317349c4",
     "src/use-session-knowledge-root.ts": "931caaf6414ed837536b35bd930f257c9365b675dbd35ec641d70cf71b192b7e",
     "src/use-session-prefetch.ts": "5cf5f8f4bc9a5ad28006994424669b170c5adf432e18723328c63e10a44f0afb",
-    "src/voice-recorder.test.ts": "ff7132a5d5cef1ae0463303e37d81d8a55bd2ca4db5d67a16e7252c1530fb7af",
-    "src/voice-recorder.ts": "fb129d60eb5787c8d285f5747412d7f37085064db43047a5d76540407c4e4988",
+    "src/voice-recorder.test.ts": "b7454a0941254d5aad57a4f18a892ee4d46e1a7e825d676d586933949773d44d",
+    "src/voice-recorder.ts": "8a42dc1568101904f235898946e06039dc72023367b3187c53eae0d4ef4aa0f1",
     "tsconfig.app.json": "9db467556a29303882f9844ff4a1607ac9ee47225b42c0589cb348cf913b4bb3",
     "tsconfig.e2e.json": "c7248ff9c9af9bf2810a1c971dba8f649abffadb84539ce83ad6189d76cc866f",
     "tsconfig.json": "242dae217ea032b973140c1c150c29dbca637930596881e1e7b8abf82b0bfe3b",
@@ -3035,23 +3035,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "3ab0cd2391e469c9b2168fe224db63f0de79bc5066c7e597855c14c5aba6d91f",
+    "GRAPH_REPORT.md": "248d934c144a0149cc67a59fe4cd94847df4e35f4be327c6600cdbfb22cfe037",
     "communities.json": "cb0ecaf9bd85cd86cf01e0382c0b1a85beca6b47652f285d1400ced082a94325",
-    "graph.html": "0fb250501ed81f248f4b94297a9415f9f94520839e856034ab02995c6f2b6c48",
-    "graph.json": "f393a967b5f06a9a850ef992de9e236ccf5cacf0351b57d09b6032dab4d18d37"
+    "graph.html": "11f1ca57661a9e77e1232f8ee24249a02d0d6c2d66e76a9f2a1824618dbd8230",
+    "graph.json": "227e321a36336c9d6fb4e3c05cbd0b0de071b28b460475b66dc03dc1bb746996"
   },
   "schema_version": 1,
-  "source_commit": "d3ec10bccb81dab364e183e9865af18fd3769dd7",
-  "source_fingerprint": "d21747535447c41a49fde2546f8c8a1dfc333d9a7489dc95fdb7b7e8c8ab46fa",
+  "source_commit": "6f2bf71a1285964d3d0f5cd91edfe3ed83f6b2ed",
+  "source_fingerprint": "b049e6d1146099fecca1375ef4840b08e472d742395198e44f274d4ac97fa489",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "src/App.tsx",
-    "src/dictation/capture.test.ts",
-    "src/dictation/capture.ts",
     "src/dictation/use-live-dictation.test.tsx",
     "src/dictation/use-live-dictation.ts",
-    "src/microphone.test.ts",
-    "src/microphone.ts",
     "src/voice-recorder.test.ts",
     "src/voice-recorder.ts"
   ]

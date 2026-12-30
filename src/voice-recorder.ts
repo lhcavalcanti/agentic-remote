@@ -89,6 +89,7 @@ export function useVoiceRecorder({
       return
     }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      letGo()
       callbacks.current.onError('Microphone recording is not supported in this browser')
       return
     }

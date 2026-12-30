@@ -354,7 +354,10 @@ describe('falling back to recording', () => {
     expect(harness.hook.current.draft).toBeUndefined()
   })
 
-  it('stops the microphone recording was to take over when dictation is cancelled meanwhile', async () => {
+  it.each([
+    ['stops the microphone recording was to take over when dictation is cancelled meanwhile', 'audio-suspended', 1],
+    ['leaves a later recording\'s ready microphone alone when a cancelled start fails late', 'unavailable', 0],
+  ])('%s', async (_name, code, stops) => {
     const track = Object.assign(new EventTarget(), { stop: vi.fn(), enabled: true, muted: false, readyState: 'live' })
     Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'prompt' }) } })
     const microphone = await openMicrophone({ getUserMedia: async () => ({ getTracks: () => [track] }) as unknown as MediaStream })
@@ -365,10 +368,11 @@ describe('falling back to recording', () => {
     act(() => harness.hook.current.cancel())
     microphone.release()
     expect(track.stop).not.toHaveBeenCalled()
-    refuse(new LiveDictationStartError('audio-suspended', 'The browser did not start microphone audio', true))
+    refuse(new LiveDictationStartError(code, 'It did not start', true))
     await act(() => starting)
     expect(harness.startFallback).not.toHaveBeenCalled()
-    expect(track.stop).toHaveBeenCalledOnce()
+    expect(track.stop).toHaveBeenCalledTimes(stops)
+    window.dispatchEvent(new Event('pagehide'))
     Reflect.deleteProperty(navigator, 'permissions')
   })
 

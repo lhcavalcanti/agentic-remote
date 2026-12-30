@@ -1,5 +1,7 @@
 /** How long the microphone stays ready, muted, after a recording. */
 const READY_MS = 5 * 60_000
+/** Safari forgets a permission it asked for one minute after recording ended; a little longer, to be sure. */
+const SAFARI_FORGETS_MS = 90_000
 
 const CONSTRAINTS: MediaStreamConstraints = {
   // Browsers turn gain control on unasked; Oracle's Conversation counts on it.
@@ -8,23 +10,27 @@ const CONSTRAINTS: MediaStreamConstraints = {
 
 export interface OpenMicrophone {
   readonly stream: MediaStream
-  /** Ends this use of the microphone. */
-  release(): void
+  /** Ends this use of the microphone. One that was not `used` is not kept ready. */
+  release(used?: boolean): void
 }
 
 let ready: { stream: MediaStream; forget(): void } | undefined
 let prompted = false
+let streams = 0
+let lastStopped = -Infinity
 
 /**
  * The browser's permission for the microphone. Safari calls one it asked for
  * granted while it records and for a minute after, and then asks again, so
- * there `prompt` stands once it was seen.
+ * there `prompt` stands for that long once it was seen.
  */
 export async function microphonePermission(): Promise<PermissionState | 'unknown'> {
   try {
     const { state } = await navigator.permissions.query({ name: 'microphone' as PermissionName })
     if (state === 'prompt') prompted = true
-    return state === 'granted' && prompted && navigator.vendor.startsWith('Apple') ? 'prompt' : state
+    const passing = state === 'granted' && prompted && navigator.vendor.startsWith('Apple') &&
+      (streams > 0 || Date.now() - lastStopped < SAFARI_FORGETS_MS)
+    return passing ? 'prompt' : state
   } catch {
     return 'unknown'
   }
@@ -43,13 +49,14 @@ export async function openMicrophone(
   // Read before asking: the answer changes what the browser says.
   if (!kept) void microphonePermission().then((state) => { asksAgain = state !== 'granted' })
   const stream = kept ?? await mediaDevices.getUserMedia(CONSTRAINTS)
+  if (!kept) streams += 1
   let released = false
   return {
     stream,
-    release() {
+    release(used = true) {
       if (released) return
       released = true
-      if (asksAgain) keepReady(stream)
+      if (used && asksAgain) keepReady(stream)
       else stopTracks(stream)
     },
   }
@@ -113,5 +120,7 @@ function usable(stream: MediaStream): boolean {
 }
 
 function stopTracks(stream: MediaStream): void {
+  streams -= 1
+  lastStopped = Date.now()
   for (const track of stream.getTracks()) track.stop()
 }

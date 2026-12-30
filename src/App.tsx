@@ -4767,8 +4767,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     Record<string, ComposerAttachment[]>
   >(() => readComposerAttachments(composerDrafts))
   const [recording, setRecording] = useState(false)
-  const [recordingStarting, setRecordingStarting] = useState(false)
-  useKeepAwake(recordingStarting || recording)
+  const [recordingAwake, setRecordingAwake] = useState(false)
+  useKeepAwake(recordingAwake)
   const [recordingSeconds, setRecordingSeconds] = useState(0)
   const [permissionBusy, setPermissionBusy] = useState(false)
   const [userInputBusy, setUserInputBusy] = useState(false)
@@ -13939,6 +13939,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     recordingMicrophoneRef.current?.release()
     recordingMicrophoneRef.current = undefined
     mediaRecorderRef.current = undefined
+    setRecordingAwake(false)
     setRecording(false)
     setRecordingSeconds(0)
   }
@@ -14005,7 +14006,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const startup = { cancelled: false }
     recordingStartupRef.current = startup
-    setRecordingStarting(true)
+    setRecordingAwake(true)
     setError(undefined)
     try {
       const current = await getTranscriptionOwner()
@@ -14013,7 +14014,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (!sameAudioOwnerPin(owner, current)) throw new Error(DICTATION_OWNER_CHANGED_MESSAGE)
       const microphone = await openMicrophone()
       if (startup.cancelled) {
-        microphone.release()
+        microphone.release(false)
         return
       }
       recordingMicrophoneRef.current = microphone
@@ -14084,10 +14085,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             : String(caught),
       )
     } finally {
-      if (recordingStartupRef.current === startup) {
-        recordingStartupRef.current = undefined
-        setRecordingStarting(false)
-      }
+      if (recordingStartupRef.current === startup) recordingStartupRef.current = undefined
     }
   }
 

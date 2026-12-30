@@ -153,7 +153,9 @@ small modules.
 `src/keep-awake.ts` holds a screen wake lock from the tap until the last
 capture ends. A browser drops the lock of a page it hides, so it is requested
 again when the page returns. iPhones have it from iOS 16.4, and in an app on the
-Home Screen from 18.4. Safari grants a page's first request only in a tap.
+Home Screen from 18.4. Safari grants a page's first request only in a tap, and
+older versions every request, so a recording that takes over from live
+dictation keeps the lock dictation got.
 
 `src/microphone.ts` opens the microphone. Each capture used to open and stop
 its own, so an iPhone asked every time: Safari forgets the permission about a
@@ -164,10 +166,11 @@ minute after capture ends, but not while a track is live, even a disabled one.
 | The permission is `granted` | Stops, as before |
 | It is `prompt`, or the browser does not say | Stays on, muted, for up to 5 minutes; the next capture gets it without a question |
 | The page is hidden or goes away, the track ends, or the system mutes it | Stops at once |
+| It arrived after its capture was cancelled | Stops at once |
 
 Safari reports `granted` while it captures and for that minute after, even when
-it will ask again, so a `prompt` seen earlier on the page stands there. An app
-on the Home Screen still asks once each time it is opened (WebKit bug 327237).
+it will ask again, so a `prompt` seen earlier on the page stands for that long.
+An app on the Home Screen still asks once each time it is opened (WebKit bug 327237).
 
 ## Fallback
 

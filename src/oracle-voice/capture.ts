@@ -249,7 +249,7 @@ export class VoiceCapture {
       throw this.report(permissionError(error))
     }
     if (!this.isCurrentRun(runId)) {
-      microphone.release()
+      microphone.release(false)
       return
     }
     this.microphone = microphone

@@ -23,8 +23,10 @@ describe('openMicrophone', () => {
   let permission: PermissionState | 'unknown'
   let visibility: DocumentVisibilityState
   const settled = () => vi.advanceTimersByTimeAsync(0)
+  const opened: Array<{ release(used?: boolean): void }> = []
   const open = async () => {
     const microphone = await openMicrophone()
+    opened.push(microphone)
     await settled()
     return { ...microphone, track: (microphone.stream as unknown as FakeStream).track }
   }
@@ -50,6 +52,7 @@ describe('openMicrophone', () => {
   })
 
   afterEach(() => {
+    for (const microphone of opened.splice(0)) microphone.release(false)
     window.dispatchEvent(new Event('pagehide'))
     vi.useRealTimers()
     vi.restoreAllMocks()
@@ -121,6 +124,27 @@ describe('openMicrophone', () => {
     second.release()
     await settled()
     expect(second.track.stop).not.toHaveBeenCalled()
+  })
+
+  it('believes Safari once a minute has passed since it recorded, as after a change in its settings', async () => {
+    setVendor('Apple Computer, Inc.')
+    const first = await open()
+    permission = 'granted'
+    first.release()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(await microphonePermission()).toBe('prompt')
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+    expect(await microphonePermission()).toBe('granted')
+
+    const second = await open()
+    second.release()
+    expect(second.track.stop).toHaveBeenCalledOnce()
+  })
+
+  it('stops a microphone that was not used', async () => {
+    const first = await open()
+    first.release(false)
+    expect(first.track.stop).toHaveBeenCalledOnce()
   })
 
   it.each([

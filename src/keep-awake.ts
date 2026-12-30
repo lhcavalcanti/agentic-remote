@@ -1,13 +1,14 @@
 import { useEffect } from 'react'
 
 let needed = 0
+let holding = false
 const locks = new Set<WakeLockSentinel>()
 
 async function request(): Promise<void> {
   try {
     const lock = await navigator.wakeLock?.request('screen')
     if (!lock) return
-    if (needed > 0) locks.add(lock)
+    if (holding) locks.add(lock)
     else await lock.release()
   } catch {
     // A hidden page or a low battery: the screen turns off as it always did.
@@ -16,7 +17,7 @@ async function request(): Promise<void> {
 
 /** The browser drops the lock of a page it hides. */
 function returned() {
-  if (document.visibilityState === 'visible') void request()
+  if (needed > 0 && document.visibilityState === 'visible') void request()
 }
 
 /**
@@ -26,7 +27,8 @@ function returned() {
  */
 export function keepAwake(): () => void {
   needed += 1
-  if (needed === 1) {
+  if (!holding) {
+    holding = true
     document.addEventListener('visibilitychange', returned)
     void request()
   }
@@ -35,11 +37,18 @@ export function keepAwake(): () => void {
     if (ended) return
     ended = true
     needed -= 1
-    if (needed > 0) return
-    document.removeEventListener('visibilitychange', returned)
-    for (const lock of locks) lock.release().catch(() => undefined)
-    locks.clear()
+    // A moment later, so that a recording taking over from dictation gets this
+    // lock: past the tap, older Safari refuses another.
+    queueMicrotask(letGo)
   }
+}
+
+function letGo() {
+  if (needed > 0 || !holding) return
+  holding = false
+  document.removeEventListener('visibilitychange', returned)
+  for (const lock of locks) lock.release().catch(() => undefined)
+  locks.clear()
 }
 
 /** Keeps the screen on while `active`. */

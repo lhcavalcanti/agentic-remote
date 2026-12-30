@@ -89,6 +89,10 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
           ? new PcmCaptureError('permission-denied', 'Microphone permission was denied')
           : new PcmCaptureError('capture-failed', errorMessage(error))
       }
+      if (current !== run) {
+        microphone.release(false)
+        throw new PcmCaptureError('capture-failed', 'Capture was stopped')
+      }
       const { stream } = microphone
       const tracks = stream.getTracks()
       let context: AudioContext | undefined
@@ -109,12 +113,12 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
         const state = context?.state as string | undefined
         if (state === 'interrupted' || state === 'suspended') interrupt('The microphone was interrupted')
       }
-      const cleanup = async () => {
+      const cleanup = async (used = true) => {
         for (const track of tracks) {
           track.removeEventListener('ended', ended)
           track.removeEventListener('mute', muted)
         }
-        microphone.release()
+        microphone.release(used)
         deps.document?.removeEventListener('visibilitychange', visibility)
         context?.removeEventListener('statechange', statechange)
         if (node) node.port.onmessage = null
@@ -135,7 +139,7 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
         node = deps.createWorkletNode(context)
         source.connect(node)
       } catch (error) {
-        await cleanup()
+        await cleanup(current === run)
         throw error instanceof PcmCaptureError ? error : new PcmCaptureError('capture-failed', errorMessage(error))
       }
 

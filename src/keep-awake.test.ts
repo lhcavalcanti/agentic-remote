@@ -43,6 +43,21 @@ describe('keepAwake', () => {
     for (const lock of await held()) expect(lock.release).toHaveBeenCalledOnce()
   })
 
+  it('hands the lock from one user to the next without asking again', async () => {
+    // Older Safari refuses a request made after the tap.
+    const dictation = keepAwake()
+    await settled()
+    dictation()
+    const recording = keepAwake()
+    await settled()
+    expect(request).toHaveBeenCalledOnce()
+    const [lock] = await held()
+    expect(lock.release).not.toHaveBeenCalled()
+    recording()
+    await settled()
+    expect(lock.release).toHaveBeenCalledOnce()
+  })
+
   it('asks again when the page is visible while still needed, and not after', async () => {
     const release = keepAwake()
     turn('hidden')

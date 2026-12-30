@@ -123,7 +123,9 @@ describe('useVoiceRecorder', () => {
     expect(onError).not.toHaveBeenCalled()
   })
 
-  it('releases the microphone it is still being granted when stopped', async () => {
+  it('releases the microphone it is still being granted when stopped, also where the browser asks each time', async () => {
+    const track = Object.assign(new EventTarget(), { enabled: true, muted: false, readyState: 'live', stop: vi.fn() })
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'prompt' }) } })
     let grant: (stream: unknown) => void = () => undefined
     vi.mocked(navigator.mediaDevices.getUserMedia).mockImplementation(() => new Promise((resolve) => {
       grant = resolve as (stream: unknown) => void
@@ -217,6 +219,17 @@ describe('useVoiceRecorder', () => {
     expect(release).toHaveBeenCalledOnce()
   })
 
+  it('lets the screen go when it is stopped before the microphone arrived', async () => {
+    const release = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: vi.fn(async () => ({ release })) } })
+    vi.mocked(getTranscriptionOwner).mockReturnValueOnce(new Promise(() => undefined))
+    const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
+    await act(async () => { void result.current.start() })
+    expect(release).not.toHaveBeenCalled()
+    await act(async () => result.current.stop(true))
+    expect(release).toHaveBeenCalledOnce()
+  })
+
   it('records with the microphone live dictation could not use, without asking again', async () => {
     const microphone = Object.assign(new EventTarget(), { enabled: true, muted: false, readyState: 'live', stop: vi.fn() })
     vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValue({ getTracks: () => [microphone] } as unknown as MediaStream)
@@ -227,13 +240,14 @@ describe('useVoiceRecorder', () => {
     })
     await expect(live.start(vi.fn(), vi.fn())).rejects.toMatchObject({ code: 'capture-failed' })
 
-    const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
+    const { result, unmount } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
     await act(() => result.current.start({ owner: originalOwner }))
     expect(result.current.recording).toBe(true)
     expect(microphone.enabled).toBe(true)
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledOnce()
+    unmount()
     window.dispatchEvent(new Event('pagehide'))
-    expect(microphone.stop).not.toHaveBeenCalled()
+    expect(microphone.stop).toHaveBeenCalledOnce()
   })
 
   it('still records after StrictMode unmounts and remounts it', async () => {

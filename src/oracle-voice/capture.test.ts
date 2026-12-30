@@ -19,7 +19,7 @@ type CaptureControl = Extract<
 
 // A browser that keeps the permission, so a capture that ends lets its microphone go.
 beforeEach(() => {
-  vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
+  vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'granted' }) } })
 })
 
 afterEach(() => {
@@ -115,7 +115,8 @@ describe('VoiceCapture', () => {
     expect(capture.createVad).not.toHaveBeenCalled()
   })
 
-  it('stops a microphone that resolves after permission is no longer wanted', async () => {
+  it('stops a microphone that resolves after permission is no longer wanted, also where the browser asks each time', async () => {
+    vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'prompt' }) } })
     let resolvePermission!: (stream: MediaStream) => void
     const pending = new Promise<MediaStream>((resolve) => {
       resolvePermission = resolve
@@ -288,7 +289,7 @@ function harness({
   contextState?: AudioContextState
   resumeError?: Error
 } = {}) {
-  const track = { stop: vi.fn() }
+  const track = Object.assign(new EventTarget(), { readyState: 'live', stop: vi.fn() })
   const stream = {
     getTracks: () => [track],
   } as unknown as MediaStream

@@ -13367,10 +13367,10 @@ describe('App', () => {
     expect(getUserMedia).toHaveBeenCalledWith({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     })
-    expect(keepScreen).toHaveBeenCalled()
+    // Live dictation asked in the tap, and handed the screen on to the recording.
+    expect(keepScreen).toHaveBeenCalledOnce()
     await act(async () => undefined)
-    // Live dictation held the screen while it looked; the recording holds it since.
-    expect(releaseScreen).toHaveBeenCalledTimes(keepScreen.mock.calls.length - 1)
+    expect(releaseScreen).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: /Stop & transcribe/ }))
 
@@ -13385,7 +13385,7 @@ describe('App', () => {
       ),
     )
     expect(stopTrack).toHaveBeenCalledOnce()
-    expect(releaseScreen).toHaveBeenCalledTimes(keepScreen.mock.calls.length)
+    expect(releaseScreen).toHaveBeenCalledOnce()
 
     vi.unstubAllGlobals()
     Reflect.deleteProperty(navigator, 'permissions')
@@ -13450,8 +13450,6 @@ describe('App', () => {
           start() { start() }
         })
         const getUserMedia = vi.mocked(navigator.mediaDevices.getUserMedia)
-        Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'granted' }) } })
-        onTestFinished(() => { Reflect.deleteProperty(navigator, 'permissions') })
         const stopTrack = vi.fn()
         let grantPermission!: (stream: MediaStream) => void
         if (outcome === 'unmount during permission') {
@@ -13470,7 +13468,8 @@ describe('App', () => {
         if (outcome === 'unmount during permission') {
           expect(getUserMedia).toHaveBeenCalledOnce()
           view.unmount()
-          await act(async () => { grantPermission({ getTracks: () => [{ stop: stopTrack }] } as unknown as MediaStream) })
+          const track = Object.assign(new EventTarget(), { readyState: 'live', stop: stopTrack })
+          await act(async () => { grantPermission({ getTracks: () => [track] } as unknown as MediaStream) })
           expect(stopTrack).toHaveBeenCalledOnce()
         }
 

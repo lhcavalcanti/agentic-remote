@@ -4,6 +4,7 @@ import workletSource from './pcm-capture-worklet.js?raw'
 
 class FakeTrack extends EventTarget {
   stopped = false
+  readonly readyState = 'live'
   stop() {
     this.stopped = true
   }
@@ -68,7 +69,7 @@ function setup(overrides: Partial<CaptureDeps> = {}, sampleRate = 48_000) {
 
 // A browser that keeps the permission, so a capture that ends lets its microphone go.
 beforeEach(() => {
-  vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
+  vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'granted' }) } })
 })
 
 afterEach(() => {
@@ -164,6 +165,21 @@ describe('PCM capture', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('stops a microphone that arrives after it was stopped, also where the browser asks each time', async () => {
+    vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'prompt' }) } })
+    let grant!: () => void
+    const createAudioContext = vi.fn()
+    const { capture, start, track, getUserMedia } = setup({ createAudioContext })
+    const stream = await getUserMedia()
+    getUserMedia.mockReturnValueOnce(new Promise((resolve) => { grant = () => resolve(stream) }))
+    const starting = start().catch((error: unknown) => error)
+    await capture.stop()
+    grant()
+    expect(await starting).toMatchObject({ code: 'capture-failed' })
+    expect(track.stopped).toBe(true)
+    expect(createAudioContext).not.toHaveBeenCalled()
   })
 
   it('refuses a browser without AudioWorklet before asking for the microphone', async () => {

@@ -37,7 +37,8 @@ export function useVoiceRecorder({
   const chunksRef = useRef<Blob[]>([])
   const discardRef = useRef(false)
   const timerRef = useRef<number | undefined>(undefined)
-  useKeepAwake(starting || recording)
+  const [awake, setAwake] = useState(false)
+  useKeepAwake(awake)
   const callbacks = useRef({ onTranscript, onError })
   useEffect(() => {
     callbacks.current = { onTranscript, onError }
@@ -51,6 +52,7 @@ export function useVoiceRecorder({
     microphoneRef.current?.release()
     microphoneRef.current = undefined
     recorderRef.current = undefined
+    setAwake(false)
     setRecording(false)
     setSeconds(0)
   }, [])
@@ -88,18 +90,19 @@ export function useVoiceRecorder({
     const acquisition = { wanted: true }
     acquiringRef.current = acquisition
     setStarting(true)
+    setAwake(true)
     try {
       const current = await getTranscriptionOwner()
       if (!acquisition.wanted || disposedRef.current) return
       if (capture && !sameAudioOwnerPin(capture.owner, current)) throw new Error(DICTATION_OWNER_CHANGED_MESSAGE)
       const owner = capture ? capture.owner : current
       const microphone = await openMicrophone()
-      // Held from here, so every way out below releases it.
-      microphoneRef.current = microphone
       if (!acquisition.wanted || disposedRef.current) {
-        release()
+        microphone.release(false)
         return
       }
+      // Held from here, so every way out below releases it.
+      microphoneRef.current = microphone
       const preferredType = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
         .find((type) => MediaRecorder.isTypeSupported(type))
       const recorder = new MediaRecorder(microphone.stream, preferredType ? { mimeType: preferredType } : undefined)

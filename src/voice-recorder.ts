@@ -120,7 +120,7 @@ export function useVoiceRecorder({
       recorderRef.current = recorder
       chunksRef.current = []
       discardRef.current = false
-      const kept = keepAudio(ORACLE, recorder.mimeType || 'audio/webm')
+      const kept = keepAudio({ target: ORACLE }, recorder.mimeType || 'audio/webm')
       keptRef.current = kept
       recorder.addEventListener('dataavailable', (event) => {
         if (event.data.size === 0) return

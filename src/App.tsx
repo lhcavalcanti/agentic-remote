@@ -218,7 +218,7 @@ import {
   DeleteCategoryDialog,
 } from './SessionCategoryDialogs'
 import { useSessionCategories, type FailureReport } from './use-session-categories'
-import { discardRecordings, keepAudio, UNSAVED, type KeptAudio } from './dictation/kept-audio'
+import { discardRecordings, keepAudio, UNSAVED, type KeptAudio, type Origin } from './dictation/kept-audio'
 import { UnfinishedRecording } from './dictation/UnfinishedRecording'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { type ScrollBoxWatch, watchScrollBox } from './scroll-box'
@@ -5623,7 +5623,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const key = dictationTargetRef.current
       return key ? storeDictatedDraft(key, draft, selection) : undefined
     },
-    target: () => dictationTargetRef.current!,
+    origin: () => recordingOrigin(dictationTargetRef.current!),
     startFallback: (owner) => void startRecording(owner),
     announce: (message) => announceCategory(message),
     onError: (message) => setError(message),
@@ -14192,7 +14192,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       recordingSessionRef.current = selected
       recordingIntakeSequenceRef.current = eventSequenceRef.current
       discardRecordingRef.current = false
-      const kept = keepAudio(sessionKey(selected), recorder.mimeType || 'audio/webm')
+      const kept = keepAudio(recordingOrigin(sessionKey(selected)), recorder.mimeType || 'audio/webm')
       recordingKeptRef.current = kept
       recorder.addEventListener('dataavailable', (event) => {
         if (event.data.size > 0) {
@@ -16955,6 +16955,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       previous.lifecycleGeneration !== computer.lifecycleGeneration
   }
 
+  function recordingOrigin(key: string): Origin {
+    return { target: key, generation: computersRef.current.find(({ id }) => key.startsWith(`${id}:`))?.lifecycleGeneration }
+  }
+
+  /** Not once the session's computer has another pairing than it had then, both being known. */
+  function pairedAsRecorded({ target, generation }: Origin): boolean {
+    const now = recordingOrigin(target).generation
+    return generation === undefined || now === undefined || generation === now
+  }
 
   /**
    * Browser-held state for a computer that is no longer paired: its sessions
@@ -18236,11 +18245,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             holdLineHidden={holdLineHidden}
             unfinishedRecording={selectedKey && (
               <UnfinishedRecording
-                belongs={(target) => followReplacementsRef.current(target) === selectedKey}
+                belongs={(origin) => followReplacementsRef.current(origin.target) === selectedKey && pairedAsRecorded(origin)}
                 behind={Boolean(selected && (queueHold(selected) || deliveryWait(selected) || stoppedQueue(selected)))}
                 hidden={holdLineHidden}
                 onFocusLost={refocusLostQueueHold}
-                place={(text) => appendComposerForKey(selectedKey, text, true, true)}
+                place={(text, origin) => pairedAsRecorded(origin) && appendComposerForKey(selectedKey, text, true, true)}
               />
             )}
             composerStorageError={composerStorageError}

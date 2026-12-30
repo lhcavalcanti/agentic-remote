@@ -1081,7 +1081,7 @@ export function ManagerAssistant({
       })
       return saved
     },
-    target: () => ORACLE,
+    origin: () => ({ target: ORACLE }),
     startFallback: (owner) => void voice.start({ owner }),
     announce: (message) => announce(message),
     onError: (message) => setSendError(message),
@@ -1990,7 +1990,7 @@ export function ManagerAssistant({
           </p>
         ) : null}
         <UnfinishedRecording
-          belongs={(target) => target === ORACLE}
+          belongs={({ target }) => target === ORACLE}
           onFocusLost={() => inputRef.current?.focus()}
           place={(text) => {
             const next = withTranscript(draftRef.current, text)

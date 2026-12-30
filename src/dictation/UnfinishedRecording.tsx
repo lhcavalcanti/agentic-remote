@@ -2,16 +2,16 @@ import { useCallback, useEffect, useState } from 'react'
 import { DeliveryWaitLine } from '../composer/QueueHoldLine'
 import { messageTimeParts } from '../message-time'
 import { recordingDuration } from '../voice-recorder'
-import { discardRecording, finishRecording, reasonOf, RECORDINGS_CHANGED, rows, UNDELETED, unfinishedRecordings, type Recording } from './kept-audio'
+import { discardRecording, finishRecording, reasonOf, RECORDINGS_CHANGED, rows, UNDELETED, unfinishedRecordings, type Origin, type Recording } from './kept-audio'
 
 /** Where index.css has this row wait for the line of a held queue. */
 const roomForOne = '(max-height: 420px), (max-height: 600px) and (orientation: portrait)'
 
 /** Offers the text of a recording whose page ended before it came. Nothing happens to it by itself. */
 export function UnfinishedRecording({ belongs, place, hidden, behind, onFocusLost }: {
-  belongs: (target: string) => boolean
+  belongs: (origin: Origin) => boolean
   /** Puts the text where a finished recording's goes; false when that could not be saved. */
-  place: (text: string) => boolean
+  place: (text: string, origin: Origin) => boolean
   hidden?: boolean
   /** The line of a held queue shows, which this waits for where there is room for one. */
   behind?: boolean
@@ -25,10 +25,10 @@ export function UnfinishedRecording({ belongs, place, hidden, behind, onFocusLos
     window.addEventListener(RECORDINGS_CHANGED, look)
     return () => window.removeEventListener(RECORDINGS_CHANGED, look)
   }, [look])
-  const working = reading.find(({ target }) => belongs(target))
-  const recording = working ?? found.find(({ target }) => belongs(target))
+  const working = reading.find(belongs)
+  const recording = working ?? found.find(belongs)
   useEffect(() => {
-    const takes = (target: string) => belongs(target) && !hidden && !recording && !(behind && window.matchMedia(roomForOne).matches)
+    const takes = (origin: Origin) => belongs(origin) && !hidden && !recording && !(behind && window.matchMedia(roomForOne).matches)
     rows.add(takes)
     return () => { rows.delete(takes) }
   }, [belongs, hidden, behind, recording])

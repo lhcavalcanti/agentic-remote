@@ -197,7 +197,7 @@ describe('useVoiceRecorder', () => {
     else vi.mocked(transcribeAudio).mockResolvedValue({ transcript: 'said' } as Awaited<ReturnType<typeof transcribeAudio>>)
     const { result } = renderHook(() => useVoiceRecorder({ onTranscript: () => true, onError: vi.fn() }))
     await act(() => result.current.start())
-    expect(keepAudio).toHaveBeenCalledExactlyOnceWith('oracle', 'audio/mp4')
+    expect(keepAudio).toHaveBeenCalledExactlyOnceWith({ target: 'oracle' }, 'audio/mp4')
     expect(became).not.toHaveBeenCalled()
     await act(async () => result.current.stop())
     await act(async () => undefined)

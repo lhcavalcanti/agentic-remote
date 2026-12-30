@@ -10065,14 +10065,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const distanceFromBottom =
       timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight
-    // On their way up, only the reader's own way counts, from where the end
-    // was: what came below it meanwhile waits (`waitsForReader`).
-    const climbing = autoScrollRef.current && pinnedAt !== undefined &&
-      Boolean(timelineWatch.current?.readerScrollingUp()) && pinnedAt - timeline.scrollTop <= timelineBottomThreshold
+    // As they scroll, up or a little back, only the reader's own way counts, from
+    // where the end was: what came below it meanwhile waits (`waitsForReader`).
+    const nearby = autoScrollRef.current && pinnedAt !== undefined &&
+      Boolean(timelineWatch.current?.readerScrolling()) && pinnedAt - timeline.scrollTop <= timelineBottomThreshold
     // Scrolling up stops the view following the conversation, and scrolling
     // back to the end takes it up again.
-    const following = climbing || distanceFromBottom <= timelineBottomThreshold
-    pinnedScrollTopRef.current = climbing ? pinnedAt : following ? timeline.scrollTop : undefined
+    const following = nearby || distanceFromBottom <= timelineBottomThreshold
+    pinnedScrollTopRef.current = nearby ? pinnedAt : following ? timeline.scrollTop : undefined
     setFollowsLatest(following)
   }
 

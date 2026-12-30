@@ -1469,13 +1469,13 @@ export function ManagerAssistant({
     if (revealedAt !== undefined && Math.abs(list.scrollTop - revealedAt) < 1) return
     // Scrolling up stops following the conversation, and back to its end takes it up again.
     // The browser holding what the reader opened in place does neither.
-    // On their way up only the reader's own way counts, not what came below meanwhile.
-    const climbing = followingRef.current && Boolean(watch?.readerScrollingUp()) &&
+    // As they scroll, up or a little back, only the reader's own way counts, not what came below meanwhile.
+    const nearby = followingRef.current && Boolean(watch?.readerScrolling()) &&
       endAtRef.current - list.scrollTop <= followThreshold
     if (moved) return
-    const atEnd = !climbing && list.scrollHeight - list.scrollTop - list.clientHeight <= followThreshold
+    const atEnd = !nearby && list.scrollHeight - list.scrollTop - list.clientHeight <= followThreshold
     if (atEnd) endAtRef.current = list.scrollTop
-    setFollowing(climbing || atEnd)
+    setFollowing(nearby || atEnd)
   }
 
   /** Sends `content`, or the draft when none is given, as an Ask-only question when `onlyOracle`. */

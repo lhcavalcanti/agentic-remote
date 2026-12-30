@@ -106,7 +106,7 @@ describe('watchScrollBox', () => {
     box.dispatchEvent(new WheelEvent('wheel', { deltaY: 40 }))
     expect(watch.movedByLayout(200)).toBe(false)
     vi.advanceTimersByTime(300)
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown' }))
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'PageDown' }))
     expect(watch.movedByLayout(200)).toBe(false)
     client.width = 300
     expect(watch.movedByLayout(200)).toBe(true)
@@ -168,7 +168,8 @@ describe('watchScrollBox', () => {
     touch('touchmove', 290)
     expect(watch.readerScrollingUp()).toBe(false)
 
-    const press = (init: KeyboardEventInit) => window.dispatchEvent(new KeyboardEvent('keydown', init))
+    const press = (init: KeyboardEventInit) =>
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }))
     press({ key: 'PageDown' })
     press({ key: ' ' })
     expect(watch.readerScrollingUp()).toBe(false)
@@ -200,7 +201,7 @@ describe('watchScrollBox', () => {
     const watch = watchScrollBox(box, onLayout)
     const row = box.querySelector('article')!
     const touch = (type: string, clientY: number) =>
-      row.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches: [{ clientY }] }))
+      row.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches: type === 'touchend' ? [] : [{ clientY }] }))
     touch('touchstart', 300)
     touch('touchmove', 310)
     vi.advanceTimersByTime(5_000)
@@ -214,6 +215,48 @@ describe('watchScrollBox', () => {
     watch.stop()
   })
 
+  it('leaves what was opened after a wait alone, and a wait that was started over', () => {
+    const watch = watchScrollBox(box, onLayout)
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: -10 }))
+    expect(watch.waitsForReader()).toBe(true)
+    pressButton(80)
+    vi.advanceTimersByTime(1_000)
+    expect(onLayout).not.toHaveBeenCalled()
+
+    document.body.click()
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: -10 }))
+    expect(watch.waitsForReader()).toBe(true)
+    watch.startOver()
+    expect(watch.readerScrollingUp()).toBe(false)
+    vi.advanceTimersByTime(1_000)
+    expect(onLayout).not.toHaveBeenCalled()
+    watch.stop()
+  })
+
+  it('goes on while a second finger taps, and does nothing once stopped', () => {
+    const watch = watchScrollBox(box, onLayout)
+    const touch = (type: string, fingers: number, clientY = 310) =>
+      box.dispatchEvent(Object.assign(new Event(type), { touches: Array.from({ length: fingers }, () => ({ clientY })) }))
+    touch('touchstart', 1, 300)
+    touch('touchmove', 1)
+    expect(watch.waitsForReader()).toBe(true)
+    vi.advanceTimersByTime(1_000)
+    touch('touchstart', 2)
+    touch('touchend', 1)
+    expect(watch.readerScrollingUp()).toBe(true)
+    touch('touchend', 0)
+    vi.advanceTimersByTime(300)
+    expect(onLayout).toHaveBeenCalledOnce()
+
+    touch('touchstart', 1, 300)
+    touch('touchmove', 1)
+    expect(watch.waitsForReader()).toBe(true)
+    watch.stop()
+    touch('touchend', 0)
+    vi.advanceTimersByTime(1_000)
+    expect(onLayout).toHaveBeenCalledOnce()
+  })
+
   it('counts the keys that scroll with a button focused, which takes Space alone, and none while typing', () => {
     const watch = watchScrollBox(box, onLayout)
     const press = (target: Element, init: KeyboardEventInit) => {
@@ -225,10 +268,12 @@ describe('watchScrollBox', () => {
     expect(watch.readerScrollingUp()).toBe(true)
     press(button, { key: ' ', shiftKey: true })
     expect(watch.readerScrollingUp()).toBe(false)
-    const message = document.body.appendChild(document.createElement('textarea'))
-    press(message, { key: 'PageUp' })
-    expect(watch.readerScrollingUp()).toBe(false)
-    message.remove()
+    // The composer, and a tree beside the conversation.
+    for (const elsewhere of ['textarea', 'div'].map((tag) => document.body.appendChild(document.createElement(tag)))) {
+      press(elsewhere, { key: 'PageUp' })
+      expect(watch.readerScrollingUp()).toBe(false)
+      elsewhere.remove()
+    }
 
     pressButton(80)
     box.scrollTop = 300

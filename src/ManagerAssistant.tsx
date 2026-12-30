@@ -1016,8 +1016,7 @@ export function ManagerAssistant({
       const previous = width
       width = list.clientWidth
       if (followingRef.current) {
-        const left = watch.readerScrollingUp() && list.scrollTop < endAtRef.current - 1 &&
-          list.scrollHeight - list.scrollTop - list.clientHeight > followThreshold
+        const left = watch.readerScrollingUp() && endAtRef.current - list.scrollTop > followThreshold
         if (!left && !watch.waitsForReader()) pinEnd(list)
       } else if (previewRef.current && width && width !== previous) restoreLayoutAnchor(list)
     })
@@ -1470,7 +1469,10 @@ export function ManagerAssistant({
     if (revealedAt !== undefined && Math.abs(list.scrollTop - revealedAt) < 1) return
     // Scrolling up stops following the conversation, and back to its end takes it up again.
     // The browser holding what the reader opened in place does neither.
-    if (!moved) setFollowing(list.scrollHeight - list.scrollTop - list.clientHeight <= followThreshold)
+    // On their way up only the reader's own way counts, not what came below meanwhile.
+    const climbing = followingRef.current && Boolean(watch?.readerScrollingUp()) &&
+      endAtRef.current - list.scrollTop <= followThreshold
+    if (!moved) setFollowing(climbing || list.scrollHeight - list.scrollTop - list.clientHeight <= followThreshold)
   }
 
   /** Sends `content`, or the draft when none is given, as an Ask-only question when `onlyOracle`. */

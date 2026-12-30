@@ -12,6 +12,8 @@ export interface ScrollBoxWatch {
    * who is scrolling up. `onLayout` then runs once they stop.
    */
   waitsForReader(): boolean
+  /** Forgets what the reader was doing, as the box now shows something else. */
+  startOver(): void
   /**
    * Whether a scroll is the browser's own, made as it laid the box out again
    * since its end was put in view at `top`: the box has a width `onLayout` has
@@ -55,23 +57,28 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
   const stopped = () => {
     if (!waiting || held) return
     waiting = false
-    onLayout()
+    if (!pressed?.opened) onLayout()
+  }
+  const startOver = () => {
+    moved = { at: -Infinity, up: false }
+    held = waiting = false
+    clearTimeout(still)
   }
   const wheel = (event: WheelEvent) => { if (event.deltaY) move(event.deltaY < 0) }
   const touch = (event: TouchEvent) => {
     const y = event.touches[0]?.clientY ?? touchY
     if (event.type === 'touchstart') {
-      held = false
+      if (event.touches.length < 2) held = false
       // On what is touched itself: redrawn meanwhile, it no longer passes them on.
-      for (const type of ['touchend', 'touchcancel']) event.target?.addEventListener(type, lifted, { once: true })
+      for (const type of ['touchend', 'touchcancel']) event.target?.addEventListener(type, lifted)
     } else if (y !== touchY) {
       held = true
       move(y > touchY)
     }
     touchY = y
   }
-  const lifted = () => {
-    if (!held) return
+  const lifted = (event: Event) => {
+    if (!held || (event as TouchEvent).touches?.length) return
     held = false
     move(moved.up)
   }
@@ -90,6 +97,7 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
   }
   const scrolled = () => { if (scrolling()) move(moved.up) }
   const key = (event: KeyboardEvent) => {
+    if (event.target !== document.body && !(event.target instanceof Node && box.contains(event.target))) return
     // A focused button takes only Space for itself.
     const typing = event.target instanceof Element && event.target.closest(
       `input, textarea, select, [contenteditable="true"]${event.key === ' ' ? ', button, summary' : ''}`)
@@ -138,11 +146,12 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
       waiting = true
       return true
     },
+    startOver,
     movedByLayout: (top) => Boolean(sizes) && !scrollingUp() && 
       (box.clientWidth !== width || (box.scrollTop > top && !(pressed?.opened && scrolling()))),
     holdsOpened: () => Boolean(pressed?.opened),
     stop() {
-      clearTimeout(still)
+      startOver()
       sizes?.disconnect()
       children?.disconnect()
       box.removeEventListener('wheel', wheel)

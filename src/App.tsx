@@ -9946,7 +9946,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight > timelineBottomThreshold
     ) {
       timelineScrolled()
-      return
+      if (!autoScrollRef.current) return
     }
     // Still near the end, but on their way up: not pulled back.
     if (timelineWatch.current?.waitsForReader()) return
@@ -9969,6 +9969,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (autoScrollSessionRef.current !== selectedKey) {
       autoScrollSessionRef.current = selectedKey
       setFollowsLatest(true)
+      timelineWatch.current?.startOver()
     }
     const known = requiredActionRef.current
     if (pendingActionId === undefined) {
@@ -10064,10 +10065,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const distanceFromBottom =
       timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight
+    // On their way up, only the reader's own way counts, from where the end
+    // was: what came below it meanwhile waits (`waitsForReader`).
+    const climbing = autoScrollRef.current && pinnedAt !== undefined &&
+      Boolean(timelineWatch.current?.readerScrollingUp()) && pinnedAt - timeline.scrollTop <= timelineBottomThreshold
     // Scrolling up stops the view following the conversation, and scrolling
     // back to the end takes it up again.
-    const following = distanceFromBottom <= timelineBottomThreshold
-    pinnedScrollTopRef.current = following ? timeline.scrollTop : undefined
+    const following = climbing || distanceFromBottom <= timelineBottomThreshold
+    pinnedScrollTopRef.current = climbing ? pinnedAt : following ? timeline.scrollTop : undefined
     setFollowsLatest(following)
   }
 

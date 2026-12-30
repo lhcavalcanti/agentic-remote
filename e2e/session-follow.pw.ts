@@ -234,7 +234,8 @@ test.describe('layout changes', () => {
 
   for (const [reader, turns, leaves] of [
     ['who scrolls up slowly while a reply is written is not pulled back', 12, true],
-    ['who only touches the wheel then stays at the end', 1, false],
+    // The reply grows by far more than that between the two turns.
+    ['who only touches the wheel then stays at the end', 2, false],
   ] as const) {
     test(`a reader ${reader}`, async ({ page }, testInfo) => {
       const { fixture } = await open(page, testInfo.project.use.baseURL!)

@@ -101,6 +101,18 @@ describe('useVoiceRecorder', () => {
     expect(transcribeAudio).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ size: 10 }), originalOwner)
   })
 
+  it('sends nothing of a recording cancelled after it was stopped, before its recorder has said so', async () => {
+    const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
+    await act(() => result.current.start())
+    const recorder = FakeRecorder.last!
+    recorder.stop = () => { recorder.state = 'inactive' }
+    recorder.dispatchEvent(Object.assign(new Event('dataavailable'), { data: new Blob(['heard']) }))
+    act(() => result.current.stop())
+    act(() => result.current.stop(true))
+    await act(async () => { recorder.dispatchEvent(new Event('stop')) })
+    expect(transcribeAudio).not.toHaveBeenCalled()
+  })
+
   it('reports a transcription that fails', async () => {
     vi.mocked(transcribeAudio).mockRejectedValue(new Error('Whisper is not installed on this computer'))
     const onError = vi.fn()

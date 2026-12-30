@@ -72,12 +72,13 @@ export function useVoiceRecorder({
   const stop = useCallback((discard = false) => {
     // Asked to stop before the microphone arrived: it is released on arrival.
     if (acquiringRef.current) acquiringRef.current.wanted = false
+    // Cancelled at any time before the recorder's stop event, its audio goes nowhere.
+    if (discard) discardRef.current = true
     const recorder = recorderRef.current
     if (!recorder || recorder.state === 'inactive') {
       release()
       return
     }
-    discardRef.current = discard
     recorder.stop()
   }, [release])
 

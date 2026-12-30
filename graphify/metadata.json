@@ -1074,9 +1074,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 381,
+  "communities": 376,
   "community_algorithm": "louvain-seed-42",
-  "edges": 48172,
+  "edges": 48174,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -2243,8 +2243,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "cc9ae6178584fca6f4d59d9f8f653ea0c16e2d71e22a48b3252e3e842af545f4",
-    "src/App.tsx": "be650169d3e8dc280a56496efb041ece98bdd83be3f6109ae6be6b1ad6243dd5",
+    "src/App.test.tsx": "57f73d1f3fd10a3e102a0f7aed6a818288e442f33508c69767e6ed3339a8949a",
+    "src/App.tsx": "97794d72ed849bcb503e99c70da9a994794d31cac52cb3c59fe01d4dda2d2c43",
     "src/ConnectionNotice.tsx": "0cff470a4b325fb02f813597b1ec2f046d8afe56fbf26e63825e9075f5d073b1",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2583,8 +2583,8 @@
     "src/use-session-knowledge-root.test.tsx": "4f80b53683ee9b270982608b2de9a8f7aa5b03baa03be3ce2a29f073317349c4",
     "src/use-session-knowledge-root.ts": "931caaf6414ed837536b35bd930f257c9365b675dbd35ec641d70cf71b192b7e",
     "src/use-session-prefetch.ts": "5cf5f8f4bc9a5ad28006994424669b170c5adf432e18723328c63e10a44f0afb",
-    "src/voice-recorder.test.ts": "a2a09656824bebb1f50f211cda26f5a197e2c5066de81435f9f5a2a71533572d",
-    "src/voice-recorder.ts": "b2f4f60724897807f545d37eb9022e68c7d8111473277e1b50ea0df7f8e85932",
+    "src/voice-recorder.test.ts": "1be6cf3ea9f5ea2caba767b06e2ff79b4a62a37b635567ca21afa16f2a56306e",
+    "src/voice-recorder.ts": "f72fa6600ac3ab4a33818d42d9db968b875cef1159b8bba952c8bd94fd85508f",
     "tsconfig.app.json": "9db467556a29303882f9844ff4a1607ac9ee47225b42c0589cb348cf913b4bb3",
     "tsconfig.e2e.json": "c7248ff9c9af9bf2810a1c971dba8f649abffadb84539ce83ad6189d76cc866f",
     "tsconfig.json": "242dae217ea032b973140c1c150c29dbca637930596881e1e7b8abf82b0bfe3b",
@@ -2593,7 +2593,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 16378,
+  "nodes": 16379,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -3035,15 +3035,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c1b6548491c2c9b315e9e9e7714d2056727201f9d6ba49501fad4da4e4cebc25",
-    "communities.json": "2ff8d0fd91af819ae0c0b88f980eb6543022e0032235589b328277bd7449e5d9",
-    "graph.html": "3ef1ba3aa4aff9a6e2cd5bb32d3e207c370a6a7eb521f55120f0666810e52ee3",
-    "graph.json": "69c1988890990eafbdc864299bacf2cb4f5b0723c4b82686b042105d27638b0c"
+    "GRAPH_REPORT.md": "ed5897b728685c44fa08683b8dd4e0f147f8509d372e822622051e03a5ea34f8",
+    "communities.json": "5ab5eab1963e0d083e776a9f0abfe6e8a1df57a2cbf4b4c77685791c4b9af364",
+    "graph.html": "050062329c166304b8eb24745c7d06ca1f201a5ad0e01044cfa000030da0ce34",
+    "graph.json": "f976ad54d0e20b097bc48693dff1fbedb00dcceaa830dd03605d2df0277b696a"
   },
   "schema_version": 1,
-  "source_commit": "f5000dcdaa40ce9b0bdada80d80b1b48fc07c8a0",
-  "source_fingerprint": "fd3a7a2b1e37eca8d5344e520bf2802ce81b1c111aa382cc64d73a29a7683df3",
+  "source_commit": "a60625b85e39780677235f9e27b81f19755d843d",
+  "source_fingerprint": "61648622d8e3f856c06bd3878989eacc8879a8a24f85c9bd073a25b0c49d91db",
   "working_tree_changes": [
+    "src/App.test.tsx",
+    "src/App.tsx",
     "src/voice-recorder.test.ts",
     "src/voice-recorder.ts"
   ]

@@ -176,4 +176,27 @@ describe('watchScrollBox', () => {
     expect(watch.readerScrollingUp()).toBe(true)
     watch.stop()
   })
+
+  it('counts the keys that scroll with a button focused, which takes Space alone, and none while typing', () => {
+    const watch = watchScrollBox(box, onLayout)
+    const press = (target: Element, init: KeyboardEventInit) => {
+      vi.advanceTimersByTime(300)
+      target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }))
+    }
+    const button = box.querySelector('button')!
+    press(button, { key: 'PageUp' })
+    expect(watch.readerScrollingUp()).toBe(true)
+    press(button, { key: ' ', shiftKey: true })
+    expect(watch.readerScrollingUp()).toBe(false)
+    const message = document.body.appendChild(document.createElement('textarea'))
+    press(message, { key: 'PageUp' })
+    expect(watch.readerScrollingUp()).toBe(false)
+    message.remove()
+
+    pressButton(80)
+    box.scrollTop = 300
+    press(button, { key: 'PageDown' })
+    expect(watch.movedByLayout(200)).toBe(false)
+    watch.stop()
+  })
 })

@@ -60,8 +60,9 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
   }
   const scrolled = () => { if (scrolling()) move(moved.up) }
   const key = (event: KeyboardEvent) => {
-    const typing = event.target instanceof Element &&
-      event.target.closest('input, textarea, select, button, [contenteditable="true"]')
+    // A focused button takes only Space for itself.
+    const typing = event.target instanceof Element && event.target.closest(
+      `input, textarea, select, [contenteditable="true"]${event.key === ' ' ? ', button, summary' : ''}`)
     const up = UP_KEYS.has(event.key) || (event.key === ' ' && event.shiftKey)
     if ((up || DOWN_KEYS.has(event.key)) && !typing) move(up)
   }

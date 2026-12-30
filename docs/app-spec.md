@@ -2927,8 +2927,12 @@ clear replacement IDs without losing, duplicating, or reordering content.
   audio MUST be deleted when its text is in the message box, when it was
   cancelled or discarded, when the hub answers that nothing was said in it
   (`NO_SPEECH`, §7.2), when its session's computer is unpaired before the text
-  comes, and after 24 hours. No other answer or failure MUST delete it. A browser without
-  IndexedDB or Web Locks stores nothing and works as before.
+  comes, and after 24 hours. No other answer or failure MUST delete it, nor
+  MUST closing the session before its text comes. A browser without IndexedDB or
+  Web Locks stores nothing and works as before.
+- A recording whose microphone ends by itself, as in a call or on a locked
+  phone, MUST be transcribed as if it had been stopped. The next rule is for
+  audio whose text did not come.
 - Audio left by any other end (the page was closed or reloaded, the phone ended
   it, the connection broke, or the hub refused it or gave no answer) MUST be
   offered in a row above that session's or Oracle's message box: "Recording
@@ -2950,7 +2954,10 @@ clear replacement IDs without losing, duplicating, or reordering content.
   the same browser profile can see and read what is left, as with drafts; the
   computer that transcribes writes the upload to a temporary file, as for every
   recording; and a page that ends between saving the draft and deleting the
-  audio offers it once more.
+  audio offers it once more, as does audio the browser refuses to delete. A row
+  in another open tab can be out of date until it is pressed; pressing it then
+  does nothing a second time. Audio left before its session was deleted or its
+  computer unpaired is out of reach, and goes after 24 hours.
 
 ## 7. Attachments and audio
 

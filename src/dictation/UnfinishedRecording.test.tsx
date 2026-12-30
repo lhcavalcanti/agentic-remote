@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { discardRecording, finishRecording, unfinishedRecordings, type Recording } from './kept-audio'
 import { UnfinishedRecording } from './UnfinishedRecording'
 
-vi.mock('./kept-audio', () => ({
+vi.mock('./kept-audio', async (importOriginal) => ({
+  reasonOf: (await importOriginal<typeof import('./kept-audio')>()).reasonOf,
   RECORDINGS_CHANGED: 'changed', unfinishedRecordings: vi.fn(), finishRecording: vi.fn(), discardRecording: vi.fn(),
 }))
 
@@ -79,6 +80,14 @@ describe('an unfinished recording', () => {
     expect(discardRecording).not.toHaveBeenCalled()
     fireEvent.click(button('Discard'))
     expect(discardRecording).toHaveBeenCalledExactlyOnceWith('first')
+  })
+
+  it('says why when its audio could not be read, though nothing could be stored', async () => {
+    vi.mocked(finishRecording).mockRejectedValueOnce(new Error('Internal error'))
+    await show()
+    await act(async () => { fireEvent.click(button('Get the text')) })
+    expect(row()).toHaveTextContent('Recording from 4:12 PM wasn’t finished (0:42). Internal error')
+    expect(button('Get the text')).not.toHaveAttribute('aria-disabled')
   })
 
   it('says so when it cannot be deleted', async () => {

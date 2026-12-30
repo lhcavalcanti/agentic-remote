@@ -204,14 +204,14 @@ describe('useVoiceRecorder', () => {
   it('deletes the audio of a cancelled recording, and keeps what one had that failed or whose page went away', async () => {
     const { result, unmount } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
     for (const [end, outcome] of [
-      [() => result.current.stop(true), 'end'],
-      [() => FakeRecorder.last!.dispatchEvent(new Event('error')), 'leave'],
-      [unmount, 'leave'],
+      [() => result.current.stop(true), ['end']],
+      [() => FakeRecorder.last!.dispatchEvent(new Event('error')), ['leave', 'The microphone recording failed']],
+      [unmount, ['leave']],
     ] as const) {
       became.mockReset()
       await act(() => result.current.start())
       await act(async () => { end() })
-      expect(became.mock.calls[0]).toEqual([outcome])
+      expect(became.mock.calls[0]).toEqual(outcome)
     }
   })
 

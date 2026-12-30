@@ -507,10 +507,23 @@ test.describe('live dictation', () => {
     await expect(composer).not.toHaveValue(/Transcribed fixture note/)
     await page.evaluate((original) => { Storage.prototype.setItem = original }, setItem)
     expect((await storedAudio(page))[0]).toBe(1)
-    // One that is still being made is not offered in its place.
+    // One that is still being made is not offered in its place, also when it began while the list was read.
+    await page.evaluate(() => {
+      const query = navigator.locks.query.bind(navigator.locks)
+      navigator.locks.query = async () => {
+        navigator.locks.query = query
+        const before = await query()
+        await new Promise((resolve) => addEventListener('fixture:read-on', resolve, { once: true }))
+        return before
+      }
+      dispatchEvent(new Event('agentic-remote:recordings-changed'))
+    })
     await start.click()
     await expect.poll(async () => (await storedAudio(page))[0], { timeout: 15_000 }).toBe(2)
     await row.getByRole('button', { name: 'Discard' }).click()
+    await expect(row).toHaveCount(0)
+    await page.evaluate(() => dispatchEvent(new Event('fixture:read-on')))
+    await page.waitForTimeout(500)
     await expect(row).toHaveCount(0)
     await page.getByRole('button', { name: 'Cancel dictation' }).click()
     await expect.poll(() => storedAudio(page)).toEqual([0, 0])
@@ -542,6 +555,9 @@ test.describe('live dictation', () => {
     expect((await storedAudio(page))[0]).toBe(2)
     await row.getByRole('button', { name: 'Discard' }).click()
     await expect(row).toContainText('This browser could not delete it.')
+    await row.getByRole('button', { name: 'Get the text' }).click()
+    await expect(composer).toHaveValue(/Transcribed fixture note/)
+    await expect(row).toContainText('Its text is in the message. This browser could not delete the recording.')
     await page.evaluate(() => localStorage.removeItem('fixture:keeps-recordings'))
     await page.reload()
     await expect(row).toBeVisible()

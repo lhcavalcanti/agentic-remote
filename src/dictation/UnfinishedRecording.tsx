@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { DeliveryWaitLine } from '../composer/QueueHoldLine'
 import { messageTimeParts } from '../message-time'
 import { recordingDuration } from '../voice-recorder'
-import { discardRecording, finishRecording, RECORDINGS_CHANGED, unfinishedRecordings, type Recording } from './kept-audio'
+import { discardRecording, finishRecording, reasonOf, RECORDINGS_CHANGED, unfinishedRecordings, type Recording } from './kept-audio'
 
 /** Offers the text of a recording whose page ended before it came. Nothing happens to it by itself. */
 export function UnfinishedRecording({ belongs, place, hidden, onFocusLost }: {
@@ -23,14 +23,15 @@ export function UnfinishedRecording({ belongs, place, hidden, onFocusLost }: {
   const working = reading.find(({ target }) => belongs(target))
   const recording = working ?? found.find(({ target }) => belongs(target))
   if (!recording) return null
+  const explain = (reason: string) => setFound((left) => left.map((other) =>
+    other.id === recording.id ? { ...other, reason } : other))
   const get = () => {
     setReading((others) => [...others, recording])
     // The list first, so that it is not offered again for a moment.
-    void finishRecording(recording, place).catch(() => undefined).then(look)
+    void finishRecording(recording, place).then(look, (failure) => look().then(() => explain(reasonOf(failure))))
       .then(() => setReading((others) => others.filter((other) => other !== recording)))
   }
-  const discard = () => void discardRecording(recording.id).catch(() => setFound((left) => left.map((other) =>
-    other.id === recording.id ? { ...other, reason: 'This browser could not delete it.' } : other)))
+  const discard = () => void discardRecording(recording.id).catch(() => explain('This browser could not delete it.'))
   const time = messageTimeParts(new Date(recording.startedAt).toISOString())?.label
   return (
     <DeliveryWaitLine

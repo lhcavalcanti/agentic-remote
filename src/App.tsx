@@ -14063,6 +14063,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const result = await (owner ? transcribeAudio(file, owner) : transcribeAudio(file))
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
       appendComposerForKey(targetKey, result.transcript)
+      // Closed before its text came, a session took none, and may be opened again.
+      if (removedSessions.current.has(followReplacementsRef.current(targetKey))) kept?.leave()
       if (
         selectedRef.current &&
         sessionKey(selectedRef.current) === targetKey
@@ -14070,11 +14072,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         window.requestAnimationFrame(() => focusComposer(targetKey))
       }
     } catch (caught) {
-      kept?.leave(caught)
+      if (!unpairedSince(targetSession.computerId, intakeSequence)) kept?.leave(caught)
       const reportError = reportBatchError ?? setError
       reportError(caught instanceof Error ? caught.message : String(caught))
     } finally {
-      // Its text is there, or its session is gone with its computer.
+      // Its text is there, or its session is gone with its computer. After `leave` it does nothing.
       kept?.end()
       setTranscribing(false)
       if (audioInputRef.current) {

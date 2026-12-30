@@ -67,7 +67,7 @@ const remove = (id: string) => run((recordings, parts) => {
   return recordings.delete(id)
 })
 
-const reasonOf = (failure: unknown) => failure instanceof Error ? failure.message : String(failure)
+export const reasonOf = (failure: unknown) => failure instanceof Error ? failure.message : String(failure)
 
 const supported = () => Boolean(globalThis.navigator?.locks && globalThis.indexedDB)
 const changed = () => window.dispatchEvent(new Event(RECORDINGS_CHANGED))
@@ -119,9 +119,12 @@ export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
 /** The recordings left on this device, the oldest first. One a day old is deleted. */
 export async function unfinishedRecordings(): Promise<Recording[]> {
   if (!supported()) return []
-  // The locks first: one that ends in between is then gone from the list as well.
-  const live = new Set((await navigator.locks.query()).held?.map(({ name }) => name))
-  const left = (await run<Recording[]>((recordings) => recordings.getAll())).filter(({ id }) => !live.has(LOCK + id))
+  // The locks before and after: one may begin or end while the list is read.
+  const locks = async () => (await navigator.locks.query()).held?.map(({ name }) => name) ?? []
+  const before = await locks()
+  const all = await run<Recording[]>((recordings) => recordings.getAll())
+  const live = new Set([...before, ...await locks()])
+  const left = all.filter(({ id }) => !live.has(LOCK + id))
   const expired = left.filter(({ startedAt }) => Date.now() - startedAt >= KEPT_MS)
   // One that cannot be deleted now is tried again the next time.
   await Promise.all(expired.map(({ id }) => remove(id).catch(() => undefined)))
@@ -140,9 +143,9 @@ export async function finishRecording(recording: Recording, place: (text: string
         : new File(parts, `recording.${type.includes('mp4') ? 'm4a' : 'webm'}`, { type })
       const { transcript } = await transcribeAudio(file, await getTranscriptionOwner())
       if (!place(transcript.trim())) throw new Error('This browser could not save the text.')
-      await remove(id)
+      await remove(id).catch(() => { throw new Error('Its text is in the message. This browser could not delete the recording.') })
     } catch (failure) {
-      await run((recordings) => recordings.put({ ...recording, reason: reasonOf(failure) }))
+      await run((recordings) => recordings.put({ ...recording, reason: reasonOf(failure) })).catch(() => { throw failure })
     }
   })
   changed()

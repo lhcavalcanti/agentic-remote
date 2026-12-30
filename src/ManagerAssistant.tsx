@@ -1986,12 +1986,12 @@ export function ManagerAssistant({
           belongs={(target) => target === ORACLE}
           onFocusLost={() => inputRef.current?.focus()}
           place={(text) => {
-            const before = draftRef.current
-            draftRef.current = withTranscript(before, text)
-            const saved = persistDetachedAttachments(attachments.uploaded)
-            if (saved) setDraft(draftRef.current)
-            else draftRef.current = before
-            return saved
+            const next = withTranscript(draftRef.current, text)
+            // Not saved, it changes nothing, so that the draft goes on being saved.
+            if (draftStorageBlockedRef.current || storeOracleDraft(next, editingRef.current, attachments.latest())) return false
+            draftRef.current = next
+            setDraft(next)
+            return true
           }}
         />
         {dictation.status !== 'idle' ? (

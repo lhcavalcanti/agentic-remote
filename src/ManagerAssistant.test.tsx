@@ -1780,6 +1780,22 @@ describe('ManagerAssistant', () => {
         full.mockRestore()
         expect(saved).toEqual([true, false])
         expect(input).toHaveValue('Quick one: what is running')
+
+        // Once there is room again it works, with the file that was attached meanwhile.
+        let read!: () => void
+        const reading = new Promise<void>((resolve) => { read = resolve })
+        vi.mocked(uploadManagerFile).mockResolvedValueOnce({ id: 'meanwhile', name: 'notes.md', size: 3, mimeType: 'text/markdown' })
+        vi.mocked(finishRecording).mockImplementationOnce(async (_recording, place) => {
+          await reading
+          saved.push(place('now'))
+          expect(JSON.stringify({ ...localStorage })).toMatch(/Quick one: what is running now.*meanwhile/)
+        })
+        fireEvent.click(screen.getByRole('button', { name: 'Get the text' }))
+        fireEvent.change(screen.getByLabelText('Oracle attachments'), { target: { files: [new File(['one'], 'notes.md')] } })
+        expect(await screen.findByText('notes.md')).toBeVisible()
+        await act(async () => { read() })
+        expect(input).toHaveValue('Quick one: what is running now')
+        expect(saved).toEqual([true, false, true])
       } finally {
         vi.mocked(unfinishedRecordings).mockResolvedValue([])
       }

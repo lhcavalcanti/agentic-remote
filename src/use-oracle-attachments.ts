@@ -131,6 +131,7 @@ export function useOracleAttachments(
     files,
     uploaded: useMemo(() => uploadedReferences(files), [files]),
     blocked: hasBlockingAttachments(files),
+    latest: () => uploadedReferences(current.current),
     forSubmission: () => hasBlockingAttachments(current.current) ? undefined : uploadedReferences(current.current),
     intake, retry, remove,
     clear: () => { pending.current = []; update(() => []) },

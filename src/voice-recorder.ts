@@ -142,7 +142,7 @@ export function useVoiceRecorder({
       recorder.addEventListener('error', () => {
         // What was recorded before the failure is transcribed only when asked for.
         discardRef.current = true
-        kept.leave()
+        kept.leave('The microphone recording failed')
         if (recorder.state !== 'inactive') recorder.stop()
         else release()
         callbacks.current.onError('The microphone recording failed')

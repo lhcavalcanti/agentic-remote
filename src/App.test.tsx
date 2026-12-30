@@ -13398,6 +13398,45 @@ describe('App', () => {
     })
   })
 
+  it('sends nothing of a recording cancelled after it was stopped, before its recorder has said so', async () => {
+    let recorder!: EventTarget
+    const started = (instance: EventTarget) => { recorder = instance }
+    vi.stubGlobal('MediaRecorder', class extends EventTarget {
+      static isTypeSupported = () => true
+      state: RecordingState = 'inactive'
+      mimeType = 'audio/mp4'
+      start() {
+        started(this)
+        this.state = 'recording'
+      }
+      stop() {
+        this.state = 'inactive'
+        this.dispatchEvent(new BlobEvent('dataavailable', { data: new Blob(['voice']) }))
+      }
+    })
+    const originalMediaDevices = navigator.mediaDevices
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [{ stop: vi.fn() }] }) },
+    })
+    try {
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
+      const panel = await waitFor(() => {
+        const shown = document.querySelector<HTMLElement>('.recording-panel')
+        expect(shown).toHaveTextContent('Recording 0:00')
+        return shown!
+      })
+      const cancel = within(panel).getByRole('button', { name: /Cancel/ })
+      fireEvent.click(screen.getByRole('button', { name: /Stop & transcribe/ }))
+      fireEvent.click(cancel)
+      await act(async () => { recorder.dispatchEvent(new Event('stop')) })
+      expect(transcribeAudio).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: originalMediaDevices })
+    }
+  })
+
   describe('live dictation', () => {
     /** The browser's own edit: a new value with the caret where typing left it. */
     function editComposer(textarea: HTMLTextAreaElement, value: string, caret: number) {

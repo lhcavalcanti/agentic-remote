@@ -14230,12 +14230,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   function stopRecording(discard = false) {
     if (recordingStartupRef.current) recordingStartupRef.current.cancelled = true
+    // Cancelled at any time before the recorder's stop event, its audio goes nowhere.
+    if (discard) discardRecordingRef.current = true
     const recorder = mediaRecorderRef.current
     if (!recorder || recorder.state === 'inactive') {
       releaseRecording()
       return
     }
-    discardRecordingRef.current = discard
     recorder.stop()
   }
 

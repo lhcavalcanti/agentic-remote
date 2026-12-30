@@ -29,12 +29,6 @@ dist-ssr
 *.sln
 *.sw?
 
-# Native shell build output. Icons are generated from public/icons/icon-512.png
-# by `pnpm icons`, and the shell's own hub settings stay on the machine.
-shell/src-tauri/target/
-shell/src-tauri/gen/
-shell/src-tauri/icons/
-
 # Browser-test output is diagnostic, never source.
 playwright-report/
 test-results/

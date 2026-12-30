@@ -3681,8 +3681,8 @@ computer. See [the design](design/speech-to-text-models.md).
   - **Interface**: Appearance, Status line, Collapsed categories show (kept
     with the hub's categories), Keyboard shortcuts, Preview features.
   - **Skills**: per-computer skill discovery and explicitly confirmed enable/disable changes.
-  - **App**: Display name, Settings sync, Health, Hub connection (retained
-    compatibility shell only), App updates.
+  - **App**: Display name, Settings sync, Health, Hub connection (only inside
+    an already installed native shell), App updates.
 - Each section whose scope is not obvious MUST say whether it is **Synced** or
   kept on **This device**.
 - Searchable categories and a content pane MUST provide access to each group. Phones MUST offer a category list and an All settings button on each category page.

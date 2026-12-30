@@ -397,12 +397,8 @@ before choosing the next number; do not reserve versions on concurrent,
 unmerged branches or bump again when the current release candidate already
 contains the required increment.
 
-Keep the retained compatibility manifests synchronized with the application
-version: update `package.json`, `shell/package.json`,
-`shell/src-tauri/tauri.conf.json`, `shell/src-tauri/Cargo.toml`, and the local
-shell package entry in `shell/src-tauri/Cargo.lock`. They are not a supported
-binary installation path. Run the version-policy test before handoff. The
-build identity remains separate and must still change on every build.
+`package.json` is the only file that carries the version. The build identity
+remains separate and must still change on every build.
 
 1. **Start from an issue.** File one first if the work is not already tracked,
    so the change has a rationale to link to.

@@ -42,30 +42,3 @@ updates:
         dependency-type: production
       development-dependencies:
         dependency-type: development
-  - package-ecosystem: npm
-    directory: /shell
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 3
-    # shell/ is a retained compatibility artifact that the gate never installs or
-    # builds (#742), and every version update for it has been declined. 0 turns
-    # off version updates; security updates have their own limit.
-    open-pull-requests-limit: 0
-    groups:
-      production-dependencies:
-        dependency-type: production
-      development-dependencies:
-        dependency-type: development
-  - package-ecosystem: cargo
-    directory: /shell/src-tauri
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 3
-    # Same as /shell above.
-    open-pull-requests-limit: 0
-    groups:
-      cargo-dependencies:
-        patterns:
-          - "*"

@@ -1334,7 +1334,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "ffeeeb252c6bcd71269813d5bbd723db6caacb9dd6c5385273eb69369e4335e4",
+    "docs/app-spec.md": "a2baf42a6730f1d4c50ac48a6284eb2ae4aa0f7e25e4928e1049f4ca44694678",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -3029,25 +3029,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "0ff097da829e46d603dbed4c56e1dcab7d2cadaef4f02fa66c42944e63a2db05",
+    "GRAPH_REPORT.md": "c5ab9106af67ea39ee17adb52303bd08785cad73b87436cb84d328e4ee2baca8",
     "communities.json": "c1e32b67bcda34d89fce32eec0181d57c912c2338f20fd86cd1061a96ce82800",
-    "graph.html": "2fcb1b3c5a539adfab6e56d1ed114c4db31d79e0b81e72e2fa7d006a1c003a9d",
-    "graph.json": "cfe1dc2d3f0667f580829ea3efc58723c375454a2b580c6cc90ca963ff74aded"
+    "graph.html": "f37a000cc29dc87a80ef03dee4cffdf5e860f49596b25167c5a019d26d7b7b00",
+    "graph.json": "3c01bdb2fa2742ee75db3f097c99b9518cab750dacf6d7b87643a00e689e00f7"
   },
   "schema_version": 1,
-  "source_commit": "804c1486e6675bde53fc563ce497cc2376f06b31",
-  "source_fingerprint": "753a73cbc95842c0aed29c5813bd73a0d6baad2976a22d3ccd729dfa60a08f49",
+  "source_commit": "d359d10e8150d235e2d23564b0d6ab287706be23",
+  "source_fingerprint": "5aa5eca0bda041d3e29b44d572d25886456304faf230fdaeaf5f87f7bea9d202",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/hub-routes.ts",
-    "server/last-opened-session-routes.test.ts",
-    "server/last-opened-session-store.test.ts",
-    "server/last-opened-session-store.ts",
-    "shared/contracts.ts",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/address-origin.ts",
-    "src/api.test.ts",
-    "src/api.ts"
+    "docs/app-spec.md"
   ]
 }

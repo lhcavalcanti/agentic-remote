@@ -25,7 +25,7 @@ describe('openMicrophone', () => {
   const statuses: Array<{ state: PermissionState; onchange?: (() => void) | null }> = []
   let visibility: DocumentVisibilityState
   const settled = () => vi.advanceTimersByTimeAsync(0)
-  const opened: Array<{ release(used?: boolean | 'handover'): void }> = []
+  const opened: Array<{ release(used?: boolean): void }> = []
   const open = async () => {
     const microphone = await openMicrophone()
     opened.push(microphone)
@@ -61,18 +61,6 @@ describe('openMicrophone', () => {
     vi.restoreAllMocks()
     Reflect.deleteProperty(navigator, 'mediaDevices')
     Reflect.deleteProperty(navigator, 'permissions')
-  })
-
-  it('keeps one handed over only for as long as the recording that is to take it needs', async () => {
-    const first = await open()
-    first.release('handover')
-    await vi.advanceTimersByTimeAsync(9_000)
-    const second = await open()
-    expect(second.track).toBe(first.track)
-    expect(getUserMedia).toHaveBeenCalledOnce()
-    second.release('handover')
-    await vi.advanceTimersByTimeAsync(10_000)
-    expect(second.track.stop).toHaveBeenCalledOnce()
   })
 
   it('asks for one cleaned-up channel at a steady level', async () => {

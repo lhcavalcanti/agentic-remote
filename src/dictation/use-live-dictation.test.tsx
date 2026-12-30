@@ -8,6 +8,7 @@ import {
   LiveDictationStartError,
   type LiveDictationCallbacks,
 } from './live-dictation-client'
+import { openMicrophone } from '../microphone'
 import {
   useLiveDictation,
   type LiveDictation,
@@ -16,11 +17,11 @@ import {
 
 class FakeClient implements LiveDictationClientLike {
   readonly start = vi.fn(async () => {
-    if (this.failure) throw this.failure
+    if (this.failure) throw await this.failure
   })
   readonly stop = vi.fn(async () => undefined)
   readonly cancel = vi.fn()
-  failure: Error | undefined
+  failure: Error | Promise<Error> | undefined
 
   readonly callbacks: LiveDictationCallbacks
 
@@ -36,7 +37,7 @@ function setup(options: {
   owner?: AudioOwnerPin
   audioWorklet?: boolean
   microphone?: boolean
-  failure?: Error
+  failure?: Error | Promise<Error>
 } = {}) {
   const clients: FakeClient[] = []
   const stored: Array<{ draft: string; selection?: [number, number] }> = []
@@ -351,6 +352,24 @@ describe('falling back to recording', () => {
     expect(harness.announcements).toEqual([announcement])
     expect(harness.hook.current.status).toBe('idle')
     expect(harness.hook.current.draft).toBeUndefined()
+  })
+
+  it('stops the microphone recording was to take over when dictation is cancelled meanwhile', async () => {
+    const track = Object.assign(new EventTarget(), { stop: vi.fn(), enabled: true, muted: false, readyState: 'live' })
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'prompt' }) } })
+    const microphone = await openMicrophone({ getUserMedia: async () => ({ getTracks: () => [track] }) as unknown as MediaStream })
+    let refuse!: (error: Error) => void
+    const harness = setup({ failure: new Promise((resolve) => { refuse = resolve }) })
+    let starting!: Promise<void>
+    await act(async () => { starting = Promise.resolve(harness.hook.current.start()) })
+    act(() => harness.hook.current.cancel())
+    microphone.release()
+    expect(track.stop).not.toHaveBeenCalled()
+    refuse(new LiveDictationStartError('audio-suspended', 'The browser did not start microphone audio', true))
+    await act(() => starting)
+    expect(harness.startFallback).not.toHaveBeenCalled()
+    expect(track.stop).toHaveBeenCalledOnce()
+    Reflect.deleteProperty(navigator, 'permissions')
   })
 
   it('asks the hub nothing when the page cannot use the microphone', async () => {

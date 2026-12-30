@@ -3,7 +3,7 @@ import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
 import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import { getTranscriptionOwner, transcribeAudio } from './api'
 import { useKeepAwake } from './keep-awake'
-import { openMicrophone, type OpenMicrophone } from './microphone'
+import { letGo, openMicrophone, type OpenMicrophone } from './microphone'
 
 /** "1:05" for a recording that has run 65 seconds. */
 export function recordingDuration(seconds: number): string {
@@ -44,12 +44,12 @@ export function useVoiceRecorder({
     callbacks.current = { onTranscript, onError }
   })
 
-  const release = useCallback((used = chunksRef.current.length > 0) => {
+  const release = useCallback(() => {
     if (timerRef.current !== undefined) {
       window.clearInterval(timerRef.current)
       timerRef.current = undefined
     }
-    microphoneRef.current?.release(used)
+    microphoneRef.current?.release(chunksRef.current.length > 0)
     microphoneRef.current = undefined
     recorderRef.current = undefined
     setAwake(false)
@@ -71,20 +71,23 @@ export function useVoiceRecorder({
 
   const stop = useCallback((discard = false) => {
     // Asked to stop before the microphone arrived: it is released on arrival.
-    if (acquiringRef.current) acquiringRef.current.wanted = false
+    if (acquiringRef.current) {
+      acquiringRef.current.wanted = false
+      letGo()
+    }
     // Cancelled at any time before the recorder's stop event, its audio goes nowhere.
     if (discard) discardRef.current = true
     const recorder = recorderRef.current
-    if (!recorder || recorder.state === 'inactive') {
-      // Stopped before, with its last audio still to come.
-      release(Boolean(recorder))
-      return
-    }
-    recorder.stop()
+    if (!recorder) release()
+    // Stopped before, its last audio and its stop event are still to come.
+    else if (recorder.state !== 'inactive') recorder.stop()
   }, [release])
 
   const start = useCallback(async (capture?: { owner: AudioOwnerPin | undefined }) => {
-    if (recorderRef.current || acquiringRef.current || transcribing || disposedRef.current) return
+    if (recorderRef.current || acquiringRef.current || transcribing || disposedRef.current) {
+      letGo()
+      return
+    }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       callbacks.current.onError('Microphone recording is not supported in this browser')
       return
@@ -152,6 +155,7 @@ export function useVoiceRecorder({
       }
     } finally {
       if (acquiringRef.current === acquisition) acquiringRef.current = undefined
+      if (!recorderRef.current) letGo()
       if (!disposedRef.current) setStarting(false)
     }
   }, [release, transcribe, transcribing])

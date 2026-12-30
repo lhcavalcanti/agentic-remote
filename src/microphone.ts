@@ -1,7 +1,5 @@
 /** How long the microphone stays ready, muted, after a recording. */
 const READY_MS = 5 * 60_000
-/** How long one handed over waits for the recording that is to take it. */
-const HANDOVER_MS = 10_000
 /** Safari forgets a permission it asked for one minute after recording ended; a little longer, to be sure. */
 const SAFARI_FORGETS_MS = 90_000
 
@@ -12,11 +10,8 @@ const CONSTRAINTS: MediaStreamConstraints = {
 
 export interface OpenMicrophone {
   readonly stream: MediaStream
-  /**
-   * Ends this use of the microphone. One that was not `used` is not kept ready,
-   * and one handed over only until a recording that starts now can take it.
-   */
-  release(used?: boolean | 'handover'): void
+  /** Ends this use of the microphone. One that was not `used` is not kept ready. */
+  release(used?: boolean): void
 }
 
 let ready: { stream: MediaStream; forget(): void } | undefined
@@ -67,13 +62,13 @@ export async function openMicrophone(
     release(used = true) {
       if (released) return
       released = true
-      if (used && asksAgain) keepReady(stream, used === 'handover' ? HANDOVER_MS : READY_MS)
+      if (used && asksAgain) keepReady(stream)
       else stopTracks(stream)
     },
   }
 }
 
-function keepReady(stream: MediaStream, forMs: number): void {
+function keepReady(stream: MediaStream): void {
   letGo()
   if (!usable(stream) || document.visibilityState === 'hidden') {
     stopTracks(stream)
@@ -90,7 +85,7 @@ function keepReady(stream: MediaStream, forMs: number): void {
     if (document.visibilityState === 'hidden') letGo()
   }, { signal })
   window.addEventListener('pagehide', letGo, { signal })
-  const timer = setTimeout(letGo, forMs)
+  const timer = setTimeout(letGo, READY_MS)
   ready = {
     stream,
     forget() {
@@ -117,7 +112,8 @@ function takeReady(): MediaStream | undefined {
   return stream
 }
 
-function letGo(): void {
+/** Stops the microphone kept ready, if any: also for a start that came to nothing. */
+export function letGo(): void {
   if (!ready) return
   const { stream, forget } = ready
   forget()

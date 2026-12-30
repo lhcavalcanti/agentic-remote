@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { LastOpenedSession } from '../shared/contracts.js'
+import type { LastOpenedSession, SessionOpen } from '../shared/contracts.js'
 
 /** Bumped only when a load-breaking shape change ships. */
 const STATE_VERSION = 1
@@ -18,14 +18,19 @@ function isId(value: unknown): value is string {
 /** The open a file of this release's version holds, or none when it holds none. */
 function parseRecord(parsed: unknown): LastOpenedSession | null {
   if (!isRecord(parsed)) return null
-  const { version, computerId, sessionId, openedAt } = parsed
+  const { version, computerId, sessionId, openedAt, open } = parsed
   if (
     version !== STATE_VERSION || !isId(computerId) || !isId(sessionId) ||
     typeof openedAt !== 'string' || !Number.isFinite(Date.parse(openedAt))
   ) {
     return null
   }
-  return { computerId, sessionId, openedAt }
+  return {
+    computerId, sessionId, openedAt,
+    ...(isRecord(open) && isId(open.browser) && typeof open.count === 'number'
+      ? { open: { browser: open.browser, count: open.count } }
+      : {}),
+  }
 }
 
 /**
@@ -45,6 +50,8 @@ export class LastOpenedSessionStore {
   private readonly now: () => number
   private last: LastOpenedSession | null = null
   private newerRelease = false
+  /** Each browser's latest open, as far as this hub has run. */
+  private readonly latest = new Map<string, number>()
   /** One write at a time, so two opens cannot share the temporary file. */
   private writes: Promise<unknown> = Promise.resolve()
 
@@ -67,18 +74,29 @@ export class LastOpenedSessionStore {
       return
     }
     this.last = parseRecord(parsed)
+    if (this.last?.open) this.latest.set(this.last.open.browser, this.last.open.count)
   }
 
   current(): LastOpenedSession | null {
     return this.last ? { ...this.last } : null
   }
 
-  /** Records an open at the hub's time, persisted before it is reported. */
-  record(computerId: string, sessionId: string): Promise<LastOpenedSession> {
+  /**
+   * Records an open at the hub's time, persisted before it is reported. One
+   * that arrives after a later open of the same browser changes nothing.
+   */
+  record(computerId: string, sessionId: string, open?: SessionOpen): Promise<LastOpenedSession> {
     const next: LastOpenedSession = {
       computerId,
       sessionId,
       openedAt: new Date(this.now()).toISOString(),
+      ...(open ? { open } : {}),
+    }
+    if (open) {
+      if (open.count < (this.latest.get(open.browser) ?? 0)) {
+        return this.writes.then(() => this.current() ?? next)
+      }
+      this.latest.set(open.browser, open.count)
     }
     const run = this.writes.then(async () => {
       if (!this.newerRelease) await this.persist(next)

@@ -58,6 +58,7 @@ import { remarkSafeBreaks } from './remark-safe-breaks'
 import { newTab } from './external-link'
 import { useOracleConversation } from './use-oracle-conversation'
 import type { OracleConversation } from './use-oracle-conversation'
+import { type ScrollBoxWatch, watchScrollBox } from './scroll-box'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
 import { DictationStatus } from './dictation/DictationStatus'
 import { ORACLE } from './dictation/kept-audio'
@@ -958,7 +959,7 @@ export function ManagerAssistant({
   // Where restoring the anchor left the transcript. The scroll that causes
   // is not the reader moving, and may arrive after the pane rewrapped again.
   const anchoredAtRef = useRef<number | undefined>(undefined)
-  const transcriptResize = useRef<ResizeObserver | undefined>(undefined)
+  const transcriptWatch = useRef<ScrollBoxWatch | undefined>(undefined)
   // The classic UI keeps its own resizing behavior.
   const previewRef = useRef(preview)
   useEffect(() => { previewRef.current = preview }, [preview])
@@ -975,12 +976,18 @@ export function ManagerAssistant({
     followingRef.current = following
     setFollowingLatest(following)
   }, [])
+  // Where the view last put the transcript's end.
+  const endAtRef = useRef(0)
+  const pinEnd = useCallback((list: HTMLElement) => {
+    list.scrollTop = list.scrollHeight
+    endAtRef.current = list.scrollTop
+  }, [])
   /** Returns to the end of the conversation and follows it again. */
   const followLatest = useCallback(() => {
     setFollowing(true)
     const list = listRef.current
-    if (list) list.scrollTop = list.scrollHeight
-  }, [setFollowing])
+    if (list) pinEnd(list)
+  }, [pinEnd, setFollowing])
   // Where bringing the end into view moved a reader who had scrolled up. The
   // scroll that causes is not the reader returning to the end.
   const revealedAtRef = useRef<number | undefined>(undefined)
@@ -995,26 +1002,29 @@ export function ManagerAssistant({
   // Changing tabs is not a new conversation, and neither is the pane moving
   // between the side panel and the phone sheet. Keep a paused reader's place.
   const transcriptRef = useCallback((list: HTMLOListElement | null) => {
-    transcriptResize.current?.disconnect()
-    transcriptResize.current = undefined
+    transcriptWatch.current?.stop()
+    transcriptWatch.current = undefined
     listRef.current = list
     if (!list) return
     const moved = embedded !== transcriptPaneEmbedded.current
     transcriptPaneEmbedded.current = embedded
     if (followingRef.current || (!embedded && !moved)) followLatest()
     else if (!restoreLayoutAnchor(list)) list.scrollTop = pausedOffset.current
-    if (typeof ResizeObserver === 'undefined') return
-    // In v2 the pane can settle at its width after it moves, and the shared
-    // panel is resized under it: a paused reader stays where they were.
+    // Following, the transcript stays at its end whatever changes its size. In
+    // v2 the pane can settle at its width after it moves, and the shared panel
+    // is resized under it: a paused reader stays where they were.
     let width = list.clientWidth
-    const observer = new ResizeObserver(() => {
+    const watch = watchScrollBox(list, () => {
       const previous = width
       width = list.clientWidth
-      if (previewRef.current && width && width !== previous && !followingRef.current) restoreLayoutAnchor(list)
+      if (followingRef.current) {
+        const left = watch.readerScrollingUp() && list.scrollTop < endAtRef.current - 1 &&
+          list.scrollHeight - list.scrollTop - list.clientHeight > followThreshold
+        if (!left) pinEnd(list)
+      } else if (previewRef.current && width && width !== previous) restoreLayoutAnchor(list)
     })
-    observer.observe(list)
-    transcriptResize.current = observer
-  }, [embedded, followLatest, restoreLayoutAnchor])
+    transcriptWatch.current = watch
+  }, [embedded, followLatest, pinEnd, restoreLayoutAnchor])
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const panelRef = useRef<HTMLElement>(null)
   const layoutFocus = useRef<OracleLayoutFocus | undefined>(undefined)
@@ -1256,8 +1266,8 @@ export function ManagerAssistant({
   // Thinking appearing, keeps a reader who is following at its end.
   useEffect(() => {
     const list = listRef.current
-    if (list && followingRef.current) list.scrollTop = list.scrollHeight
-  }, [snapshot])
+    if (list && followingRef.current) pinEnd(list)
+  }, [pinEnd, snapshot])
 
   // A confirmation needs an answer, so a new one comes into view even for a
   // reader further up, who stays paused so later text leaves it in view.
@@ -1450,6 +1460,9 @@ export function ManagerAssistant({
   function transcriptScrolled() {
     const list = listRef.current
     if (!list) return
+    const watch = transcriptWatch.current
+    const moved = followingRef.current && watch?.movedByLayout(endAtRef.current)
+    if (moved && !watch?.holdsOpened()) pinEnd(list)
     pausedOffset.current = list.scrollTop
     const anchoredAt = anchoredAtRef.current
     anchoredAtRef.current = undefined
@@ -1460,7 +1473,8 @@ export function ManagerAssistant({
     revealedAtRef.current = undefined
     if (revealedAt !== undefined && Math.abs(list.scrollTop - revealedAt) < 1) return
     // Scrolling up stops following the conversation, and back to its end takes it up again.
-    setFollowing(list.scrollHeight - list.scrollTop - list.clientHeight <= followThreshold)
+    // The browser holding what the reader opened in place does neither.
+    if (!moved) setFollowing(list.scrollHeight - list.scrollTop - list.clientHeight <= followThreshold)
   }
 
   /** Sends `content`, or the draft when none is given, as an Ask-only question when `onlyOracle`. */

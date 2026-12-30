@@ -23,8 +23,8 @@ test('a phone started without a session opens the one last opened on the desktop
   try {
     const desktopPage = await desktop.newPage()
     const desktopFixture = await setupWorkspaceFixture(desktopPage, { baseUrl: baseURL!, knowledgeMode: 'hidden', state })
-    await desktopPage.goto(desktopFixture.url)
-    // Opened by its address, as a link or a notification opens it.
+    // As a notification's link opens it.
+    await desktopPage.goto(`${desktopFixture.url}&open=1`)
     await expect.poll(() => state.lastOpenedSession?.sessionId).toBe(SELECTED_SESSION_ID)
     const list = desktopPage.getByRole('navigation', { name: 'Sessions', exact: true })
     await list.locator('.session-item__open').filter({ hasText: DRAFT }).click()
@@ -55,5 +55,62 @@ test('a phone started without a session opens the one last opened on the desktop
   } finally {
     await desktop.close()
     await phone.close()
+  }
+})
+
+test('a page left on an old session opens the one used since on another computer', async ({ browser, baseURL }) => {
+  const state = createWorkspaceFixtureState()
+  const computer = () => browser.newContext({
+    viewport: { width: 1440, height: 900 }, hasTouch: false, serviceWorkers: 'block',
+  })
+  const work = await computer()
+  const home = await computer()
+  try {
+    const homePage = await home.newPage()
+    const homeFixture = await setupWorkspaceFixture(homePage, {
+      baseUrl: baseURL!, knowledgeMode: 'hidden', state, preserveStorageOnReload: true, realClock: true,
+    })
+    const title = (page: typeof homePage) => page.locator('.conversation-header__title strong')
+    await homePage.goto(homeFixture.url)
+    await expect(title(homePage)).toContainText(BUSIEST)
+    // Showing it opens nothing yet; reading it does.
+    expect(state.lastOpenedSession).toBeNull()
+    await homePage.locator('.timeline').hover()
+    await homePage.mouse.wheel(0, -200)
+    await expect.poll(() => state.lastOpenedSession?.sessionId).toBe(SELECTED_SESSION_ID)
+    const left = homePage.url()
+
+    const workPage = await work.newPage()
+    const workFixture = await setupWorkspaceFixture(workPage, {
+      baseUrl: baseURL!, knowledgeMode: 'hidden', state, realClock: true,
+    })
+    await workPage.goto(new URL('/', baseURL!).href)
+    await expect(title(workPage)).toContainText(BUSIEST)
+    await workPage.getByRole('navigation', { name: 'Sessions', exact: true })
+      .locator('.session-item__open').filter({ hasText: DRAFT }).click()
+    await expect.poll(() => state.lastOpenedSession?.sessionId).toBe(IDLE_SESSION_ID)
+
+    // The browser at home is opened again, with the address it was left on.
+    await homePage.goto(left)
+    await expect(title(homePage)).toContainText(DRAFT)
+    await expect(homePage).toHaveURL(new RegExp(`session=${IDLE_SESSION_ID}`))
+    expect(state.lastOpenedSession?.sessionId).toBe(IDLE_SESSION_ID)
+    // Back returns to the session it was left on, which a reload then keeps.
+    await homePage.locator('.timeline').click()
+    await homePage.goBack()
+    await expect(title(homePage)).toContainText(BUSIEST)
+    await expect.poll(() => state.lastOpenedSession?.sessionId).toBe(SELECTED_SESSION_ID)
+    await workPage.getByRole('navigation', { name: 'Sessions', exact: true })
+      .locator('.session-item__open').filter({ hasText: BUSIEST }).click()
+    await workPage.getByRole('navigation', { name: 'Sessions', exact: true })
+      .locator('.session-item__open').filter({ hasText: DRAFT }).click()
+    await expect.poll(() => state.lastOpenedSession?.sessionId).toBe(IDLE_SESSION_ID)
+    await homePage.reload()
+    await expect(title(homePage)).toContainText(BUSIEST)
+    homeFixture.assertHealthy()
+    workFixture.assertHealthy()
+  } finally {
+    await work.close()
+    await home.close()
   }
 })

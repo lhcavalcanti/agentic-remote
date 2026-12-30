@@ -3,7 +3,7 @@ import type { ComputerSummary, HubEvent, ManagedSession, SessionStatus } from '.
 import type { HostSnapshot } from '../shared/host-telemetry.js'
 import type { ManagerEvent } from '../shared/manager.js'
 import type { NotificationKind, NotificationRecord } from '../shared/notification-center.js'
-import { alertNotification, notificationBrief, notificationPlainText, ORACLE_NOTIFICATION_URL } from '../shared/notifications.js'
+import { alertNotification, notificationBrief, notificationPlainText, ORACLE_NOTIFICATION_URL, sessionLink } from '../shared/notifications.js'
 import type { Schedule, ScheduleRun } from '../shared/schedules.js'
 import { permissionActivity } from './terminal-approval-events.js'
 
@@ -59,7 +59,7 @@ function sessionRecord(
     severity: kind === 'session.failed' ? 'error' : kind === 'session.needs-input' ? 'warning' : 'info',
     title: `${title} · ${notificationBrief(session.title)}`,
     body: `${notificationBrief(session.computerName)} · ${notificationBrief(body)}`,
-    url: `/?computer=${encodeURIComponent(computerId)}&session=${encodeURIComponent(sessionId)}`,
+    url: sessionLink(computerId, sessionId),
     createdAt,
     coalesceKey: JSON.stringify(['session', computerId, sessionId]),
   })

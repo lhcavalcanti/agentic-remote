@@ -265,18 +265,44 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   last known open sessions, if any, without marking that computer's list as
   current (`answeredComputerIds`). A slow computer MUST NOT hold up the usable
   snapshot until the browser's 15-second deadline.
-- Without a session in the address (a new tab, or an installed app launched
-  afresh), the app MUST open the session last opened in any browser of the
-  hub, else the one last opened in this browser, each only while it is listed,
-  not closing, and its computer answered, else the most recently active one,
-  without showing another session first. Only a session the reader opens counts
-  (selecting it, following a link or notification to it, going Back or Forward
-  to it, or creating or reopening it), never one the app chose by itself. The
-  hub MUST keep it in its own file, `last-opened-session.json`, and the browser
-  in its own storage; recording MUST NOT block or fail the UI, and a hub that
-  predates it leaves each browser its own. An address that names a session
-  MUST still win, and an open page MUST NOT change its session because another
+- Unless its address asks for a session, a page that starts MUST open the
+  session last opened in any browser of the hub, else the one the address
+  names, else the one last opened in this browser, each only while it is
+  listed, not closing, and its computer answered, else the most recently active
+  one, without showing another session first. When no last opened one can be
+  opened, an address whose computer has not answered keeps its session, which
+  the page waits for. It waits up to 1.5 seconds for the
+  hub to name one, and longer while the session list has not come either. A
+  session counts as opened when the reader opens it (selecting it, following a
+  link or notification to it, going Back or Forward to it, or creating or
+  reopening it), and when they first use its conversation or message box after
+  the page starts or comes back; never only because the app chose or restored
+  it. The hub MUST keep it in its own file, `last-opened-session.json`, and the
+  browser in its own storage; recording MUST NOT block or fail the UI, and a hub
+  that predates it leaves each browser its own. Each open names its browser and its
+  place among that browser's opens, so a browser MUST know its own open without
+  comparing clocks, and one that reaches the hub after a later open of the same
+  browser changes nothing. Where a restarted hub no longer knows that later one,
+  because another browser's had replaced it, the browser could not store its
+  count, or two of its tabs opened one at the same instant, the order they
+  arrive in decides. An open page MUST NOT change its session because another
   browser opened one.
+- The app keeps the open session in the address, so an address alone does not
+  ask for it: a restored tab, a bookmark, or the browser completing an address
+  only says where a page was. A link asks for its session and MUST win: one with
+  `open=1`, as notifications have, or one followed from another page. So does an
+  address that names a Knowledge file too, unless the tab was left on it. So do a
+  reload or going Back to a page left at most five minutes ago (a browser
+  restores a tab in the same way after longer), and going Back or Forward to
+  another entry. The page left within those five minutes keeps its session but is
+  not opened by it, even by going Back: a browser that restores the tab reports
+  the same, and must not replace the session last opened. Using it opens it. A
+  restored tab MUST keep its session unless another browser has opened one since the tab last
+  knew. Returning from signing in counts as restored. When the identity provider
+  is GitHub, Microsoft, or Google, a link there without `open=1` to the very
+  session its tab showed last looks the same to the page, and is treated so
+  too. When the session last opened replaces a listed one the address names,
+  Back MUST return to that one once the reader has done anything in the page.
 - Each different session the reader selects MUST have its own browser history
   entry, including selections made by shortcut before an earlier session
   finishes loading. Startup selection and stale-link correction MUST NOT push
@@ -1240,8 +1266,8 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   authorization to act without an explicit user request. Voice, proactive, and
   task turns do not accept attachments; session attachments are unchanged.
 - Oracle's conversation opens at its latest message and keeps its end in view
-  as the conversation changes only while the reader is within 48px of that end,
-  as a session's timeline does. Scrolling up stops following and offers **Scroll
+  as the conversation or its layout changes only while the reader is within
+  48px of that end, as a session's timeline does. Scrolling up stops following and offers **Scroll
   to latest** over the conversation's bottom right; returning to the end,
   Scroll to latest, or sending a message, typed or spoken in this tab's
   Conversation, follows again. A newly pending confirmation MUST come into
@@ -1829,9 +1855,14 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   typing indicator.
 - The timeline MUST open at its latest message and keep its end in view
   through any change to the session (messages, the agent's activity, cards,
-  the queue, or a sent message waiting in its terminal) while the reader is
+  the queue, or a sent message waiting in its terminal) and any change of
+  layout (the window or a panel beside it changing size, or a diagram, image,
+  or font arriving late) while the reader is
   within 48px of that end. Content moving under a reader who did not scroll
-  MUST NOT stop following. Scrolling up stops following and offers **Scroll
+  MUST NOT stop following, and neither MUST a scroll the browser makes as it
+  lays the timeline out again: only the reader's own does. What the reader opens
+  with a button in a message or card stays under the pointer: that message or
+  card growing does not move the view until their next click. Scrolling up stops following and offers **Scroll
   to latest**; returning to the end, Scroll to latest, or sending a message
   follows again.
 - A long session MUST open without its whole transcript. The browser reads a

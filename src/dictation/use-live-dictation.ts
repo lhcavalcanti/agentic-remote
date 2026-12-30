@@ -20,7 +20,7 @@ import {
   type LiveDictationCallbacks,
 } from './live-dictation-client'
 import { caretLine } from './caret-line'
-import { keepAudio, UNSAVED, type KeptAudio } from './kept-audio'
+import { keepAudio, UNSAVED, type KeptAudio, type Origin } from './kept-audio'
 import { createListeningLevelSource, type ListeningLevelSource } from './level'
 
 export type LiveDictationStatus = 'idle' | 'connecting' | 'listening' | 'finishing'
@@ -49,7 +49,7 @@ export interface LiveDictationDependencies {
   audioWorkletSupported(): boolean
   /** False outside a secure context, where browsers offer no microphone. */
   microphoneSupported(): boolean
-  keepAudio(target: string): KeptAudio
+  keepAudio(origin: Origin): KeptAudio
   /** Where the line holding a position sits in the text box's scrolled content. */
   caretLine(textarea: HTMLTextAreaElement, index: number): { top: number; bottom: number }
 }
@@ -63,8 +63,8 @@ export interface UseLiveDictationOptions {
    * Answers whether the browser saved it, or nothing when it has no place any more.
    */
   setDraft: (draft: string, selection?: [number, number]) => boolean | undefined
-  /** Where its audio belongs if its text never comes: a session's key, or Oracle. */
-  target: () => string
+  /** Where its audio belongs if its text never comes. */
+  origin: () => Origin
   /** Today's record-and-upload dictation. */
   startFallback: (owner: AudioOwnerPin | undefined) => void
   /** The composer's polite live region. */
@@ -319,7 +319,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     if (!deps.audioWorkletSupported()) return fallback('This browser cannot stream audio')
 
     const levelSource = optionsRef.current.measureListeningLevel ? createListeningLevelSource() : undefined
-    const kept = deps.keepAudio(optionsRef.current.target())
+    const kept = deps.keepAudio(optionsRef.current.origin())
     stream.kept = kept
     const client = deps.createClient({
       onAudio: (pcm16) => kept.append(pcm16),

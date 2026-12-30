@@ -14218,9 +14218,9 @@ describe('App', () => {
     onTestFinished(() => { vi.mocked(unfinishedRecordings).mockResolvedValue([]) })
     const saved: boolean[] = []
     let late!: () => boolean
-    vi.mocked(finishRecording).mockImplementation(async (_recording, place) => {
-      late = () => place('Too late')
-      saved.push(place('Not lost'))
+    vi.mocked(finishRecording).mockImplementation(async (recording, place) => {
+      late = () => place('Too late', recording)
+      saved.push(place('Not lost', recording))
     })
     render(<App />)
     const textarea = await screen.findByLabelText('Message')
@@ -14236,7 +14236,8 @@ describe('App', () => {
     expect(saved).toEqual([true, false])
     // Not saved, so not added either: pressing again does not add it twice.
     expect(textarea).toHaveValue('Before\n\nNot lost')
-    expect(document.querySelector('#composer-storage-warning')).toHaveTextContent(/^The text was not added\./)
+    // The draft is as it was, so the row alone says why.
+    expect(document.querySelector('#composer-storage-warning')).not.toBeInTheDocument()
 
     // A text for a session that is gone went nowhere, so its audio must stay.
     act(() => {
@@ -14245,6 +14246,63 @@ describe('App', () => {
       } as MessageEvent)
     })
     expect(late()).toBe(false)
+  })
+
+  it.each([
+    ['the same', 'first', 'first', true],
+    ['none that is known', 'first', undefined, true],
+    ['one, where none was known then', undefined, 'first', true],
+    ['another', 'first', 'second', false],
+  ] as const)('offers a recording of a session whose computer now has %s pairing: %s, %s', async (_label, generation, now, offered) => {
+    const remoteSession = { ...session, id: 'remote-voice', computerId: secondComputer.id, computerName: secondComputer.name, title: 'Remote voice chat' }
+    const paired = { ...secondComputer, lifecycleGeneration: now }
+    vi.mocked(listComputers).mockResolvedValue([computer, paired])
+    vi.mocked(listSessions).mockResolvedValue([session, remoteSession])
+    vi.mocked(getSession).mockImplementation(async (id) => id === secondComputer.id ? remoteSession : session)
+    vi.mocked(unfinishedRecordings).mockResolvedValue([
+      { id: 'left', target: `${secondComputer.id}:${remoteSession.id}`, generation, startedAt: Date.now(), type: 'audio/wav', seconds: 42 },
+    ])
+    onTestFinished(() => { vi.mocked(unfinishedRecordings).mockResolvedValue([]) })
+    let place!: () => boolean
+    vi.mocked(finishRecording).mockImplementation((recording, into) => {
+      place = () => into('From the older pairing', recording)
+      return new Promise(() => undefined)
+    })
+    window.history.replaceState({}, '', `/?computer=${secondComputer.id}&session=${remoteSession.id}`)
+    render(<App />)
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Remote voice chat'))
+    await act(async () => undefined)
+    expect(screen.queryAllByRole('group', { name: 'Unfinished recording' })).toHaveLength(offered ? 1 : 0)
+    if (generation !== 'first' || now !== 'first') return
+
+    // It is paired anew while the text is awaited.
+    fireEvent.click(screen.getByRole('button', { name: 'Get the text' }))
+    act(() => {
+      const send = (event: object) => MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify(event) } as MessageEvent)
+      send({ type: 'computer.updated', computer: { ...paired, lifecycleGeneration: 'second' } })
+      send({ type: 'session.upserted', session: remoteSession })
+    })
+    fireEvent.click((await screen.findAllByText('Remote voice chat'))[0])
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Remote voice chat'))
+    let placed: boolean | undefined
+    act(() => { placed = place() })
+    expect(placed).toBe(false)
+    expect(screen.getByLabelText('Message')).toHaveValue('')
+    expect(screen.queryByRole('group', { name: 'Unfinished recording' })).not.toBeInTheDocument()
+  })
+
+  it('stores the pairing of a session’s computer with its recording', async () => {
+    keepingAudio()
+    const remoteSession = { ...session, id: 'remote-voice', computerId: secondComputer.id, computerName: secondComputer.name, title: 'Remote voice chat' }
+    vi.mocked(listComputers).mockResolvedValue([computer, { ...secondComputer, lifecycleGeneration: 'first' }])
+    vi.mocked(listSessions).mockResolvedValue([session, remoteSession])
+    vi.mocked(getSession).mockImplementation(async (id) => id === secondComputer.id ? remoteSession : session)
+    window.history.replaceState({}, '', `/?computer=${secondComputer.id}&session=${remoteSession.id}`)
+    render(<App />)
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Remote voice chat'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    expect(keepAudio).toHaveBeenLastCalledWith({ target: `${secondComputer.id}:remote-voice`, generation: 'first' }, 'audio/mp4')
   })
 
   /** A microphone, its recorder, and what becomes of the audio kept of it; only the first counts. */
@@ -14287,7 +14345,7 @@ describe('App', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
     fireEvent.click(await screen.findByRole('button', { name: control }))
     await waitFor(() => expect(became.mock.calls[0]).toEqual(outcome))
-    expect(keepAudio).toHaveBeenLastCalledWith('computer-1:session-1', 'audio/mp4')
+    expect(keepAudio).toHaveBeenLastCalledWith({ target: 'computer-1:session-1' }, 'audio/mp4')
     expect(append).toHaveBeenCalledExactlyOnceWith(expect.any(Blob))
     if (failure) expect(await screen.findByRole('alert')).toHaveTextContent('Load failed')
   })
@@ -14343,7 +14401,7 @@ describe('App', () => {
     if (recorded) expect(transcribeAudio).not.toHaveBeenCalled()
   })
 
-  it('leaves the audio of a recording whose text could not be saved, and says that the message has it', async () => {
+  it('leaves the audio of a recording whose text could not be saved, and leaves saying that to the message box', async () => {
     const { became } = keepingAudio()
     vi.mocked(transcribeAudio).mockResolvedValueOnce({ transcript: 'said', durationSeconds: 1 })
     render(<App />)
@@ -14352,8 +14410,9 @@ describe('App', () => {
     const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
     onTestFinished(() => full.mockRestore())
     fireEvent.click(stop)
-    await waitFor(() => expect(became.mock.calls[0]).toEqual(['leave', 'Its text is in the message, but this browser could not save it.']))
+    await waitFor(() => expect(became.mock.calls[0]).toEqual(['leave', 'Check whether the message has its text.']))
     expect(screen.getByLabelText('Message')).toHaveValue('said')
+    expect(document.querySelector('#composer-storage-warning')).toHaveTextContent(/^Draft changes could not be saved/)
   })
 
   it('leaves the audio of a recording whose session is closed before its text comes', async () => {

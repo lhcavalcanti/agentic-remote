@@ -75,7 +75,7 @@ function setup(options: {
       announce: (message) => announcements.push(message),
       onError: (message) => errors.push(message),
       onEnd,
-      target: () => 'studio:one',
+      origin: () => ({ target: 'studio:one', generation: 'first' }),
       dependencies: {
         keepAudio,
         captureOwner: async () => options.owner,
@@ -347,7 +347,7 @@ describe('keeping the audio', () => {
   ] as const)('%s', async (_label, how, end) => {
     const harness = setup()
     await harness.begin()
-    expect(harness.keepAudio).toHaveBeenCalledExactlyOnceWith('studio:one')
+    expect(harness.keepAudio).toHaveBeenCalledExactlyOnceWith({ target: 'studio:one', generation: 'first' })
     const sound = new Int16Array(1_600)
     harness.client().callbacks.onAudio?.(sound)
     expect(harness.kept.append).toHaveBeenCalledExactlyOnceWith(sound)
@@ -362,7 +362,7 @@ describe('keeping the audio', () => {
 })
 
 describe('keeping the audio until its text is saved', () => {
-  const unsaved = 'Its text is in the message, but this browser could not save it.'
+  const unsaved = 'Check whether the message has its text.'
   const finish = (harness: ReturnType<typeof setup>) => harness.client().callbacks.onFinal('all of it')
   const takeOver = (harness: ReturnType<typeof setup>) => harness.edit('al of', 2)
 

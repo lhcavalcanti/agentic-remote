@@ -16,7 +16,7 @@ const recording = (id: string, startedAt: number, target = 'studio:one') => ({ i
 describe('an unfinished recording', () => {
   const place = vi.fn(() => true)
   const show = async (target = 'studio:one') => {
-    const view = render(<UnfinishedRecording belongs={(other) => other === target} place={place} />)
+    const view = render(<UnfinishedRecording belongs={(other) => other.target === target} place={place} />)
     await act(async () => undefined)
     return view
   }
@@ -101,9 +101,9 @@ describe('an unfinished recording', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: Boolean(short) }))
     onTestFinished(() => { vi.unstubAllGlobals() })
     vi.mocked(unfinishedRecordings).mockResolvedValue(older ? [recording('older', at(16, 0))] : [])
-    render(<UnfinishedRecording belongs={(other) => other === 'studio:one'} place={place} {...props} />)
+    render(<UnfinishedRecording belongs={(other) => other.target === 'studio:one'} place={place} {...props} />)
     await act(async () => undefined)
-    expect([...rows].some((takes) => takes(target))).toBe(says)
+    expect([...rows].some((takes) => takes({ target }))).toBe(says)
     cleanup()
     expect(rows.size).toBe(0)
   })
@@ -118,7 +118,7 @@ describe('an unfinished recording', () => {
   it('stays busy in its session while another session gets a text too', async () => {
     const finished: Record<string, () => void> = {}
     vi.mocked(finishRecording).mockImplementation(({ id }) => new Promise((resolve) => { finished[id] = resolve }))
-    const inSession = (target: string) => <UnfinishedRecording belongs={(other) => other === target} place={place} />
+    const inSession = (target: string) => <UnfinishedRecording belongs={(other) => other.target === target} place={place} />
     const { rerender } = await show()
     fireEvent.click(button('Get the text'))
     rerender(inSession('studio:two'))

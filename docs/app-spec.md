@@ -2933,19 +2933,24 @@ clear replacement IDs without losing, duplicating, or reordering content.
   failure MUST delete it, nor MUST closing the session before its text comes. A
   browser without IndexedDB or Web Locks stores nothing and works as before.
 - A recording whose microphone ends by itself, as in a call or on a locked
-  phone, or whose recorder fails, MUST be transcribed as if it had been stopped.
-  The next rule is for audio whose text did not come.
+  phone, or whose recorder fails, MUST be transcribed as if it had been stopped,
+  so that nothing is lost and nobody has to press anything.
 - Audio left by any other end (the page was closed or reloaded, the phone ended
   it, the connection broke, or the hub refused it or gave no answer) MUST be
   offered in a row above that session's or Oracle's message box: "Recording
   from 4:12 PM wasn't finished (0:42)." and the reason, where there is one,
   with **Get the text** and **Discard**, the oldest first and one at a time.
-  Nothing MUST happen to it by itself: no upload, retry, or insertion.
+  To such audio, whose text did not come, nothing MUST happen by itself: no
+  upload, retry, or insertion.
   - Get the text MUST upload the audio as a recording is, to the computer that
     transcribes now, and add the text where a finished recording's goes. The
     audio MUST be deleted only once that draft was saved; text that cannot be
     saved MUST NOT be added either. A failure, here also "No speech", keeps the
     row and gives the reason, as a failed Discard does.
+  - A session's recording MUST also store its computer's pairing
+    (`lifecycleGeneration`). It MUST be offered, and its text added, only while
+    that computer does not have another one, both being known; that MUST be asked
+    again when the text arrives. What is not offered goes after 24 hours.
   - A recording another tab is still making or reading MUST NOT be offered, and
     every open tab MUST follow what one of them does with it, also when it is
     closed while it does.
@@ -2955,25 +2960,26 @@ clear replacement IDs without losing, duplicating, or reordering content.
   - The reason a text did not come MUST be said once: by the row alone where the
     row comes into view, else (another session is open, the keyboard hides it,
     or another line or an older recording has its place) by the error at the
-    bottom as well.
+    bottom as well. A failed save MUST be said once too. Where the message holds
+    the text, the message box's own alert says it, and the row asks to check
+    whether the message has the text, which is right after a reload as well.
+    Where Get the text added nothing, the row alone says it, as every failure of
+    that button: whoever opened another session meanwhile reads it on return.
   - Audio a day old MUST be deleted when a message box opens or a capture ends.
     One that cannot be deleted MUST NOT hide the others.
-- Limits of that row, accepted: up to the last second may be missing; words that
-  were shown but not finished come back only through Get the text; the text goes
-  at the end of the draft, not at the old caret; after a broken connection the
-  confirmed words stay in the draft, so the text repeats them; anyone who uses
-  the same browser profile can see and read what is left, as with drafts; the
-  computer that transcribes writes the upload to a temporary file, as for every
-  recording; and a page that ends between saving the draft and deleting the
-  audio offers it once more. Where the browser's own storage fails, a recording
-  that cannot be deleted, also a cancelled one, is offered until it can be, and
-  one whose text is in the message but could not be saved is offered too. The
-  row then says that the message has the text, and only Get the text adds it
-  again. Audio left before its session was deleted is out of reach, and goes
-  after 24 hours. Audio belongs to the session it was recorded for, by its
-  computer's ID: after an unpairing this browser did not see, or a new pairing
-  under the same ID, it may still be offered in that session until it is a day
-  old.
+- Limits of that row, accepted: up to the last second may be missing; words
+  that were shown but not finished come back only through Get the text; the
+  text goes at the end of the draft, not at the old caret; after a broken
+  connection the confirmed words stay in the draft, so the text repeats them;
+  anyone who uses the same browser profile can see and read what is left, as
+  with drafts; the computer that transcribes writes the upload to a temporary
+  file, as for every recording; and a page that ends between saving the draft
+  and deleting the audio offers it once more. Where the browser's own storage
+  fails, a recording that cannot be deleted, also a cancelled one, is offered
+  until it can be, and one whose text is in the message but could not be saved
+  is offered too. The row then says that the message has the text, or asks to
+  check that, and only Get the text adds it again. Audio left before its
+  session was deleted is out of reach, and goes after 24 hours.
 
 ## 7. Attachments and audio
 

@@ -472,7 +472,8 @@ test.describe('live dictation', () => {
       Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError') }
     })
     await dictate('Stop dictation')
-    await expect(row).toContainText('Its text is in the message, but this browser could not save it.')
+    await expect(row).toContainText('Check whether the message has its text.')
+    await expect(page.getByRole('alert').filter({ hasText: 'could not be saved' })).toHaveCount(1)
     await expect(composer).toHaveValue(/^Draft the release/)
     await page.evaluate((original) => { Storage.prototype.setItem = original }, setItem)
     await discard()
@@ -490,6 +491,40 @@ test.describe('live dictation', () => {
       await page.evaluate((original) => { IDBObjectStore.prototype.delete = original }, remove)
       await discard()
     }
+
+    // Cancelled before it heard anything, it leaves no empty row either.
+    await page.evaluate(() => {
+      IDBObjectStore.prototype.delete = () => { throw new DOMException('Internal error', 'UnknownError') }
+    })
+    let connect!: () => void
+    const connecting = new Promise<void>((resolve) => { connect = resolve })
+    await page.route('**/api/dictation/pinned-tickets', async (route) => {
+      await connecting
+      await route.fallback()
+    })
+    await start.click()
+    await page.getByRole('button', { name: 'Cancel dictation' }).click()
+    await expect(start).toBeVisible()
+    await page.waitForTimeout(500)
+    expect(await storedAudio(page)).toEqual([0, 0])
+    await expect(row).toHaveCount(0)
+    connect()
+
+    // Nor does one of which nothing could be stored.
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put = function (value) {
+        if (!value?.reason) throw new DOMException('full', 'QuotaExceededError')
+        return put.call(this, value)
+      }
+    })
+    await start.click()
+    await expect(page.locator('.composer-dictation-status')).toContainText(/Listening · 0:0[1-9]/, { timeout: 15_000 })
+    await page.getByRole('button', { name: 'Cancel dictation' }).click()
+    await expect(start).toBeVisible()
+    await page.waitForTimeout(500)
+    expect(await storedAudio(page)).toEqual([0, 0])
+    await expect(row).toHaveCount(0)
     fixture.assertHealthy()
   })
 
@@ -635,6 +670,7 @@ test.describe('live dictation', () => {
     })
     await row.getByRole('button', { name: 'Get the text' }).click()
     await expect(row).toContainText('This browser could not save the text.')
+    await expect(page.getByRole('alert').filter({ hasText: 'could not be saved' })).toHaveCount(0)
     await expect(composer).not.toHaveValue(/Transcribed fixture note/)
     await page.evaluate((original) => { Storage.prototype.setItem = original }, setItem)
     expect((await storedAudio(page))[0]).toBe(1)

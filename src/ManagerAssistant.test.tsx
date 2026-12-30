@@ -1761,8 +1761,8 @@ describe('ManagerAssistant', () => {
       const saved: boolean[] = []
       // What is stored as `place` returns, before its audio may be deleted, not once React gets to it.
       let stored = ''
-      vi.mocked(finishRecording).mockImplementation(async (_recording, place) => {
-        saved.push(place('what is running'))
+      vi.mocked(finishRecording).mockImplementation(async (recording, place) => {
+        saved.push(place('what is running', recording))
         stored = JSON.stringify({ ...localStorage })
       })
       try {
@@ -1788,9 +1788,9 @@ describe('ManagerAssistant', () => {
         let read!: () => void
         const reading = new Promise<void>((resolve) => { read = resolve })
         vi.mocked(uploadManagerFile).mockResolvedValueOnce({ id: 'meanwhile', name: 'notes.md', size: 3, mimeType: 'text/markdown' })
-        vi.mocked(finishRecording).mockImplementationOnce(async (_recording, place) => {
+        vi.mocked(finishRecording).mockImplementationOnce(async (recording, place) => {
           await reading
-          saved.push(place('now'))
+          saved.push(place('now', recording))
           stored = JSON.stringify({ ...localStorage })
         })
         fireEvent.click(screen.getByRole('button', { name: 'Get the text' }))
@@ -1831,7 +1831,7 @@ describe('ManagerAssistant', () => {
         if (live) await act(async () => liveDictationFake.clients[0].callbacks.onFinal('what is running'))
         await waitFor(() => expect(input).toHaveValue('what is running'))
         await waitFor(() => expect(became.mock.calls[0]).toEqual(saves ? ['end']
-          : ['leave', 'Its text is in the message, but this browser could not save it.']))
+          : ['leave', 'Check whether the message has its text.']))
       } finally {
         full?.mockRestore()
         liveDictationFake.capabilities = undefined

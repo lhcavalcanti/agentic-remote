@@ -197,7 +197,7 @@ describe('useVoiceRecorder', () => {
     else vi.mocked(transcribeAudio).mockResolvedValue({ transcript: 'said' } as Awaited<ReturnType<typeof transcribeAudio>>)
     const { result } = renderHook(() => useVoiceRecorder({ onTranscript: () => true, onError: vi.fn() }))
     await act(() => result.current.start())
-    expect(keepAudio).toHaveBeenCalledExactlyOnceWith('oracle', 'audio/mp4')
+    expect(keepAudio).toHaveBeenCalledExactlyOnceWith({ target: 'oracle' }, 'audio/mp4')
     expect(became).not.toHaveBeenCalled()
     await act(async () => result.current.stop())
     await act(async () => undefined)
@@ -212,7 +212,7 @@ describe('useVoiceRecorder', () => {
     await act(() => result.current.start())
     await act(async () => result.current.stop())
     expect(onTranscript).toHaveBeenCalledExactlyOnceWith('said')
-    expect(became.mock.calls[0]).toEqual(['leave', 'Its text is in the message, but this browser could not save it.'])
+    expect(became.mock.calls[0]).toEqual(['leave', 'Check whether the message has its text.'])
   })
 
   it('deletes the audio of a cancelled recording, and keeps what one had whose page went away', async () => {

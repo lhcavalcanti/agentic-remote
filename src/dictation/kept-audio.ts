@@ -7,15 +7,21 @@ import { muLaw, wavFile } from './wav'
 export const ORACLE = 'oracle'
 /** Dispatched on the window when this tab or another leaves, reads, or discards a recording. */
 export const RECORDINGS_CHANGED = 'agentic-remote:recordings-changed'
-export const UNSAVED = 'Its text is in the message, but this browser could not save it.'
+/** The message box says itself that it could not be saved; this is right after a reload as well. */
+export const UNSAVED = 'Check whether the message has its text.'
 const PLACED = 'Its text is in the message. This browser could not delete the recording.'
 export const UNDELETED = 'This browser could not delete it.'
 const KEPT_MS = 24 * 60 * 60_000
 const LOCK = 'agentic-remote.recording.'
 
-export interface Recording {
-  id: string
+/** Where a recording belongs: Oracle, or a session's key with the pairing its computer had, where that is known. */
+export interface Origin {
   target: string
+  generation?: string
+}
+
+export interface Recording extends Origin {
+  id: string
   startedAt: number
   type: string
   /** Its parts so far: each holds a second, under the key [id, second]. */
@@ -39,8 +45,8 @@ export interface KeptAudio {
   leave(failure?: unknown): Promise<boolean>
 }
 
-/** The rows on screen: whether each would show what is left for a target now. */
-export const rows = new Set<(target: string) => boolean>()
+/** The rows on screen: whether each would show what is left of an origin now. */
+export const rows = new Set<(origin: Origin) => boolean>()
 
 let opening: Promise<IDBDatabase> | undefined
 
@@ -91,9 +97,9 @@ const changed = () => {
 }
 
 /** Stores what is being said a second at a time, under a lock that says it is live. */
-export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
+export function keepAudio(origin: Origin, type = 'audio/wav'): KeptAudio {
   if (!supported()) return { append() {}, end() {}, leave: async () => false }
-  const recording: Recording = { id: crypto.randomUUID(), target, startedAt: Date.now(), type, seconds: 0 }
+  const recording: Recording = { ...origin, id: crypto.randomUUID(), startedAt: Date.now(), type, seconds: 0 }
   let release!: () => void
   const over = new Promise<void>((resolve) => { release = resolve })
   // Until its lock is gone it counts as live, so only then is it announced.
@@ -105,11 +111,12 @@ export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
   const store = (part: Blob) => {
     stored = stored.then(async () => {
       const data = await part.arrayBuffer()
-      recording.seconds += 1
+      const seconds = recording.seconds + 1
       await run((recordings, parts) => {
-        parts.put(data, [recording.id, recording.seconds])
-        return recordings.put(recording)
+        parts.put(data, [recording.id, seconds])
+        return recordings.put({ ...recording, seconds })
       })
+      recording.seconds = seconds
       // From now on every tab waits for its lock.
       if (recording.seconds === 1) changed()
     })
@@ -124,9 +131,10 @@ export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
     const says = await stored.then(async () => {
       if (forget || failure === undefined || recording.seconds === 0) return false
       await explain(reasonOf(failure))
-      return [...rows].some((takes) => takes(target))
+      return [...rows].some((takes) => takes(origin))
     }).catch(() => false)
-    if (forget) await remove(recording.id).catch(() => explain(undeleted)).catch(() => undefined)
+    // With nothing stored there is nothing to delete, nor to say why.
+    if (forget && recording.seconds > 0) await remove(recording.id).catch(() => explain(undeleted)).catch(() => undefined)
     release()
     return says
   }
@@ -159,7 +167,7 @@ export async function unfinishedRecordings(): Promise<Recording[]> {
 }
 
 /** Has a recording transcribed, and deletes it once `place` has put its text in a saved draft; else it keeps the reason. */
-export async function finishRecording(recording: Recording, place: (text: string) => boolean): Promise<void> {
+export async function finishRecording(recording: Recording, place: (text: string, origin: Origin) => boolean): Promise<void> {
   const { id, type } = recording
   await navigator.locks.request(LOCK + id, { ifAvailable: true }, async (lock) => {
     // Another tab is getting its text, got it, or discarded it.
@@ -170,7 +178,7 @@ export async function finishRecording(recording: Recording, place: (text: string
       const file = type === 'audio/wav' ? wavFile(parts)
         : new File(parts, `recording.${type.includes('mp4') ? 'm4a' : 'webm'}`, { type })
       const { transcript } = await transcribeAudio(file, await getTranscriptionOwner())
-      if (!place(transcript.trim())) throw new Error('This browser could not save the text.')
+      if (!place(transcript.trim(), recording)) throw new Error('This browser could not save the text.')
       await remove(id).catch(() => { throw new Error(PLACED) })
     } catch (failure) {
       await run((recordings) => recordings.put({ ...recording, reason: reasonOf(failure) })).catch(() => { throw failure })

@@ -128,6 +128,8 @@ self.addEventListener('notificationclick', (event) => {
     const value = event.notification.data?.url
     const url = new URL(typeof value === 'string' ? value : '/', self.location.origin)
     if (url.origin === self.location.origin && (url.protocol === 'https:' || url.protocol === 'http:')) {
+      // The reader asks for it, unlike the address of a page left on a session.
+      if (url.searchParams.has('session')) url.searchParams.set('open', '1')
       target = url.href
     }
   } catch {

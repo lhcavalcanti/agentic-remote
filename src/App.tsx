@@ -220,7 +220,7 @@ import {
 import { useSessionCategories, type FailureReport } from './use-session-categories'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { sessionListCollisions } from './session-list-collisions'
-import { readAddressOrigin, rememberTabSession } from './address-origin'
+import { readAddressOrigin, readTabMemory, rememberInTab } from './address-origin'
 import { sessionListAnnouncements } from './session-list-announcements'
 import {
   applySessionCategoryChange,
@@ -4674,13 +4674,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // erased by the address being rewritten while sessions are still loading.
   const initialUrlSelection = useRef(initialLocationSelection.current.selection)
   // Read once, before the page writes its own.
+  const [tabAtStart] = useState(readTabMemory)
   const [addressOrigin] = useState(() =>
-    initialUrlSelection.current ? readAddressOrigin(initialUrlSelection.current) : undefined)
+    initialUrlSelection.current ? readAddressOrigin(initialUrlSelection.current, tabAtStart) : undefined)
   // Which session the hub says was last opened in any browser, asked once as
-  // the page starts. Unless a link or a reload asks for a session, the first choice waits
-  // for it, but no longer than HUB_LAST_OPENED_WAIT_MS, so another session is
-  // never shown first.
-  const hubLastOpened = useRef<{ settled: boolean; key?: string; openedHere?: boolean }>({ settled: false })
+  // the page starts. Unless the address asks for its session, the first choice
+  // waits for it, but no longer than HUB_LAST_OPENED_WAIT_MS, so another
+  // session is never shown first. `news` when it was opened in another browser
+  // since this tab last knew.
+  const hubLastOpened = useRef<{ settled: boolean; key?: string; news?: boolean }>({ settled: false })
   const hubLastOpenedRequest = useRef<Promise<LastOpenedSession | null>>(undefined)
   const [hubLastOpenedSettled, setHubLastOpenedSettled] = useState(false)
   // Whether the first choice is waiting for that answer.
@@ -4693,7 +4695,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Whether the reader has yet to use what the page shows since it started or
   // came back: another browser may have opened another session meanwhile.
   const useDue = useRef(true)
-  const openWrites = useRef(Promise.resolve())
+  const openWrite = useRef<AbortController>(undefined)
+  // The address the page started at, when it opened another session instead.
+  const addressLeft = useRef<string>(undefined)
   const knowledgeRestoreStartedKey = useRef<string>(undefined)
   const applyKnowledgeScrollRef = useRef<(key: string) => void>(() => {})
   // Whether the next selection change is the user navigating (a new history
@@ -5722,16 +5726,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       writeStored(LAST_OPENED_STORAGE_KEY, JSON.stringify({ computerId, sessionId, openedAt, hubOpenedAt }))
     useDue.current = false
     store()
-    // One at a time, so the hub keeps the later of two opens.
-    openWrites.current = openWrites.current
-      .then(() => saveLastOpenedSession(computerId, sessionId))
+    // The hub keeps the later of two opens, so one still on its way is dropped.
+    openWrite.current?.abort()
+    const write = new AbortController()
+    openWrite.current = write
+    void Promise.resolve()
+      .then(() => saveLastOpenedSession(computerId, sessionId, write.signal))
       .then((saved) => {
+        rememberInTab({ knownOpen: saved.openedAt })
         // Unless another open, in this tab or another, came after it.
         const stored = readStoredLastOpened()
         if (stored?.key === key && stored.openedAt === openedAt) store(saved.openedAt)
       })
       .catch((caught: unknown) => {
-        console.warn('Unable to remember the opened session on the hub:', caught)
+        if (!write.signal.aborted) console.warn('Unable to remember the opened session on the hub:', caught)
       })
   }, [])
 
@@ -5808,21 +5816,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         requestedKey !== undefined &&
         answeredFor !== undefined &&
         !answeredFor.has(requestedKey.slice(0, requestedKey.indexOf(':')))
-      // Only a link or a reload asks for the session the address names. One
-      // left from an earlier visit gives way to a session opened since.
-      if (requestedKey && (addressOrigin === 'tab' || addressOrigin === 'typed')) {
+      // One the page was only left on gives way to a session opened since.
+      if (requestedKey && (addressOrigin === 'left' || addressOrigin === 'typed')) {
         if (!hubLastOpened.current.settled) {
           initialChoiceWaiting.current = true
           return
         }
-        const { key, openedHere } = hubLastOpened.current
-        const since = addressOrigin === 'tab' && openedHere
-          ? undefined
-          : lastOpenedKey(loaded, closingSessionsRef.current, answeredFor, [key && followReplacementsRef.current(key)])
+        const { key, news } = hubLastOpened.current
+        const since = addressOrigin === 'typed' || news
+          ? lastOpenedKey(loaded, closingSessionsRef.current, answeredFor, [key && followReplacementsRef.current(key)])
+          : undefined
         if (since && since !== requestedKey) {
           initialChoiceWaiting.current = false
-          // Back returns to the one the address named.
-          if (requested && !selectedKeyStateRef.current) historyIntentRef.current = 'push'
+          if (requested && !selectedKeyStateRef.current) {
+            addressLeft.current = `${window.location.pathname}${window.location.search}`
+          }
           setSelectedKey((current) => current || since)
           return
         }
@@ -5840,7 +5848,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // somewhere else.
         if (
           requested &&
-          addressOrigin === 'link' &&
+          addressOrigin === 'asked' &&
           !addressOpenRemembered.current &&
           (selectedKeyStateRef.current ?? named) === named
         ) {
@@ -5890,9 +5898,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       if (lastOpened) {
         const key = sessionKey({ computerId: lastOpened.computerId, id: lastOpened.sessionId })
+        // This browser made it, even if its page closed before the hub answered.
         const stored = readStoredLastOpened()
+        const openedHere = stored?.key === key && (stored.hubOpenedAt ?? lastOpened.openedAt) === lastOpened.openedAt
         hubLastOpened.current.key = key
-        hubLastOpened.current.openedHere = stored?.key === key && stored.hubOpenedAt === lastOpened.openedAt
+        hubLastOpened.current.news = !openedHere && tabAtStart.knownOpen !== lastOpened.openedAt
+        rememberInTab({ knownOpen: lastOpened.openedAt })
       }
       settle()
     })
@@ -5900,7 +5911,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       active = false
       window.clearTimeout(timer)
     }
-  }, [])
+  }, [tabAtStart])
 
   // A first choice that waited is made from what is listed now, and from the
   // computers that answered the newest list: sessions may have come or gone
@@ -5923,20 +5934,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     settlePendingOpen(selectedKey, sessions)
   }, [selectedKey, sessions, settlePendingOpen])
 
-  // What the page shows counts as opened once the reader uses it. A shortcut
-  // may be the one that closes the page.
+  // The conversation shown counts as opened once the reader uses it. A
+  // shortcut may be the one that closes the page; sending is one as well.
   useEffect(() => {
     const back = () => { useDue.current = true }
     const used = (event: Event) => {
       const key = selectedKeyStateRef.current
       if (!useDue.current || !key || document.visibilityState !== 'visible') return
-      if (event instanceof KeyboardEvent && (event.metaKey || event.ctrlKey || event.altKey || event.key === 'Shift')) return
-      // In the conversation, or a key pressed with nothing focused: the session list is on the way elsewhere.
-      if (event.target !== document.body && !(event.target instanceof Element && event.target.closest('main'))) return
+      if (event instanceof KeyboardEvent && event.key !== 'Enter' &&
+        (event.metaKey || event.ctrlKey || event.altKey || event.key === 'Shift')) return
+      if (event.target !== document.body &&
+        !(event.target instanceof Element && event.target.closest('.timeline, .composer-area'))) return
       if (sessionsRef.current.some((session) => sessionKey(session) === key)) rememberOpenedSession(key)
     }
-    // Heard after the app's own handlers, so choosing another session records that one alone.
-    const uses = ['click', 'keydown', 'wheel', 'touchmove'] as const
+    // A press is all a drag of the scrollbar sends.
+    const uses = ['pointerdown', 'keydown', 'wheel', 'touchmove'] as const
     for (const type of uses) window.addEventListener(type, used, { passive: true })
     window.addEventListener('focus', back)
     document.addEventListener('visibilitychange', back)
@@ -5946,6 +5958,40 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       document.removeEventListener('visibilitychange', back)
     }
   }, [rememberOpenedSession])
+
+  // Puts the session the address named behind the one opened instead, for
+  // Back, at the reader's first click or key: Chrome's Back passes over an
+  // entry a page adds to before the reader has done anything in it.
+  useEffect(() => {
+    const step = () => {
+      const left = addressLeft.current
+      if (!left) return
+      addressLeft.current = undefined
+      const shown = `${window.location.pathname}${window.location.search}`
+      if (shown === left) return
+      window.history.replaceState({}, '', left)
+      window.history.pushState({}, '', shown)
+    }
+    window.addEventListener('click', step, true)
+    window.addEventListener('keydown', step, true)
+    return () => {
+      window.removeEventListener('click', step, true)
+      window.removeEventListener('keydown', step, true)
+    }
+  }, [])
+
+  useEffect(() => {
+    const away = () => {
+      if (document.visibilityState === 'hidden') rememberInTab({ hiddenAt: Date.now() })
+    }
+    const leave = () => rememberInTab({ hiddenAt: Date.now() })
+    document.addEventListener('visibilitychange', away)
+    window.addEventListener('pagehide', leave)
+    return () => {
+      document.removeEventListener('visibilitychange', away)
+      window.removeEventListener('pagehide', leave)
+    }
+  }, [])
 
   useEffect(() => {
     const seen = () => settlePendingOpen(selectedKeyStateRef.current, sessionsRef.current)
@@ -7430,8 +7476,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (isPendingSessionKey(selectedKey)) {
         return
       }
-      // Nor is there one while the first choice waits for the hub. The one
-      // shown may be what Back returns to.
+      // Nor is there one while the first choice waits for the hub.
       if (!selectedKey && initialChoiceWaiting.current) {
         return
       }
@@ -7480,7 +7525,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             },
           ).toString()}`
         : window.location.pathname
-      if (named) rememberTabSession(sessionKey({ computerId: named.computer, id: named.session }))
+      if (named) rememberInTab({ key: sessionKey({ computerId: named.computer, id: named.session }) })
       for (const step of history.steps.splice(0)) {
         const address = `${window.location.pathname}?${new URLSearchParams(step)}`
         if (address !== `${window.location.pathname}${window.location.search}`) {

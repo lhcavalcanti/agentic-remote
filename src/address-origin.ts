@@ -1,47 +1,74 @@
 /**
- * How the page's address came to name a session:
+ * How the page's address came to name a session. The app keeps the open
+ * session in the address, so the address alone doesn't say:
  *
- * - `link`: the reader followed a link or a notification to it.
- * - `reload`: the reader reloaded the page showing it.
- * - `tab`: this tab showed it before the page was gone, and is back: restored
- *   with the browser, or returned from signing in.
+ * - `asked`: the reader followed a link or a notification to it.
+ * - `kept`: the reader is still in the page showing it, and reloaded it.
+ * - `left`: this tab showed it when the page went away, and is back, restored
+ *   with the browser or returned from signing in.
  * - `typed`: none of these, such as an address the browser completed from its
  *   history, or a bookmark.
- *
- * The app keeps the open session in the address, so only a link and a reload
- * ask for it. The other two only say where a page was, however long ago.
  */
-export type AddressOrigin = 'link' | 'reload' | 'tab' | 'typed'
+export type AddressOrigin = 'asked' | 'kept' | 'left' | 'typed'
 
-const TAB_SESSION_KEY = 'agentic-remote:tab-session'
+/** What this tab remembers, for as long as it lasts, across its pages. */
+interface TabMemory {
+  /** The session its address names. */
+  key?: string
+  /** When the hub's last open that this tab knows of was made: a later one is news. */
+  knownOpen?: string
+  /** When its page last went out of sight, by this computer's clock. */
+  hiddenAt?: number
+}
 
-/** Remembers, for as long as this tab lasts, which session its address names. */
-export function rememberTabSession(key: string): void {
+const TAB_MEMORY_KEY = 'agentic-remote:tab'
+/** A page back after longer than this was restored by the browser, whatever the browser calls it. */
+const RELOAD_GAP_MS = 30 * 60_000
+/** Where the reader passes through to sign in, on the way back to the address they had. */
+const SIGN_IN_HOSTS = [
+  'cloudflareaccess.com', 'github.com', 'login.microsoftonline.com', 'login.live.com', 'accounts.google.com',
+]
+
+export function readTabMemory(): TabMemory {
   try {
-    if (sessionStorage.getItem(TAB_SESSION_KEY) !== key) sessionStorage.setItem(TAB_SESSION_KEY, key)
+    const stored: unknown = JSON.parse(sessionStorage.getItem(TAB_MEMORY_KEY) ?? '{}')
+    return stored && typeof stored === 'object' ? stored : {}
   } catch {
-    // Without it, a restored tab reads as an address the reader typed.
+    return {}
   }
 }
 
-/** Another page's address, unless the reader only passed through it to sign in. */
+/** Without storage, a restored tab reads as an address the reader typed. */
+export function rememberInTab(change: TabMemory): void {
+  const memory = readTabMemory()
+  const next = { ...memory, ...change }
+  if (JSON.stringify(next) === JSON.stringify(memory)) return
+  try {
+    sessionStorage.setItem(TAB_MEMORY_KEY, JSON.stringify(next))
+  } catch {
+    // As above.
+  }
+}
+
+/** Another page's address, unless it is one the reader signs in at. */
 function linkedFrom(referrer: string): boolean {
   try {
-    return !new URL(referrer).hostname.endsWith('.cloudflareaccess.com')
+    const { hostname } = new URL(referrer)
+    return !SIGN_IN_HOSTS.some((host) => hostname === host || hostname.endsWith(`.${host}`))
   } catch {
     return false
   }
 }
 
-export function readAddressOrigin(key: string): AddressOrigin {
-  if (new URLSearchParams(window.location.search).get('open') === '1') return 'link'
+export function readAddressOrigin(key: string, memory = readTabMemory(), now = Date.now()): AddressOrigin {
+  if (new URLSearchParams(window.location.search).get('open') === '1') return 'asked'
   const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
-  if (navigation?.type === 'reload') return 'reload'
-  // Asked before the referrer: a restored tab keeps the one it first had.
-  try {
-    if (sessionStorage.getItem(TAB_SESSION_KEY) === key) return 'tab'
-  } catch {
-    // As above.
+  const here = memory.key === key
+  if (navigation?.type === 'reload') {
+    return here && now - (memory.hiddenAt ?? now) > RELOAD_GAP_MS ? 'left' : 'kept'
   }
-  return linkedFrom(document.referrer) ? 'link' : 'typed'
+  // A restored tab counts as Back too, but only at the address it was left on.
+  if (navigation?.type === 'back_forward') return here ? 'left' : 'asked'
+  if (linkedFrom(document.referrer)) return 'asked'
+  return here ? 'left' : 'typed'
 }

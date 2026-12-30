@@ -545,12 +545,14 @@ export async function fetchLastOpenedSession(): Promise<LastOpenedSession | null
 export async function saveLastOpenedSession(
   computerId: string,
   sessionId: string,
+  signal?: AbortSignal,
 ): Promise<LastOpenedSession> {
   const response = await request<{ lastOpened: LastOpenedSession }>('/api/last-opened-session', {
     method: 'PUT',
     cache: 'no-store',
     // Still sent when the reader closes the page right after opening it.
     keepalive: true,
+    signal,
     body: JSON.stringify({ computerId, sessionId } satisfies LastOpenedSessionInput),
   })
   return response.lastOpened

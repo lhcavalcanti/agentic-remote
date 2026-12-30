@@ -90,16 +90,23 @@ test('a page left on an old session opens the one used since on another computer
       .locator('.session-item__open').filter({ hasText: DRAFT }).click()
     await expect.poll(() => state.lastOpenedSession?.sessionId).toBe(IDLE_SESSION_ID)
 
-    // A reload stays where the reader is.
-    await homePage.reload()
-    await expect(title(homePage)).toContainText(BUSIEST)
-    // The tab is restored with its old address, then a new one is opened with it.
+    // The browser at home is opened again, with the address it was left on.
     await homePage.goto(left)
     await expect(title(homePage)).toContainText(DRAFT)
     await expect(homePage).toHaveURL(new RegExp(`session=${IDLE_SESSION_ID}`))
+    expect(state.lastOpenedSession?.sessionId).toBe(IDLE_SESSION_ID)
+    // Back returns to the session it was left on, which a reload then keeps.
+    await homePage.locator('.timeline').click()
     await homePage.goBack()
     await expect(title(homePage)).toContainText(BUSIEST)
     await expect.poll(() => state.lastOpenedSession?.sessionId).toBe(SELECTED_SESSION_ID)
+    await workPage.getByRole('navigation', { name: 'Sessions', exact: true })
+      .locator('.session-item__open').filter({ hasText: BUSIEST }).click()
+    await workPage.getByRole('navigation', { name: 'Sessions', exact: true })
+      .locator('.session-item__open').filter({ hasText: DRAFT }).click()
+    await expect.poll(() => state.lastOpenedSession?.sessionId).toBe(IDLE_SESSION_ID)
+    await homePage.reload()
+    await expect(title(homePage)).toContainText(BUSIEST)
     homeFixture.assertHealthy()
     workFixture.assertHealthy()
   } finally {

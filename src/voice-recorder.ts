@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
 import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import { getTranscriptionOwner, transcribeAudio } from './api'
+import { ORACLE_TARGET, voiceRecordings, type VoiceRecording } from './dictation/voice-recordings'
 import { useKeepAwake } from './keep-awake'
 import { openMicrophone, type OpenMicrophone } from './microphone'
 
@@ -14,9 +15,10 @@ export function recordingDuration(seconds: number): string {
 const MAX_SECONDS = 15 * 60
 
 /**
- * Records from the microphone and hands back what was said, transcribed on
- * the hub like the session composer's recordings. Cancelling, or leaving
- * the page, discards the recording and releases the microphone.
+ * Records what is said to Oracle and hands it back, transcribed on the hub
+ * like the session composer's recordings. Cancelling discards the recording.
+ * One whose transcription fails is kept and tried again
+ * (`usePendingRecordings`), and one whose page goes away is found by the next.
  */
 export function useVoiceRecorder({
   onTranscript,
@@ -35,6 +37,7 @@ export function useVoiceRecorder({
   const disposedRef = useRef(false)
   const microphoneRef = useRef<OpenMicrophone | undefined>(undefined)
   const chunksRef = useRef<Blob[]>([])
+  const keptRef = useRef<VoiceRecording | undefined>(undefined)
   const discardRef = useRef(false)
   const timerRef = useRef<number | undefined>(undefined)
   const [awake, setAwake] = useState(false)
@@ -57,13 +60,14 @@ export function useVoiceRecorder({
     setSeconds(0)
   }, [])
 
-  const transcribe = useCallback(async (file: File, owner?: AudioOwnerPin) => {
+  const transcribe = useCallback(async (file: File, owner: AudioOwnerPin | undefined, kept: VoiceRecording | undefined) => {
     setTranscribing(true)
     try {
       const result = await transcribeAudio(file, owner)
       if (result.transcript.trim()) callbacks.current.onTranscript(result.transcript.trim())
+      kept?.drop()
     } catch (caught) {
-      callbacks.current.onError(caught instanceof Error ? caught.message : String(caught))
+      if (!kept?.recover(caught)) callbacks.current.onError(caught instanceof Error ? caught.message : String(caught))
     } finally {
       setTranscribing(false)
     }
@@ -110,23 +114,36 @@ export function useVoiceRecorder({
       chunksRef.current = []
       discardRef.current = false
       recorder.addEventListener('dataavailable', (event) => {
-        if (event.data.size > 0) chunksRef.current.push(event.data)
+        if (event.data.size === 0) return
+        chunksRef.current.push(event.data)
+        keptRef.current ??= voiceRecordings.begin({
+          target: ORACLE_TARGET, owner, type: recorder.mimeType || event.data.type || 'audio/webm',
+        })
+        keptRef.current.append(event.data)
       })
-      recorder.addEventListener('stop', () => {
+      let ended = false
+      const end = () => {
+        if (ended) return
+        ended = true
         const chunks = chunksRef.current
-        const discarded = discardRef.current
+        const kept = keptRef.current
         const mimeType = recorder.mimeType || chunks[0]?.type || 'audio/webm'
         chunksRef.current = []
+        keptRef.current = undefined
         release()
-        if (discarded || chunks.length === 0) return
+        if (discardRef.current || chunks.length === 0) {
+          kept?.drop()
+          return
+        }
         const extension = mimeType.includes('mp4') ? 'm4a' : 'webm'
-        void transcribe(new File(chunks, `recording.${extension}`, { type: mimeType }), owner)
-      })
+        void transcribe(new File(chunks, `recording.${extension}`, { type: mimeType }), owner, kept)
+      }
+      recorder.addEventListener('stop', end)
       recorder.addEventListener('error', () => {
-        // What was recorded before the failure is not transcribed.
-        discardRef.current = true
+        // What was recorded before the failure is transcribed. A recorder that
+        // stopped by itself gives its last part, then says it stopped.
         if (recorder.state !== 'inactive') recorder.stop()
-        else release()
+        else window.setTimeout(end, 1_000)
         callbacks.current.onError('The microphone recording failed')
       })
       recorder.start(1_000)
@@ -160,6 +177,7 @@ export function useVoiceRecorder({
     return () => {
       disposedRef.current = true
       if (acquiringRef.current) acquiringRef.current.wanted = false
+      keptRef.current?.letGo()
       discardRef.current = true
       const recorder = recorderRef.current
       if (recorder && recorder.state !== 'inactive') recorder.stop()

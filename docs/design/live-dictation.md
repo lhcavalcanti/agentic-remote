@@ -13,7 +13,8 @@ computer that transcribes, and the default `auto` engine finds it.
 Words appear in the session composer and in **Dictate to Oracle** while the
 user speaks, and the final text is ready about a second after Stop. Speech is
 decoded on the computer that transcribes audio for the hub, by the warm
-Parakeet worker, and audio, partial text and transcripts are never stored.
+Parakeet worker, and no computer stores audio, partial text or transcripts.
+The browser keeps the audio until its text is in the draft.
 
 ## How it works
 
@@ -101,9 +102,9 @@ repeat is fatal `protocol`. Control messages are version 1 JSON
 - Dictated text is a span at the caret, replacing any selection. Confirmed and
   tentative words are both in the text box; the span is redrawn on each
   update, with a space only where the words would otherwise touch.
-- The text box shows the draft with the span while dictating, but the saved
-  draft changes only when dictation ends, so tentative words are never
-  stored, not even in the browser.
+- The text box shows the draft with the span while dictating. The saved draft
+  follows with the confirmed words as they come, and with the tentative ones
+  too when the page is hidden, so a page the phone ends keeps them.
 - An edit beside the span is kept and the span moves with it. An edit that
   touches the dictated words hands the text over: dictation is cancelled, the
   user's text stays, and "Dictation stopped" is announced.
@@ -129,13 +130,16 @@ repeat is fatal `protocol`. Control messages are version 1 JSON
 - Stop puts the final text in the span. Cancel restores the draft and any
   selection it replaced, keeping edits made beside the span.
 - The saved draft can still change underneath, as when a send that failed
-  gives its words back. Ending dictation keeps that change: text added before
-  or after the draft dictation started from stays around the result, and any
-  other change keeps the saved draft with the dictated words after it.
+  gives its words back. Every save keeps that change: text added before or
+  after the draft saved last stays around the result, a change elsewhere in it
+  stays where it is, and any other keeps the saved draft with the dictated
+  words after it.
 - Asking a side question and editing a queued message wait until dictation
   ends.
-- A failure shows in the composer's error area, the confirmed words stay, and
-  "Dictation stopped" is announced.
+- When a stream ends without its final text, the confirmed words stay,
+  "Dictation stopped" is announced, and the whole recording is transcribed
+  ([Nothing said is lost](#nothing-said-is-lost)). A failure before anything was
+  heard shows in the composer's error area.
 - Opening another session stops dictation, and its final text goes into the
   draft of the session it started in.
 - **Dictate to Oracle** works the same way on Oracle's message. Closing the
@@ -144,6 +148,40 @@ repeat is fatal `protocol`. Control messages are version 1 JSON
   session being interrupted (an iPhone call or lock) stops dictation, keeps
   the confirmed words and announces "Dictation stopped: the microphone was
   interrupted".
+
+## Nothing said is lost
+
+```
+microphone ─▶ memory ─────────────┐
+     │  2 s batches               ▼ no final text, or the upload failed
+     └─────▶ IndexedDB ──▶ transcribeAudio(WAV or recording, same pairing) ─▶ draft
+              (survives the page)                                             │
+                    ▲──────────────── deleted once the text is there ─────────┘
+```
+
+`src/dictation/voice-recordings.ts` keeps every recording and dictation until
+its text is in the draft; `recording-store.ts` is the IndexedDB part. The
+record-and-upload paths of the composer and Oracle use it too.
+
+| Moment | What happens |
+|---|---|
+| The final text or the upload's text arrives | It goes into the draft; the audio is deleted |
+| The stream ends without it (closed, stalled, timed out, too slow, engine failed), or the upload fails | The row says "Transcribing what you said…"; the whole recording is transcribed once the page is visible, with four more tries over 52 s while the hub does not answer |
+| That fails too, or is refused | The row says "Not transcribed" with **Try again** and **Discard**; the reason shows with the composer's errors |
+| The page was ended meanwhile | The next page finds the audio ("Transcribing a recording that was cut off…") and does the same for that session or Oracle |
+| Cancel, Discard, or an edit that takes the words over | The audio is deleted |
+| 24 hours passed | It is deleted when a page starts |
+
+- Dictated audio is 16 kHz PCM, 15 minutes at most (28.8 MB). It is sent as WAV
+  files of up to five minutes, split at a pause, because the transcriber takes
+  25 MB and Dev Tunnels 16 MB at once. Files already transcribed are not sent
+  again.
+- The transcript replaces the dictated words where they are unedited. Once they
+  were edited or sent, only what was said after them is added at the end; where
+  the two were heard differently a word may come twice, never be left out.
+- It waits until nothing else is dictated or rewritten in that box.
+- A Web Lock per recording keeps other tabs off it, also from deleting it.
+- Without storage, or when it is full, the audio is in memory only.
 
 ## Microphone and screen
 
@@ -184,14 +222,15 @@ time it is opened (WebKit bug 327237).
 | Another live stream is running there | Records and uploads ("… already in use") |
 | The browser has no AudioWorklet, or its audio does not start | Records and uploads, without asking for the microphone twice |
 | Microphone permission is denied | Shows the error; recording would fail the same way |
-| Three passes fail in a row, or the final decode fails or times out | Keeps the confirmed words and shows the error |
-| The connection stalls, drops, or falls 12 s behind | Keeps the confirmed words and shows the error |
+| Three passes fail in a row, or the final decode fails or times out | Keeps the confirmed words and transcribes the recording |
+| The connection stalls, drops, or falls 12 s behind | Keeps the confirmed words and transcribes the recording |
 
 ## Privacy
 
 Audio, partial text and final text exist only in memory on the transcription
-computer and in the requesting browser. Text goes only to the socket that sent
-the audio. The hub relays without storing. Logs carry the stream ID, audio
+computer. The requesting browser keeps the words in the draft, and the audio in
+its own storage until the words are there, for a day at most. Text goes only to
+the socket that sent the audio. The hub relays without storing. Logs carry the stream ID, audio
 seconds, pass count, first-text and final latency, and the outcome, never
 text. Nothing is submitted to Oracle and nothing is spoken.
 

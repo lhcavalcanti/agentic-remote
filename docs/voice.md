@@ -14,7 +14,13 @@ and Cancel takes the dictated words back out. The text box grows and keeps
 the newest words in view. Nothing is sent until you send it: Enter, or Send,
 while listening stops and sends the final words. The hub relays the stream to
 the selected transcription computer, which decodes it with the warm worker;
-audio and text stay in memory and are never logged.
+there, audio and text stay in memory and are never logged.
+
+What you said is not lost when the phone locks, a call comes in, or the
+connection drops. The words so far are saved in the message as they come, and
+the browser keeps the sound until its text is there, also when it ends the page.
+It is then transcribed again by itself, or offers **Try again** and **Discard**
+in the message box.
 
 With UI v2 on, bars beside **Listening** show the microphone level from
 the same audio capture. Reduced motion uses a segmented level meter instead

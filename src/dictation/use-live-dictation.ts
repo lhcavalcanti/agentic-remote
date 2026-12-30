@@ -20,6 +20,7 @@ import {
 } from './live-dictation-client'
 import { caretLine } from './caret-line'
 import { createListeningLevelSource, type ListeningLevelSource } from './level'
+import { PCM, voiceRecordings, type VoiceRecording, type VoiceRecordings } from './voice-recordings'
 
 export type LiveDictationStatus = 'idle' | 'connecting' | 'listening' | 'finishing'
 
@@ -47,6 +48,8 @@ export interface LiveDictationDependencies {
   audioWorkletSupported(): boolean
   /** False outside a secure context, where browsers offer no microphone. */
   microphoneSupported(): boolean
+  /** Keeps the audio until its text is stored. */
+  recordings: Pick<VoiceRecordings, 'begin'>
   /** Where the line holding a position sits in the text box's scrolled content. */
   caretLine(textarea: HTMLTextAreaElement, index: number): { top: number; bottom: number }
 }
@@ -55,8 +58,13 @@ export interface UseLiveDictationOptions {
   textarea: () => HTMLTextAreaElement | null
   /** The stored draft, which dictation starts from. */
   getDraft: () => string
-  /** Stores the draft when dictation ends; tentative text never reaches it. */
+  /**
+   * Stores the draft: with each confirmed word, with every word on screen when
+   * the page is hidden, and, with the caret, when dictation ends.
+   */
   setDraft: (draft: string, selection?: [number, number]) => void
+  /** Whose draft it is: a session's key, or Oracle. */
+  target: () => string
   /** Today's record-and-upload dictation. */
   startFallback: (owner: AudioOwnerPin | undefined) => void
   /** The composer's polite live region. */
@@ -89,6 +97,10 @@ interface Stream {
   rendered?: RenderedSpan
   text: string
   ended: boolean
+  /** The dictated words in the stored draft, and the draft they were stored with. */
+  storedText: string
+  storedDraft?: string
+  recording?: VoiceRecording
   /** Why the stream failed, once it has. */
   failure?: string
 }
@@ -99,6 +111,7 @@ const defaultDependencies: LiveDictationDependencies = {
   createClient: (callbacks) => new LiveDictationClient(callbacks),
   audioWorkletSupported: () => typeof globalThis.AudioWorkletNode === 'function',
   microphoneSupported: () => typeof globalThis.navigator?.mediaDevices?.getUserMedia === 'function',
+  recordings: voiceRecordings,
   caretLine,
 }
 
@@ -124,7 +137,8 @@ function wordsInView(
 /**
  * Live dictation into one composer. While it runs, the text box shows the
  * draft with the confirmed and tentative words at the caret; the stored draft
- * changes only when it ends, so tentative words are never saved.
+ * follows with the confirmed ones, so a page that is ended keeps them. The
+ * audio is kept too, and transcribed again when the final text does not come.
  */
 export function useLiveDictation(options: UseLiveDictationOptions): LiveDictation {
   const optionsRef = useRef(options)
@@ -147,10 +161,25 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     timerRef.current = undefined
   }, [])
 
-  /**
-   * Ends the stream in this composer and stores `result`, the draft the user
-   * saw, keeping whatever reached the stored draft meanwhile.
-   */
+  /** Stores `result`, the draft with the dictated words in it, keeping whatever reached the stored draft meanwhile. */
+  const store = useCallback((stream: Stream, result: string, selection?: [number, number]) => {
+    const settled = settleSpan(
+      stream.span!, optionsRef.current.getDraft(), result, selection ?? [result.length, result.length], stream.storedDraft)
+    stream.storedDraft = result
+    return settled
+  }, [])
+
+  /** Stores the dictated words so far, so they outlive the page. */
+  const checkpoint = useCallback((stream: Stream, text: string) => {
+    if (!stream.span) return
+    stream.storedText = text
+    const rendered = renderSpan(stream.span, text)
+    const { draft, selection } = store(stream, rendered.draft, [rendered.end, rendered.end])
+    optionsRef.current.setDraft(draft)
+    stream.recording?.place({ text, start: (selection?.[1] ?? draft.length) - text.length, length: draft.length })
+  }, [store])
+
+  /** Ends the stream in this composer and stores `result`, the draft the user saw. */
   const settle = useCallback((
     stream: Stream,
     outcome: LiveDictationOutcome,
@@ -165,11 +194,12 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     setStatus('idle')
     setSeconds(0)
     if (result !== undefined && stream.span) {
-      const settled = settleSpan(stream.span, optionsRef.current.getDraft(), result, selection ?? [result.length, result.length])
+      const settled = store(stream, result, selection)
       optionsRef.current.setDraft(settled.draft, settled.selection)
     }
+    if (outcome !== 'failed' || !stream.recording?.recover()) stream.recording?.drop()
     optionsRef.current.onEnd?.(outcome)
-  }, [stopTimer])
+  }, [stopTimer, store])
 
   const ensureSpan = (stream: Stream): void => {
     if (stream.span) return
@@ -230,11 +260,14 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
   const finish = useCallback((stream: Stream, text: string) => {
     if (stream.ended) return
     ensureSpan(stream)
-    const rendered = renderSpan(stream.span!, text)
+    // A page hidden before its stream broke stored more words than were confirmed.
+    const final = stream.failure && stream.storedText.startsWith(text) ? stream.storedText : text
+    if (stream.failure) checkpoint(stream, final)
+    const rendered = renderSpan(stream.span!, final)
     settle(stream, stream.failure ? 'failed' : 'finished', rendered.draft, [rendered.end, rendered.end])
-    // A failure was already shown with its reason.
+    // A failure was already shown with its reason, or its recording is being transcribed.
     optionsRef.current.announce(stream.failure ? 'Dictation stopped' : 'Dictation finished')
-  }, [settle])
+  }, [checkpoint, settle])
 
   const stop = useCallback(() => {
     const stream = streamRef.current
@@ -248,6 +281,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     setStatus('finishing')
     stopTimer()
     void stream.client?.stop()
+    stream.recording?.flush()
   }, [settle, stopTimer])
 
   const cancel = useCallback(() => {
@@ -265,7 +299,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
 
   const start = useCallback(async () => {
     if (streamRef.current) return
-    const stream: Stream = { text: '', ended: false }
+    const stream: Stream = { text: '', storedText: '', ended: false }
     streamRef.current = stream
     setStatus('connecting')
     let owner: AudioOwnerPin | undefined
@@ -299,19 +333,25 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     if (!deps.audioWorkletSupported()) return fallback('This browser cannot stream audio')
 
     const levelSource = optionsRef.current.measureListeningLevel ? createListeningLevelSource() : undefined
+    const recording = deps.recordings.begin({ target: optionsRef.current.target(), owner, type: PCM })
+    stream.recording = recording
     const client = deps.createClient({
+      onAudio: (pcm16) => recording.append(pcm16),
       onLevel: levelSource?.publish,
       onText: ({ committed, tentative }) => {
         if (stream.ended) return
         const text = [committed, tentative].filter(Boolean).join(' ')
         show(stream, text, tentative ? tentative.split(/\s+/u).length : 0)
+        // The words a hidden page stored stay until more than those are confirmed.
+        if (!stream.storedText.startsWith(committed)) checkpoint(stream, committed)
       },
       onFinal: (text) => finish(stream, text),
       onError: (error) => {
         // The first fatal error says why; a closing connection after it adds nothing.
         if (stream.ended || !error.fatal || stream.failure !== undefined) return
         stream.failure = error.message
-        optionsRef.current.onError(error.message)
+        // With its audio kept, it is transcribed again instead.
+        if (!recording.heard) optionsRef.current.onError(error.message)
       },
       onInterrupted: () => {
         if (stream.ended) return
@@ -339,7 +379,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       setSeconds(Math.floor((performance.now() - startedAt) / 1_000))
     }, 250)
     optionsRef.current.announce('Listening')
-  }, [finish, settle, show, stop])
+  }, [checkpoint, finish, settle, show, stop])
 
   const onUserEdit = useCallback((previous: string, next: string) => {
     const stream = streamRef.current
@@ -363,12 +403,25 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     setView((current) => ({ draft: rendered.draft, tentativeWords: current?.tentativeWords ?? 0 }))
   }, [settle])
 
-  // Unmounting releases the microphone and drops the stream; what it heard is not stored.
+  // A hidden page may never be shown again, so all of it is stored.
+  useEffect(() => {
+    const hidden = () => {
+      const stream = streamRef.current
+      if (globalThis.document.visibilityState !== 'hidden' || !stream || stream.ended) return
+      if (stream.text !== stream.storedText) checkpoint(stream, stream.text)
+      stream.recording?.flush()
+    }
+    globalThis.document.addEventListener('visibilitychange', hidden)
+    return () => globalThis.document.removeEventListener('visibilitychange', hidden)
+  }, [checkpoint])
+
+  // Unmounting releases the microphone and drops the stream; the next page finds its audio.
   useEffect(() => () => {
     const stream = streamRef.current
     if (!stream || stream.ended) return
     stream.ended = true
     stream.client?.cancel()
+    stream.recording?.letGo()
     stopTimer()
   }, [stopTimer])
 

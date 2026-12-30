@@ -177,10 +177,11 @@ test.describe('v2-listening visuals on a phone', () => {
  * routes, host and word agreement. The microphone is a generated tone.
  */
 async function open(page: Page, baseUrl: string, engine: 'ready' | 'failed' = 'ready',
-  state?: ReturnType<typeof createWorkspaceFixtureState>, stopGate?: Promise<void>, manualLevels = false) {
+  state?: ReturnType<typeof createWorkspaceFixtureState>, stopGate?: Promise<void>, manualLevels = false,
+  keepStorage = manualLevels) {
   await installFakeDictationCapture(page, manualLevels)
   const fixture = await setupWorkspaceFixture(page, {
-    baseUrl, knowledgeMode: 'hidden', state, preserveStorageOnReload: manualLevels,
+    baseUrl, knowledgeMode: 'hidden', state, preserveStorageOnReload: keepStorage,
   })
   const context = page.context()
   await context.route((url) => url.pathname.startsWith('/api/dictation/') ||
@@ -383,6 +384,85 @@ test.describe('live dictation', () => {
     await expect(page.locator('.recording-panel')).toContainText('Recording 0:0')
     await page.getByRole('button', { name: /Stop & transcribe/ }).click()
     await expect(composer).toHaveValue('Transcribed fixture note')
+    fixture.assertHealthy()
+  })
+
+  test('recovers what was said into a page that was ended', async ({ page }, testInfo) => {
+    const { fixture, composer } = await open(page, testInfo.project.use.baseURL!, 'ready', undefined, undefined, false, true)
+    await composer.fill('Notes: ')
+    await page.getByRole('button', { name: 'Start microphone recording' }).click()
+    await expect(composer).toHaveValue(/^Notes: draft the release/, { timeout: 15_000 })
+    let answer!: () => void
+    const answered = new Promise<void>((resolve) => { answer = resolve })
+    let sent: Buffer | null = null
+    await page.route('**/api/transcriptions/pinned', async (route) => {
+      sent = route.request().postDataBuffer()
+      await answered
+      await route.fallback()
+    })
+    await page.reload()
+
+    const row = page.locator('.recording-panel--pending')
+    await expect(row).toContainText('Transcribing a recording that was cut off…')
+    // The words so far are there, and the message is the person's own.
+    await expect(composer).toHaveValue(/^Notes: draft/)
+    await expect(composer).toBeEditable()
+    await expect(page.getByRole('button', { name: 'Send message' })).toBeEnabled()
+    await shot(page, 'recovering')
+    answer()
+    await expect(composer).toHaveValue('Notes: Transcribed fixture note')
+    await expect(row).toHaveCount(0)
+    // Two seconds of 16 kHz sound at least, as a WAV file.
+    expect(sent!.byteLength).toBeGreaterThan(64_000)
+    expect(sent!.includes('RIFF')).toBe(true)
+    await expect.poll(() => page.evaluate(() => new Promise((resolve, reject) => {
+      const opening = indexedDB.open('agentic-remote-voice')
+      opening.onerror = () => reject(opening.error)
+      opening.onsuccess = () => {
+        const reading = opening.result.transaction(['recordings', 'parts'])
+        const recordings = reading.objectStore('recordings').count()
+        const parts = reading.objectStore('parts').count()
+        reading.oncomplete = () => {
+          opening.result.close()
+          resolve([recordings.result, parts.result])
+        }
+      }
+    }))).toEqual([0, 0])
+    fixture.assertHealthy()
+  })
+
+  test('offers a recording again when its connection broke and it could not be transcribed', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    const { fixture, composer } = await open(page, testInfo.project.use.baseURL!)
+    let breakOff!: () => void
+    await page.context().routeWebSocket((url) => url.pathname === '/api/dictation', (socket) => {
+      const server = socket.connectToServer()
+      breakOff = () => {
+        void server.close()
+        void socket.close({ code: 1011 })
+      }
+    })
+    let refusals = 1
+    await page.route('**/api/transcriptions/pinned', (route) => refusals-- > 0
+      ? route.fulfill({ status: 409, json: { error: 'Choose the dictation computer again.' } })
+      : route.fallback())
+    await page.getByRole('button', { name: 'Start microphone recording' }).click()
+    await expect(composer).toHaveValue(/^draft the/, { timeout: 15_000 })
+    breakOff()
+
+    const row = page.locator('.recording-panel--pending')
+    await expect(row).toContainText('Not transcribed')
+    await expect(page.getByRole('alert').getByText('Choose the dictation computer again.')).toBeVisible()
+    for (const name of ['Discard', 'Try again']) {
+      const box = await row.getByRole('button', { name }).boundingBox()
+      expect(box!.height).toBeGreaterThanOrEqual(40)
+      expect(box!.x + box!.width).toBeLessThanOrEqual(320)
+    }
+    await shot(page, 'not-transcribed-320')
+    await row.getByRole('button', { name: 'Try again' }).click()
+    await expect(composer).toHaveValue('Transcribed fixture note')
+    await expect(row).toHaveCount(0)
+    await expect(page.getByRole('alert').getByText('Choose the dictation computer again.')).toHaveCount(0)
     fixture.assertHealthy()
   })
 

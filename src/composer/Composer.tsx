@@ -5,6 +5,7 @@ import { ComposerActions } from './ComposerActions'
 import { HeldMessageList } from './HeldMessageList'
 import { QueuedPromptList } from './QueuedPromptList'
 import { DeliveryWaitLine, QueueHoldLine } from './QueueHoldLine'
+import { PendingRecordingRow } from '../dictation/PendingRecording'
 import { deliveryWait, queueHold, queueHoldQuote, stoppedQueue } from '../queue-hold'
 import { sessionKey } from '../session-presentation'
 import { SlashCommandMenu } from './SlashCommandMenu'
@@ -36,6 +37,9 @@ export function Composer(props: ComposerProps) {
     selectedAttachments,
     recording,
     dictation,
+    pendingRecording,
+    onRetryRecording,
+    onDiscardRecording,
     composerDraftRecovered,
     phoneEnterCreatesNewline,
     composerRef,
@@ -296,6 +300,9 @@ export function Composer(props: ComposerProps) {
           multiple
           type="file"
         />
+        {pendingRecording && onRetryRecording && onDiscardRecording ? (
+          <PendingRecordingRow onDiscard={onDiscardRecording} onRetry={onRetryRecording} recording={pendingRecording} />
+        ) : null}
         <ComposerActions key={`${selected.computerId}:${selected.id}`} {...props} />
       </div>
       {!askingAside && composer && composerDraftRecovered && !composerStorageError ? (

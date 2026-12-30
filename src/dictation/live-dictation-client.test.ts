@@ -95,7 +95,9 @@ function setup(overrides: Partial<ConstructorParameters<typeof LiveDictationClie
   const finals: string[] = []
   const errors: Array<{ code: string; message: string; fatal: boolean }> = []
   const interruptions: string[] = []
+  const heard: number[] = []
   const client = new LiveDictationClient({
+    onAudio: (pcm16) => heard.push(pcm16.length),
     onText: (state) => texts.push(state),
     onFinal: (text) => finals.push(text),
     onError: (error) => errors.push(error),
@@ -120,7 +122,7 @@ function setup(overrides: Partial<ConstructorParameters<typeof LiveDictationClie
     socket().receive({ type: 'ready' })
     await starting
   }
-  return { client, capture, fetch, socket, sockets, texts, finals, errors, interruptions, ready }
+  return { client, capture, fetch, socket, sockets, texts, finals, errors, interruptions, heard, ready }
 }
 
 beforeEach(() => {
@@ -322,6 +324,23 @@ describe('live dictation client', () => {
     harness.socket().serverClose(1011)
     expect(harness.errors).toEqual([{ code: 'engine_failed', message: 'Parakeet stopped', fatal: true }])
     expect(harness.finals).toEqual(['confirmed only'])
+  })
+
+  it('hands on all it heard, also what the connection no longer took, before the stream ends', async () => {
+    const harness = setup()
+    await harness.ready()
+    harness.capture.onFrame!(new Int16Array(1_600))
+    harness.socket().bufferedAmount = 384_000
+    harness.capture.leftover = new Int16Array(300)
+    let heardAtEnd: number[] = []
+    const { finals } = harness
+    finals.push = (text) => {
+      heardAtEnd = [...harness.heard]
+      return Array.prototype.push.call(finals, text)
+    }
+    harness.capture.onFrame!(new Int16Array(1_600))
+    expect([...finals]).toEqual([''])
+    expect(heardAtEnd).toEqual([1_600, 1_600, 300])
   })
 
   it('reports a microphone interruption to its owner', async () => {

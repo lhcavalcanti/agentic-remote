@@ -60,7 +60,10 @@ import { useOracleConversation } from './use-oracle-conversation'
 import type { OracleConversation } from './use-oracle-conversation'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
 import { DictationStatus } from './dictation/DictationStatus'
+import { placeTranscript } from './dictation/draft-span'
+import { PendingRecordingRow } from './dictation/PendingRecording'
 import { useLiveDictation } from './dictation/use-live-dictation'
+import { ORACLE_TARGET, usePendingRecordings, voiceRecordings } from './dictation/voice-recordings'
 import { useDictationKeyboard } from './dictation/use-dictation-keyboard'
 import {
   authoritativeRefresh,
@@ -913,7 +916,7 @@ export function ManagerAssistant({
   const draftStorageBlockedRef = useRef(Boolean(storedDraft.error))
   const draftRef = useRef(draft)
   const editingRef = useRef(editing)
-  const persistDetachedAttachments = useCallback((files: ManagerAttachment[]) => {
+  const persistDraft = useCallback((files: ManagerAttachment[]) => {
     if (draftStorageBlockedRef.current) return false
     const error = storeOracleDraft(draftRef.current, editingRef.current, files)
     if (error) {
@@ -923,7 +926,7 @@ export function ManagerAssistant({
     }
     return true
   }, [])
-  const attachments = useOracleAttachments(storedDraft.value.attachments, persistDetachedAttachments)
+  const attachments = useOracleAttachments(storedDraft.value.attachments, persistDraft)
   const managerRefreshGeneration = useRef(0)
   const replaceSnapshot = useCallback((next: ManagerSnapshot) => {
     managerRefreshGeneration.current += 1
@@ -1030,9 +1033,11 @@ export function ManagerAssistant({
     })
     window.requestAnimationFrame(() => inputRef.current?.focus())
   }, [])
+  const addTranscript = (text: string) =>
+    setDraft((current) => current.trim() ? `${current.trimEnd()} ${text}` : text)
   const voice = useVoiceRecorder({
     onTranscript: (text) => {
-      setDraft((current) => current.trim() ? `${current.trimEnd()} ${text}` : text)
+      addTranscript(text)
       window.requestAnimationFrame(() => inputRef.current?.focus())
     },
     onError: (message) => setSendError(message),
@@ -1054,6 +1059,9 @@ export function ManagerAssistant({
     getDraft: () => draftRef.current,
     setDraft: (next, selection) => {
       setRecoveredDraft(false)
+      // At once: the next words can come, or the page end, before this is rendered.
+      draftRef.current = next
+      persistDraft(attachments.uploaded)
       setDraft(next)
       if (!selection) return
       window.requestAnimationFrame(() => {
@@ -1061,6 +1069,7 @@ export function ManagerAssistant({
         if (input && document.activeElement === input) input.setSelectionRange(selection[0], selection[1])
       })
     },
+    target: () => ORACLE_TARGET,
     startFallback: (owner) => void voice.start({ owner }),
     announce: (message) => announce(message),
     onError: (message) => setSendError(message),
@@ -1073,6 +1082,27 @@ export function ManagerAssistant({
     },
   })
   const dictating = dictation.status !== 'idle'
+  // A recording a page before this one left, or whose text did not come at
+  // first, goes into the message once nothing else is dictated into it.
+  const pendingRecordings = usePendingRecordings()
+  useEffect(() => {
+    if (dictating) return
+    for (const { id, target, placed, transcript } of voiceRecordings.snapshot()) {
+      if (target !== ORACLE_TARGET || transcript === undefined) continue
+      if (placed) setDraft((current) => placeTranscript(current, placed, transcript))
+      else addTranscript(transcript)
+      voiceRecordings.finish(id)
+      announce('Added what you said to the message')
+    }
+  }, [dictating, pendingRecordings])
+  const pendingRecording = pendingRecordings.find(({ target, transcript }) =>
+    target === ORACLE_TARGET && transcript === undefined)
+  const pendingRecordingError = pendingRecording?.error
+  useEffect(() => {
+    if (!pendingRecordingError) return
+    setSendError(pendingRecordingError)
+    return () => setSendError((current) => current === pendingRecordingError ? undefined : current)
+  }, [pendingRecordingError])
   // Once dictation has stored its final words, sends what was asked for.
   useEffect(() => {
     if (!sendAfterDictation || dictating) return
@@ -1969,6 +1999,14 @@ export function ManagerAssistant({
             <DictationStatus seconds={dictation.seconds} status={dictation.status}
               bars={preview ? dictation.listeningLevel : undefined} />
           </p>
+        ) : null}
+        {pendingRecording ? (
+          <PendingRecordingRow
+            className="manager-composer__recording"
+            onDiscard={() => voiceRecordings.finish(pendingRecording.id)}
+            onRetry={() => voiceRecordings.retry(pendingRecording.id)}
+            recording={pendingRecording}
+          />
         ) : null}
         {voice.recording ? (
           <div className="recording-panel manager-composer__recording" role="status">

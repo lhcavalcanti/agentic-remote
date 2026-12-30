@@ -22,6 +22,7 @@ export interface RenderedSpan {
 
 const OPENING = /[\s([{]$/u
 const CLOSING = /^[\s.,;:!?)\]}…]/u
+const WORD = /[\p{L}\p{N}]/u
 
 export function beginSpan(draft: string, selectionStart: number, selectionEnd: number): DictationSpan {
   const start = clamp(Math.min(selectionStart, selectionEnd), draft.length)
@@ -57,21 +58,21 @@ export function cancelSpan(span: DictationSpan): { draft: string; selectionStart
 }
 
 /**
- * What the stored draft becomes when dictation ends with `result`, the draft
- * the user saw, and its `selection`. Dictation started from the span's
- * original draft; when the stored draft changed meanwhile (`stored`, say a
- * failed send gave its words back), that change is kept. Text added before or
- * after the original stays around the result; any other change keeps the
- * stored draft and adds what was dictated and typed at its end, as a
- * transcript is added.
+ * What the stored draft becomes when it is to hold `result`, the draft the
+ * user saw, and its `selection`. `base` is the result stored last, or the
+ * draft dictation started from; when the stored draft changed since then
+ * (`stored`, say a failed send gave its words back), that change is kept.
+ * Text added before or after stays around the result, and a change elsewhere
+ * stays where it is; any other keeps the stored draft and adds what was
+ * dictated and typed at its end, as a transcript is added.
  */
 export function settleSpan(
   span: DictationSpan,
   stored: string,
   result: string,
   selection: [number, number],
+  base = span.original,
 ): { draft: string; selection?: [number, number] } {
-  const base = span.original
   if (stored === base) return { draft: result, selection }
   const shifted = (by: number): [number, number] => [selection[0] + by, selection[1] + by]
   if (base === '') {
@@ -81,12 +82,26 @@ export function settleSpan(
   }
   if (stored.endsWith(base)) {
     const added = stored.slice(0, stored.length - base.length)
+    if (!result) return { draft: added.trimEnd() }
     return { draft: `${added}${result}`, selection: shifted(added.length) }
   }
   if (stored.startsWith(base)) {
     return { draft: `${result}${stored.slice(base.length)}`, selection }
   }
-  const inserted = insertedText(base, result).trim()
+  const storedWords = insertedText(span.original, base).trim()
+  const wordsKept = stored.includes(storedWords)
+  const theirs = changedRange(base, stored)
+  const ours = changedRange(base, result)
+  if (wordsKept && theirs && ours && (theirs.end < ours.start || ours.end < theirs.start)) {
+    const change = stored.length - base.length
+    const text = result.slice(ours.start, ours.end + result.length - base.length)
+    const at = theirs.end < ours.start ? change : 0
+    return {
+      draft: `${stored.slice(0, ours.start + at)}${text}${stored.slice(ours.end + at)}`,
+      selection: shifted(at),
+    }
+  }
+  const inserted = insertedText(wordsKept ? base : span.original, result).trim()
   if (!inserted) return { draft: stored }
   const draft = `${stored}${paragraphSeparator(stored)}${inserted}`
   return { draft, selection: [draft.length, draft.length] }
@@ -163,4 +178,66 @@ function separatorAfterText(span: DictationSpan, text: string): string {
 
 function clamp(value: number, length: number): number {
   return Math.max(0, Math.min(length, Number.isFinite(value) ? Math.floor(value) : length))
+}
+
+/** The words of a recording that a draft of `length` was left with, at `start`. */
+export interface PlacedWords {
+  text: string
+  start: number
+  length: number
+}
+
+/**
+ * The draft with a recording's whole transcript in place of the words of it
+ * that were there. Once the person edited those words or sent them, only what
+ * was said after them is added, at the end.
+ */
+export function placeTranscript(draft: string, placed: PlacedWords, transcript: string): string {
+  if (!placed.text) {
+    if (draft.length === placed.length) return renderSpan(beginSpan(draft, placed.start, placed.start), transcript).draft
+  } else {
+    const at = nearest(draft, placed.text, placed.start)
+    if (at !== undefined) return `${draft.slice(0, at)}${transcript}${draft.slice(at + placed.text.length)}`
+  }
+  const missing = saidAfter(placed.text, transcript)
+  return missing ? `${draft}${paragraphSeparator(draft)}${missing}` : draft
+}
+
+/** Where `text` is in `draft` as whole words, nearest to `position`. */
+function nearest(draft: string, text: string, position: number): number | undefined {
+  let best: number | undefined
+  for (let at = draft.indexOf(text); at >= 0; at = draft.indexOf(text, at + 1)) {
+    if (WORD.test(draft[at - 1] ?? '') || WORD.test(draft[at + text.length] ?? '')) continue
+    if (best === undefined || Math.abs(at - position) < Math.abs(best - position)) best = at
+  }
+  return best
+}
+
+/**
+ * The words of `transcript` after the ones `text` holds. The two were heard
+ * apart, so the beginning of the transcript with the fewest words different
+ * from `text` is taken as those, and the shortest of equals: a word may come
+ * twice, but none is left out.
+ */
+function saidAfter(text: string, transcript: string): string {
+  const words = transcript.split(/\s+/u).filter(Boolean)
+  const heard = words.map(plain)
+  let row = heard.map((_, index) => index + 1)
+  row.unshift(0)
+  for (const [index, word] of text.split(/\s+/u).filter(Boolean).map(plain).entries()) {
+    const next = [index + 1]
+    for (let column = 1; column <= heard.length; column += 1) {
+      next[column] = Math.min(
+        next[column - 1] + 1,
+        row[column] + 1,
+        row[column - 1] + (heard[column - 1] === word ? 0 : 1),
+      )
+    }
+    row = next
+  }
+  return words.slice(row.indexOf(Math.min(...row))).join(' ')
+}
+
+function plain(word: string): string {
+  return word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 }

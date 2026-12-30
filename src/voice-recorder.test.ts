@@ -4,6 +4,8 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getTranscriptionOwner, transcribeAudio } from './api'
 import { createPcmCapture } from './dictation/capture'
+import { SubmissionError } from '../shared/submission-error'
+import { voiceRecordings } from './dictation/voice-recordings'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
 
 vi.mock('./api', () => ({ getTranscriptionOwner: vi.fn(), transcribeAudio: vi.fn() }))
@@ -49,6 +51,7 @@ describe('useVoiceRecorder', () => {
   })
 
   afterEach(() => {
+    for (const { id } of voiceRecordings.snapshot()) voiceRecordings.finish(id)
     vi.useRealTimers()
     vi.unstubAllGlobals()
     Reflect.deleteProperty(navigator, 'mediaDevices')
@@ -86,8 +89,9 @@ describe('useVoiceRecorder', () => {
     expect(transcribeAudio).not.toHaveBeenCalled()
   })
 
-  it('reports a transcription that fails', async () => {
-    vi.mocked(transcribeAudio).mockRejectedValue(new Error('Whisper is not installed on this computer'))
+  it('keeps a recording whose transcription fails, and tries it again', async () => {
+    vi.mocked(transcribeAudio).mockRejectedValueOnce(new TypeError('Load failed'))
+      .mockResolvedValueOnce({ transcript: 'not lost' } as Awaited<ReturnType<typeof transcribeAudio>>)
     const onError = vi.fn()
     const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError }))
     await act(() => result.current.start())
@@ -95,8 +99,23 @@ describe('useVoiceRecorder', () => {
       result.current.stop()
     })
     await act(async () => undefined)
-    expect(onError).toHaveBeenCalledWith('Whisper is not installed on this computer')
+    expect(onError).not.toHaveBeenCalled()
     expect(result.current.transcribing).toBe(false)
+    expect(voiceRecordings.snapshot()).toEqual([expect.objectContaining({ target: 'oracle', state: 'transcribing' })])
+    await act(() => vi.advanceTimersByTimeAsync(2_000))
+    expect(voiceRecordings.snapshot()).toEqual([expect.objectContaining({ transcript: 'not lost' })])
+    expect(transcribeAudio).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'recording.m4a', type: 'audio/mp4', size: 5 }), originalOwner)
+  })
+
+  it('says that a recording had no speech in it, and keeps nothing', async () => {
+    vi.mocked(transcribeAudio).mockRejectedValue(new SubmissionError('No speech was detected in the recording', 422))
+    const onError = vi.fn()
+    const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError }))
+    await act(() => result.current.start())
+    await act(async () => result.current.stop())
+    await act(async () => undefined)
+    expect(onError).toHaveBeenCalledWith('No speech was detected in the recording')
+    expect(voiceRecordings.snapshot()).toEqual([])
   })
 
   it('asks for the microphone once, and releases it if the page goes away while asking', async () => {
@@ -183,16 +202,18 @@ describe('useVoiceRecorder', () => {
     expect(result.current.recording).toBe(false)
   })
 
-  it('never transcribes a recording that failed', async () => {
+  it('transcribes what was recorded before the recording failed', async () => {
+    vi.mocked(transcribeAudio).mockResolvedValue({ transcript: 'until then' } as Awaited<ReturnType<typeof transcribeAudio>>)
     const onError = vi.fn()
-    const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError }))
+    const onTranscript = vi.fn()
+    const { result } = renderHook(() => useVoiceRecorder({ onTranscript, onError }))
     await act(() => result.current.start())
     await act(async () => {
       FakeRecorder.last!.dispatchEvent(new Event('error'))
     })
     await act(async () => undefined)
     expect(onError).toHaveBeenCalledWith('The microphone recording failed')
-    expect(transcribeAudio).not.toHaveBeenCalled()
+    expect(onTranscript).toHaveBeenCalledWith('until then')
     expect(track.stop).toHaveBeenCalled()
     expect(result.current.recording).toBe(false)
   })

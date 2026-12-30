@@ -31,6 +31,8 @@ import type { OracleConversation } from './use-oracle-conversation'
 import { useOracleAttachments } from './use-oracle-attachments'
 import { HubSignInExpiredError } from './hub-sign-in'
 import { PreviewFeaturesContext } from './preview-features'
+import { SubmissionError } from '../shared/submission-error'
+import { voiceRecordings } from './dictation/voice-recordings'
 
 vi.mock('./api', () => ({
   getManager: vi.fn(),
@@ -53,6 +55,7 @@ const liveDictationFake = vi.hoisted(() => ({
   capabilities: undefined as undefined | { live: boolean; reason?: string; computerName: string },
   clients: [] as Array<{
     callbacks: {
+      onAudio?(pcm16: Int16Array): void
       onText(state: { committed: string; tentative: string }): void
       onFinal(text: string): void
       onError(error: { code: string; message: string; fatal: boolean }): void
@@ -1774,6 +1777,47 @@ describe('ManagerAssistant', () => {
 
       afterEach(() => {
         liveDictationFake.capabilities = undefined
+        for (const { id } of voiceRecordings.snapshot()) voiceRecordings.finish(id)
+      })
+
+      it('saves the confirmed words at once, for a page that ends right after', async () => {
+        setup()
+        await openPanel()
+        fireEvent.click(screen.getByRole('button', { name: 'Dictate to Oracle' }))
+        await screen.findByText('Listening · 0:00')
+        let saved = ''
+        act(() => {
+          liveDictationFake.clients[0].callbacks.onText({ committed: 'what is', tentative: 'run' })
+          saved = JSON.stringify({ ...localStorage })
+        })
+        expect(saved).toContain('what is')
+        expect(saved).not.toContain('run')
+      })
+
+      it('transcribes the recording of a dictation that broke, and offers it again if that fails', async () => {
+        vi.mocked(transcribeAudio)
+          .mockRejectedValueOnce(new SubmissionError('Audio transcription is not available', 400))
+          .mockResolvedValueOnce({ transcript: 'What is running now?' } as Awaited<ReturnType<typeof transcribeAudio>>)
+        setup()
+        await openPanel()
+        const input = screen.getByRole('textbox', { name: 'Message Oracle' })
+        fireEvent.change(input, { target: { value: 'Quick one:' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Dictate to Oracle' }))
+        await screen.findByText('Listening · 0:00')
+        const { callbacks } = liveDictationFake.clients[0]
+        await act(async () => {
+          callbacks.onAudio?.(new Int16Array(32_000).fill(100))
+          callbacks.onText({ committed: 'what is', tentative: 'run' })
+          callbacks.onError({ code: 'unavailable', message: 'The dictation connection closed', fatal: true })
+          callbacks.onFinal('what is')
+        })
+        expect(voiceRecordings.snapshot()).toEqual([expect.objectContaining({ target: 'oracle', state: 'failed' })])
+        expect(screen.getByRole('alert')).toHaveTextContent('Audio transcription is not available')
+        expect(input).toHaveValue('Quick one: what is')
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })) })
+        expect(input).toHaveValue('Quick one: What is running now?')
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(voiceRecordings.snapshot()).toEqual([])
       })
 
       it('shows words in the Oracle message while speaking and keeps the final text', async () => {

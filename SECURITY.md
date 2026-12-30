@@ -43,6 +43,12 @@ recording, muted, for up to five minutes, so the next recording starts without
 a question. Nothing is recorded or sent meanwhile. Hiding or leaving the page
 turns it off at once.
 
+Recordings and dictation rest unencrypted in the browser's own storage until
+their text is in the message, so that a locked phone or lost connection does not
+lose them. They are deleted then, on Cancel or Discard, and, if their text never
+came, when the app is opened after 24 hours. Someone who can open this browser
+profile can read them until then. No computer stores them.
+
 ## Hardening a hub
 
 The hub validates the `Host` and `Origin` headers on every `/api/*` request so

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { beginSpan, cancelSpan, rebaseSpan, renderSpan, settleSpan, type DictationSpan } from './draft-span'
+import { beginSpan, cancelSpan, placeTranscript, rebaseSpan, renderSpan, settleSpan, type DictationSpan } from './draft-span'
 
 describe('draft span rendering', () => {
   it('starts at the caret and spaces dictated text from the words around it', () => {
@@ -105,9 +105,63 @@ describe('settling a span into a stored draft that changed while dictating', () 
       .toEqual({ draft: 'Rewritten\n\nspoken', selection: [17, 17] })
   })
 
+  it('goes on from what it last stored, keeping a change made in between', () => {
+    const span = beginSpan('Note:', 5, 5)
+    // Stored so far as "Note: one", before a failed send gave its words back.
+    expect(settleSpan(span, 'Sent first\n\nNote: one', 'Note: one two', [13, 13], 'Note: one'))
+      .toEqual({ draft: 'Sent first\n\nNote: one two', selection: [25, 25] })
+    expect(settleSpan(span, 'Note: one\n\n/uploads/a.png', 'Note: one two', [13, 13], 'Note: one'))
+      .toEqual({ draft: 'Note: one two\n\n/uploads/a.png', selection: [13, 13] })
+    // The change is still there the next time, and in another place than the words.
+    expect(settleSpan(span, 'Remember: one', 'Note: one two', [13, 13], 'Note: one'))
+      .toEqual({ draft: 'Remember: one two', selection: [17, 17] })
+    expect(settleSpan(span, 'Sent first\n\nNote: one', 'Note:', [5, 5], 'Note: one'))
+      .toEqual({ draft: 'Sent first\n\nNote:', selection: [17, 17] })
+  })
+
+  it('adds every dictated word again when the ones stored so far are gone', () => {
+    const span = beginSpan('', 0, 0)
+    expect(settleSpan(span, 'Sent first', 'one two three', [13, 13], 'one two'))
+      .toEqual({ draft: 'Sent first\n\none two three', selection: [25, 25] })
+    expect(settleSpan(span, 'Sent first\n\none two', '', [0, 0], 'one two')).toEqual({ draft: 'Sent first' })
+  })
+
   it('leaves a changed draft alone when nothing was added', () => {
     const span = beginSpan('Old words', 9, 9)
     expect(settleSpan(span, 'Rewritten', 'Old words', [9, 9])).toEqual({ draft: 'Rewritten' })
     expect(settleSpan(beginSpan('', 0, 0), 'Sent first', '', [0, 0])).toEqual({ draft: 'Sent first' })
+  })
+})
+
+describe('putting a recovered transcript into a draft', () => {
+  const placed = { text: 'ship the notes', start: 6, length: 27 }
+
+  it('replaces the words of it that are there', () => {
+    expect(placeTranscript('Note: ship the notes today.', placed, 'Ship the release notes, then rest,'))
+      .toBe('Note: Ship the release notes, then rest, today.')
+    // Also beside edits, and at the place they were dictated.
+    expect(placeTranscript('PS: Note: ship the notes!', placed, 'Ship the release notes')).toBe('PS: Note: Ship the release notes!')
+    expect(placeTranscript('one, one', { text: 'one', start: 5, length: 8 }, 'One two')).toBe('one, One two')
+  })
+
+  it('puts it at the caret when none of it was there yet', () => {
+    expect(placeTranscript('Please the bug', { text: '', start: 7, length: 14 }, 'fix')).toBe('Please fix the bug')
+    expect(placeTranscript('', { text: '', start: 0, length: 0 }, 'All of it')).toBe('All of it')
+    expect(placeTranscript('Written since', { text: '', start: 0, length: 0 }, 'All of it')).toBe('Written since\n\nAll of it')
+  })
+
+  it('adds only what is missing once the words were edited, keeping the edit', () => {
+    expect(placeTranscript('Note: ship THOSE notes', placed, 'Ship the notes, and then rest.'))
+      .toBe('Note: ship THOSE notes\n\nand then rest.')
+    expect(placeTranscript('Note: ship THOSE notes', placed, 'Ship the notes.')).toBe('Note: ship THOSE notes')
+    // Sent meanwhile: the rest is still to be sent.
+    expect(placeTranscript('', placed, 'Ship the notes and rest')).toBe('and rest')
+  })
+
+  it('repeats a word rather than leave one out where the two were heard differently', () => {
+    const guessed = { text: 'ship the note is', start: 0, length: 16 }
+    expect(placeTranscript('edited', guessed, 'Ship the notes and then rest')).toBe('edited\n\nnotes and then rest')
+    // A short word is not looked for inside another one.
+    expect(placeTranscript('other', { text: 'the', start: 0, length: 3 }, 'The end')).toBe('other\n\nend')
   })
 })

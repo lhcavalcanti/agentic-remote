@@ -2869,9 +2869,10 @@ clear replacement IDs without losing, duplicating, or reordering content.
 - Starting microphone capture MUST replace the bottom action panel with a
   compact Cancel, timer, and Stop & transcribe strip.
 - Recording controls MUST remain below the text panel.
-- Cancel MUST discard browser-memory audio without transcription.
+- Cancel MUST discard the audio without transcription.
 - Stop & transcribe MUST submit the recording for transcription and append only
-  the resulting text to the originating draft.
+  the resulting text to the originating draft. A recording that fails while it
+  runs MUST be transcribed up to there.
 - Recording MUST NOT send a prompt automatically.
 - While any capture runs (a recording, live dictation, or Oracle's recording
   or Conversation), the browser MUST be asked to keep the screen on, from the
@@ -2885,6 +2886,23 @@ clear replacement IDs without losing, duplicating, or reordering content.
   MUST be let go at once when the page is hidden or goes away or the system
   ends or mutes it, and MUST NOT be kept where the permission is, nor be shared
   by two captures.
+- What is recorded or dictated to a session or Oracle MUST be kept until its
+  text is in the draft: in memory, and in the browser's storage as it is
+  captured, so that it survives the page. Audio whose text does not come (a
+  failed upload, or live dictation that ends without its final text) MUST be
+  transcribed again with the pairing it was made for, once the page is visible,
+  with a few retries while the hub does not answer. The composer it was said
+  into MUST say so in the dictation status row and stay usable. If it still
+  fails, the row MUST offer **Try again** and **Discard**, and the composer
+  shows why where it shows its errors.
+- The transcript MUST replace the dictated words while they are unedited;
+  otherwise only what was said after them is added, and an edit MUST NOT be
+  lost. It waits until nothing else is dictated or rewritten in that box.
+- A page that starts MUST recover, and say it does, what a page before it left.
+  Two tabs MUST NOT recover or delete the same recording. Audio MUST be deleted
+  once its text is in the draft, on Cancel or Discard, and at the next start
+  once it is 24 hours old. Without storage, recording and dictation MUST work
+  as they do from memory.
 
 ## 7. Attachments and audio
 
@@ -3019,10 +3037,12 @@ This does not change the app's upload limits on other access paths.
   before recording upload, and before every relayed audio frame. A changed
   pairing MUST close the stream without forwarding that frame.
 - Partial and final text MUST reach only the socket that sent the audio. Audio,
-  partial text, and final text MUST NOT be written to disk, logs, or the
-  browser's saved drafts before dictation ends; logs MAY carry stream IDs,
-  counters, durations, and outcomes. Live dictation MUST NOT submit anything
-  to Oracle on its own or synthesize speech.
+  partial text, and final text MUST NOT be written to disk or logs on any
+  computer; logs MAY carry stream IDs, counters, durations, and outcomes. The
+  browser MUST save the confirmed words in the draft as they come, and the
+  tentative ones too when the page is hidden, and keeps the audio until its
+  text is there (§6.3). Live dictation MUST NOT submit anything to Oracle on
+  its own or synthesize speech.
 - A Send or Enter pressed during dictation sends once its final words are in.
   If another message from that box is still being sent by then, it MUST NOT
   be deferred or dropped silently: it is announced as "Not sent: another
@@ -3059,7 +3079,8 @@ This does not change the app's upload limits on other access paths.
   dictation ends.
 - Losing the microphone, backgrounding or locking the page, or an audio
   interruption MUST end dictation visibly and keep the confirmed words. A
-  failed engine or connection MUST also keep them and show the failure where
+  failed engine or connection MUST also keep them and have the whole recording
+  transcribed instead (§6.3); with no audio kept, it shows the failure where
   the composer shows its errors.
 - Without the Parakeet engine, with the transcription computer offline or on
   an older release, with another stream running, or without
@@ -4113,7 +4134,8 @@ Persistent state MUST NOT include:
 - Copilot/GitHub or Claude authentication
 - SSH private keys
 - Pairing tokens in Git
-- Voice recordings
+- Voice recordings; the browser that made one keeps it until its text is in
+  the draft (§6.3)
 - Temporary transcription artifacts
 - Live `.env` files or credentials
 - Conversation-mode PCM, synthesized audio, partial transcripts, or separate

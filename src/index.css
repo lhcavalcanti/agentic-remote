@@ -7845,6 +7845,30 @@ button {
   background: #963d3d;
 }
 
+/* Nothing records any more: what was said is still to become text. */
+.recording-panel--pending {
+  border-color: var(--border-strong);
+  background: var(--panel-raised);
+}
+
+.recording-panel--pending .recording-panel__status {
+  justify-content: flex-start;
+  min-width: 0;
+  padding-inline-start: 8px;
+}
+
+.recording-panel--pending .recording-panel__status i {
+  flex: none;
+  background: var(--muted);
+  box-shadow: none;
+}
+
+.recording-panel--pending .recording-panel__stop {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--panel-soft);
+}
+
 /* Live dictation keeps the composer's own row: the microphone becomes Stop,
    Cancel sits beside it, and the status says in words what is happening. The
    accent edge marks a text box that dictation is writing into. */

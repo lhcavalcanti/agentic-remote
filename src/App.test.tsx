@@ -146,6 +146,7 @@ import type { DocumentRenderEvent } from './markdown-document/pipeline'
 import { DocumentRendererContext } from './markdown-document/renderer'
 import type { DocumentRenderer } from './markdown-document/renderer'
 import { PWA_UPDATE_EVENT } from './pwa'
+import { voiceRecordings } from './dictation/voice-recordings'
 import { SessionPatchReceiver } from './session-patches'
 import { currentSessionEventSequence, rememberSessionResponse } from './session-response-order'
 import * as shell from './shell'
@@ -248,6 +249,7 @@ const liveDictationFake = vi.hoisted(() => ({
   startGate: undefined as undefined | Promise<void>,
   clients: [] as Array<{
     callbacks: {
+      onAudio?(pcm16: Int16Array): void
       onText(state: { committed: string; tentative: string }): void
       onFinal(text: string): void
       onError(error: { code: string; message: string; fatal: boolean }): void
@@ -13587,14 +13589,15 @@ describe('App', () => {
       }
     })
 
-    it('shows words in the composer while speaking and saves only the final text', async () => {
+    it('shows words in the composer while speaking and saves the confirmed ones, then the final text', async () => {
       render(<App />)
       const { textarea, client } = await startDictating('Please ')
       act(() => client.callbacks.onText({ committed: '', tentative: 'fix the' }))
       expect(textarea).toHaveValue('Please fix the')
       act(() => client.callbacks.onText({ committed: 'fix the', tentative: 'login' }))
       expect(textarea).toHaveValue('Please fix the login')
-      expect(localStorage.getItem('agentic-remote:composer-drafts') ?? '').not.toContain('login')
+      expect(JSON.parse(localStorage.getItem('agentic-remote:composer-drafts') || '{}'))
+        .toMatchObject({ 'computer-1:session-1': 'Please fix the' })
 
       const send = screen.getByRole('button', { name: 'Send message' })
       expect(send).toBeEnabled()
@@ -13610,6 +13613,85 @@ describe('App', () => {
       await waitFor(() => expect(JSON.parse(localStorage.getItem('agentic-remote:composer-drafts') || '{}'))
         .toMatchObject({ 'computer-1:session-1': 'Please fix the login page' }))
       expect(sendMessage).not.toHaveBeenCalled()
+    })
+
+    describe('when its final text does not come', () => {
+      type Transcript = Awaited<ReturnType<typeof transcribeAudio>>
+      const row = () => document.querySelector('.recording-panel--pending')
+
+      afterEach(() => {
+        for (const { id } of voiceRecordings.snapshot()) voiceRecordings.finish(id)
+      })
+
+      async function breakOff(draft: string, words: string) {
+        const dictating = await startDictating(draft)
+        const { callbacks } = dictating.client
+        await act(async () => {
+          callbacks.onAudio?.(new Int16Array(32_000).fill(100))
+          callbacks.onText({ committed: words, tentative: 'and' })
+          callbacks.onError({ code: 'unavailable', message: 'The dictation connection closed', fatal: true })
+          callbacks.onFinal(words)
+        })
+        return dictating
+      }
+
+      it('transcribes the recording and puts all of it where its words were', async () => {
+        let answer!: (transcript: Transcript) => void
+        vi.mocked(transcribeAudio).mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+        render(<App />)
+        const { textarea } = await breakOff('Note:', 'ship the')
+        expect(textarea).toHaveValue('Note: ship the')
+        expect(row()).toHaveTextContent('Transcribing what you said…')
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(vi.mocked(transcribeAudio).mock.calls[0][0]).toMatchObject({ name: 'recording.wav', type: 'audio/wav' })
+
+        // The message box is the person's own meanwhile.
+        fireEvent.change(textarea, { target: { value: 'PS. Note: ship the' } })
+        await act(async () => answer({ transcript: 'Ship the release and rest.', durationSeconds: 2 } as Transcript))
+        expect(textarea).toHaveValue('PS. Note: Ship the release and rest.')
+        expect(row()).not.toBeInTheDocument()
+        expect(sendMessage).not.toHaveBeenCalled()
+      })
+
+      it('keeps the recording when that fails too, to try again or discard', async () => {
+        vi.mocked(transcribeAudio)
+          .mockRejectedValueOnce(new SubmissionError('Audio transcription is not available', 400))
+          .mockResolvedValueOnce({ transcript: 'Ship the release.', durationSeconds: 2 } as Transcript)
+          .mockRejectedValueOnce(new SubmissionError('Audio transcription is not available', 400))
+        render(<App />)
+        const { textarea } = await breakOff('Note:', 'ship the')
+        expect(row()).toHaveTextContent('Not transcribed')
+        expect(screen.getByRole('alert')).toHaveTextContent('Audio transcription is not available')
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })) })
+        expect(textarea).toHaveValue('Note: Ship the release.')
+        expect(row()).not.toBeInTheDocument()
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+        liveDictationFake.clients.length = 0
+        await breakOff('Next:', 'also this')
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })) })
+        expect(row()).not.toBeInTheDocument()
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(textarea).toHaveValue('Next: also this')
+        expect(voiceRecordings.snapshot()).toEqual([])
+      })
+
+      it('waits for a new dictation into the same message to end', async () => {
+        let answer!: (transcript: Transcript) => void
+        vi.mocked(transcribeAudio).mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+        render(<App />)
+        const { textarea } = await breakOff('', 'ship the')
+        liveDictationFake.clients.length = 0
+        textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+        fireEvent.click(screen.getByRole('button', { name: 'Start microphone recording' }))
+        await screen.findByText('Listening · 0:00')
+        const second = liveDictationFake.clients[0]
+        act(() => second.callbacks.onText({ committed: 'then', tentative: '' }))
+        await act(async () => answer({ transcript: 'Ship the release.', durationSeconds: 2 } as Transcript))
+        expect(textarea).toHaveValue('ship the then')
+        await act(async () => second.callbacks.onFinal('Then rest.'))
+        await waitFor(() => expect(textarea).toHaveValue('Ship the release. Then rest.'))
+      })
     })
 
     it('stops listening on Enter and sends the final words', async () => {
@@ -14144,6 +14226,43 @@ describe('App', () => {
       configurable: true,
       value: originalMediaDevices,
     })
+  })
+
+  it('keeps a recording whose upload fails, and adds its text once that works', async () => {
+    class MockMediaRecorder extends EventTarget {
+      static isTypeSupported = () => true
+      state: RecordingState = 'inactive'
+      mimeType = 'audio/mp4'
+      start() { this.state = 'recording' }
+      stop() {
+        this.state = 'inactive'
+        this.dispatchEvent(new BlobEvent('dataavailable', { data: new Blob(['voice'], { type: this.mimeType }) }))
+        this.dispatchEvent(new Event('stop'))
+      }
+    }
+    const originalMediaDevices = navigator.mediaDevices
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true, value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [] })) },
+    })
+    vi.stubGlobal('MediaRecorder', MockMediaRecorder)
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: originalMediaDevices })
+      for (const { id } of voiceRecordings.snapshot()) voiceRecordings.finish(id)
+    })
+    vi.mocked(transcribeAudio)
+      .mockRejectedValueOnce(new SubmissionError('Dictation moved to another computer', 409))
+      .mockResolvedValueOnce({ transcript: 'Not lost', durationSeconds: 1 })
+    render(<App />)
+    const textarea = await screen.findByLabelText('Message')
+    fireEvent.change(textarea, { target: { value: 'Before' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start microphone recording' }))
+    fireEvent.click(await screen.findByRole('button', { name: /Stop & transcribe/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(textarea).toHaveValue('Before\n\nNot lost'))
+    expect(vi.mocked(transcribeAudio).mock.calls.map(([file]) => [file.name, file.size]))
+      .toEqual([['recording.m4a', 5], ['recording.m4a', 5]])
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('cancels microphone audio without transcribing it', async () => {

@@ -14,6 +14,7 @@ import type { HeldQueue } from '../held-messages'
 import type { QueueHoldAction } from './QueueHoldLine'
 import type { SessionResourceTab } from '../session-resource-commands'
 import type { ListeningLevelSource } from '../dictation/level'
+import type { PendingRecording } from '../dictation/voice-recordings'
 
 export type ComposerAttachment = {
   id: string
@@ -114,6 +115,10 @@ export type ComposerProps = {
   onPaste: ClipboardEventHandler<HTMLTextAreaElement>
   onFileChange: ChangeEventHandler<HTMLInputElement>
   onStopRecording: (discard?: boolean) => void
+  /** What was said here is still to become text. */
+  pendingRecording?: PendingRecording
+  onRetryRecording?: () => void
+  onDiscardRecording?: () => void
   onStopDictation?: () => void
   onCancelDictation?: () => void
   onSubmitSideQuestion: () => void

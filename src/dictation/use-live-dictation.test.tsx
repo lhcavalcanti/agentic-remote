@@ -3,6 +3,7 @@ import { act, cleanup, render } from '@testing-library/react'
 import { useRef, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AudioOwnerPin } from '../../shared/audio-owners'
+import type { AudioTranscription } from '../../shared/contracts'
 import type { DictationCapabilities } from '../../shared/dictation'
 import {
   LiveDictationStartError,
@@ -13,6 +14,8 @@ import {
   type LiveDictation,
   type LiveDictationClientLike,
 } from './use-live-dictation'
+import type { RecordingStore, StoredRecording } from './recording-store'
+import { VoiceRecordings } from './voice-recordings'
 
 class FakeClient implements LiveDictationClientLike {
   readonly start = vi.fn(async () => {
@@ -51,6 +54,18 @@ function setup(options: {
   })
   const hook = { current: undefined as unknown as LiveDictation }
   let draft = options.draft ?? ''
+  /** What is kept in the browser, and what its audio is transcribed as if need be. */
+  const kept = new Map<string, StoredRecording>()
+  const store: RecordingStore = {
+    list: async () => [...kept.values()],
+    parts: async () => [],
+    put: async (recording) => { kept.set(recording.id, recording) },
+    place: (id, placed) => { kept.set(id, { ...kept.get(id)!, placed }) },
+    append: async () => undefined,
+    remove: async (id) => { kept.delete(id) },
+  }
+  const transcribe = vi.fn(async (_file: File) => ({ transcript: 'All of what was said.' }) as AudioTranscription)
+  const recordings = new VoiceRecordings({ store, transcribe })
 
   /** A composer: the live draft while dictating, else the stored one. */
   function Composer() {
@@ -68,7 +83,9 @@ function setup(options: {
       announce: (message) => announcements.push(message),
       onError: (message) => errors.push(message),
       onEnd,
+      target: () => 'studio:one',
       dependencies: {
+        recordings,
         captureOwner: async () => options.owner,
         fetchCapabilities,
         audioWorkletSupported: () => options.audioWorklet ?? true,
@@ -111,7 +128,7 @@ function setup(options: {
   }
   return {
     hook, textarea, clients, client, stored, announcements, errors, startFallback, onEnd, begin, text, edit, writeStored,
-    fetchCapabilities,
+    fetchCapabilities, kept, recordings, transcribe,
   }
 }
 
@@ -126,7 +143,7 @@ afterEach(() => {
 })
 
 describe('live dictation in a composer', () => {
-  it('shows confirmed and tentative words at the caret, and stores only the final text', async () => {
+  it('shows confirmed and tentative words at the caret, and stores the confirmed ones and the final text', async () => {
     const harness = setup({ draft: 'Please the bug', caret: [7, 7] })
     await harness.begin()
     expect(harness.hook.current.status).toBe('listening')
@@ -134,15 +151,18 @@ describe('live dictation in a composer', () => {
     harness.text('', 'fix')
     expect(harness.textarea.value).toBe('Please fix the bug')
     expect(harness.hook.current.tentativeWords).toBe(1)
-    harness.text('fix', 'that')
-    expect(harness.textarea.value).toBe('Please fix that the bug')
     expect(harness.stored).toEqual([])
+    harness.text('fix', 'that')
+    harness.text('fix', 'the')
+    expect(harness.textarea.value).toBe('Please fix the the bug')
+    // Once, without moving the caret of the box that shows the rest too.
+    expect(harness.stored).toEqual([{ draft: 'Please fix the bug' }])
 
     await act(async () => harness.hook.current.stop())
     expect(harness.hook.current.status).toBe('finishing')
     expect(harness.client().stop).toHaveBeenCalled()
     act(() => harness.client().callbacks.onFinal('fix that login'))
-    expect(harness.stored).toEqual([{ draft: 'Please fix that login the bug', selection: [21, 21] }])
+    expect(harness.stored.at(-1)).toEqual({ draft: 'Please fix that login the bug', selection: [21, 21] })
     expect(harness.textarea.value).toBe('Please fix that login the bug')
     expect(harness.hook.current.status).toBe('idle')
     expect(harness.hook.current.draft).toBeUndefined()
@@ -165,7 +185,10 @@ describe('live dictation in a composer', () => {
     expect(harness.textarea.value).toBe('Send the new words now')
     act(() => harness.hook.current.cancel())
     expect(harness.client().cancel).toHaveBeenCalled()
-    expect(harness.stored).toEqual([{ draft: 'Send the old words now', selection: [9, 18] }])
+    expect(harness.stored).toEqual([
+      { draft: 'Send the new now' },
+      { draft: 'Send the old words now', selection: [9, 18] },
+    ])
     expect(harness.hook.current.draft).toBeUndefined()
     expect(harness.announcements.at(-1)).toBe('Dictation cancelled')
   })
@@ -179,7 +202,8 @@ describe('live dictation in a composer', () => {
     harness.text('my friend', 'again')
     expect(harness.textarea.value).toBe('Hi! there my friend again')
     expect(harness.client().cancel).not.toHaveBeenCalled()
-    expect(harness.stored).toEqual([])
+    harness.text('my friend again')
+    expect(harness.stored.at(-1)).toEqual({ draft: 'Hi! there my friend again' })
   })
 
   it('hands the draft to the user when they edit the dictated words', async () => {
@@ -188,11 +212,12 @@ describe('live dictation in a composer', () => {
     harness.text('my friend')
     harness.edit('Hi there my fiend', 13)
     expect(harness.client().cancel).toHaveBeenCalled()
-    expect(harness.stored).toEqual([{ draft: 'Hi there my fiend', selection: [13, 13] }])
+    expect(harness.stored.at(-1)).toEqual({ draft: 'Hi there my fiend', selection: [13, 13] })
     expect(harness.announcements.at(-1)).toBe('Dictation stopped')
     expect(harness.hook.current.status).toBe('idle')
+    const { length } = harness.stored
     act(() => harness.client().callbacks.onFinal('my friend'))
-    expect(harness.stored).toHaveLength(1)
+    expect(harness.stored).toHaveLength(length)
   })
 
   it('stops and keeps the confirmed words when the microphone is interrupted', async () => {
@@ -295,7 +320,7 @@ describe('ending beside other changes', () => {
     harness.text('spoken words')
     harness.writeStored('Sent first')
     act(() => harness.client().callbacks.onFinal('spoken words.'))
-    expect(harness.stored).toEqual([{ draft: 'Sent first\n\nspoken words.', selection: [25, 25] }])
+    expect(harness.stored.at(-1)).toEqual({ draft: 'Sent first\n\nspoken words.', selection: [25, 25] })
   })
 
   it('leaves a stored draft that changed while dictating as it is on Cancel', async () => {
@@ -304,7 +329,7 @@ describe('ending beside other changes', () => {
     harness.text('spoken')
     harness.writeStored('Restored')
     act(() => harness.hook.current.cancel())
-    expect(harness.stored).toEqual([{ draft: 'Restored' }])
+    expect(harness.stored.at(-1)).toEqual({ draft: 'Restored' })
   })
 
   it('shows why a stream failed, keeps its confirmed words and says it stopped', async () => {
@@ -320,6 +345,99 @@ describe('ending beside other changes', () => {
     expect(harness.errors).toEqual(['Live dictation could not decode three times in a row'])
     expect(harness.stored.at(-1)?.draft).toBe('Note: kept words')
     expect(harness.announcements).toEqual(['Listening', 'Dictation stopped'])
+  })
+})
+
+describe('keeping what was said', () => {
+  const hide = () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+  }
+  const speak = (harness: ReturnType<typeof setup>, seconds = 2) => act(async () => {
+    harness.client().callbacks.onAudio?.(new Int16Array(16_000 * seconds).fill(100))
+  })
+  const breakOff = (harness: ReturnType<typeof setup>, text: string) => act(async () => {
+    const { callbacks } = harness.client()
+    callbacks.onError({ code: 'unavailable', message: 'The dictation connection closed', fatal: true })
+    callbacks.onFinal(text)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('stores the words on screen when the page is hidden, for one that is ended there', async () => {
+    const harness = setup({ draft: 'Note:' })
+    await harness.begin()
+    harness.text('kept', 'for sure')
+    hide()
+    expect(harness.stored.at(-1)).toEqual({ draft: 'Note: kept for sure' })
+    act(() => harness.client().callbacks.onFinal('Kept, for sure.'))
+    expect(harness.stored.at(-1)?.draft).toBe('Note: Kept, for sure.')
+  })
+
+  it('keeps the audio until the final text is stored', async () => {
+    const harness = setup()
+    await harness.begin()
+    await speak(harness)
+    harness.text('all of')
+    await act(async () => undefined)
+    expect([...harness.kept.values()]).toEqual([
+      expect.objectContaining({ target: 'studio:one', placed: { text: 'all of', start: 0, length: 6 } }),
+    ])
+    await act(async () => harness.client().callbacks.onFinal('All of it.'))
+    expect(harness.kept.size).toBe(0)
+    expect(harness.transcribe).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Cancel', (harness: ReturnType<typeof setup>) => harness.hook.current.cancel()],
+    ['an edit that takes the words over', (harness: ReturnType<typeof setup>) => harness.edit('al of', 2)],
+  ])('deletes the audio on %s', async (_label, end) => {
+    const harness = setup()
+    await harness.begin()
+    await speak(harness)
+    harness.text('all of')
+    await act(async () => end(harness))
+    expect(harness.kept.size).toBe(0)
+    expect(harness.recordings.snapshot()).toEqual([])
+  })
+
+  it('transcribes the recording of a stream that broke, instead of showing why it did', async () => {
+    const harness = setup({ draft: 'Note:' })
+    await harness.begin()
+    await speak(harness)
+    harness.text('all of')
+    await breakOff(harness, 'all of')
+    expect(harness.errors).toEqual([])
+    expect(harness.announcements.at(-1)).toBe('Dictation stopped')
+    expect(harness.onEnd).toHaveBeenCalledExactlyOnceWith('failed')
+    expect(harness.stored.at(-1)?.draft).toBe('Note: all of')
+    expect(harness.recordings.snapshot()).toEqual([expect.objectContaining({
+      target: 'studio:one', transcript: 'All of what was said.', placed: { text: 'all of', start: 6, length: 12 },
+    })])
+  })
+
+  it('keeps the words stored for a hidden page when its stream then breaks', async () => {
+    const harness = setup()
+    await harness.begin()
+    await speak(harness)
+    harness.text('all of', 'what was')
+    hide()
+    await breakOff(harness, 'all of')
+    expect(harness.stored.at(-1)?.draft).toBe('all of what was')
+    expect(harness.recordings.snapshot()).toEqual([expect.objectContaining({
+      state: 'transcribing', placed: { text: 'all of what was', start: 0, length: 15 },
+    })])
+  })
+
+  it('leaves the audio for the next page when its own goes away', async () => {
+    const harness = setup()
+    await harness.begin()
+    await speak(harness)
+    cleanup()
+    await act(async () => undefined)
+    expect(harness.kept.size).toBe(1)
   })
 })
 

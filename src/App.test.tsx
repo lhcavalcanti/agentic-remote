@@ -34163,13 +34163,36 @@ describe('App', () => {
         ['reload', 1_000, 'Busy chat'],
         // Some browsers restore a tab by reloading it.
         ['reload', 3 * 60 * 60_000, 'Opened chat'],
-        ['back_forward', 1_000, 'Opened chat'],
+        ['back_forward', 60_000, 'Busy chat'],
+        ['back_forward', 3 * 60 * 60_000, 'Opened chat'],
       ])('on a %s after %i ms out of sight opens %s', async (type, away, title) => {
         inTab({ hiddenAt: Date.now() - away })
         loadedBy(type)
 
         render(<App />)
         await waitFor(() => expect(activeTitle()).toContain(title))
+      })
+
+      it('takes an open of the same session in another browser, long after this one\'s, for news', async () => {
+        inTab()
+        localStorage.setItem(lastOpenedKey, JSON.stringify({
+          ...openedRecord(opened), openedAt: '2026-07-20T00:00:00.000Z',
+        }))
+
+        render(<App />)
+        await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+      })
+
+      it('puts the old address behind at once for a reader who already did something', async () => {
+        Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { hasBeenActive: true } })
+        try {
+          render(<App />)
+          await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+          act(() => { window.history.back() })
+          await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+        } finally {
+          Reflect.deleteProperty(navigator, 'userActivation')
+        }
       })
 
       it('opens the session of an entry Back returned to, which another page of the tab had left', async () => {
@@ -34181,10 +34204,12 @@ describe('App', () => {
       })
 
       it.each([
-        ['another page links to it', 'https://notes.example/today', 'Busy chat'],
-        ['the reader signs in on the way', 'https://team.cloudflareaccess.com/', 'Opened chat'],
-      ])('treats the address as a link only when it is one: %s', async (_name, referrer, title) => {
-        inTab()
+        ['another page links to it', true, 'https://notes.example/today', 'Busy chat'],
+        ['an issue links to it', false, 'https://github.com/', 'Busy chat'],
+        ['the reader signs in on the way', true, 'https://team.cloudflareaccess.com/', 'Opened chat'],
+        ['the reader signs in with GitHub on the way', true, 'https://github.com/', 'Opened chat'],
+      ])('treats the address as a link only when it is one: %s', async (_name, back, referrer, title) => {
+        if (back) inTab()
         vi.spyOn(document, 'referrer', 'get').mockReturnValue(referrer)
 
         render(<App />)

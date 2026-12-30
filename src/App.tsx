@@ -5829,7 +5829,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         if (since && since !== requestedKey) {
           initialChoiceWaiting.current = false
           if (requested && !selectedKeyStateRef.current) {
-            addressLeft.current = `${window.location.pathname}${window.location.search}`
+            if (navigator.userActivation?.hasBeenActive) historyIntentRef.current = 'push'
+            else addressLeft.current = `${window.location.pathname}${window.location.search}`
           }
           setSelectedKey((current) => current || since)
           return
@@ -5898,9 +5899,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       if (lastOpened) {
         const key = sessionKey({ computerId: lastOpened.computerId, id: lastOpened.sessionId })
-        // This browser made it, even if its page closed before the hub answered.
+        // This browser made it, even if its page closed before the hub
+        // answered: then the two clocks are all there is to go by.
         const stored = readStoredLastOpened()
-        const openedHere = stored?.key === key && (stored.hubOpenedAt ?? lastOpened.openedAt) === lastOpened.openedAt
+        const openedHere = stored?.key === key && (stored.hubOpenedAt
+          ? stored.hubOpenedAt === lastOpened.openedAt
+          : Math.abs(Date.parse(stored.openedAt ?? '') - Date.parse(lastOpened.openedAt)) < 60_000)
         hubLastOpened.current.key = key
         hubLastOpened.current.news = !openedHere && tabAtStart.knownOpen !== lastOpened.openedAt
         rememberInTab({ knownOpen: lastOpened.openedAt })

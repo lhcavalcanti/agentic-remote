@@ -283,8 +283,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   ask for it: a restored tab, a bookmark, or the browser completing an address
   only says where a page was. A link asks for its session and MUST win: one with
   `open=1`, as notifications have, or one followed from another page. So do a
-  reload, unless the page was out of sight for half an hour, as when a browser
-  restores it that way, and going Back or Forward to an entry. A restored tab
+  reload or going Back to a page left at most five minutes ago (a browser
+  restores a tab in the same way after longer), and going Back or Forward to
+  another entry. A restored tab
   MUST keep its session unless another browser has opened one since the tab last
   knew. When the session last opened replaces a listed one the address names,
   Back MUST return to that one once the reader has done anything in the page.

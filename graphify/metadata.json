@@ -1334,7 +1334,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "616aed26a1d9dbfd99aa598edb5077b7ab016aa7761677f5589767dab8eb2dac",
+    "docs/app-spec.md": "d5872410a5b0d690336d2c930fabccf62436a79950fb7327334a9f7728c4ed3f",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -2240,8 +2240,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "ef9584723c0f6aef4c8db1d3289246079b996d30314b207f16ddd92a3c36f2a4",
-    "src/App.tsx": "c475a74a1b5cfe473118f04d8cc74a89a68b1124e401a8e77f78ac65421e382e",
+    "src/App.test.tsx": "b66ebbd530c2d8ad8c61906fc6aa29fcda791a0b72cc869481dfcdc975903c3f",
+    "src/App.tsx": "decbc69c2ac93c372d5d46025f157de08865b8f163ec2a09fb455d4babc54a22",
     "src/ConnectionNotice.tsx": "0cff470a4b325fb02f813597b1ec2f046d8afe56fbf26e63825e9075f5d073b1",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2301,7 +2301,7 @@
     "src/activity-presentation.ts": "a5c1e647d4b2ca3ba131299e2bdc96d0409dc4fbb004cb322547e5631f2506f1",
     "src/activity-runs.test.ts": "60174e7a56d2ffc222e8b26f0e2307fb4725e47990d48daf519cbd9b0afbb49a",
     "src/activity-runs.ts": "4b71c6eabb13c07505aedc235f6825ac0a05130e272f2305d337ad9b4ec9be45",
-    "src/address-origin.ts": "1a4793a8a50b8e6aae05f61a6ce69e4a688d587cf0ee2769b494024936158125",
+    "src/address-origin.ts": "f31df380b86553c6c86b440c6f3a7b528896b9c4f6fa1a3813207c90f178f90d",
     "src/api.test.ts": "1582d339c3b2fa5ddd17324e46c6d92b83011ce03f9666822693384aad9dc44e",
     "src/api.ts": "342dce196d5cc2eca5f32fec95da2285224195af1abc7a51395dc210e8670c81",
     "src/app-icon-design.ts": "5552b141efaf5d8ab5cd06efa5d6115d9b1c805c31864f629099c93f79a53891",
@@ -3029,23 +3029,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "f73f71e7b948fee4c5e81d62ce0335f45da5486340161bc2c2b193ef6138e16c",
-    "communities.json": "a53135465865777317e2fad595758dd654d0917c9575d06b4713b20e0115fa20",
-    "graph.html": "8dd0e855b17c5cc0d03e4fa0dca8c41f598dcc29dedda1a84c075bbd10343857",
-    "graph.json": "a5f7dfe79f9c81ec1de9e6250d4a79e843746d424eeed589581bbe8fd0065db7"
+    "GRAPH_REPORT.md": "6aafc1dac9743c1967b200abe0688b5da95777639daaa011a83fd7e930df98e0",
+    "communities.json": "40603ce10d679d4875f91c8e80e4f55a733a9ef0b0899083b07c9e2644117746",
+    "graph.html": "fa9b319e828ab9054655a61bfac78c262351b388bc0c0ca44f9c78103ac4ba74",
+    "graph.json": "2b93943d3d763b47a9e4bd5a050d570dfbdd12666b8ed729b5a63061bc603961"
   },
   "schema_version": 1,
-  "source_commit": "2183177a51f00738983a9247a177a6211f6ee3be",
-  "source_fingerprint": "e45ca5b9838c23692963880baf7813957fb7db90179e594caacc979a91dcc9fa",
+  "source_commit": "b4c8f96e0a06ebed604926a51b1a6e77645f574d",
+  "source_fingerprint": "904e9d9b03b4a382124d345d6f576eb9697cd176f290f9371713152adcb772d7",
   "working_tree_changes": [
     "docs/app-spec.md",
-    "e2e/last-opened-session.pw.ts",
-    "public/sw.js",
-    "server/service-worker.test.ts",
-    "shared/notifications.ts",
     "src/App.test.tsx",
     "src/App.tsx",
-    "src/address-origin.ts",
-    "src/api.ts"
+    "src/address-origin.ts"
   ]
 }

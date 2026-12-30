@@ -1,6 +1,3 @@
-import type { SessionOpen } from '../shared/contracts'
-import { newDeviceId } from './settings-profile'
-
 /**
  * How the page's address came to name a session. The app keeps the open
  * session in the address, so the address alone doesn't say:
@@ -32,15 +29,6 @@ const MOMENTS_MS = 5 * 60_000
 const ACCESS_HOST = '.cloudflareaccess.com'
 /** Pages the reader may pass through to sign in there, though links come from them too. */
 const IDENTITY_HOSTS = ['github.com', 'login.microsoftonline.com', 'login.live.com', 'accounts.google.com']
-
-const page = newDeviceId()
-let opens = 0
-
-/** Names the next session the reader opens in this page. */
-export function nextOpen(): SessionOpen {
-  opens += 1
-  return { page, count: opens }
-}
 
 export function readTabMemory(): TabMemory {
   try {

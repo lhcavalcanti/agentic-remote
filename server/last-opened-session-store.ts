@@ -27,8 +27,8 @@ function parseRecord(parsed: unknown): LastOpenedSession | null {
   }
   return {
     computerId, sessionId, openedAt,
-    ...(isRecord(open) && isId(open.page) && typeof open.count === 'number'
-      ? { open: { page: open.page, count: open.count } }
+    ...(isRecord(open) && isId(open.browser) && typeof open.count === 'number'
+      ? { open: { browser: open.browser, count: open.count } }
       : {}),
   }
 }
@@ -50,6 +50,8 @@ export class LastOpenedSessionStore {
   private readonly now: () => number
   private last: LastOpenedSession | null = null
   private newerRelease = false
+  /** Each browser's latest open, as far as this hub has run. */
+  private readonly latest = new Map<string, number>()
   /** One write at a time, so two opens cannot share the temporary file. */
   private writes: Promise<unknown> = Promise.resolve()
 
@@ -72,6 +74,7 @@ export class LastOpenedSessionStore {
       return
     }
     this.last = parseRecord(parsed)
+    if (this.last?.open) this.latest.set(this.last.open.browser, this.last.open.count)
   }
 
   current(): LastOpenedSession | null {
@@ -80,7 +83,7 @@ export class LastOpenedSessionStore {
 
   /**
    * Records an open at the hub's time, persisted before it is reported. One
-   * that arrives after a later open of the same page changes nothing.
+   * that arrives after a later open of the same browser changes nothing.
    */
   record(computerId: string, sessionId: string, open?: SessionOpen): Promise<LastOpenedSession> {
     const next: LastOpenedSession = {
@@ -89,9 +92,13 @@ export class LastOpenedSessionStore {
       openedAt: new Date(this.now()).toISOString(),
       ...(open ? { open } : {}),
     }
+    if (open) {
+      if (open.count < (this.latest.get(open.browser) ?? 0)) {
+        return this.writes.then(() => this.current() ?? next)
+      }
+      this.latest.set(open.browser, open.count)
+    }
     const run = this.writes.then(async () => {
-      const last = this.last
-      if (open && last?.open?.page === open.page && last.open.count > open.count) return { ...last }
       if (!this.newerRelease) await this.persist(next)
       this.last = next
       return { ...next }

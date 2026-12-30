@@ -52,18 +52,21 @@ describe('LastOpenedSessionStore', () => {
     expect(reloaded.current()).toEqual(recorded)
   })
 
-  it('keeps the later open of a page when its earlier one arrives after it, across a restart', async () => {
+  it('drops an open that arrives after a later one of its browser, whatever others opened between, across a restart', async () => {
     const { store: lastOpened, directory } = await store()
-    const later = await lastOpened.record('hub', 'session-b', { page: 'home', count: 2 })
-    expect(later).toMatchObject({ sessionId: 'session-b', open: { page: 'home', count: 2 } })
-    await expect(lastOpened.record('hub', 'session-a', { page: 'home', count: 1 })).resolves.toEqual(later)
+    const later = lastOpened.record('hub', 'session-b', { browser: 'home', count: 2 })
+    const late = lastOpened.record('hub', 'session-a', { browser: 'home', count: 1 })
+    await expect(late).resolves.toEqual(await later)
+
+    const work = await lastOpened.record('hub', 'session-c', { browser: 'work', count: 1 })
+    await expect(lastOpened.record('hub', 'session-a', { browser: 'home', count: 1 })).resolves.toEqual(work)
+    expect(lastOpened.current()).toEqual(work)
+    expect(work).toMatchObject({ sessionId: 'session-c', open: { browser: 'work', count: 1 } })
 
     const { store: reloaded } = await store(directory)
-    expect(reloaded.current()).toEqual(later)
-    await expect(reloaded.record('hub', 'session-a', { page: 'home', count: 1 })).resolves.toEqual(later)
-    // Another page counts its own opens.
-    await expect(reloaded.record('hub', 'session-c', { page: 'work', count: 1 }))
-      .resolves.toMatchObject({ sessionId: 'session-c' })
+    await reloaded.record('hub', 'session-d', { browser: 'work', count: 3 })
+    await reloaded.record('hub', 'session-c', { browser: 'work', count: 2 })
+    expect(reloaded.current()).toMatchObject({ sessionId: 'session-d' })
   })
 
   it('keeps the last of several opens recorded at once', async () => {

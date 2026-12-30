@@ -1079,9 +1079,9 @@ export interface SessionOrderSnapshot {
   order: Record<string, string[]>
 }
 
-/** Which open of which page this is: clocks differ, and opens may arrive out of order. */
+/** Which open of which browser this is: clocks differ, and opens may arrive out of order. */
 export interface SessionOpen {
-  page: string
+  browser: string
   count: number
 }
 

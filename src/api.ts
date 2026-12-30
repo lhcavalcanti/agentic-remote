@@ -523,8 +523,8 @@ function lastOpenedSessionFrom(value: unknown): LastOpenedSession | null {
     typeof openedAt === 'string'
     ? {
         computerId, sessionId, openedAt,
-        ...(isRecord(open) && typeof open.page === 'string' && typeof open.count === 'number'
-          ? { open: { page: open.page, count: open.count } }
+        ...(isRecord(open) && typeof open.browser === 'string' && typeof open.count === 'number'
+          ? { open: { browser: open.browser, count: open.count } }
           : {}),
       }
     : null

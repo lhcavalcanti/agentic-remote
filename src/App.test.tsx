@@ -18647,7 +18647,7 @@ describe('App', () => {
       await creation.finish(started())
 
       await waitFor(() =>
-        expect(saveLastOpenedSession).toHaveBeenCalledExactlyOnceWith('computer-1', 'created-session', { page: expect.any(String), count: expect.any(Number) }))
+        expect(saveLastOpenedSession).toHaveBeenCalledExactlyOnceWith('computer-1', 'created-session', { browser: expect.any(String), count: expect.any(Number) }))
       expect(JSON.parse(localStorage.getItem('agentic-remote:last-opened-session')!))
         .toMatchObject({ computerId: 'computer-1', sessionId: 'created-session' })
     })
@@ -33969,9 +33969,9 @@ describe('App', () => {
     const lastOpenedKey = 'agentic-remote:last-opened-session'
     const openedRecord = (target: Pick<ManagedSession, 'computerId' | 'id'>): LastOpenedSession => ({
       computerId: target.computerId, sessionId: target.id, openedAt: '2026-07-22T01:00:00.000Z',
-      open: { page: 'another-page', count: 2 },
+      open: { browser: 'a-browser', count: 2 },
     })
-    const anyOpen = { page: expect.any(String), count: expect.any(Number) }
+    const anyOpen = { browser: expect.any(String), count: expect.any(Number) }
     const openedHere = (target: Pick<ManagedSession, 'computerId' | 'id'>) =>
       localStorage.setItem(lastOpenedKey, JSON.stringify(openedRecord(target)))
     const activeTitle = () => document.querySelector('.session-item--active')?.textContent
@@ -34139,7 +34139,7 @@ describe('App', () => {
 
         // Chrome's Back would pass over an entry added before the reader did anything.
         expect(pushed).not.toHaveBeenCalled()
-        fireEvent.click(document.querySelector('.timeline')!)
+        fireEvent.pointerUp(document.querySelector('.timeline')!)
         expect(pushed).toHaveBeenCalledOnce()
         expect(window.location.search).toBe(`?computer=${computer.id}&session=${opened.id}`)
         act(() => { window.history.back() })
@@ -34147,8 +34147,9 @@ describe('App', () => {
       })
 
       it.each([
-        ['this browser made the last open, whatever its clock says', () => localStorage.setItem(lastOpenedKey, JSON.stringify({
-          ...openedRecord(opened), openedAt: '2026-07-20T00:00:00.000Z',
+        // The hub has not heard of its next one: the page closed too soon.
+        ['this browser made the last open the hub knows of', () => localStorage.setItem(lastOpenedKey, JSON.stringify({
+          ...openedRecord(busy), openedAt: '2026-07-20T00:00:00.000Z', open: { browser: 'a-browser', count: 3 },
         }))],
         ['the tab knew of the last open already', () => inTab({ knownOpen: openedRecord(opened).openedAt })],
       ])('keeps a restored tab on its session when %s', async (_name, prepare) => {
@@ -34176,7 +34177,7 @@ describe('App', () => {
       })
 
       it.each([
-        ['in another browser', { page: 'this-page', count: 2 }],
+        ['in another browser', { browser: 'this-browser', count: 2 }],
         ['before opens had names', undefined],
       ])('takes an open of the session this browser opened too, moments apart, for news when made %s', async (_name, open) => {
         inTab()
@@ -34280,7 +34281,7 @@ describe('App', () => {
       await waitFor(() => expect(opens).toHaveLength(1))
       fireEvent.click(sessionButton('Busy chat'))
       await waitFor(() => expect(opens).toHaveLength(2))
-      expect(opens[1]).toEqual({ page: opens[0].page, count: opens[0].count + 1 })
+      expect(opens[1]).toEqual({ browser: opens[0].browser, count: opens[0].count + 1 })
       expect(JSON.parse(localStorage.getItem(lastOpenedKey)!)).toMatchObject({ sessionId: busy.id, open: opens[1] })
     })
 

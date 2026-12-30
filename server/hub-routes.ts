@@ -100,7 +100,7 @@ const sessionOrderBootstrapSchema = z.object({
 const lastOpenedSessionSchema: z.ZodType<LastOpenedSessionInput> = z.object({
   computerId: z.string().min(1).max(200),
   sessionId: z.string().min(1).max(200),
-  open: z.object({ page: z.string().min(1).max(64), count: z.number().int().positive() }).optional(),
+  open: z.object({ browser: z.string().min(1).max(64), count: z.number().int().positive() }).optional(),
 })
 
 const addComputerSchema = z.object({

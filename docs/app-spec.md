@@ -277,10 +277,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   the page starts or comes back; never only because the app chose or restored
   it. The hub MUST keep it in its own file, `last-opened-session.json`, and the
   browser in its own storage; recording MUST NOT block or fail the UI, and a hub
-  that predates it leaves each browser its own. Each open names its page and its
-  place among that page's opens, so a browser MUST know its own open without
+  that predates it leaves each browser its own. Each open names its browser and its
+  place among that browser's opens, so a browser MUST know its own open without
   comparing clocks, and one that reaches the hub after a later open of the same
-  page changes nothing. An open page MUST NOT change its session because another
+  browser changes nothing. An open page MUST NOT change its session because another
   browser opened one.
 - The app keeps the open session in the address, so an address alone does not
   ask for it: a restored tab, a bookmark, or the browser completing an address

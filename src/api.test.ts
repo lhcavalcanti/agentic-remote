@@ -928,7 +928,7 @@ describe('API request headers', () => {
 })
 
 describe('The last opened session', () => {
-  const open = { page: 'home', count: 3 }
+  const open = { browser: 'home', count: 3 }
   const lastOpened = { computerId: 'hub', sessionId: 'session-b', openedAt: '2026-12-05T12:00:00.000Z', open }
 
   it('reads the session last opened in any browser, and none from a hub that does not keep it', async () => {

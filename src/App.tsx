@@ -220,7 +220,7 @@ import {
 import { useSessionCategories, type FailureReport } from './use-session-categories'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { sessionListCollisions } from './session-list-collisions'
-import { nextOpen, readAddressOrigin, readTabMemory, rememberInTab } from './address-origin'
+import { readAddressOrigin, readTabMemory, rememberInTab } from './address-origin'
 import { sessionListAnnouncements } from './session-list-announcements'
 import {
   applySessionCategoryChange,
@@ -424,6 +424,7 @@ import {
   settingsProfileCacheKey,
   type SettingsCacheStorage,
   type SettingsProfileState,
+  newDeviceId,
 } from './settings-profile'
 import {
   alertNotification,
@@ -4125,14 +4126,19 @@ function findReadLaterFocusTarget(sidebar: HTMLElement | null, key: string | und
  * The session this browser last opened, as it remembered it, and when the hub
  * says it was opened, once the hub has answered.
  */
-function readStoredLastOpened(): { key: string; open?: Partial<SessionOpen> } | undefined {
+function isSessionOpen(value: unknown): value is SessionOpen {
+  const { browser, count } = (value ?? {}) as Record<string, unknown>
+  return typeof browser === 'string' && typeof count === 'number'
+}
+
+function readStoredLastOpened(): { key: string; open?: SessionOpen } | undefined {
   const stored = readStoredOrder<unknown>(LAST_OPENED_STORAGE_KEY, undefined)
   if (!stored || typeof stored !== 'object') return undefined
   const { computerId, sessionId, open } = stored as Record<string, unknown>
   return typeof computerId === 'string' && computerId && typeof sessionId === 'string' && sessionId
     ? {
         key: sessionKey({ computerId, id: sessionId }),
-        open: open && typeof open === 'object' ? open : undefined,
+        open: isSessionOpen(open) ? open : undefined,
       }
     : undefined
 }
@@ -5720,7 +5726,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const computerId = key.slice(0, separator)
     const sessionId = key.slice(separator + 1)
-    const open = nextOpen()
+    // Counted across this browser's tabs, which share the storage.
+    const last = readStoredLastOpened()?.open
+    const open = { browser: last?.browser ?? newDeviceId(), count: (last?.count ?? 0) + 1 }
     useDue.current = false
     writeStored(LAST_OPENED_STORAGE_KEY, JSON.stringify({
       computerId, sessionId, openedAt: new Date().toISOString(), open,
@@ -5889,10 +5897,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       if (lastOpened) {
         const key = sessionKey({ computerId: lastOpened.computerId, id: lastOpened.sessionId })
-        // This browser made it, even if its page closed before the hub answered.
-        const { open } = lastOpened
-        const stored = readStoredLastOpened()?.open
-        const openedHere = Boolean(open) && stored?.page === open?.page && stored?.count === open?.count
+        const openedHere = Boolean(lastOpened.open) &&
+          lastOpened.open?.browser === readStoredLastOpened()?.open?.browser
         hubLastOpened.current.key = key
         hubLastOpened.current.news = !openedHere && tabAtStart.knownOpen !== lastOpened.openedAt
         rememberInTab({ knownOpen: lastOpened.openedAt })
@@ -5952,8 +5958,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }, [rememberOpenedSession])
 
   // Puts the session the address named behind the one opened instead, for
-  // Back, at the reader's first click or key: Chrome's Back passes over an
-  // entry a page adds to before the reader has done anything in it.
+  // Back, at the reader's first press or key: Chrome's Back passes over an
+  // entry a page adds to before the reader has done anything in it. A press on
+  // something redrawn under it ends without a click.
   useEffect(() => {
     const step = () => {
       const left = addressLeft.current
@@ -5964,11 +5971,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       window.history.replaceState({}, '', left)
       window.history.pushState({}, '', shown)
     }
-    window.addEventListener('click', step, true)
-    window.addEventListener('keydown', step, true)
+    const acts = ['pointerup', 'click', 'keydown'] as const
+    for (const type of acts) window.addEventListener(type, step, true)
     return () => {
-      window.removeEventListener('click', step, true)
-      window.removeEventListener('keydown', step, true)
+      for (const type of acts) window.removeEventListener(type, step, true)
     }
   }, [])
 

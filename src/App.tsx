@@ -5824,13 +5824,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
         const { key, news } = hubLastOpened.current
         const ownLastOpened = readStoredLastOpened()?.key
-        const since = addressOrigin === 'typed' || news
-          ? lastOpenedKey(loaded, closingSessionsRef.current, answeredFor, [
-              key && followReplacementsRef.current(key),
-              requestedKey,
-              ownLastOpened && followReplacementsRef.current(ownLastOpened),
-            ])
-          : undefined
+        const since = lastOpenedKey(loaded, closingSessionsRef.current, answeredFor, [
+          addressOrigin === 'typed' || news ? key && followReplacementsRef.current(key) : undefined,
+          requestedKey,
+          ownLastOpened && followReplacementsRef.current(ownLastOpened),
+        ])
         if (since && since !== requestedKey) {
           initialChoiceWaiting.current = false
           if (requested && !selectedKeyStateRef.current) addressLeft.current = addressAtStart
@@ -7530,7 +7528,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             },
           ).toString()}`
         : window.location.pathname
-      if (named) rememberInTab({ key: sessionKey({ computerId: named.computer, id: named.session }) })
+      if (named) rememberInTab({ key: sessionKey({ computerId: named.computer, id: named.session }), file })
       for (const step of history.steps.splice(0)) {
         const address = `${window.location.pathname}?${new URLSearchParams(step)}`
         if (address !== `${window.location.pathname}${window.location.search}`) {

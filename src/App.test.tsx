@@ -34175,6 +34175,10 @@ describe('App', () => {
 
         render(<App />)
         await waitFor(() => expect(activeTitle()).toContain(title))
+        // Going Back to it opens it; a reload or a restored tab opens nothing.
+        const opens = type === 'back_forward' && title === 'Busy chat'
+        await settle()
+        expect(saveLastOpenedSession).toHaveBeenCalledTimes(opens ? 1 : 0)
       })
 
       it.each([
@@ -34256,8 +34260,9 @@ describe('App', () => {
         }
       })
 
-      it('opens this browser\'s own last session over one whose computer did not answer, when the hub knows of none', async () => {
+      it.each(['typed', 'left'])('opens this browser\'s own last session over a %s one whose computer did not answer, when the hub knows of none', async (origin) => {
         window.history.replaceState({}, '', '/?computer=computer-away&session=session-away')
+        if (origin === 'left') sessionStorage.setItem('agentic-remote:tab', JSON.stringify({ key: 'computer-away:session-away' }))
         vi.mocked(fetchLastOpenedSession).mockResolvedValue(null)
         openedHere(opened)
 
@@ -34267,11 +34272,15 @@ describe('App', () => {
 
       it('opens the session of an address that names a document too, unless the tab was left on it', async () => {
         window.history.replaceState({}, '', `${left}&file=guides%2Fsetup.md`)
+        // The tab last showed the session, without that document.
+        inTab()
         const first = render(<App />)
         await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
         first.unmount()
 
-        sessionStorage.setItem('agentic-remote:tab', JSON.stringify({ key: `${computer.id}:${busy.id}` }))
+        sessionStorage.setItem('agentic-remote:tab', JSON.stringify({
+          key: `${computer.id}:${busy.id}`, file: 'guides/setup.md',
+        }))
         vi.mocked(fetchLastOpenedSession).mockResolvedValue({
           ...openedRecord(opened), open: { browser: 'another-browser', count: 9 },
         })

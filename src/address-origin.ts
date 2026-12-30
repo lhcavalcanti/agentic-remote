@@ -4,10 +4,9 @@ import type { LastOpenedSession } from '../shared/contracts'
  * How the page's address came to name a session. The app keeps the open
  * session in the address, so the address alone doesn't say:
  *
- * - `asked`: the reader followed a link or a notification to it, or gave an
- *   address that also names a document to read in it.
- * - `kept`: the reader was in the page showing it moments ago, and reloaded it
- *   or came Back to it.
+ * - `asked`: the reader followed a link or a notification to it, went Back to
+ *   it, or gave an address that also names a document to read in it.
+ * - `kept`: the reader was in the page showing it moments ago, and reloaded it.
  * - `left`: this tab showed it when the page went away, and is back, restored
  *   with the browser or returned from signing in.
  * - `typed`: none of these, such as an address the browser completed from its
@@ -17,8 +16,9 @@ export type AddressOrigin = 'asked' | 'kept' | 'left' | 'typed'
 
 /** What this tab remembers, for as long as it lasts, across its pages. */
 interface TabMemory {
-  /** The session its address names. */
+  /** The session its address names, and the document. */
   key?: string
+  file?: string
   /** The hub's last open that this tab was told of in time to follow (`openName`): another is news. */
   knownOpen?: string
   /** When its page last went out of sight, by this computer's clock. */
@@ -72,13 +72,15 @@ export function readAddressOrigin(key: string, memory = readTabMemory(), now = D
   const params = new URLSearchParams(window.location.search)
   if (params.get('open') === '1') return 'asked'
   const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
-  const here = memory.key === key
+  const file = params.get('file') ?? undefined
+  const here = memory.key === key && (!file || memory.file === file)
   if (navigation?.type === 'reload' || navigation?.type === 'back_forward') {
     // A restored tab is at the address it was left on; Back to another entry asks for that one.
     if (!here) return navigation.type === 'reload' ? 'kept' : 'asked'
-    return now - (memory.hiddenAt ?? now) > MOMENTS_MS ? 'left' : 'kept'
+    if (now - (memory.hiddenAt ?? now) > MOMENTS_MS) return 'left'
+    return navigation.type === 'reload' ? 'kept' : 'asked'
   }
   if (linkedFrom(document.referrer, here)) return 'asked'
   if (here) return 'left'
-  return params.has('file') ? 'asked' : 'typed'
+  return file ? 'asked' : 'typed'
 }

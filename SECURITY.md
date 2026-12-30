@@ -49,9 +49,10 @@ locked phone, a lost connection, or a refused upload does not lose it. It is
 deleted as soon as its text is in the message box, nothing was said in it, or
 you cancel or discard it. Audio whose text did not come stays until then, or
 until the app is next opened after 24 hours; an app that is never opened again
-does not delete it, but clearing the site's data does. Until then, anyone who can use that browser profile can have
-it transcribed. Audio whose text did not come leaves the device again only when
-you choose **Get the text**.
+does not delete it, but clearing the site's data does. Deleting a session does
+not delete its audio before that. Until then, anyone who can use that browser
+profile can have it transcribed. Audio whose text did not come leaves the
+device again only when you choose **Get the text**.
 
 ## Hardening a hub
 

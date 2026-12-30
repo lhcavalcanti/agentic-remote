@@ -75,7 +75,6 @@ const changed = () => window.dispatchEvent(new Event(RECORDINGS_CHANGED))
 /** Stores what is being said a second at a time, under a lock that says it is live. */
 export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
   if (!supported()) return { append() {}, end() {}, leave() {} }
-  void unfinishedRecordings().catch(() => undefined)
   const recording: Recording = { id: crypto.randomUUID(), target, startedAt: Date.now(), type, seconds: 0 }
   let release!: () => void
   const over = new Promise<void>((resolve) => { release = resolve })
@@ -124,7 +123,8 @@ export async function unfinishedRecordings(): Promise<Recording[]> {
   const live = new Set((await navigator.locks.query()).held?.map(({ name }) => name))
   const left = (await run<Recording[]>((recordings) => recordings.getAll())).filter(({ id }) => !live.has(LOCK + id))
   const expired = left.filter(({ startedAt }) => Date.now() - startedAt >= KEPT_MS)
-  await Promise.all(expired.map(({ id }) => remove(id)))
+  // One that cannot be deleted now is tried again the next time.
+  await Promise.all(expired.map(({ id }) => remove(id).catch(() => undefined)))
   return left.filter((recording) => !expired.includes(recording)).sort((one, other) => one.startedAt - other.startedAt)
 }
 
@@ -139,7 +139,7 @@ export async function finishRecording(recording: Recording, place: (text: string
       const file = type === 'audio/wav' ? wavFile(parts)
         : new File(parts, `recording.${type.includes('mp4') ? 'm4a' : 'webm'}`, { type })
       const { transcript } = await transcribeAudio(file, await getTranscriptionOwner())
-      if (!place(transcript.trim())) throw new Error('The text is in the message, but this browser could not save it.')
+      if (!place(transcript.trim())) throw new Error('This browser could not save the text.')
       await remove(id)
     } catch (failure) {
       await run((recordings) => recordings.put({ ...recording, reason: reasonOf(failure) }))

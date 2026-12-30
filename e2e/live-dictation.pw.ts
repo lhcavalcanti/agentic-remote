@@ -490,19 +490,21 @@ test.describe('live dictation', () => {
     }
 
     const leave = async () => {
+      const [before] = await storedAudio(page)
       await start.click()
-      await expect.poll(async () => (await storedAudio(page))[1], { timeout: 15_000 }).toBeGreaterThan(1)
+      await expect.poll(async () => (await storedAudio(page))[0], { timeout: 15_000 }).toBe(before + 1)
       await page.reload()
       await expect(row).toBeVisible()
     }
     await leave()
-    // Its text is in the message but not saved, so its audio stays.
+    // Its text could not be saved, so it is not added and its audio stays.
     const setItem = await page.evaluateHandle(() => Storage.prototype.setItem)
     await page.evaluate(() => {
       Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError') }
     })
     await row.getByRole('button', { name: 'Get the text' }).click()
-    await expect(row).toContainText('this browser could not save it')
+    await expect(row).toContainText('This browser could not save the text.')
+    await expect(composer).not.toHaveValue(/Transcribed fixture note/)
     await page.evaluate((original) => { Storage.prototype.setItem = original }, setItem)
     expect((await storedAudio(page))[0]).toBe(1)
     // One that is still being made is not offered in its place.
@@ -513,8 +515,14 @@ test.describe('live dictation', () => {
     await page.getByRole('button', { name: 'Cancel dictation' }).click()
     await expect.poll(() => storedAudio(page)).toEqual([0, 0])
 
+    // One a day old goes the next time, also after its deletion failed; that hides no other.
+    await page.addInitScript(() => {
+      if (!localStorage.getItem('fixture:keeps-recordings')) return
+      IDBObjectStore.prototype.delete = () => { throw new DOMException('Internal error', 'UnknownError') }
+    })
     await leave()
     await page.evaluate(() => new Promise<void>((resolve) => {
+      localStorage.setItem('fixture:keeps-recordings', 'yes')
       indexedDB.open('agentic-remote-recordings').onsuccess = (opened) => {
         const database = (opened.target as IDBOpenDBRequest).result
         const writing = database.transaction('recordings', 'readwrite')
@@ -530,8 +538,15 @@ test.describe('live dictation', () => {
         }
       }
     }))
+    await leave()
+    expect((await storedAudio(page))[0]).toBe(2)
+    await row.getByRole('button', { name: 'Discard' }).click()
+    await expect(row).toContainText('This browser could not delete it.')
+    await page.evaluate(() => localStorage.removeItem('fixture:keeps-recordings'))
     await page.reload()
-    await expect(composer).toBeVisible()
+    await expect(row).toBeVisible()
+    await expect.poll(async () => (await storedAudio(page))[0]).toBe(1)
+    await row.getByRole('button', { name: 'Discard' }).click()
     await expect.poll(() => storedAudio(page)).toEqual([0, 0])
     await expect(row).toHaveCount(0)
     fixture.assertHealthy()

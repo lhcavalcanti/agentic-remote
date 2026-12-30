@@ -8497,14 +8497,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   function reportComposerStorageFailure(
     error: string,
-    admissionBlocked = false,
+    refusal?: string,
     originalRestored = false,
   ) {
     setComposerStorageError(
-      `${admissionBlocked ? 'Message was not sent. ' : ''}` +
+      `${refusal ? `${refusal} ` : ''}` +
       `Draft changes could not be saved (${error}). ` +
       (originalRestored
-        ? 'Your original draft is still editable. Retry sending when storage is available.'
+        ? 'Your original draft is still editable. Try again when storage is available.'
         : 'Your text is still editable. Keep this page open and copy it before reloading; the saved copy may be out of date.'),
     )
   }
@@ -10465,6 +10465,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     update: (current: ComposerDrafts) => ComposerDrafts,
     requirePersistence = false,
     allowVolatileRecoveryAdmission = false,
+    refusal = 'Message was not sent.',
   ) {
     if (!composerMounted.current) {
       return false
@@ -10491,7 +10492,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
       }
       const restored = persistComposerDrafts(current)
-      reportComposerStorageFailure(persisted.error, true, restored.ok)
+      reportComposerStorageFailure(persisted.error, refusal, restored.ok)
       return false
     }
     // Editing remains in memory even when storage is unavailable. Commit the
@@ -10625,13 +10626,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // handing its name to the replacement names a file that session has no
     // copy of.
     followsLineage = true,
-  ) {
+    // The draft is left as it was unless the text could also be saved.
+    mustSave = false,
+  ): boolean {
     const targetKey = followsLineage
       ? followReplacementsRef.current(rawTargetKey)
       : rawTargetKey
     // A transcription or upload can finish after its session (or computer) is gone.
-    if (removedSessions.current.has(targetKey)) return
-    updateComposerDrafts([targetKey], (current) => {
+    if (removedSessions.current.has(targetKey)) return false
+    return updateComposerDrafts([targetKey], (current) => {
       const existing = durableComposerDraft(
         targetKey,
         current[targetKey] || { text: '', pastes: [] },
@@ -10645,7 +10648,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         text: `${existing.text}${separator}${value}`,
         pastes: existing.pastes,
       })
-    })
+    }, mustSave, false, 'The text was not added.')
   }
 
   function removeComposerBlock(targetKey: string, value: string) {
@@ -17685,11 +17688,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   </span>
                 </button>
               ) : null}
-              {/* The status line's task count opens them; while it's hidden, this does. A v2 short
-                  screen gives the status row to the session's line, a held queue's line or the
-                  notices' bar, so each lists them here too. */}
-              {selectedSupportsBackgroundTasks && (!(statusline.enabled && statusline.backgroundTasks) ||
-                (uiV2 && (bottomNotices || sessionLine || Boolean(selected && queueHold(selected))))) ? (
+              {/* The status line's task count opens them; while it's hidden, this does. In v2 always:
+                  a short screen gives the status row to whatever line has something to answer. */}
+              {selectedSupportsBackgroundTasks && (uiV2 || !(statusline.enabled && statusline.backgroundTasks)) ? (
                 <button className="session-action" onClick={openBackgroundTasks} type="button">
                   <ListTodo aria-hidden="true" size={17} />
                   <span>Background tasks</span>
@@ -18092,10 +18093,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 belongs={(target) => followReplacementsRef.current(target) === selectedKey}
                 hidden={holdLineHidden}
                 onFocusLost={refocusLostQueueHold}
-                place={(text) => {
-                  appendComposerForKey(selectedKey, text)
-                  return persistComposerDrafts(composerDraftsRef.current).ok
-                }}
+                place={(text) => appendComposerForKey(selectedKey, text, true, true)}
               />
             )}
             composerStorageError={composerStorageError}

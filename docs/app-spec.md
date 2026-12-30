@@ -858,8 +858,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   with or without a strip; the
   8 to 20 px this adds without the tasks count is an accepted cost. With the
   status line turned off there is no row to take, so the strip sits in the
-  flow above the message box as one line. While a strip shows in UI v2, Session actions
-  MUST list Background tasks. Focus in the row, on its Tasks button, MUST move
+  flow above the message box as one line. In UI v2, Session actions
+  MUST always list Background tasks. Focus in the row, on its Tasks button, MUST move
   to Session actions before the row is hidden, as the window becomes short or
   as the strip appears in a short window. A dialog whose opener can no longer
   take focus when it closes (hidden, removed or disabled meanwhile, like the
@@ -2756,8 +2756,8 @@ background shell running, the same place MUST say "Copilot is holding the last
 message sent from the queue until its background commands end.", with nothing
 to answer, until the message starts or those shells end. It is derived on each
 read of the log and never stored; a held queue shows instead when both apply
-(#1127). In a short UI v2 window the held queue's line takes the status row's
-place and Session actions MUST then list Background tasks; this line leaves
+(#1127). In a short UI v2 window the held queue's line, like the row of an unfinished
+recording (§6.3), takes the status row's place; this line leaves
 the row in place, since its task count leads to those commands.
 
 If provider lookup fails before a query is registered, its unstarted queued
@@ -2906,10 +2906,12 @@ clear replacement IDs without losing, duplicating, or reordering content.
   Nothing MUST happen to it by itself: no upload, retry, or insertion.
   - Get the text MUST upload the audio as a recording is, to the computer that
     transcribes now, and add the text where a finished recording's goes. The
-    audio MUST be deleted only once that draft was saved. A failure, here also
-    "No speech", keeps the row and gives the reason.
+    audio MUST be deleted only once that draft was saved; text that cannot be
+    saved MUST NOT be added either. A failure, here also "No speech", keeps the
+    row and gives the reason, as a failed Discard does.
   - A recording another tab is still making or reading MUST NOT be offered.
-  - Audio a day old MUST be deleted when the app opens or a capture starts.
+  - Audio a day old MUST be deleted when a message box opens or a capture ends.
+    One that cannot be deleted MUST NOT hide the others.
 - Limits of that row, accepted: up to the last second may be missing; words that
   were shown but not finished come back only through Get the text; the text goes
   at the end of the draft, not at the old caret; after a broken connection the
@@ -3785,10 +3787,10 @@ people sharing a hub share its profile. See
 - V2 Sessions rows show one written primary status. Background-only work
   reads **Working**; the Tasks action is in the session status line rather
   than the row. The status line's task count and **View background tasks**
-  (`Alt+T`) open them; Session actions lists **Background tasks** while the
-  status line or its task count is turned off, and while a fork strip, a held
-  queue's line or the notices' bar shows (a short screen hides the status row
-  for each). Row management actions overlay on hover or focus, or open
+  (`Alt+T`) open them; Session actions always lists **Background tasks**,
+  because a short screen hides the status row for a fork strip, a held queue's
+  line, an unfinished recording or the notices' bar. In UI v1 it lists them
+  while the status line or its task count is turned off. Row management actions overlay on hover or focus, or open
   from a disclosure on touch. A contrasting inset edge marks the open row
   instead of the outside selection marker. Hidden rows retain their hollow
   marker and accessible name but do not repeat the **Hidden** tag.
@@ -4118,7 +4120,7 @@ Priority order:
   where a notice covered it before; dismissing the notice brings it back. In a
   short v2 window, the bar
   takes the session status row's room while it shows, as a held queue's line
-  does, moving focus from that row to Session actions, which MUST then list
+  does, moving focus from that row to Session actions, which lists
   Background tasks. A
   conversation following its latest message MUST keep following it when the
   bar appears or changes height.

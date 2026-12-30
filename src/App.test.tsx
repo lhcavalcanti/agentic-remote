@@ -9622,27 +9622,6 @@ describe('App', () => {
       expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument()
     })
 
-    it.each([
-      [true, 'answers'], [false, 'answers'], [true, 'wait'],
-    ] as const)('lists Background tasks in Session actions for a v2 line that takes the status row (v2 %s, %s)', async (uiV2, kind) => {
-      seedHubSettings({ previewFeatures: { uiV2 }, statusline: { enabled: true, backgroundTasks: true } })
-      vi.mocked(listComputers).mockResolvedValue([{
-        ...computer,
-        providers: computer.providers?.map((provider) => ({ ...provider, supportsBackgroundTasks: provider.id === 'copilot' })),
-      }])
-      vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
-      holding(kind === 'answers' ? heldSession : { ...session, deliveryHeldBy: 'background-commands' })
-      const { container } = render(<App />)
-      await screen.findByRole('group', { name: kind === 'answers' ? 'Queue on hold' : 'Message held' })
-      const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
-      fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
-      const tasksAction = within(header.getByRole('group', { name: 'Session actions' }))
-        .queryByRole('button', { name: 'Background tasks' })
-      // Copilot's own wait leaves the row, whose count leads to those commands.
-      if (uiV2 && kind === 'answers') expect(tasksAction).toBeVisible()
-      else expect(tasksAction).toBeNull()
-    })
-
     const buttons = (line: HTMLElement) => within(line).queryAllByRole('button').map((button) => button.textContent)
 
     it('leaves the copy in the message box to the box\'s own Send, in place of the red warning', async () => {
@@ -14235,7 +14214,9 @@ describe('App', () => {
     ])
     onTestFinished(() => { vi.mocked(unfinishedRecordings).mockResolvedValue([]) })
     const saved: boolean[] = []
+    let late!: () => boolean
     vi.mocked(finishRecording).mockImplementation(async (_recording, place) => {
+      late = () => place('Too late')
       saved.push(place('Not lost'))
     })
     render(<App />)
@@ -14250,6 +14231,17 @@ describe('App', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Get the text' })) })
     full.mockRestore()
     expect(saved).toEqual([true, false])
+    // Not saved, so not added either: pressing again does not add it twice.
+    expect(textarea).toHaveValue('Before\n\nNot lost')
+    expect(document.querySelector('#composer-storage-warning')).toHaveTextContent(/^The text was not added\./)
+
+    // A text for a session that is gone went nowhere, so its audio must stay.
+    act(() => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.removed', computerId: session.computerId, sessionId: session.id }),
+      } as MessageEvent)
+    })
+    expect(late()).toBe(false)
   })
 
   /** A microphone, its recorder, and what becomes of the audio kept of it; only the first counts. */
@@ -27447,7 +27439,7 @@ describe('App', () => {
 
   it.each([
     [true, true], [true, false], [false, true], [false, false],
-  ])('lists Background tasks in Session actions only while the status line hides its count, never retention (UI v2 %s, status line %s)', async (uiV2, statuslineShown) => {
+  ])('lists Background tasks in Session actions always in UI v2, else while the status line hides its count, and never retention (UI v2 %s, status line %s)', async (uiV2, statuslineShown) => {
     seedHubSettings({
       previewFeatures: { uiV2 },
       statusline: { enabled: statuslineShown, backgroundTasks: statuslineShown },
@@ -27471,7 +27463,7 @@ describe('App', () => {
     const actions = within(header.getByRole('group', { name: 'Session actions' }))
     expect(actions.getByRole('button', { name: 'Rename session' })).toBeVisible()
     expect(actions.queryByRole('button', { name: /retention|Kept for review/i })).not.toBeInTheDocument()
-    if (statuslineShown) {
+    if (statuslineShown && !uiV2) {
       expect(actions.queryByRole('button', { name: 'Background tasks' })).not.toBeInTheDocument()
       fireEvent.click(toggle)
       fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
@@ -37638,39 +37630,6 @@ describe('App', () => {
       vi.mocked(listSessions).mockResolvedValue([session, sibling])
       vi.mocked(getSession).mockImplementation(async (_computerId, id) => (id === sibling.id ? sibling : session))
       vi.mocked(getProviderRuntimeOptions).mockResolvedValue({ models: [] })
-    })
-
-    it.each([false, true])('lists Background tasks in Session actions while a fork strip shows, since a short v2 screen hides the status row for it (v2 %s)', async (uiV2) => {
-      seedHubSettings({ previewFeatures: { uiV2 }, statusline: { enabled: true, backgroundTasks: true } })
-      vi.mocked(listComputers).mockResolvedValue([{
-        ...forkComputer,
-        providers: forkComputer.providers?.map((provider) => ({ ...provider, supportsBackgroundTasks: provider.id === 'copilot' })),
-      }])
-      vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
-      const fork = slowFork()
-      const { container } = render(<App />)
-      await screen.findByText('Hello agent')
-      const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
-      const tasksAction = () => within(header.getByRole('group', { name: 'Session actions' }))
-        .queryByRole('button', { name: 'Background tasks' })
-      await startFork('Try a cache')
-      await fork.fail(new SubmissionError('The parent folder is busy.', 409))
-      expect(forkStatus()).toHaveTextContent('The parent folder is busy.')
-
-      fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
-      if (!uiV2) {
-        expect(tasksAction()).toBeNull()
-        return
-      }
-      fireEvent.click(tasksAction()!)
-      expect(await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })).toBeVisible()
-      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Background tasks · Project chat' })).toBeNull())
-
-      fireEvent.click(within(forkStatus()!).getByRole('button', { name: 'Dismiss fork status' }))
-      expect(forkStatus()).toBeNull()
-      if (!header.queryByRole('group', { name: 'Session actions' })) fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
-      expect(tasksAction()).toBeNull()
     })
 
     it('lets a fork line give way to the stopped session, and come back unchanged once it is reopened', async () => {

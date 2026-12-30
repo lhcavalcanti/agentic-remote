@@ -1972,10 +1972,12 @@ export function ManagerAssistant({
           belongs={(target) => target === ORACLE}
           onFocusLost={() => inputRef.current?.focus()}
           place={(text) => {
-            const next = withTranscript(draftRef.current, text)
-            draftRef.current = next
-            setDraft(next)
-            return persistDetachedAttachments(attachments.uploaded)
+            const before = draftRef.current
+            draftRef.current = withTranscript(before, text)
+            const saved = persistDetachedAttachments(attachments.uploaded)
+            if (saved) setDraft(draftRef.current)
+            else draftRef.current = before
+            return saved
           }}
         />
         {dictation.status !== 'idle' ? (

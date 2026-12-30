@@ -28,7 +28,7 @@ describe('an unfinished recording', () => {
       recording('first', at(16, 12)), recording('second', at(16, 30)), recording('other', at(16, 0), 'studio:two'),
     ])
     vi.mocked(finishRecording).mockReset()
-    vi.mocked(discardRecording).mockReset()
+    vi.mocked(discardRecording).mockReset().mockResolvedValue()
   })
 
   afterEach(() => {
@@ -79,5 +79,31 @@ describe('an unfinished recording', () => {
     expect(discardRecording).not.toHaveBeenCalled()
     fireEvent.click(button('Discard'))
     expect(discardRecording).toHaveBeenCalledExactlyOnceWith('first')
+  })
+
+  it('says so when it cannot be deleted', async () => {
+    vi.mocked(discardRecording).mockRejectedValueOnce(new DOMException('Internal error', 'UnknownError'))
+    await show()
+    await act(async () => { fireEvent.click(button('Discard')) })
+    expect(row()).toHaveTextContent('Recording from 4:12 PM wasn’t finished (0:42). This browser could not delete it.')
+  })
+
+  it('stays busy in its session while another session gets a text too', async () => {
+    const finished: Record<string, () => void> = {}
+    vi.mocked(finishRecording).mockImplementation(({ id }) => new Promise((resolve) => { finished[id] = resolve }))
+    const inSession = (target: string) => <UnfinishedRecording belongs={(other) => other === target} place={place} />
+    const { rerender } = await show()
+    fireEvent.click(button('Get the text'))
+    rerender(inSession('studio:two'))
+    fireEvent.click(button('Get the text'))
+    vi.mocked(unfinishedRecordings).mockResolvedValue([])
+    rerender(inSession('studio:one'))
+    expect(row()).toHaveTextContent('Getting the text…')
+    fireEvent.click(button('Discard'))
+    expect(discardRecording).not.toHaveBeenCalled()
+    await act(async () => finished.first())
+    expect(row()).not.toBeInTheDocument()
+    rerender(inSession('studio:two'))
+    expect(row()).toHaveTextContent('Getting the text…')
   })
 })

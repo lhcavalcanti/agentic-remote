@@ -1773,6 +1773,13 @@ describe('ManagerAssistant', () => {
         expect(input).toHaveValue('Quick one: what is running')
         expect(saved).toEqual([true])
         expect(sendManagerMessage).not.toHaveBeenCalled()
+
+        // Not saved, so not added either: pressing again does not add it twice.
+        const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Get the text' })) })
+        full.mockRestore()
+        expect(saved).toEqual([true, false])
+        expect(input).toHaveValue('Quick one: what is running')
       } finally {
         vi.mocked(unfinishedRecordings).mockResolvedValue([])
       }

@@ -13,22 +13,24 @@ export function UnfinishedRecording({ belongs, place, hidden, onFocusLost }: {
   onFocusLost?: () => void
 }) {
   const [found, setFound] = useState<Recording[]>([])
-  const [reading, setReading] = useState<Recording>()
+  const [reading, setReading] = useState<Recording[]>([])
   const look = useCallback(() => unfinishedRecordings().then(setFound).catch(() => undefined), [])
   useEffect(() => {
     void look()
     window.addEventListener(RECORDINGS_CHANGED, look)
     return () => window.removeEventListener(RECORDINGS_CHANGED, look)
   }, [look])
-  const working = reading && belongs(reading.target)
-  const recording = working ? reading : found.find(({ target }) => belongs(target))
+  const working = reading.find(({ target }) => belongs(target))
+  const recording = working ?? found.find(({ target }) => belongs(target))
   if (!recording) return null
   const get = () => {
-    setReading(recording)
+    setReading((others) => [...others, recording])
     // The list first, so that it is not offered again for a moment.
     void finishRecording(recording, place).catch(() => undefined).then(look)
-      .then(() => setReading((now) => now === recording ? undefined : now))
+      .then(() => setReading((others) => others.filter((other) => other !== recording)))
   }
+  const discard = () => void discardRecording(recording.id).catch(() => setFound((left) => left.map((other) =>
+    other.id === recording.id ? { ...other, reason: 'This browser could not delete it.' } : other)))
   const time = messageTimeParts(new Date(recording.startedAt).toISOString())?.label
   return (
     <DeliveryWaitLine
@@ -36,7 +38,7 @@ export function UnfinishedRecording({ belongs, place, hidden, onFocusLost }: {
       hidden={hidden}
       key={recording.id}
       label="Unfinished recording"
-      other={{ text: 'Discard', disabled: Boolean(working), onClick: () => void discardRecording(recording.id) }}
+      other={{ text: 'Discard', disabled: Boolean(working), onClick: discard }}
       reason={working ? 'Getting the text…'
         : `Recording from ${time} wasn’t finished (${recordingDuration(recording.seconds)}).${recording.reason ? ` ${recording.reason}` : ''}`}
     />

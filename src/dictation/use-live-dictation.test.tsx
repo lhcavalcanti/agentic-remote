@@ -8,6 +8,7 @@ import {
   LiveDictationStartError,
   type LiveDictationCallbacks,
 } from './live-dictation-client'
+import { openMicrophone } from '../microphone'
 import {
   useLiveDictation,
   type LiveDictation,
@@ -16,11 +17,11 @@ import {
 
 class FakeClient implements LiveDictationClientLike {
   readonly start = vi.fn(async () => {
-    if (this.failure) throw this.failure
+    if (this.failure) throw await this.failure
   })
   readonly stop = vi.fn(async () => undefined)
   readonly cancel = vi.fn()
-  failure: Error | undefined
+  failure: Error | Promise<Error> | undefined
 
   readonly callbacks: LiveDictationCallbacks
 
@@ -36,7 +37,7 @@ function setup(options: {
   owner?: AudioOwnerPin
   audioWorklet?: boolean
   microphone?: boolean
-  failure?: Error
+  failure?: Error | Promise<Error>
 } = {}) {
   const clients: FakeClient[] = []
   const stored: Array<{ draft: string; selection?: [number, number] }> = []
@@ -229,6 +230,65 @@ describe('live dictation in a composer', () => {
   })
 })
 
+describe('the screen while dictating', () => {
+  const release = vi.fn(async () => undefined)
+  const request = vi.fn(async () => ({ release }))
+
+  beforeEach(() => {
+    release.mockClear()
+    request.mockClear()
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } })
+  })
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'wakeLock')
+  })
+
+  it.each([
+    ['it finishes', (harness: ReturnType<typeof setup>) => harness.client().callbacks.onFinal('words')],
+    ['it is cancelled', (harness: ReturnType<typeof setup>) => harness.hook.current.cancel()],
+    ['its page goes away', () => cleanup()],
+  ])('stays on from the tap until %s', async (_label, end) => {
+    const harness = setup()
+    let answer!: (capabilities: DictationCapabilities) => void
+    harness.fetchCapabilities.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    let started: Promise<void> | undefined
+    await act(async () => { started = harness.hook.current.start() })
+    expect(harness.hook.current.status).toBe('connecting')
+    expect(request).toHaveBeenCalledExactlyOnceWith('screen')
+    await act(async () => {
+      answer({ live: true, computerName: 'Studio' })
+      await started
+    })
+    expect(harness.hook.current.status).toBe('listening')
+    expect(release).not.toHaveBeenCalled()
+    await act(async () => end(harness))
+    expect(release).toHaveBeenCalledOnce()
+  })
+
+  it('is not waited for', async () => {
+    request.mockReturnValueOnce(new Promise(() => undefined))
+    const harness = setup()
+    await harness.begin()
+    expect(harness.hook.current.status).toBe('listening')
+  })
+
+  it('goes back to normal when dictation cannot start', async () => {
+    const harness = setup()
+    let refuse!: (error: Error) => void
+    harness.fetchCapabilities.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject }))
+    let started: Promise<void> | undefined
+    await act(async () => { started = harness.hook.current.start() })
+    expect(release).not.toHaveBeenCalled()
+    await act(async () => {
+      refuse(new Error('Studio is offline'))
+      await started
+    })
+    expect(harness.startFallback).toHaveBeenCalledOnce()
+    expect(release).toHaveBeenCalledOnce()
+  })
+})
+
 describe('ending beside other changes', () => {
   it('keeps words the stored draft gained while dictating, and adds the dictated words after them', async () => {
     const harness = setup()
@@ -292,6 +352,28 @@ describe('falling back to recording', () => {
     expect(harness.announcements).toEqual([announcement])
     expect(harness.hook.current.status).toBe('idle')
     expect(harness.hook.current.draft).toBeUndefined()
+  })
+
+  it.each([
+    ['stops the microphone recording was to take over when dictation is cancelled meanwhile', 'audio-suspended', 1],
+    ['leaves a later recording\'s ready microphone alone when a cancelled start fails late', 'unavailable', 0],
+  ])('%s', async (_name, code, stops) => {
+    const track = Object.assign(new EventTarget(), { stop: vi.fn(), enabled: true, muted: false, readyState: 'live' })
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'prompt' }) } })
+    const microphone = await openMicrophone({ getUserMedia: async () => ({ getTracks: () => [track] }) as unknown as MediaStream })
+    let refuse!: (error: Error) => void
+    const harness = setup({ failure: new Promise((resolve) => { refuse = resolve }) })
+    let starting!: Promise<void>
+    await act(async () => { starting = Promise.resolve(harness.hook.current.start()) })
+    act(() => harness.hook.current.cancel())
+    microphone.release()
+    expect(track.stop).not.toHaveBeenCalled()
+    refuse(new LiveDictationStartError(code, 'It did not start', true))
+    await act(() => starting)
+    expect(harness.startFallback).not.toHaveBeenCalled()
+    expect(track.stop).toHaveBeenCalledTimes(stops)
+    window.dispatchEvent(new Event('pagehide'))
+    Reflect.deleteProperty(navigator, 'permissions')
   })
 
   it('asks the hub nothing when the page cannot use the microphone', async () => {

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
 import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import { getTranscriptionOwner, transcribeAudio } from './api'
+import { useKeepAwake } from './keep-awake'
+import { letGo, openMicrophone, type OpenMicrophone } from './microphone'
 
 /** "1:05" for a recording that has run 65 seconds. */
 export function recordingDuration(seconds: number): string {
@@ -31,10 +33,12 @@ export function useVoiceRecorder({
   // The microphone being asked for, and whether it is still wanted when it arrives.
   const acquiringRef = useRef<{ wanted: boolean } | undefined>(undefined)
   const disposedRef = useRef(false)
-  const streamRef = useRef<MediaStream | undefined>(undefined)
+  const microphoneRef = useRef<OpenMicrophone | undefined>(undefined)
   const chunksRef = useRef<Blob[]>([])
   const discardRef = useRef(false)
   const timerRef = useRef<number | undefined>(undefined)
+  const [awake, setAwake] = useState(false)
+  useKeepAwake(awake)
   const callbacks = useRef({ onTranscript, onError })
   useEffect(() => {
     callbacks.current = { onTranscript, onError }
@@ -45,9 +49,10 @@ export function useVoiceRecorder({
       window.clearInterval(timerRef.current)
       timerRef.current = undefined
     }
-    for (const track of streamRef.current?.getTracks() ?? []) track.stop()
-    streamRef.current = undefined
+    microphoneRef.current?.release(chunksRef.current.length > 0)
+    microphoneRef.current = undefined
     recorderRef.current = undefined
+    setAwake(false)
     setRecording(false)
     setSeconds(0)
   }, [])
@@ -66,40 +71,47 @@ export function useVoiceRecorder({
 
   const stop = useCallback((discard = false) => {
     // Asked to stop before the microphone arrived: it is released on arrival.
-    if (acquiringRef.current) acquiringRef.current.wanted = false
-    const recorder = recorderRef.current
-    if (!recorder || recorder.state === 'inactive') {
-      release()
-      return
+    if (acquiringRef.current) {
+      acquiringRef.current.wanted = false
+      letGo()
     }
-    discardRef.current = discard
-    recorder.stop()
+    // Cancelled at any time before the recorder's stop event, its audio goes nowhere.
+    if (discard) discardRef.current = true
+    const recorder = recorderRef.current
+    if (!recorder) release()
+    // Stopped before, its last audio and its stop event are still to come.
+    else if (recorder.state !== 'inactive') recorder.stop()
   }, [release])
 
   const start = useCallback(async (capture?: { owner: AudioOwnerPin | undefined }) => {
-    if (recorderRef.current || acquiringRef.current || transcribing || disposedRef.current) return
+    if (recorderRef.current || acquiringRef.current || transcribing || disposedRef.current) {
+      letGo()
+      return
+    }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      letGo()
       callbacks.current.onError('Microphone recording is not supported in this browser')
       return
     }
     const acquisition = { wanted: true }
     acquiringRef.current = acquisition
     setStarting(true)
+    setAwake(true)
     try {
       const current = await getTranscriptionOwner()
       if (!acquisition.wanted || disposedRef.current) return
       if (capture && !sameAudioOwnerPin(capture.owner, current)) throw new Error(DICTATION_OWNER_CHANGED_MESSAGE)
       const owner = capture ? capture.owner : current
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      // Held from here, so every way out below releases it.
-      streamRef.current = stream
+      const microphone = await openMicrophone()
       if (!acquisition.wanted || disposedRef.current) {
-        release()
+        microphone.release(false)
         return
       }
+      // Held from here, so every way out below releases it.
+      microphoneRef.current = microphone
       const preferredType = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
         .find((type) => MediaRecorder.isTypeSupported(type))
-      const recorder = new MediaRecorder(stream, preferredType ? { mimeType: preferredType } : undefined)
+      const recorder = new MediaRecorder(microphone.stream, preferredType ? { mimeType: preferredType } : undefined)
       recorderRef.current = recorder
       chunksRef.current = []
       discardRef.current = false
@@ -110,8 +122,8 @@ export function useVoiceRecorder({
         const chunks = chunksRef.current
         const discarded = discardRef.current
         const mimeType = recorder.mimeType || chunks[0]?.type || 'audio/webm'
-        chunksRef.current = []
         release()
+        chunksRef.current = []
         if (discarded || chunks.length === 0) return
         const extension = mimeType.includes('mp4') ? 'm4a' : 'webm'
         void transcribe(new File(chunks, `recording.${extension}`, { type: mimeType }), owner)
@@ -133,6 +145,7 @@ export function useVoiceRecorder({
         if (elapsed >= MAX_SECONDS && recorder.state !== 'inactive') recorder.stop()
       }, 250)
     } catch (caught) {
+      microphoneRef.current?.release(false)
       release()
       if (acquisition.wanted && !disposedRef.current) {
         callbacks.current.onError(
@@ -143,6 +156,7 @@ export function useVoiceRecorder({
       }
     } finally {
       if (acquiringRef.current === acquisition) acquiringRef.current = undefined
+      if (!recorderRef.current) letGo()
       if (!disposedRef.current) setStarting(false)
     }
   }, [release, transcribe, transcribing])
@@ -155,10 +169,10 @@ export function useVoiceRecorder({
       disposedRef.current = true
       if (acquiringRef.current) acquiringRef.current.wanted = false
       discardRef.current = true
+      microphoneRef.current?.release(false)
       const recorder = recorderRef.current
       if (recorder && recorder.state !== 'inactive') recorder.stop()
       if (timerRef.current !== undefined) window.clearInterval(timerRef.current)
-      for (const track of streamRef.current?.getTracks() ?? []) track.stop()
     }
   }, [])
 

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { AudioOwnerPin } from '../../shared/audio-owners'
 import type { DictationCapabilities } from '../../shared/dictation'
 import { getTranscriptionOwner } from '../api'
+import { useKeepAwake } from '../keep-awake'
+import { letGo } from '../microphone'
 import {
   beginSpan,
   cancelSpan,
@@ -131,6 +133,8 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     optionsRef.current = options
   })
   const [status, setStatus] = useState<LiveDictationStatus>('idle')
+  // Until the final text has come, too: a phone that locks before that suspends the page.
+  useKeepAwake(status !== 'idle')
   const [listeningLevel, setListeningLevel] = useState<ListeningLevelSource>()
   const [seconds, setSeconds] = useState(0)
   const [view, setView] = useState<{ draft: string; tentativeWords: number }>()
@@ -321,7 +325,11 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     try {
       await client.start(owner)
     } catch (error) {
-      if (stream.ended) return
+      if (stream.ended) {
+        // Cancelled as recording was to take the microphone over, which only this error has just left ready.
+        if (error instanceof LiveDictationStartError && error.code === 'audio-suspended') letGo()
+        return
+      }
       if (error instanceof LiveDictationStartError && error.fallback) return fallback(error.message)
       fail(error)
       return

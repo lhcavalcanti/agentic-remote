@@ -9,6 +9,8 @@ import {
 } from '../../shared/transcription-models'
 import { fetchTranscriptionModels, manageTranscriptionModel } from '../api'
 import { fetchDictationCapabilities } from '../dictation/live-dictation-client'
+import { microphonePermission } from '../microphone'
+import { installedAsApp, onIPhoneOrIPad } from '../pwa'
 import { SpeechModelCard, type SpeechModelControl } from './SpeechModelCard'
 
 type MicrophonePermission = PermissionState | 'unknown'
@@ -17,7 +19,7 @@ export interface TranscriptionSettingsProps {
   fetchModels?: (signal?: AbortSignal) => Promise<TranscriptionModels>
   manageModel?: (action: TranscriptionModelAction, modelId: SpeechModelId, owner?: AudioOwnerPin) => Promise<TranscriptionModels>
   fetchCapabilities?: () => Promise<DictationCapabilities>
-  queryMicrophonePermission?: () => Promise<PermissionState>
+  queryMicrophonePermission?: () => Promise<MicrophonePermission>
   /** How often a download or switch in progress is read. */
   pollMs?: number
 }
@@ -34,9 +36,16 @@ const engineNames = { parakeet: 'Parakeet' } as const
 /** Where focus goes in a card when the control that had it goes away: the next thing to press, else its name. */
 const FOCUS_ORDER: readonly SpeechModelControl[] = ['keep', 'cancel', 'download', 'use', 'delete']
 
-async function browserMicrophonePermission(): Promise<PermissionState> {
-  const status = await navigator.permissions.query({ name: 'microphone' as PermissionName })
-  return status.state
+/** How this browser stops asking for the microphone, where it can. */
+function askingAdvice(): string {
+  if (onIPhoneOrIPad()) {
+    return installedAsApp()
+      ? 'iPhone and iPad ask once each time you open the installed app.'
+      : 'To stop being asked, allow the microphone in the browser’s website settings.'
+  }
+  if (navigator.userAgent.includes('Firefox/')) return 'To stop being asked, tick “Remember this decision” when Firefox asks.'
+  if (navigator.vendor.startsWith('Apple')) return 'To stop being asked, set Microphone to Allow in Safari’s Settings for This Website.'
+  return 'To stop being asked, choose “Allow while visiting the site” when the browser asks.'
 }
 
 function messageOf(error: unknown, fallback: string): string {
@@ -53,7 +62,7 @@ export function TranscriptionSettings({
   fetchModels = fetchTranscriptionModels,
   manageModel = manageTranscriptionModel,
   fetchCapabilities = fetchDictationCapabilities,
-  queryMicrophonePermission = browserMicrophonePermission,
+  queryMicrophonePermission = microphonePermission,
   pollMs = 1_000,
 }: TranscriptionSettingsProps) {
   const [models, setModels] = useState<TranscriptionModels>()
@@ -350,14 +359,19 @@ export function TranscriptionSettings({
           <dd>{microphone ? permissionLabels[microphone] : 'Checking…'}</dd>
         </dl>
       </div>
-      {microphone && microphone !== 'granted' ? (
+      {microphone === 'denied' ? (
         <p className="dialog-message">
-          {microphone === 'denied'
-            ? 'Allow the microphone in this site’s settings, next to the address bar. '
-            : 'To stop being asked: in Chrome choose “Allow while visiting the site” rather than “Allow this time”; in Firefox tick “Remember this decision”; in Safari set Microphone to Allow in Settings for This Website. '}
+          Allow the microphone in this site’s settings, next to the address bar.
           On iPhone and iPad, an app added to the Home Screen asks again after
           each launch and has no setting to keep the permission; Safari itself
           keeps it.
+        </p>
+      ) : microphone && microphone !== 'granted' ? (
+        <p className="dialog-message">
+          {askingAdvice()} After a recording, the microphone stays on but muted
+          for up to 5 minutes and records nothing, so{' '}
+          {onIPhoneOrIPad() ? 'the orange dot' : 'the browser’s microphone sign'} can
+          stay on that long.
         </p>
       ) : null}
     </section>

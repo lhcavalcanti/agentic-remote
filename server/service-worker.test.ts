@@ -137,6 +137,7 @@ describe('service worker build caches', () => {
     ['/?oracle=open', 'https://example.test/?oracle=open'],
     ['/?schedule=review&run=one', 'https://example.test/?schedule=review&run=one'],
     ['https://example.test/session?x=1#recent', 'https://example.test/session?x=1#recent'],
+    ['/?computer=one&session=two', 'https://example.test/?computer=one&session=two&open=1'],
     ['/\\evil.example', 'https://example.test/'],
     ['//evil.example', 'https://example.test/'],
     ['https://evil.example/path', 'https://example.test/'],

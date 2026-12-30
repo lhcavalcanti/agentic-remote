@@ -150,8 +150,10 @@ The browser client owns:
 - source cancellation and queue clearing on confirmed speech.
 
 Closing Oracle, stopping Conversation mode, page teardown, or a fatal error
-stops microphone tracks, closes audio contexts and sockets, and clears timers
-and queues.
+releases the microphone, closes audio contexts and sockets, and clears timers
+and queues. Where the browser would ask again, a released microphone stays on,
+muted, for up to five minutes
+([Microphone and screen](live-dictation.md#microphone-and-screen)).
 
 The browser and paired-node connector allow 35 seconds for the initial hello.
 That covers the worker's bounded 30-second cold-start window plus transport

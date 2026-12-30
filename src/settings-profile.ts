@@ -82,7 +82,7 @@ export interface SettingsProfileClientOptions {
 }
 
 /** Works on a plain-HTTP LAN address too, where `randomUUID` is unavailable. */
-function newDeviceId(): string {
+export function newDeviceId(): string {
   const bytes = new Uint8Array(16)
   globalThis.crypto.getRandomValues(bytes)
   return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')

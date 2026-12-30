@@ -3795,8 +3795,9 @@ test.describe('tool call details from the keyboard', () => {
   })
 })
 
-/** A fake microphone whose recording the fixture transcribes as "Transcribed fixture note". */
+/** A fake microphone, already allowed, whose recording the fixture transcribes as "Transcribed fixture note". */
 async function mockMicrophone(page: Page) {
+  await page.context().grantPermissions(['microphone'])
   await page.addInitScript(() => {
     const microphone = { calls: [] as MediaStreamConstraints[], stopped: 0 }
     Object.assign(window, { fixtureMicrophone: microphone })
@@ -6794,7 +6795,10 @@ test.describe('browser interaction contracts', () => {
     await expect(message(page)).toHaveValue('Keep this draft.\n\nTranscribed fixture note')
     await expect(page.getByRole('button', { name: 'Start microphone recording', exact: true })).toBeEnabled()
     expect(await page.evaluate(() => (window as unknown as { fixtureMicrophone: unknown }).fixtureMicrophone))
-      .toEqual({ calls: [{ audio: true }], stopped: 1 })
+      .toEqual({
+        calls: [{ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }],
+        stopped: 1,
+      })
     expect(handle.requests.some((request) => request.path === `${sessionPath}/messages`)).toBe(false)
   })
 

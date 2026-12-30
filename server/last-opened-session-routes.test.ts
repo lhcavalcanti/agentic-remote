@@ -61,13 +61,13 @@ describe('hub last-opened session routes', () => {
   it('records an open and answers it to every browser', async () => {
     const store = await lastOpenedStore()
     const app = await hub(store)
-    const lastOpened = { computerId: 'node-1', sessionId: 'session-b', openedAt: '2026-12-05T12:00:00.000Z' }
+    const lastOpened = { computerId: 'node-1', sessionId: 'session-b', openedAt: '2026-12-05T12:00:00.000Z', open: { browser: 'home', count: 3 } }
 
     const saved = await app.inject({
       method: 'PUT',
       url: '/api/last-opened-session',
       headers: local,
-      payload: { computerId: 'node-1', sessionId: 'session-b' },
+      payload: { computerId: 'node-1', sessionId: 'session-b', open: lastOpened.open },
     })
     expect(saved.statusCode).toBe(200)
     expect(saved.json()).toEqual({ lastOpened })
@@ -83,6 +83,7 @@ describe('hub last-opened session routes', () => {
     ['an empty computer', { computerId: '', sessionId: 'session-b' }],
     ['an empty session', { computerId: 'node-1', sessionId: '' }],
     ['an overlong session', { computerId: 'node-1', sessionId: 's'.repeat(201) }],
+    ['a browser without a name', { computerId: 'node-1', sessionId: 'session-b', open: { browser: '', count: 1 } }],
     ['ids that are not text', { computerId: 1, sessionId: ['session-b'] }],
   ])('refuses an open with %s', async (_problem, payload) => {
     const store = await lastOpenedStore()

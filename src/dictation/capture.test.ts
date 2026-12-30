@@ -1,9 +1,13 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPcmCapture, PcmCaptureError, type CaptureDeps } from './capture'
+import { openMicrophone } from '../microphone'
 import workletSource from './pcm-capture-worklet.js?raw'
 
 class FakeTrack extends EventTarget {
   stopped = false
+  enabled = true
+  readonly muted = false
+  readonly readyState = 'live'
   stop() {
     this.stopped = true
   }
@@ -66,12 +70,21 @@ function setup(overrides: Partial<CaptureDeps> = {}, sampleRate = 48_000) {
   }
 }
 
+// A browser that keeps the permission, so a capture that ends lets its microphone go.
+beforeEach(() => {
+  vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'granted' }) } })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
 describe('PCM capture', () => {
   it('asks for one echo-cancelled channel and loads the capture worklet', async () => {
     const { start, getUserMedia, context } = setup()
     await start()
     expect(getUserMedia).toHaveBeenCalledWith({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      audio: expect.objectContaining({ channelCount: 1, echoCancellation: true, noiseSuppression: true }),
     })
     expect(context.audioWorklet.addModule).toHaveBeenCalledWith('/assets/pcm-capture-worklet.js')
     expect(context.source.connect).toHaveBeenCalled()
@@ -155,6 +168,79 @@ describe('PCM capture', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('hands its microphone over, muted, without waiting for audio that did not start to close', async () => {
+    vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'prompt' }) } })
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }))
+    vi.stubGlobal('window', new EventTarget())
+    const { start, track, context, getUserMedia } = setup()
+    context.state = 'suspended'
+    context.resume.mockImplementation(async () => undefined)
+    context.close.mockImplementation(() => new Promise<void>(() => undefined))
+    await expect(start()).rejects.toMatchObject({ code: 'audio-suspended' })
+    expect([track.stopped, track.enabled]).toEqual([false, false])
+
+    const taken = await openMicrophone({ getUserMedia })
+    expect(getUserMedia).toHaveBeenCalledOnce()
+    expect(track.enabled).toBe(true)
+    taken.release(false)
+    expect(track.stopped).toBe(true)
+  })
+
+  it('stops a microphone that arrives after it was stopped, also where the browser asks each time', async () => {
+    vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'prompt' }) } })
+    let grant!: () => void
+    const createAudioContext = vi.fn()
+    const { capture, start, track, getUserMedia } = setup({ createAudioContext })
+    const stream = await getUserMedia()
+    getUserMedia.mockReturnValueOnce(new Promise((resolve) => { grant = () => resolve(stream) }))
+    const starting = start().catch((error: unknown) => error)
+    await capture.stop()
+    grant()
+    expect(await starting).toMatchObject({ code: 'capture-failed' })
+    expect(track.stopped).toBe(true)
+    expect(createAudioContext).not.toHaveBeenCalled()
+  })
+
+  it('stops a microphone that was let go before its first sound, and keeps one that was heard ready', async () => {
+    vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'prompt' }) } })
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }))
+    const page = new EventTarget()
+    vi.stubGlobal('window', page)
+    const silent = setup()
+    await silent.start()
+    await silent.capture.stop()
+    expect(silent.track.stopped).toBe(true)
+
+    const heard = setup()
+    await heard.start()
+    heard.node.deliver(new Float32Array(1_024))
+    await heard.capture.stop()
+    expect(heard.track.stopped).toBe(false)
+    page.dispatchEvent(new Event('pagehide'))
+    expect(heard.track.stopped).toBe(true)
+  })
+
+  it.each([
+    ['fails', async ({ load }: { load: { fail(): void } }) => load.fail()],
+    ['is cancelled', async ({ capture }: ReturnType<typeof setup>) => capture.stop()],
+  ])('stops the microphone at once when loading the worklet %s, also where the browser asks each time', async (_label, end) => {
+    vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'prompt' }) } })
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }))
+    vi.stubGlobal('window', new EventTarget())
+    const harness = setup()
+    const load = { fail: () => undefined as void, finish: () => undefined as void }
+    harness.context.audioWorklet.addModule.mockReturnValueOnce(new Promise((resolve, reject) => {
+      load.fail = () => reject(new Error('blocked'))
+      load.finish = () => resolve(undefined)
+    }))
+    const starting = harness.start().catch((error: unknown) => error)
+    await vi.waitFor(() => expect(harness.context.audioWorklet.addModule).toHaveBeenCalledOnce())
+    await end({ ...harness, load })
+    await vi.waitFor(() => expect(harness.track.stopped).toBe(true), { timeout: 100 })
+    load.finish()
+    expect(await starting).toMatchObject({ code: 'capture-failed' })
   })
 
   it('refuses a browser without AudioWorklet before asking for the microphone', async () => {

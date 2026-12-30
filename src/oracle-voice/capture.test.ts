@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ORACLE_VOICE_SAMPLE_RATE,
   type VoiceAudioFrame,
@@ -16,6 +16,15 @@ type CaptureControl = Extract<
   VoiceClientControl,
   { type: 'speech_tentative' | 'speech_confirmed' | 'speech_end' }
 >
+
+// A browser that keeps the permission, so a capture that ends lets its microphone go.
+beforeEach(() => {
+  vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'granted' }) } })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 describe('VoiceCapture', () => {
   it('buffers tentative pre-roll, flushes it once on confirmation, and emits 16 kHz PCM', async () => {
@@ -106,7 +115,8 @@ describe('VoiceCapture', () => {
     expect(capture.createVad).not.toHaveBeenCalled()
   })
 
-  it('stops a microphone that resolves after permission is no longer wanted', async () => {
+  it('stops a microphone that resolves after permission is no longer wanted, also where the browser asks each time', async () => {
+    vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'prompt' }) } })
     let resolvePermission!: (stream: MediaStream) => void
     const pending = new Promise<MediaStream>((resolve) => {
       resolvePermission = resolve
@@ -123,6 +133,25 @@ describe('VoiceCapture', () => {
     expect(capture.track.stop).toHaveBeenCalledOnce()
     expect(capture.createVad).not.toHaveBeenCalled()
     expect(capture.context.close).not.toHaveBeenCalled()
+  })
+
+  it.each(['cancelled', 'refused'])('stops the microphone when its voice model is %s before it listens, also where the browser asks each time', async (outcome) => {
+    vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'prompt' }) } })
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }))
+    vi.stubGlobal('window', new EventTarget())
+    const capture = harness()
+    let load!: (vad: VoiceVad) => void
+    let refuse!: (error: Error) => void
+    capture.createVad.mockReturnValueOnce(new Promise((resolve, reject) => { load = resolve; refuse = reject }))
+    const starting = capture.start().catch(() => undefined)
+    await vi.waitFor(() => expect(capture.createVad).toHaveBeenCalledOnce())
+    if (outcome === 'cancelled') {
+      await capture.stop()
+      expect(capture.track.stop).toHaveBeenCalledOnce()
+      load(capture.vad)
+    } else refuse(new Error('The voice model could not be loaded'))
+    await starting
+    expect(capture.track.stop).toHaveBeenCalledOnce()
   })
 
   it('restores playback after a VAD misfire without sending buffered audio', async () => {
@@ -279,7 +308,7 @@ function harness({
   contextState?: AudioContextState
   resumeError?: Error
 } = {}) {
-  const track = { stop: vi.fn() }
+  const track = Object.assign(new EventTarget(), { readyState: 'live', stop: vi.fn() })
   const stream = {
     getTracks: () => [track],
   } as unknown as MediaStream

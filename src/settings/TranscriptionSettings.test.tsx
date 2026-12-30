@@ -147,11 +147,71 @@ describe('Speech to text models', () => {
 })
 
 describe('Microphone permission', () => {
-  it('explains how to keep a prompted permission', async () => {
+  const ready = (sign: string) =>
+    `After a recording, the microphone stays on but muted for up to 5 minutes and records nothing, so ${sign} can stay on that long.`
+
+  it.each([
+    ['Chrome', 'Google Inc.', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
+      'To stop being asked, choose “Allow while visiting the site” when the browser asks.'],
+    ['Firefox', '', 'Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0',
+      'To stop being asked, tick “Remember this decision” when Firefox asks.'],
+    ['Safari', 'Apple Computer, Inc.', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+      'To stop being asked, set Microphone to Allow in Safari’s Settings for This Website.'],
+  ])('says how %s stops asking, and that the microphone stays ready until then', async (_browser, vendor, userAgent, way) => {
+    vi.spyOn(navigator, 'vendor', 'get').mockReturnValue(vendor)
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent)
     setup({ queryMicrophonePermission: async () => 'prompt' })
     expect(await screen.findByText('Asks each time')).toBeVisible()
-    expect(screen.getByText(/Allow while visiting the site/)).toBeVisible()
-    expect(screen.getByText(/Home Screen/)).toBeVisible()
+    expect(screen.getByText(/^To stop being asked/)).toHaveTextContent(`${way} ${ready('the browser’s microphone sign')}`)
+    cleanup()
+    // One that does not say is kept ready the same way.
+    setup({ queryMicrophonePermission: async () => 'unknown' })
+    expect(await screen.findByText(/^To stop being asked/)).toHaveTextContent(ready('the browser’s microphone sign'))
+    vi.restoreAllMocks()
+  })
+
+  describe('on an iPhone or iPad', () => {
+    const iPhone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1'
+    const iPad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15'
+    const device = (userAgent: string, installed: boolean) => {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent)
+      Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 })
+      Object.defineProperty(navigator, 'standalone', { configurable: true, value: installed })
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+      Reflect.deleteProperty(navigator, 'maxTouchPoints')
+      Reflect.deleteProperty(navigator, 'standalone')
+    })
+
+    it.each([['iPhone', iPhone], ['iPad', iPad]])('says what the installed app cannot change on an %s', async (_label, userAgent) => {
+      device(userAgent, true)
+      setup({ queryMicrophonePermission: async () => 'prompt' })
+      expect(await screen.findByText(/^iPhone and iPad ask once each time you open the installed app\./)).toHaveTextContent(
+        ready('the orange dot'),
+      )
+      expect(screen.queryByText(/Allow while visiting the site/)).not.toBeInTheDocument()
+    })
+
+    it('says where a browser tab can allow it for good', async () => {
+      device(iPhone, false)
+      setup({ queryMicrophonePermission: async () => 'prompt' })
+      expect(await screen.findByText(/website settings/)).toHaveTextContent(
+        `To stop being asked, allow the microphone in the browser’s website settings. ${ready('the orange dot')}`,
+      )
+      expect(screen.queryByText(/Allow while visiting the site/)).not.toBeInTheDocument()
+    })
+
+    it('says nothing more once it is allowed, and still explains a blocked one', async () => {
+      device(iPhone, true)
+      setup()
+      expect(await screen.findByText('Allowed')).toBeVisible()
+      expect(screen.queryByText(/orange dot/)).not.toBeInTheDocument()
+      cleanup()
+      setup({ queryMicrophonePermission: async () => 'denied' })
+      expect(await screen.findByText(/Allow the microphone in this site’s settings/)).toBeVisible()
+    })
   })
 
   it('reports a blocked or unreadable permission without guessing', async () => {

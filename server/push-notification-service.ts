@@ -21,6 +21,7 @@ import {
   type NotificationCategory,
   type NotificationPayload,
   type NotificationScope,
+  sessionLink,
 } from '../shared/notifications.js'
 import { permissionActivity } from './terminal-approval-events.js'
 
@@ -718,7 +719,7 @@ export class PushNotificationService {
       tag: `agentic-action-${session.computerId}-${session.id}`,
       priority: 'high',
       data: {
-        url: `/?computer=${encodeURIComponent(session.computerId)}&session=${encodeURIComponent(session.id)}`,
+        url: sessionLink(session.computerId, session.id),
       },
     }, 'session', persisted, delivery)
   }
@@ -742,7 +743,7 @@ export class PushNotificationService {
       tag: `agentic-finished-${session.computerId}-${session.id}`,
       priority: 'low',
       data: {
-        url: `/?computer=${encodeURIComponent(session.computerId)}&session=${encodeURIComponent(session.id)}`,
+        url: sessionLink(session.computerId, session.id),
       },
     }, 'session', persisted, delivery)
   }

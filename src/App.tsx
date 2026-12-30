@@ -219,7 +219,9 @@ import {
 } from './SessionCategoryDialogs'
 import { useSessionCategories, type FailureReport } from './use-session-categories'
 import { useLiveDictation } from './dictation/use-live-dictation'
+import { type ScrollBoxWatch, watchScrollBox } from './scroll-box'
 import { sessionListCollisions } from './session-list-collisions'
+import { openName, readAddressOrigin, readTabMemory, rememberInTab } from './address-origin'
 import { sessionListAnnouncements } from './session-list-announcements'
 import {
   applySessionCategoryChange,
@@ -284,6 +286,8 @@ import type {
   HubWireEvent,
   ManagedSession,
   KnowledgeRoot,
+  LastOpenedSession,
+  SessionOpen,
   SessionKnowledgeBinding,
   SessionOrderSnapshot,
   SessionStatus,
@@ -421,6 +425,7 @@ import {
   settingsProfileCacheKey,
   type SettingsCacheStorage,
   type SettingsProfileState,
+  newDeviceId,
 } from './settings-profile'
 import {
   alertNotification,
@@ -435,6 +440,7 @@ import {
   type SettingsProfileKey,
   type SettingsProfileValues,
 } from '../shared/settings-profile'
+import { useKeepAwake } from './keep-awake'
 import { knowledgeRestoreAction } from './knowledge-restore'
 import {
   collapseKnowledgeFolder,
@@ -477,6 +483,7 @@ import { CLOSED_SESSION_RETENTION_DAYS } from '../shared/closed-sessions'
 import { MessageTime } from './MessageTime'
 import { drawnInParts } from './markdown-document/drawing'
 import { useMarkdownDocument } from './markdown-document/use-markdown-document'
+import { letGo, openMicrophone, type OpenMicrophone } from './microphone'
 import { PauseFollowingContext } from './sent-message'
 import { SentMessageContent } from './SentMessageContent'
 import { SessionPatchReceiver } from './session-patches'
@@ -4118,22 +4125,32 @@ function findReadLaterFocusTarget(sidebar: HTMLElement | null, key: string | und
     sidebar.querySelector<HTMLElement>('.session-list__heading h2')
 }
 
-/** The session this browser last opened, as it remembered it. */
-function readStoredLastOpened(): string | undefined {
+/**
+ * The session this browser last opened, as it remembered it, and when the hub
+ * says it was opened, once the hub has answered.
+ */
+function isSessionOpen(value: unknown): value is SessionOpen {
+  const { browser, count } = (value ?? {}) as Record<string, unknown>
+  return typeof browser === 'string' && typeof count === 'number'
+}
+
+function readStoredLastOpened(): { key: string; open?: SessionOpen } | undefined {
   const stored = readStoredOrder<unknown>(LAST_OPENED_STORAGE_KEY, undefined)
   if (!stored || typeof stored !== 'object') return undefined
-  const { computerId, sessionId } = stored as Record<string, unknown>
+  const { computerId, sessionId, open } = stored as Record<string, unknown>
   return typeof computerId === 'string' && computerId && typeof sessionId === 'string' && sessionId
-    ? sessionKey({ computerId, id: sessionId })
+    ? {
+        key: sessionKey({ computerId, id: sessionId }),
+        open: isSessionOpen(open) ? open : undefined,
+      }
     : undefined
 }
 
 /**
- * The session to open when the address names none: the first of `lastOpened`
- * that is listed, neither closed nor closing, and whose computer answered for
- * it, or else the first listed, which is the most recently active.
+ * The first of `lastOpened` the page can start at: listed, neither closed nor
+ * closing, and its computer answered for it.
  */
-function startupSessionKey(
+function lastOpenedKey(
   sessions: readonly ManagedSession[],
   closing: ReadonlySet<string>,
   answeredFor: ReadonlySet<string> | undefined,
@@ -4150,7 +4167,7 @@ function startupSessionKey(
       return key
     }
   }
-  return fallbackSessionKey(sessions, closing)
+  return undefined
 }
 
 // After the page returns (unlock, wake), requests can fail before the network or
@@ -4665,12 +4682,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Captured before the first synchronisation, so a direct session link is not
   // erased by the address being rewritten while sessions are still loading.
   const initialUrlSelection = useRef(initialLocationSelection.current.selection)
+  // Read once, before the page writes its own.
+  const [tabAtStart] = useState(readTabMemory)
+  const [addressOrigin] = useState(() =>
+    initialUrlSelection.current ? readAddressOrigin(initialUrlSelection.current, tabAtStart) : undefined)
   // Which session the hub says was last opened in any browser, asked once as
-  // the page starts. With no session in the address, the first choice waits
-  // for it, but no longer than HUB_LAST_OPENED_WAIT_MS, so another session is
-  // never shown first.
-  const hubLastOpened = useRef<{ settled: boolean; key?: string }>({ settled: false })
-  const hubLastOpenedRequest = useRef<Promise<string | undefined>>(undefined)
+  // the page starts. Unless the address asks for its session, the first choice
+  // waits for it, but no longer than HUB_LAST_OPENED_WAIT_MS, so another
+  // session is never shown first. `news` when it was opened in another browser
+  // since this tab last knew.
+  const hubLastOpened = useRef<{ settled: boolean; key?: string; news?: boolean }>({ settled: false })
+  const hubLastOpenedRequest = useRef<Promise<LastOpenedSession | null>>(undefined)
   const [hubLastOpenedSettled, setHubLastOpenedSettled] = useState(false)
   // Whether the first choice is waiting for that answer.
   const initialChoiceWaiting = useRef(false)
@@ -4679,6 +4701,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // An open not remembered yet: its session is not listed yet, or the page is
   // out of sight. `shown` once the page has shown it.
   const pendingOpen = useRef<{ key: string; shown: boolean }>(undefined)
+  // Whether the reader has yet to use what the page shows since it started or
+  // came back: another browser may have opened another session meanwhile.
+  const useDue = useRef(true)
+  // The address the page started at, when it opened another session instead,
+  // until that one is behind it for Back.
+  const [addressAtStart] = useState(() => `${window.location.pathname}${window.location.search}`)
+  const addressLeft = useRef<string>(undefined)
   const knowledgeRestoreStartedKey = useRef<string>(undefined)
   const applyKnowledgeScrollRef = useRef<(key: string) => void>(() => {})
   // Whether the next selection change is the user navigating (a new history
@@ -4765,6 +4794,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     Record<string, ComposerAttachment[]>
   >(() => readComposerAttachments(composerDrafts))
   const [recording, setRecording] = useState(false)
+  const [recordingAwake, setRecordingAwake] = useState(false)
+  useKeepAwake(recordingAwake)
   const [recordingSeconds, setRecordingSeconds] = useState(0)
   const [permissionBusy, setPermissionBusy] = useState(false)
   const [userInputBusy, setUserInputBusy] = useState(false)
@@ -5510,6 +5541,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     void authoritativeRefreshRef.current().catch(() => undefined)
   }, [])
   const timelineRef = useRef<HTMLDivElement>(null)
+  const timelineWatch = useRef<ScrollBoxWatch>(undefined)
   const bottomRef = useRef<HTMLDivElement>(null)
   const autoScrollRef = useRef(true)
   const [followingLatest, setFollowingLatest] = useState(true)
@@ -5558,7 +5590,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   )
   const mediaRecorderRef = useRef<MediaRecorder | undefined>(undefined)
   const recordingStartupRef = useRef<{ cancelled: boolean } | undefined>(undefined)
-  const recordingStreamRef = useRef<MediaStream | undefined>(undefined)
+  const recordingMicrophoneRef = useRef<OpenMicrophone | undefined>(undefined)
   const recordingChunksRef = useRef<Blob[]>([])
   const recordingSessionRef = useRef<ManagedSession | undefined>(undefined)
   const recordingIntakeSequenceRef = useRef(0)
@@ -5702,13 +5734,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const computerId = key.slice(0, separator)
     const sessionId = key.slice(separator + 1)
+    // Counted across this browser's tabs, which share the storage.
+    const last = readStoredLastOpened()?.open
+    const open = { browser: last?.browser ?? newDeviceId(), count: (last?.count ?? 0) + 1 }
+    useDue.current = false
     writeStored(LAST_OPENED_STORAGE_KEY, JSON.stringify({
-      computerId,
-      sessionId,
-      openedAt: new Date().toISOString(),
+      computerId, sessionId, openedAt: new Date().toISOString(), open,
     }))
     void Promise.resolve()
-      .then(() => saveLastOpenedSession(computerId, sessionId))
+      .then(() => saveLastOpenedSession(computerId, sessionId, open))
+      .then((saved) => rememberInTab({ knownOpen: openName(saved) }))
       .catch((caught: unknown) => {
         console.warn('Unable to remember the opened session on the hub:', caught)
       })
@@ -5765,7 +5800,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /**
    * Opens what the address asked for, if nothing is open yet, and otherwise
-   * the session last opened (`startupSessionKey`).
+   * the session last opened (`lastOpenedKey`).
    *
    * Startup and the socket's own refresh race, and either can be the one that
    * lands first, so both have to be able to honour a link.
@@ -5787,6 +5822,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         requestedKey !== undefined &&
         answeredFor !== undefined &&
         !answeredFor.has(requestedKey.slice(0, requestedKey.indexOf(':')))
+      // One the page was only left on gives way to a session opened since.
+      if (requestedKey && (addressOrigin === 'left' || addressOrigin === 'typed')) {
+        if (!hubLastOpened.current.settled) {
+          initialChoiceWaiting.current = true
+          return
+        }
+        const { key, news } = hubLastOpened.current
+        const lastOpened = [key, readStoredLastOpened()?.key]
+          .map((opened) => opened && followReplacementsRef.current(opened))
+        const since = lastOpenedKey(loaded, closingSessionsRef.current, answeredFor,
+          addressOrigin === 'typed' || news
+            ? [lastOpened[0], requestedKey, lastOpened[1]]
+            : [requestedKey, ...lastOpened])
+        if (since && since !== requestedKey) {
+          initialChoiceWaiting.current = false
+          if (requested && !selectedKeyStateRef.current) addressLeft.current = addressAtStart
+          setSelectedKey((current) => current || since)
+          return
+        }
+      }
       const named = requested
         ? sessionKey(requested)
         : requestedKey &&
@@ -5800,6 +5855,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // somewhere else.
         if (
           requested &&
+          addressOrigin === 'asked' &&
           !addressOpenRemembered.current &&
           (selectedKeyStateRef.current ?? named) === named
         ) {
@@ -5813,20 +5869,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return
       }
       initialChoiceWaiting.current = false
-      const lastOpened = [hubLastOpened.current.key, readStoredLastOpened()]
+      const lastOpened = [hubLastOpened.current.key, readStoredLastOpened()?.key]
         .map((key) => key && followReplacementsRef.current(key))
       setSelectedKey(
         (current) =>
           current ||
-          startupSessionKey(
-            loaded,
-            closingSessionsRef.current,
-            answeredFor,
-            lastOpened,
-          ),
+          // Else the first listed, which is the most recently active.
+          (lastOpenedKey(loaded, closingSessionsRef.current, answeredFor, lastOpened) ??
+            fallbackSessionKey(loaded, closingSessionsRef.current)),
       )
     },
-    [rememberOpenedSession],
+    [addressAtStart, addressOrigin, rememberOpenedSession],
   )
 
   // Asked once per page, and waited for no longer than HUB_LAST_OPENED_WAIT_MS:
@@ -5835,16 +5888,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     let active = true
     hubLastOpenedRequest.current ??= Promise.resolve()
       .then(() => fetchLastOpenedSession())
-      .then(
-        (lastOpened) =>
-          lastOpened
-            ? sessionKey({ computerId: lastOpened.computerId, id: lastOpened.sessionId })
-            : undefined,
-        (caught: unknown) => {
-          console.warn('Unable to read the last opened session from the hub:', caught)
-          return undefined
-        },
-      )
+      .catch((caught: unknown) => {
+        console.warn('Unable to read the last opened session from the hub:', caught)
+        return null
+      })
     const settle = () => {
       if (active && !hubLastOpened.current.settled) {
         hubLastOpened.current.settled = true
@@ -5852,18 +5899,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
     }
     const timer = window.setTimeout(settle, HUB_LAST_OPENED_WAIT_MS)
-    void hubLastOpenedRequest.current.then((key) => {
+    void hubLastOpenedRequest.current.then((lastOpened) => {
       if (!active) {
         return
       }
-      hubLastOpened.current.key = key
+      if (lastOpened) {
+        const key = sessionKey({ computerId: lastOpened.computerId, id: lastOpened.sessionId })
+        const openedHere = Boolean(lastOpened.open) &&
+          lastOpened.open?.browser === readStoredLastOpened()?.open?.browser
+        hubLastOpened.current.key = key
+        hubLastOpened.current.news = !openedHere && tabAtStart.knownOpen !== openName(lastOpened)
+        // One that comes after the page has chosen is news to its next start.
+        if (!selectedKeyStateRef.current) rememberInTab({ knownOpen: openName(lastOpened) })
+      }
       settle()
     })
     return () => {
       active = false
       window.clearTimeout(timer)
     }
-  }, [])
+  }, [tabAtStart])
 
   // A first choice that waited is made from what is listed now, and from the
   // computers that answered the newest list: sessions may have come or gone
@@ -5885,6 +5940,66 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useEffect(() => {
     settlePendingOpen(selectedKey, sessions)
   }, [selectedKey, sessions, settlePendingOpen])
+
+  // The conversation shown counts as opened once the reader uses it. A
+  // shortcut may be the one that closes the page; sending is one as well.
+  useEffect(() => {
+    const back = () => { useDue.current = true }
+    const used = (event: Event) => {
+      const key = selectedKeyStateRef.current
+      if (!useDue.current || !key || document.visibilityState !== 'visible') return
+      if (event instanceof KeyboardEvent && event.key !== 'Enter' &&
+        (event.metaKey || event.ctrlKey || event.altKey || event.key === 'Shift')) return
+      if (event.target !== document.body &&
+        !(event.target instanceof Element && event.target.closest('.timeline, .composer-area'))) return
+      if (sessionsRef.current.some((session) => sessionKey(session) === key)) rememberOpenedSession(key)
+    }
+    // A press is all a drag of the scrollbar sends.
+    const uses = ['pointerdown', 'keydown', 'wheel', 'touchmove'] as const
+    for (const type of uses) window.addEventListener(type, used, { passive: true })
+    window.addEventListener('focus', back)
+    document.addEventListener('visibilitychange', back)
+    return () => {
+      for (const type of uses) window.removeEventListener(type, used)
+      window.removeEventListener('focus', back)
+      document.removeEventListener('visibilitychange', back)
+    }
+  }, [rememberOpenedSession])
+
+  // Puts the session the address named behind the one opened instead, for
+  // Back, at the reader's first press or key: Chrome's Back passes over an
+  // entry a page adds to before the reader has done anything in it. A press on
+  // something redrawn under it ends without a click. For a reader who acts
+  // before the address changes, the change itself is the new entry.
+  useEffect(() => {
+    const step = () => {
+      const left = addressLeft.current
+      const shown = `${window.location.pathname}${window.location.search}`
+      // Escape is no act to the browser: Back would still pass the entry over.
+      if (!left || shown === left || navigator.userActivation?.hasBeenActive === false) return
+      addressLeft.current = undefined
+      window.history.replaceState({}, '', left)
+      window.history.pushState({}, '', shown)
+    }
+    const acts = ['pointerup', 'click', 'keydown'] as const
+    for (const type of acts) window.addEventListener(type, step, true)
+    return () => {
+      for (const type of acts) window.removeEventListener(type, step, true)
+    }
+  }, [])
+
+  useEffect(() => {
+    const away = () => {
+      if (document.visibilityState === 'hidden') rememberInTab({ hiddenAt: Date.now() })
+    }
+    const leave = () => rememberInTab({ hiddenAt: Date.now() })
+    document.addEventListener('visibilitychange', away)
+    window.addEventListener('pagehide', leave)
+    return () => {
+      document.removeEventListener('visibilitychange', away)
+      window.removeEventListener('pagehide', leave)
+    }
+  }, [])
 
   useEffect(() => {
     const seen = () => settlePendingOpen(selectedKeyStateRef.current, sessionsRef.current)
@@ -7369,6 +7484,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (isPendingSessionKey(selectedKey)) {
         return
       }
+      // Nor is there one while the first choice waits for the hub, or has yet
+      // to be shown: the address still names the one it is made over.
+      if (!selectedKey && (initialChoiceWaiting.current || addressLeft.current)) {
+        return
+      }
       const history = readerHistory.current
       // An older render may synchronize before the click and shortcut commit.
       // Wait for that selection before appending each of their entries.
@@ -7414,13 +7534,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             },
           ).toString()}`
         : window.location.pathname
+      if (named) rememberInTab({ key: sessionKey({ computerId: named.computer, id: named.session }), file })
       for (const step of history.steps.splice(0)) {
         const address = `${window.location.pathname}?${new URLSearchParams(step)}`
         if (address !== `${window.location.pathname}${window.location.search}`) {
           window.history.pushState({}, '', address)
         }
       }
-      const intent = historyIntentRef.current
+      const acted = addressLeft.current === `${window.location.pathname}${window.location.search}` &&
+        navigator.userActivation?.hasBeenActive
+      if (acted) addressLeft.current = undefined
+      const intent = acted ? 'push' : historyIntentRef.current
       historyIntentRef.current = 'replace'
       const readLaterList = !named && stayInSessionListRef.current
       if (next === `${window.location.pathname}${window.location.search}` &&
@@ -8160,16 +8284,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useEffect(
     () => () => {
       if (recordingStartupRef.current) recordingStartupRef.current.cancelled = true
+      letGo()
       discardRecordingRef.current = true
+      recordingMicrophoneRef.current?.release(false)
       if (recordingTimerRef.current !== undefined) {
         window.clearInterval(recordingTimerRef.current)
       }
       const recorder = mediaRecorderRef.current
       if (recorder && recorder.state !== 'inactive') {
         recorder.stop()
-      }
-      for (const track of recordingStreamRef.current?.getTracks() || []) {
-        track.stop()
       }
     },
     [],
@@ -9827,6 +9950,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     pinTimeline()
   }, [pinTimeline])
+  // Whatever changes the size of the timeline or of what is in it -- the
+  // window, a panel beside it, a diagram drawn late -- a reader who is
+  // following stays at the end. A scroll they made this frame has been read.
+  const attachTimeline = useCallback((timeline: HTMLDivElement | null) => {
+    timelineRef.current = timeline
+    timelineWatch.current?.stop()
+    timelineWatch.current = timeline
+      ? watchScrollBox(timeline, () => {
+          if (timelineWatch.current?.readerScrollingUp()) pinTimelineIfFollowing()
+          else if (autoScrollRef.current) pinTimeline()
+        })
+      : undefined
+  }, [pinTimeline, pinTimelineIfFollowing])
   useEffect(() => {
     if (autoScrollSessionRef.current !== selectedKey) {
       autoScrollSessionRef.current = selectedKey
@@ -9916,6 +10052,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (autoScrollRef.current) {
         pinTimeline()
       }
+      return
+    }
+    // The browser moved the view as it laid the conversation out again.
+    if (autoScrollRef.current && pinnedAt !== undefined && timelineWatch.current?.movedByLayout(pinnedAt)) {
+      if (!timelineWatch.current.holdsOpened()) pinTimeline()
       return
     }
     const distanceFromBottom =
@@ -13934,11 +14075,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       window.clearInterval(recordingTimerRef.current)
       recordingTimerRef.current = undefined
     }
-    for (const track of recordingStreamRef.current?.getTracks() || []) {
-      track.stop()
-    }
-    recordingStreamRef.current = undefined
+    recordingMicrophoneRef.current?.release(recordingChunksRef.current.length > 0)
+    recordingMicrophoneRef.current = undefined
     mediaRecorderRef.current = undefined
+    setRecordingAwake(false)
     setRecording(false)
     setRecordingSeconds(0)
   }
@@ -14001,28 +14141,30 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ) {
         setError('Microphone recording is not supported in this browser')
       }
+      letGo()
       return
     }
     const startup = { cancelled: false }
     recordingStartupRef.current = startup
+    setRecordingAwake(true)
     setError(undefined)
     try {
       const current = await getTranscriptionOwner()
       if (startup.cancelled) return
       if (!sameAudioOwnerPin(owner, current)) throw new Error(DICTATION_OWNER_CHANGED_MESSAGE)
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const microphone = await openMicrophone()
       if (startup.cancelled) {
-        for (const track of stream.getTracks()) track.stop()
+        microphone.release(false)
         return
       }
-      recordingStreamRef.current = stream
+      recordingMicrophoneRef.current = microphone
       const preferredType = [
         'audio/mp4',
         'audio/webm;codecs=opus',
         'audio/webm',
       ].find((type) => MediaRecorder.isTypeSupported(type))
       const recorder = new MediaRecorder(
-        stream,
+        microphone.stream,
         preferredType ? { mimeType: preferredType } : undefined,
       )
       mediaRecorderRef.current = recorder
@@ -14074,6 +14216,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }, 250)
     } catch (caught) {
       if (startup.cancelled) return
+      recordingMicrophoneRef.current?.release(false)
       releaseRecording()
       setError(
         caught instanceof DOMException && caught.name === 'NotAllowedError'
@@ -14084,18 +14227,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       )
     } finally {
       if (recordingStartupRef.current === startup) recordingStartupRef.current = undefined
+      if (!mediaRecorderRef.current) letGo()
     }
   }
 
   function stopRecording(discard = false) {
-    if (recordingStartupRef.current) recordingStartupRef.current.cancelled = true
-    const recorder = mediaRecorderRef.current
-    if (!recorder || recorder.state === 'inactive') {
-      releaseRecording()
-      return
+    if (recordingStartupRef.current) {
+      recordingStartupRef.current.cancelled = true
+      letGo()
     }
-    discardRecordingRef.current = discard
-    recorder.stop()
+    // Cancelled at any time before the recorder's stop event, its audio goes nowhere.
+    if (discard) discardRecordingRef.current = true
+    const recorder = mediaRecorderRef.current
+    if (!recorder) releaseRecording()
+    // Stopped before, its last audio and its stop event are still to come.
+    else if (recorder.state !== 'inactive') recorder.stop()
   }
 
   async function uploadFile(
@@ -17802,7 +17948,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         </header>
         {forkedFrom ? <ForkOrigin origin={forkedFrom} parent={forkParent} onOpen={selectSession} /> : null}
 
-        <div className="timeline" onScroll={timelineScrolled} ref={timelineRef}>
+        <div className="timeline" onScroll={timelineScrolled} ref={attachTimeline}>
           {!selected && selectedStart ? (
             <SessionStart
               announceFailure={!newSessionOpen && creationRowStartId !== selectedStart.id}

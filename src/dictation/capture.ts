@@ -1,4 +1,5 @@
 import { DICTATION_LIMITS } from '../../shared/dictation'
+import { openMicrophone, type OpenMicrophone } from '../microphone'
 import { Pcm16Resampler } from '../oracle-voice/pcm'
 import { createPcmLevelMeter } from './level'
 
@@ -80,21 +81,25 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
       if (!deps.mediaDevices?.getUserMedia) {
         throw new PcmCaptureError('media-devices-unavailable', 'Microphone recording is not supported in this browser')
       }
-      let stream: MediaStream
+      let microphone: OpenMicrophone
       try {
-        stream = await deps.mediaDevices.getUserMedia({
-          audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-        })
+        microphone = await openMicrophone(deps.mediaDevices)
       } catch (error) {
         throw error instanceof DOMException && error.name === 'NotAllowedError'
           ? new PcmCaptureError('permission-denied', 'Microphone permission was denied')
           : new PcmCaptureError('capture-failed', errorMessage(error))
       }
+      if (current !== run) {
+        microphone.release(false)
+        throw new PcmCaptureError('capture-failed', 'Capture was stopped')
+      }
+      const { stream } = microphone
       const tracks = stream.getTracks()
       let context: AudioContext | undefined
       let node: AudioWorkletNode | undefined
       let source: MediaStreamAudioSourceNode | undefined
       let interrupted = false
+      let heard = false
       const interrupt = (reason: string) => {
         if (interrupted || release === undefined) return
         interrupted = true
@@ -109,12 +114,12 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
         const state = context?.state as string | undefined
         if (state === 'interrupted' || state === 'suspended') interrupt('The microphone was interrupted')
       }
-      const cleanup = async () => {
+      const cleanup = async (used: boolean) => {
         for (const track of tracks) {
           track.removeEventListener('ended', ended)
           track.removeEventListener('mute', muted)
-          track.stop()
         }
+        microphone.release(used)
         deps.document?.removeEventListener('visibilitychange', visibility)
         context?.removeEventListener('statechange', statechange)
         if (node) node.port.onmessage = null
@@ -122,6 +127,8 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
         node?.disconnect()
         if (context && context.state !== 'closed') await context.close().catch(() => undefined)
       }
+      // Stopped before it captures, it lets the microphone go at once.
+      release = () => cleanup(false)
       try {
         context = deps.createAudioContext()
         if (context.state === 'suspended') await resumeWithin(context, RESUME_TIMEOUT_MS)
@@ -135,7 +142,10 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
         node = deps.createWorkletNode(context)
         source.connect(node)
       } catch (error) {
-        await cleanup()
+        if (current === run) release = undefined
+        // Recording takes over at once, without asking again, unless this was stopped meanwhile.
+        if (error instanceof PcmCaptureError && error.code === 'audio-suspended') void cleanup(current === run)
+        else await cleanup(false)
         throw error instanceof PcmCaptureError ? error : new PcmCaptureError('capture-failed', errorMessage(error))
       }
 
@@ -143,6 +153,7 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
       const meter = onLevel && createPcmLevelMeter(context.sampleRate, onLevel)
       let pending = new Int16Array(0)
       node.port.onmessage = (event: MessageEvent<Float32Array>) => {
+        heard = true
         if (!interrupted) meter?.(event.data)
         const samples = resampler.push(event.data)
         if (samples.length === 0) return
@@ -166,7 +177,7 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
       }
       deps.document?.addEventListener('visibilitychange', visibility)
       context.addEventListener('statechange', statechange)
-      release = cleanup
+      release = () => cleanup(heard)
     },
 
     async stop() {

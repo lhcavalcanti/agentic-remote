@@ -6,6 +6,7 @@ import {
   type VoiceAudioFrame,
   type VoiceClientControl,
 } from '../../shared/oracle-voice'
+import { openMicrophone, type OpenMicrophone } from '../microphone'
 import { Pcm16Resampler } from './pcm'
 import {
   ORACLE_VOICE_ONNX_WASM_BASE_PATH,
@@ -127,10 +128,9 @@ export class VoiceCapture {
   private running = false
   private runId = 0
   private startPromise: Promise<void> | undefined
-  private stream: MediaStream | undefined
+  private microphone: OpenMicrophone | undefined
   private audioContext: AudioContext | undefined
   private vad: VoiceVad | undefined
-  private stoppedTracks = new WeakSet<MediaStreamTrack>()
   private reportedFailure = false
 
   constructor(options: VoiceCaptureOptions) {
@@ -196,6 +196,7 @@ export class VoiceCapture {
   }
 
   async stop(): Promise<void> {
+    const listened = this.running
     this.wanted = false
     this.running = false
     this.runId += 1
@@ -210,15 +211,15 @@ export class VoiceCapture {
     this.clearQueuedAudio()
 
     const vad = this.vad
-    const stream = this.stream
+    const microphone = this.microphone
     const audioContext = this.audioContext
     this.vad = undefined
-    this.stream = undefined
+    this.microphone = undefined
     this.audioContext = undefined
     if (vad) {
       await vad.destroy().catch(() => undefined)
     }
-    if (stream) this.stopTracks(stream)
+    microphone?.release(listened)
     if (audioContext && audioContext.state !== 'closed') {
       await audioContext.close().catch(() => undefined)
     }
@@ -241,37 +242,31 @@ export class VoiceCapture {
       ))
     }
 
-    let stream: MediaStream
+    let microphone: OpenMicrophone
     try {
-      stream = await mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          autoGainControl: true,
-          noiseSuppression: true,
-        },
-      })
+      microphone = await openMicrophone(mediaDevices)
     } catch (error) {
       if (!this.isCurrentRun(runId)) return
       throw this.report(permissionError(error))
     }
     if (!this.isCurrentRun(runId)) {
-      this.stopTracks(stream)
+      microphone.release(false)
       return
     }
-    this.stream = stream
+    this.microphone = microphone
+    const { stream } = microphone
 
     let audioContext: AudioContext
     try {
       audioContext = this.dependencies.createAudioContext()
     } catch (error) {
-      this.stopTracks(stream)
-      this.stream = undefined
+      microphone.release(false)
+      this.microphone = undefined
       throw this.report(captureFailure(error))
     }
     this.audioContext = audioContext
     if (!audioContext.audioWorklet?.addModule) {
-      await this.releaseRunResources(stream, audioContext)
+      await this.releaseRunResources(microphone, audioContext)
       if (!this.isCurrentRun(runId)) return
       throw this.report(new VoiceCaptureError(
         'audio-worklet-unavailable',
@@ -284,7 +279,7 @@ export class VoiceCapture {
         await audioContext.resume()
       }
     } catch (error) {
-      await this.releaseRunResources(stream, audioContext)
+      await this.releaseRunResources(microphone, audioContext)
       if (!this.isCurrentRun(runId)) return
       throw this.report(captureFailure(error))
     }
@@ -308,13 +303,13 @@ export class VoiceCapture {
       })
       if (!this.isCurrentRun(runId)) {
         await vad.destroy().catch(() => undefined)
-        await this.releaseRunResources(stream, audioContext)
+        await this.releaseRunResources(microphone, audioContext)
         return
       }
       this.vad = vad
       this.running = true
     } catch (error) {
-      await this.releaseRunResources(stream, audioContext)
+      await this.releaseRunResources(microphone, audioContext)
       if (!this.isCurrentRun(runId)) return
       throw this.report(captureFailure(error))
     }
@@ -559,22 +554,14 @@ export class VoiceCapture {
   }
 
   private async releaseRunResources(
-    stream: MediaStream,
+    microphone: OpenMicrophone,
     audioContext: AudioContext,
   ): Promise<void> {
-    if (this.stream === stream) this.stream = undefined
+    if (this.microphone === microphone) this.microphone = undefined
     if (this.audioContext === audioContext) this.audioContext = undefined
-    this.stopTracks(stream)
+    microphone.release(false)
     if (audioContext.state !== 'closed') {
       await audioContext.close().catch(() => undefined)
-    }
-  }
-
-  private stopTracks(stream: MediaStream): void {
-    for (const track of stream.getTracks()) {
-      if (this.stoppedTracks.has(track)) continue
-      this.stoppedTracks.add(track)
-      track.stop()
     }
   }
 }

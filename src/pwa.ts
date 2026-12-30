@@ -105,6 +105,12 @@ export function installedAsApp(): boolean {
   )
 }
 
+/** Whether this is an iPhone or iPad; an iPad calls itself a Mac with a touch screen. */
+export function onIPhoneOrIPad(): boolean {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1)
+}
+
 export async function pushSubscription(): Promise<PushSubscription | null> {
   if (!pushNotificationsSupported()) {
     return null

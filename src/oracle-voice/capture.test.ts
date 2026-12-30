@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ORACLE_VOICE_SAMPLE_RATE,
   type VoiceAudioFrame,
@@ -16,6 +16,15 @@ type CaptureControl = Extract<
   VoiceClientControl,
   { type: 'speech_tentative' | 'speech_confirmed' | 'speech_end' }
 >
+
+// A browser that keeps the permission, so a capture that ends lets its microphone go.
+beforeEach(() => {
+  vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 describe('VoiceCapture', () => {
   it('buffers tentative pre-roll, flushes it once on confirmation, and emits 16 kHz PCM', async () => {

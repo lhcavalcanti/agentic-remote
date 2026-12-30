@@ -3,6 +3,7 @@ import { StrictMode } from 'react'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getTranscriptionOwner, transcribeAudio } from './api'
+import { createPcmCapture } from './dictation/capture'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
 
 vi.mock('./api', () => ({ getTranscriptionOwner: vi.fn(), transcribeAudio: vi.fn() }))
@@ -41,6 +42,8 @@ describe('useVoiceRecorder', () => {
       configurable: true,
       value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [track] })) },
     })
+    // A browser that keeps the permission, so a recording that ends lets its microphone go.
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'granted' }) } })
     vi.mocked(getTranscriptionOwner).mockReset().mockResolvedValue(originalOwner)
     vi.mocked(transcribeAudio).mockReset()
   })
@@ -49,6 +52,8 @@ describe('useVoiceRecorder', () => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
     Reflect.deleteProperty(navigator, 'mediaDevices')
+    Reflect.deleteProperty(navigator, 'permissions')
+    Reflect.deleteProperty(navigator, 'wakeLock')
   })
 
   it('counts the time recorded and stops by itself at 15 minutes', async () => {
@@ -188,6 +193,47 @@ describe('useVoiceRecorder', () => {
     expect(transcribeAudio).not.toHaveBeenCalled()
     expect(track.stop).toHaveBeenCalled()
     expect(result.current.recording).toBe(false)
+  })
+
+  it('keeps the screen on from the tap until the recording ends, and not while it is transcribed', async () => {
+    const release = vi.fn(async () => undefined)
+    const request = vi.fn(async () => ({ release }))
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } })
+    let provideOwner!: (owner: typeof originalOwner) => void
+    vi.mocked(getTranscriptionOwner).mockReturnValueOnce(new Promise((resolve) => { provideOwner = resolve }))
+    vi.mocked(transcribeAudio).mockReturnValue(new Promise(() => undefined))
+    const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
+    let started: Promise<void> | undefined
+    await act(async () => { started = result.current.start() })
+    expect(request).toHaveBeenCalledOnce()
+    await act(async () => {
+      provideOwner(originalOwner)
+      await started
+    })
+    expect(result.current.recording).toBe(true)
+    expect(release).not.toHaveBeenCalled()
+    await act(async () => result.current.stop())
+    expect(result.current.transcribing).toBe(true)
+    expect(release).toHaveBeenCalledOnce()
+  })
+
+  it('records with the microphone live dictation could not use, without asking again', async () => {
+    const microphone = Object.assign(new EventTarget(), { enabled: true, muted: false, readyState: 'live', stop: vi.fn() })
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValue({ getTracks: () => [microphone] } as unknown as MediaStream)
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'prompt' }) } })
+    const live = createPcmCapture({
+      audioWorkletSupported: () => true,
+      createAudioContext: () => { throw new Error('no audio') },
+    })
+    await expect(live.start(vi.fn(), vi.fn())).rejects.toMatchObject({ code: 'capture-failed' })
+
+    const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
+    await act(() => result.current.start({ owner: originalOwner }))
+    expect(result.current.recording).toBe(true)
+    expect(microphone.enabled).toBe(true)
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledOnce()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(microphone.stop).not.toHaveBeenCalled()
   })
 
   it('still records after StrictMode unmounts and remounts it', async () => {

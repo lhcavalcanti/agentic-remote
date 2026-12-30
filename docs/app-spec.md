@@ -2873,6 +2873,18 @@ clear replacement IDs without losing, duplicating, or reordering content.
 - Stop & transcribe MUST submit the recording for transcription and append only
   the resulting text to the originating draft.
 - Recording MUST NOT send a prompt automatically.
+- While any capture runs (a recording, live dictation, or Oracle's recording
+  or Conversation), the browser MUST be asked to keep the screen on, from the
+  tap that starts it until it ends, and asked again when a hidden page returns.
+  A capture MUST NOT wait for that or fail because of it.
+- Every capture MUST ask for the same microphone: one channel with echo
+  cancellation, noise suppression, and gain control. Where the browser would
+  ask again for the next one, or does not say, a microphone that is released
+  MUST stay on, muted, for up to 5 minutes, and the next capture MUST use it
+  without a question, also when live dictation falls back to recording. It
+  MUST be let go at once when the page is hidden or goes away or the system
+  ends or mutes it, and MUST NOT be kept where the permission is, nor be shared
+  by two captures.
 
 ## 7. Attachments and audio
 
@@ -3669,7 +3681,9 @@ computer. See [the design](design/speech-to-text-models.md).
     (§7.4): the computer that transcribes, its engine, live dictation
     availability, each speech-to-text model with its published speed and
     quality and the actions that download, switch, and delete it, and this
-    browser's microphone permission.
+    browser's microphone permission. Where an iPhone or iPad asks, it says how
+    often the installed app is asked and that the microphone stays ready, or
+    where a browser tab can allow it for good.
   - **Folders**: one card per computer with the folder new sessions start in,
     then Oracle's (blank means the same as new sessions).
   - **Remote machines**: computer pairing, removal, version, and connection status.

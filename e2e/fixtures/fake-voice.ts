@@ -797,6 +797,11 @@ export async function installFakeBrowserVoice(page: Page): Promise<void> {
       configurable: true,
       value: ObservedWebSocket,
     })
+    // A browser that keeps the permission, so a microphone is let go when its use ends.
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'granted' }) },
+    })
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
       value: {

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPcmCapture, PcmCaptureError, type CaptureDeps } from './capture'
 import workletSource from './pcm-capture-worklet.js?raw'
 
@@ -66,12 +66,21 @@ function setup(overrides: Partial<CaptureDeps> = {}, sampleRate = 48_000) {
   }
 }
 
+// A browser that keeps the permission, so a capture that ends lets its microphone go.
+beforeEach(() => {
+  vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
 describe('PCM capture', () => {
   it('asks for one echo-cancelled channel and loads the capture worklet', async () => {
     const { start, getUserMedia, context } = setup()
     await start()
     expect(getUserMedia).toHaveBeenCalledWith({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      audio: expect.objectContaining({ channelCount: 1, echoCancellation: true, noiseSuppression: true }),
     })
     expect(context.audioWorklet.addModule).toHaveBeenCalledWith('/assets/pcm-capture-worklet.js')
     expect(context.source.connect).toHaveBeenCalled()

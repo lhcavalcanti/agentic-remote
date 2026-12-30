@@ -36,6 +36,13 @@ from the issuer stops new grants but cannot invalidate an existing Dev
 Tunnel grant. See [phone login and revocation](docs/phone-login.md) and
 [native sign-in storage](apple/README.md#reopening-native-sessions).
 
+## Microphone
+
+A browser that would ask for the microphone again keeps it open after a
+recording, muted, for up to five minutes, so the next recording starts without
+a question. Nothing is recorded or sent meanwhile. Hiding or leaving the page
+turns it off at once.
+
 ## Hardening a hub
 
 The hub validates the `Host` and `Origin` headers on every `/api/*` request so

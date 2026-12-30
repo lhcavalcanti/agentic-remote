@@ -154,6 +154,50 @@ describe('Microphone permission', () => {
     expect(screen.getByText(/Home Screen/)).toBeVisible()
   })
 
+  describe('on an iPhone or iPad', () => {
+    const iPhone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1'
+    const iPad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15'
+    const device = (userAgent: string, installed: boolean) => {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent)
+      Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 })
+      Object.defineProperty(navigator, 'standalone', { configurable: true, value: installed })
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+      Reflect.deleteProperty(navigator, 'maxTouchPoints')
+      Reflect.deleteProperty(navigator, 'standalone')
+    })
+
+    it.each([['iPhone', iPhone], ['iPad', iPad]])('says what the installed app cannot change on an %s', async (_label, userAgent) => {
+      device(userAgent, true)
+      setup({ queryMicrophonePermission: async () => 'prompt' })
+      expect(await screen.findByText(/^iPhone and iPad ask once each time you open the installed app\./)).toHaveTextContent(
+        'After a recording, the microphone stays ready but muted for up to 5 minutes, so the orange dot can stay on that long.',
+      )
+      expect(screen.queryByText(/Allow while visiting the site/)).not.toBeInTheDocument()
+    })
+
+    it('says where a browser tab can allow it for good', async () => {
+      device(iPhone, false)
+      setup({ queryMicrophonePermission: async () => 'prompt' })
+      expect(await screen.findByText(/website settings/)).toHaveTextContent(
+        'To stop being asked, allow the microphone in the browser’s website settings.',
+      )
+      expect(screen.queryByText(/Allow while visiting the site/)).not.toBeInTheDocument()
+    })
+
+    it('says nothing more once it is allowed, and still explains a blocked one', async () => {
+      device(iPhone, true)
+      setup()
+      expect(await screen.findByText('Allowed')).toBeVisible()
+      expect(screen.queryByText(/orange dot/)).not.toBeInTheDocument()
+      cleanup()
+      setup({ queryMicrophonePermission: async () => 'denied' })
+      expect(await screen.findByText(/Allow the microphone in this site’s settings/)).toBeVisible()
+    })
+  })
+
   it('reports a blocked or unreadable permission without guessing', async () => {
     setup({ queryMicrophonePermission: async () => 'denied' })
     expect(await screen.findByText('Blocked')).toBeVisible()

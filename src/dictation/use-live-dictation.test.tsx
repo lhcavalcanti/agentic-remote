@@ -229,6 +229,65 @@ describe('live dictation in a composer', () => {
   })
 })
 
+describe('the screen while dictating', () => {
+  const release = vi.fn(async () => undefined)
+  const request = vi.fn(async () => ({ release }))
+
+  beforeEach(() => {
+    release.mockClear()
+    request.mockClear()
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } })
+  })
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'wakeLock')
+  })
+
+  it.each([
+    ['it finishes', (harness: ReturnType<typeof setup>) => harness.client().callbacks.onFinal('words')],
+    ['it is cancelled', (harness: ReturnType<typeof setup>) => harness.hook.current.cancel()],
+    ['its page goes away', () => cleanup()],
+  ])('stays on from the tap until %s', async (_label, end) => {
+    const harness = setup()
+    let answer!: (capabilities: DictationCapabilities) => void
+    harness.fetchCapabilities.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    let started: Promise<void> | undefined
+    await act(async () => { started = harness.hook.current.start() })
+    expect(harness.hook.current.status).toBe('connecting')
+    expect(request).toHaveBeenCalledExactlyOnceWith('screen')
+    await act(async () => {
+      answer({ live: true, computerName: 'Studio' })
+      await started
+    })
+    expect(harness.hook.current.status).toBe('listening')
+    expect(release).not.toHaveBeenCalled()
+    await act(async () => end(harness))
+    expect(release).toHaveBeenCalledOnce()
+  })
+
+  it('is not waited for', async () => {
+    request.mockReturnValueOnce(new Promise(() => undefined))
+    const harness = setup()
+    await harness.begin()
+    expect(harness.hook.current.status).toBe('listening')
+  })
+
+  it('goes back to normal when dictation cannot start', async () => {
+    const harness = setup()
+    let refuse!: (error: Error) => void
+    harness.fetchCapabilities.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject }))
+    let started: Promise<void> | undefined
+    await act(async () => { started = harness.hook.current.start() })
+    expect(release).not.toHaveBeenCalled()
+    await act(async () => {
+      refuse(new Error('Studio is offline'))
+      await started
+    })
+    expect(harness.startFallback).toHaveBeenCalledOnce()
+    expect(release).toHaveBeenCalledOnce()
+  })
+})
+
 describe('ending beside other changes', () => {
   it('keeps words the stored draft gained while dictating, and adds the dictated words after them', async () => {
     const harness = setup()

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ManagerClientDefaults } from '../shared/manager'
 import type { VoiceCapabilities } from '../shared/oracle-voice'
 import { getOracleVoiceCapabilities } from './api'
+import { useKeepAwake } from './keep-awake'
 import {
   OracleVoiceClient,
   type OracleVoiceClientError,
@@ -37,6 +38,7 @@ export function useOracleConversation(options: {
   const [ownsResources, setOwnsResources] = useState(false)
   const clientRef = useRef<OracleVoiceClient | undefined>(undefined)
   const disposedRef = useRef(false)
+  useKeepAwake(ownsResources)
   const errorRef = useRef<string | undefined>(undefined)
   const stoppingRef = useRef(false)
   const fatalErrorRef = useRef(false)

@@ -145,6 +145,30 @@ repeat is fatal `protocol`. Control messages are version 1 JSON
   the confirmed words and announces "Dictation stopped: the microphone was
   interrupted".
 
+## Microphone and screen
+
+Live dictation, recording, and Oracle's recording and Conversation share two
+small modules.
+
+`src/keep-awake.ts` holds a screen wake lock from the tap until the last
+capture ends. A browser drops the lock of a page it hides, so it is requested
+again when the page returns. iPhones have it from iOS 16.4, and in an app on the
+Home Screen from 18.4. Safari grants a page's first request only in a tap.
+
+`src/microphone.ts` opens the microphone. Each capture used to open and stop
+its own, so an iPhone asked every time: Safari forgets the permission about a
+minute after capture ends, but not while a track is live, even a disabled one.
+
+| When a capture ends | The microphone |
+|---|---|
+| The permission is `granted` | Stops, as before |
+| It is `prompt`, or the browser does not say | Stays on, muted, for up to 5 minutes; the next capture gets it without a question |
+| The page is hidden or goes away, the track ends, or the system mutes it | Stops at once |
+
+Safari reports `granted` while it captures and for that minute after, even when
+it will ask again, so a `prompt` seen earlier on the page stands there. An app
+on the Home Screen still asks once each time it is opened (WebKit bug 327237).
+
 ## Fallback
 
 | Situation | Result |
@@ -153,7 +177,7 @@ repeat is fatal `protocol`. Control messages are version 1 JSON
 | That computer is unpaired or offline | Records and uploads ("… is offline") |
 | That computer runs a release without live dictation | Records and uploads ("Update … to use live dictation") |
 | Another live stream is running there | Records and uploads ("… already in use") |
-| The browser has no AudioWorklet, or its audio does not start | Records and uploads |
+| The browser has no AudioWorklet, or its audio does not start | Records and uploads, without asking for the microphone twice |
 | Microphone permission is denied | Shows the error; recording would fail the same way |
 | Three passes fail in a row, or the final decode fails or times out | Keeps the confirmed words and shows the error |
 | The connection stalls, drops, or falls 12 s behind | Keeps the confirmed words and shows the error |

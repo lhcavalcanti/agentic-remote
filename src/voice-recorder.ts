@@ -44,12 +44,12 @@ export function useVoiceRecorder({
     callbacks.current = { onTranscript, onError }
   })
 
-  const release = useCallback(() => {
+  const release = useCallback((used = chunksRef.current.length > 0) => {
     if (timerRef.current !== undefined) {
       window.clearInterval(timerRef.current)
       timerRef.current = undefined
     }
-    microphoneRef.current?.release(chunksRef.current.length > 0)
+    microphoneRef.current?.release(used)
     microphoneRef.current = undefined
     recorderRef.current = undefined
     setAwake(false)
@@ -76,7 +76,8 @@ export function useVoiceRecorder({
     if (discard) discardRef.current = true
     const recorder = recorderRef.current
     if (!recorder || recorder.state === 'inactive') {
-      release()
+      // Stopped before, with its last audio still to come.
+      release(Boolean(recorder))
       return
     }
     recorder.stop()

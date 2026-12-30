@@ -114,12 +114,12 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
         const state = context?.state as string | undefined
         if (state === 'interrupted' || state === 'suspended') interrupt('The microphone was interrupted')
       }
-      const cleanup = async (used: boolean) => {
+      const cleanup = async (used?: boolean) => {
         for (const track of tracks) {
           track.removeEventListener('ended', ended)
           track.removeEventListener('mute', muted)
         }
-        microphone.release(used)
+        if (used !== undefined) microphone.release(used)
         deps.document?.removeEventListener('visibilitychange', visibility)
         context?.removeEventListener('statechange', statechange)
         if (node) node.port.onmessage = null
@@ -143,9 +143,13 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
         source.connect(node)
       } catch (error) {
         if (current === run) release = undefined
-        // Recording takes over from audio that did not start, without asking again.
-        const handsOver = current === run && error instanceof PcmCaptureError && error.code === 'audio-suspended'
-        await cleanup(handsOver)
+        if (error instanceof PcmCaptureError && error.code === 'audio-suspended') {
+          // Recording takes over, without asking again, unless it was stopped meanwhile.
+          await cleanup()
+          microphone.release(current === run && 'handover')
+        } else {
+          await cleanup(false)
+        }
         throw error instanceof PcmCaptureError ? error : new PcmCaptureError('capture-failed', errorMessage(error))
       }
 

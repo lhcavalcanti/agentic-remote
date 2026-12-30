@@ -2583,8 +2583,8 @@
     "src/use-session-knowledge-root.test.tsx": "4f80b53683ee9b270982608b2de9a8f7aa5b03baa03be3ce2a29f073317349c4",
     "src/use-session-knowledge-root.ts": "931caaf6414ed837536b35bd930f257c9365b675dbd35ec641d70cf71b192b7e",
     "src/use-session-prefetch.ts": "5cf5f8f4bc9a5ad28006994424669b170c5adf432e18723328c63e10a44f0afb",
-    "src/voice-recorder.test.ts": "f31d0915b5931f76e51db412f9077c834b69155ccb0c0463da048c73ad05204e",
-    "src/voice-recorder.ts": "6f254a70a40ec80fb4e25ab265a701b832ba5d37dc6f9c11b7ebf3a87ac436a0",
+    "src/voice-recorder.test.ts": "a2a09656824bebb1f50f211cda26f5a197e2c5066de81435f9f5a2a71533572d",
+    "src/voice-recorder.ts": "b2f4f60724897807f545d37eb9022e68c7d8111473277e1b50ea0df7f8e85932",
     "tsconfig.app.json": "9db467556a29303882f9844ff4a1607ac9ee47225b42c0589cb348cf913b4bb3",
     "tsconfig.e2e.json": "c7248ff9c9af9bf2810a1c971dba8f649abffadb84539ce83ad6189d76cc866f",
     "tsconfig.json": "242dae217ea032b973140c1c150c29dbca637930596881e1e7b8abf82b0bfe3b",
@@ -3035,19 +3035,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "3961ba9000f117d8a110f74bcb692e03a6bc766acb426bb16f50cfccdfa514c2",
+    "GRAPH_REPORT.md": "c1b6548491c2c9b315e9e9e7714d2056727201f9d6ba49501fad4da4e4cebc25",
     "communities.json": "2ff8d0fd91af819ae0c0b88f980eb6543022e0032235589b328277bd7449e5d9",
-    "graph.html": "91587ad05085b0fe3c003d372bf8f3d52c8d85f72c943d5321957fc5d4ba1ad9",
-    "graph.json": "4358bd904b399a6566509d2a78d78054c70fa20ab6667cd3fac0155ffe06131c"
+    "graph.html": "3ef1ba3aa4aff9a6e2cd5bb32d3e207c370a6a7eb521f55120f0666810e52ee3",
+    "graph.json": "69c1988890990eafbdc864299bacf2cb4f5b0723c4b82686b042105d27638b0c"
   },
   "schema_version": 1,
-  "source_commit": "77f98b550bb6aca4b15b46501801e12db17d810e",
-  "source_fingerprint": "0408988250363e64a28562d0cb2c3f40c235250c54dd0173f421effdfd503c96",
+  "source_commit": "f5000dcdaa40ce9b0bdada80d80b1b48fc07c8a0",
+  "source_fingerprint": "fd3a7a2b1e37eca8d5344e520bf2802ce81b1c111aa382cc64d73a29a7683df3",
   "working_tree_changes": [
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/dictation/capture.test.ts",
-    "src/dictation/capture.ts",
     "src/voice-recorder.test.ts",
     "src/voice-recorder.ts"
   ]

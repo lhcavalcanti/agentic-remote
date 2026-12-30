@@ -200,6 +200,26 @@ describe('LocalTranscriptionService', () => {
     }
   })
 
+  // A browser's WebM recording states no length, complete or cut off.
+  it.each([
+    ['42.5', { durationSeconds: 42.5 }],
+    ['905.1', { statusCode: 413 }],
+    ['N/A', { statusCode: 422 }],
+  ])('takes the length of a recording that states none from its decoded audio: %s', async (decodedSeconds, outcome) => {
+    const conversions: string[][] = []
+    const { service } = await fixture({ runCommand: async (command, args) => {
+      if (path.basename(command) === 'ffprobe') return { stdout: args.at(-1)!.endsWith('.wav') ? decodedSeconds : 'N/A', stderr: '' }
+      conversions.push(args)
+      await writeFile(args.at(-1)!, convertedWave())
+      return { stdout: '', stderr: '' }
+    } })
+
+    const result = service.transcribe({ ...recording('recording.webm'), mimeType: 'audio/webm;codecs=opus' }).catch((error: unknown) => error)
+    expect(await result).toMatchObject(outcome)
+    // No more of it is decoded than it takes to see that it is too long.
+    expect(conversions).toEqual([expect.arrayContaining(['-t', '906'])])
+  })
+
   it('removes orphaned job directories during initialization', async () => {
     const { dataDirectory, service } = await fixture()
     const orphan = path.join(
@@ -335,9 +355,9 @@ describe('LocalTranscriptionService engines', () => {
   })
 
   it('waits as long as the slowest model may take on the longest recording', () => {
-    // Probing and converting it may take two minutes more.
+    // Probing it twice and converting it may take two and a half minutes more.
     expect(LONGEST_TRANSCRIPTION_MS).toBeGreaterThanOrEqual(
-      120_000 + transcriptionDeadlineMs('nemotron-streaming', MAX_AUDIO_DURATION_SECONDS + 5),
+      150_000 + transcriptionDeadlineMs('nemotron-streaming', MAX_AUDIO_DURATION_SECONDS + 5),
     )
   })
 })

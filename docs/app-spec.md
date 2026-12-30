@@ -3020,7 +3020,9 @@ This does not change the app's upload limits on other access paths.
   and WebM.
 - Maximum audio size is 25 MiB and maximum duration is 15 minutes. The computer
   that transcribes MUST accept 5 seconds more, because a recording that stops
-  itself at the limit ends a little after it.
+  itself at the limit ends a little after it. Audio that states no duration, as
+  a browser's WebM recording, MUST be held to the same limit by what is decoded
+  of it.
 - Conversion and transcription MUST run on one computer the deployment
   designates, defaulting to the hub.
 - A deployment MAY assign transcription to a paired computer. The hub MUST then

@@ -149,17 +149,20 @@ function SendAgain({ describedBy, disabled, onClick, onKeyDown, onLeaveWithFocus
   )
 }
 
+interface WaitLineAction { text: string, disabled: boolean, onClick: () => void }
+
 /**
  * Copilot holds the hub's own delivery by itself (#1127): said in the held
  * queue's place and size, with nothing to answer. Announced once per reason,
  * beside the line, as the held queue is. A queue a Stop holds (#1170) also
  * offers to send it; busy, its button stays focusable.
  */
-export function DeliveryWaitLine({ reason, hidden, label = 'Message held', action }: {
+export function DeliveryWaitLine({ reason, hidden, label = 'Message held', action, other }: {
   reason: string
   hidden?: boolean
   label?: string
-  action?: { text: string, disabled: boolean, onClick: () => void, onFocusLost?: () => void }
+  action?: WaitLineAction & { onFocusLost?: () => void }
+  other?: WaitLineAction
 }) {
   const root = useRef<HTMLDivElement>(null)
   const focusLost = useRef(action?.onFocusLost)
@@ -186,17 +189,20 @@ export function DeliveryWaitLine({ reason, hidden, label = 'Message held', actio
         <span>{reason}</span>
         {action ? (
           <div className="queue-hold__actions">
-            <button
-              aria-disabled={action.disabled || undefined}
-              className="queued-edit-banner__save"
-              onClick={() => { if (!action.disabled) action.onClick() }}
-              onKeyDown={(event) => {
-                if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
-              }}
-              type="button"
-            >
-              {action.text}
-            </button>
+            {[action, ...(other ? [other] : [])].map(({ text, disabled, onClick }) => (
+              <button
+                aria-disabled={disabled || undefined}
+                className="queued-edit-banner__save"
+                key={text}
+                onClick={() => { if (!disabled) onClick() }}
+                onKeyDown={(event) => {
+                  if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+                }}
+                type="button"
+              >
+                {text}
+              </button>
+            ))}
           </div>
         ) : null}
       </div>

@@ -61,6 +61,8 @@ export type ComposerProps = {
   sideQuestionPanel: ReactNode
   /** A status of the session's own, such as a fork, shown above the message box. */
   notice?: ReactNode
+  /** The row that offers the text of a recording its page did not finish. */
+  unfinishedRecording?: ReactNode
   sideQuestionHasEntries: boolean
   sideQuestionDraft?: string
   sideQuestionPending: boolean

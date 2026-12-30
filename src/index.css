@@ -2946,6 +2946,7 @@ button {
     flex-wrap: nowrap;
   }
 
+
   /* The bar keeps room for the open session's line too: one row of it, its
      action's target with the line's padding, and its margin. */
   .app-shell--bottom-notices:not(.app-shell--keyboard-open):has(.composer-area .session-line) {
@@ -2987,6 +2988,14 @@ button {
    two parts, so it wins over .queued-edit-banner's display. */
 .queue-hold[hidden] {
   display: none;
+}
+
+/* A short phone, upright or on its side, has room for one line above the box,
+   or Send leaves the window: an unfinished recording waits for the queue's. */
+@media (max-height: 420px), (max-height: 600px) and (orientation: portrait) {
+  .composer-area > .queue-hold:not([hidden]) ~ .queue-hold {
+    display: none;
+  }
 }
 
 @media (pointer: coarse) {

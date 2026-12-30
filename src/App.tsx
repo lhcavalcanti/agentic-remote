@@ -17,7 +17,7 @@ import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
 import type { QueueHoldAction } from './composer/QueueHoldLine'
-import { queueHold } from './queue-hold'
+import { deliveryWait, queueHold, stoppedQueue } from './queue-hold'
 import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
 import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import {
@@ -218,6 +218,8 @@ import {
   DeleteCategoryDialog,
 } from './SessionCategoryDialogs'
 import { useSessionCategories, type FailureReport } from './use-session-categories'
+import { discardRecordings, keepAudio, type KeptAudio } from './dictation/kept-audio'
+import { UnfinishedRecording } from './dictation/UnfinishedRecording'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { type ScrollBoxWatch, watchScrollBox } from './scroll-box'
 import { sessionListCollisions } from './session-list-collisions'
@@ -5592,6 +5594,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const recordingStartupRef = useRef<{ cancelled: boolean } | undefined>(undefined)
   const recordingMicrophoneRef = useRef<OpenMicrophone | undefined>(undefined)
   const recordingChunksRef = useRef<Blob[]>([])
+  const recordingKeptRef = useRef<KeptAudio | undefined>(undefined)
   const recordingSessionRef = useRef<ManagedSession | undefined>(undefined)
   const recordingIntakeSequenceRef = useRef(0)
   const recordingTimerRef = useRef<number | undefined>(undefined)
@@ -5620,6 +5623,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const key = dictationTargetRef.current
       if (key) storeDictatedDraft(key, draft, selection)
     },
+    target: () => dictationTargetRef.current!,
     startFallback: (owner) => void startRecording(owner),
     announce: (message) => announceCategory(message),
     onError: (message) => setError(message),
@@ -8286,6 +8290,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (recordingStartupRef.current) recordingStartupRef.current.cancelled = true
       letGo()
       discardRecordingRef.current = true
+      void recordingKeptRef.current?.leave()
       recordingMicrophoneRef.current?.release(false)
       if (recordingTimerRef.current !== undefined) {
         window.clearInterval(recordingTimerRef.current)
@@ -8612,14 +8617,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   function reportComposerStorageFailure(
     error: string,
-    admissionBlocked = false,
+    refusal?: string,
     originalRestored = false,
   ) {
     setComposerStorageError(
-      `${admissionBlocked ? 'Message was not sent. ' : ''}` +
+      `${refusal ? `${refusal} ` : ''}` +
       `Draft changes could not be saved (${error}). ` +
       (originalRestored
-        ? 'Your original draft is still editable. Retry sending when storage is available.'
+        ? 'Your original draft is still editable. Try again when storage is available.'
         : 'Your text is still editable. Keep this page open and copy it before reloading; the saved copy may be out of date.'),
     )
   }
@@ -10606,6 +10611,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     update: (current: ComposerDrafts) => ComposerDrafts,
     requirePersistence = false,
     allowVolatileRecoveryAdmission = false,
+    refusal = 'Message was not sent.',
   ) {
     if (!composerMounted.current) {
       return false
@@ -10632,7 +10638,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
       }
       const restored = persistComposerDrafts(current)
-      reportComposerStorageFailure(persisted.error, true, restored.ok)
+      reportComposerStorageFailure(persisted.error, refusal, restored.ok)
       return false
     }
     // Editing remains in memory even when storage is unavailable. Commit the
@@ -10766,13 +10772,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // handing its name to the replacement names a file that session has no
     // copy of.
     followsLineage = true,
-  ) {
+    // The draft is left as it was unless the text could also be saved.
+    mustSave = false,
+  ): boolean {
     const targetKey = followsLineage
       ? followReplacementsRef.current(rawTargetKey)
       : rawTargetKey
     // A transcription or upload can finish after its session (or computer) is gone.
-    if (removedSessions.current.has(targetKey)) return
-    updateComposerDrafts([targetKey], (current) => {
+    if (removedSessions.current.has(targetKey)) return false
+    return updateComposerDrafts([targetKey], (current) => {
       const existing = durableComposerDraft(
         targetKey,
         current[targetKey] || { text: '', pastes: [] },
@@ -10786,7 +10794,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         text: `${existing.text}${separator}${value}`,
         pastes: existing.pastes,
       })
-    })
+    }, mustSave, false, 'The text was not added.')
   }
 
   function removeComposerBlock(targetKey: string, value: string) {
@@ -14046,8 +14054,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     intakeSequence: number,
     capturedOwner: CapturedTranscriptionOwner | Promise<CapturedTranscriptionOwner>,
     reportBatchError?: (message: string) => void,
+    kept?: KeptAudio,
   ) {
     if (!targetSession || unpairedSince(targetSession.computerId, intakeSequence)) {
+      kept?.end()
       return
     }
     const targetKey = sessionKey(targetSession)
@@ -14060,7 +14070,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const { owner } = capture
       const result = await (owner ? transcribeAudio(file, owner) : transcribeAudio(file))
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
-      appendComposerForKey(targetKey, result.transcript)
+      if (!appendComposerForKey(targetKey, result.transcript)) {
+        void kept?.leave(removedSessions.current.has(followReplacementsRef.current(targetKey)) ? undefined
+          : 'Its text is in the message, but this browser could not save it.')
+      }
       if (
         selectedRef.current &&
         sessionKey(selectedRef.current) === targetKey
@@ -14068,9 +14081,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         window.requestAnimationFrame(() => focusComposer(targetKey))
       }
     } catch (caught) {
+      if (!unpairedSince(targetSession.computerId, intakeSequence) && await kept?.leave(caught)) return
       const reportError = reportBatchError ?? setError
       reportError(caught instanceof Error ? caught.message : String(caught))
     } finally {
+      // Its text is there, or its session is gone with its computer. After `leave` it does nothing.
+      kept?.end()
       setTranscribing(false)
       if (audioInputRef.current) {
         audioInputRef.current.value = ''
@@ -14180,9 +14196,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       recordingSessionRef.current = selected
       recordingIntakeSequenceRef.current = eventSequenceRef.current
       discardRecordingRef.current = false
+      const kept = keepAudio(sessionKey(selected), recorder.mimeType || 'audio/webm')
+      recordingKeptRef.current = kept
       recorder.addEventListener('dataavailable', (event) => {
         if (event.data.size > 0) {
           recordingChunksRef.current.push(event.data)
+          kept.append(event.data)
         }
       })
       recorder.addEventListener('stop', () => {
@@ -14194,6 +14213,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         recordingChunksRef.current = []
         recordingSessionRef.current = undefined
         if (discarded || chunks.length === 0) {
+          kept.end()
           return
         }
         const extension = mimeType.includes('mp4') ? 'm4a' : 'webm'
@@ -14202,7 +14222,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         })
         const intakeSequence = recordingIntakeSequenceRef.current
         const releaseIntake = holdAttachmentIntake()
-        void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence, { owner }))
+        void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence, { owner }, undefined, kept))
           .then(releaseIntake, releaseIntake)
       })
       recorder.addEventListener('error', () => {
@@ -16949,6 +16969,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    */
   function discardComputerLocalState(computerId: string) {
     const owned = (key: string) => key.startsWith(`${computerId}:`)
+    void discardRecordings(owned).catch(() => undefined)
     for (const [id, entry] of sessionStartRequests.current) {
       if (entry.pairing.computerId === computerId) retireSessionCreation(id)
     }
@@ -17817,11 +17838,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   </span>
                 </button>
               ) : null}
-              {/* The status line's task count opens them; while it's hidden, this does. A v2 short
-                  screen gives the status row to the session's line, a held queue's line or the
-                  notices' bar, so each lists them here too. */}
-              {selectedSupportsBackgroundTasks && (!(statusline.enabled && statusline.backgroundTasks) ||
-                (uiV2 && (bottomNotices || sessionLine || Boolean(selected && queueHold(selected))))) ? (
+              {/* The status line's task count opens them; while it's hidden, this does. In v2 always:
+                  a short screen gives the status row to whatever line has something to answer. */}
+              {selectedSupportsBackgroundTasks && (uiV2 || !(statusline.enabled && statusline.backgroundTasks)) ? (
                 <button className="session-action" onClick={openBackgroundTasks} type="button">
                   <ListTodo aria-hidden="true" size={17} />
                   <span>Background tasks</span>
@@ -18219,6 +18238,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 composerDrafts[sessionKey(selected)]?.deliveryUncertain)
               : Boolean(selectedKey && composerDrafts[selectedKey]?.deliveryUncertain)}
             holdLineHidden={holdLineHidden}
+            unfinishedRecording={selectedKey && (
+              <UnfinishedRecording
+                belongs={(target) => followReplacementsRef.current(target) === selectedKey}
+                behind={Boolean(selected && (queueHold(selected) || deliveryWait(selected) || stoppedQueue(selected)))}
+                hidden={holdLineHidden}
+                onFocusLost={refocusLostQueueHold}
+                place={(text) => appendComposerForKey(selectedKey, text, true, true)}
+              />
+            )}
             composerStorageError={composerStorageError}
             acceptanceReceiptMissing={acceptanceReceiptMissing}
             missingAcceptanceOwners={missingAcceptanceOwners}

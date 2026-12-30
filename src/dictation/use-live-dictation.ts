@@ -20,6 +20,7 @@ import {
   type LiveDictationCallbacks,
 } from './live-dictation-client'
 import { caretLine } from './caret-line'
+import { keepAudio, type KeptAudio } from './kept-audio'
 import { createListeningLevelSource, type ListeningLevelSource } from './level'
 
 export type LiveDictationStatus = 'idle' | 'connecting' | 'listening' | 'finishing'
@@ -48,6 +49,7 @@ export interface LiveDictationDependencies {
   audioWorkletSupported(): boolean
   /** False outside a secure context, where browsers offer no microphone. */
   microphoneSupported(): boolean
+  keepAudio(target: string): KeptAudio
   /** Where the line holding a position sits in the text box's scrolled content. */
   caretLine(textarea: HTMLTextAreaElement, index: number): { top: number; bottom: number }
 }
@@ -58,6 +60,8 @@ export interface UseLiveDictationOptions {
   getDraft: () => string
   /** Stores the draft when dictation ends; tentative text never reaches it. */
   setDraft: (draft: string, selection?: [number, number]) => void
+  /** Where its audio belongs if its text never comes: a session's key, or Oracle. */
+  target: () => string
   /** Today's record-and-upload dictation. */
   startFallback: (owner: AudioOwnerPin | undefined) => void
   /** The composer's polite live region. */
@@ -86,6 +90,7 @@ export interface LiveDictation {
 
 interface Stream {
   client?: LiveDictationClientLike
+  kept?: KeptAudio
   span?: DictationSpan
   rendered?: RenderedSpan
   text: string
@@ -100,6 +105,7 @@ const defaultDependencies: LiveDictationDependencies = {
   createClient: (callbacks) => new LiveDictationClient(callbacks),
   audioWorkletSupported: () => typeof globalThis.AudioWorkletNode === 'function',
   microphoneSupported: () => typeof globalThis.navigator?.mediaDevices?.getUserMedia === 'function',
+  keepAudio,
   caretLine,
 }
 
@@ -170,6 +176,10 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       const settled = settleSpan(stream.span, optionsRef.current.getDraft(), result, selection ?? [result.length, result.length])
       optionsRef.current.setDraft(settled.draft, settled.selection)
     }
+    const { failure } = stream
+    if (outcome === 'failed') {
+      void stream.kept?.leave(failure).then((said) => { if (failure && !said) optionsRef.current.onError(failure) })
+    } else stream.kept?.end()
     optionsRef.current.onEnd?.(outcome)
   }, [stopTimer])
 
@@ -301,7 +311,10 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     if (!deps.audioWorkletSupported()) return fallback('This browser cannot stream audio')
 
     const levelSource = optionsRef.current.measureListeningLevel ? createListeningLevelSource() : undefined
+    const kept = deps.keepAudio(optionsRef.current.target())
+    stream.kept = kept
     const client = deps.createClient({
+      onAudio: (pcm16) => kept.append(pcm16),
       onLevel: levelSource?.publish,
       onText: ({ committed, tentative }) => {
         if (stream.ended) return
@@ -313,7 +326,6 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
         // The first fatal error says why; a closing connection after it adds nothing.
         if (stream.ended || !error.fatal || stream.failure !== undefined) return
         stream.failure = error.message
-        optionsRef.current.onError(error.message)
       },
       onInterrupted: () => {
         if (stream.ended) return
@@ -369,12 +381,13 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     setView((current) => ({ draft: rendered.draft, tentativeWords: current?.tentativeWords ?? 0 }))
   }, [settle])
 
-  // Unmounting releases the microphone and drops the stream; what it heard is not stored.
+  // Unmounting releases the microphone and drops the stream; its audio waits to be read.
   useEffect(() => () => {
     const stream = streamRef.current
     if (!stream || stream.ended) return
     stream.ended = true
     stream.client?.cancel()
+    void stream.kept?.leave()
     stopTimer()
   }, [stopTimer])
 

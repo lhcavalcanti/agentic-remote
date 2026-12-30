@@ -61,6 +61,8 @@ import type { OracleConversation } from './use-oracle-conversation'
 import { type ScrollBoxWatch, watchScrollBox } from './scroll-box'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
 import { DictationStatus } from './dictation/DictationStatus'
+import { ORACLE } from './dictation/kept-audio'
+import { UnfinishedRecording } from './dictation/UnfinishedRecording'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { useDictationKeyboard } from './dictation/use-dictation-keyboard'
 import {
@@ -1039,9 +1041,10 @@ export function ManagerAssistant({
     })
     window.requestAnimationFrame(() => inputRef.current?.focus())
   }, [])
+  const withTranscript = (current: string, text: string) => current.trim() ? `${current.trimEnd()} ${text}` : text
   const voice = useVoiceRecorder({
     onTranscript: (text) => {
-      setDraft((current) => current.trim() ? `${current.trimEnd()} ${text}` : text)
+      setDraft((current) => withTranscript(current, text))
       window.requestAnimationFrame(() => inputRef.current?.focus())
     },
     onError: (message) => setSendError(message),
@@ -1070,6 +1073,7 @@ export function ManagerAssistant({
         if (input && document.activeElement === input) input.setSelectionRange(selection[0], selection[1])
       })
     },
+    target: () => ORACLE,
     startFallback: (owner) => void voice.start({ owner }),
     announce: (message) => announce(message),
     onError: (message) => setSendError(message),
@@ -1983,6 +1987,18 @@ export function ManagerAssistant({
             Oracle is answering; anything you send now waits its turn.
           </p>
         ) : null}
+        <UnfinishedRecording
+          belongs={(target) => target === ORACLE}
+          onFocusLost={() => inputRef.current?.focus()}
+          place={(text) => {
+            const next = withTranscript(draftRef.current, text)
+            // Not saved, it changes nothing, so that the draft goes on being saved.
+            if (draftStorageBlockedRef.current || storeOracleDraft(next, editingRef.current, attachments.latest())) return false
+            draftRef.current = next
+            setDraft(next)
+            return true
+          }}
+        />
         {dictation.status !== 'idle' ? (
           <p className="manager-composer__dictation">
             <DictationStatus seconds={dictation.seconds} status={dictation.status}

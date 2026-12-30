@@ -175,6 +175,34 @@ unless that answer itself changed, as it does when the person sets Microphone to
 Allow in the website settings. An app on the Home Screen still asks once each
 time it is opened (WebKit bug 327237).
 
+## A recording that was cut off
+
+`src/dictation/kept-audio.ts` stores what a dictation or recording hears in
+IndexedDB, one part a second, and deletes it when the text is in the draft.
+
+```text
+microphone ──▶ live stream or recorder ──▶ text in the draft ──▶ audio deleted
+     └───────▶ IndexedDB, a part a second
+                    └─ page gone, stream or upload failed ─▶ row above the box
+                                              Get the text ─▶ upload ─▶ draft
+                                              Discard ─────▶ audio deleted
+```
+
+- A Web Lock per recording tells a live one from one whose page ended, in any
+  tab: the browser lets the lock go with the page.
+- Dictation is stored as 16 kHz µ-law, one byte a sample. Fifteen minutes are
+  14.4 MB, under the 16 MB a Dev Tunnel takes; 16-bit samples would be twice
+  that and over the hub's 25 MB. On the voice fixtures Parakeet made as many
+  word errors with either (22 of 121). The file is cut at the 15 minutes the
+  hub accepts.
+- A recorder's own chunks are stored as they come.
+- Only the hub's `NO_SPEECH` deletes the audio of a failed upload, so an
+  accidental tap leaves nothing. Every other failure keeps it, stored with the
+  reason the row shows. The code is needed because three failures are a `422`;
+  a bare `422` from an older computer keeps the audio.
+- Text and audio are not merged by the app: the row adds the whole text at the
+  end, and only when asked.
+
 ## Fallback
 
 | Situation | Result |
@@ -191,7 +219,9 @@ time it is opened (WebKit bug 327237).
 ## Privacy
 
 Audio, partial text and final text exist only in memory on the transcription
-computer and in the requesting browser. Text goes only to the socket that sent
+computer. The requesting browser also stores the audio until the text is in the
+draft; audio that was cut off stays there for up to 24 hours and is uploaded
+only when asked, then transcribed as a recording is. Text goes only to the socket that sent
 the audio. The hub relays without storing. Logs carry the stream ID, audio
 seconds, pass count, first-text and final latency, and the outcome, never
 text. Nothing is submitted to Oracle and nothing is spoken.

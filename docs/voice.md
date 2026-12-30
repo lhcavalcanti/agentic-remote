@@ -14,7 +14,7 @@ and Cancel takes the dictated words back out. The text box grows and keeps
 the newest words in view. Nothing is sent until you send it: Enter, or Send,
 while listening stops and sends the final words. The hub relays the stream to
 the selected transcription computer, which decodes it with the warm worker;
-audio and text stay in memory and are never logged.
+audio and text stay in memory there and are never logged.
 
 With UI v2 on, bars beside **Listening** show the microphone level from
 the same audio capture. Reduced motion uses a segmented level meter instead
@@ -30,6 +30,25 @@ dot can stay on that long; leaving the app turns it off. In a Safari tab, set
 Microphone to Allow in the website settings and it stops asking. Other browsers
 that ask each time keep it ready the same way; Settings > Speech to text says
 how yours stops asking.
+
+## When a recording is cut off
+
+If the phone locks, the page closes, the connection breaks, or the text cannot
+be made, what you said is not lost. This browser keeps the audio of every dictation and
+recording until its text is in the message box. If the text never came, a row
+above that message box says "Recording from 4:12 PM wasn't finished (0:42)."
+and why, where that is known. A recording in which nothing was said leaves no
+row.
+
+- **Get the text** transcribes it and adds the text to your message. After a
+  broken connection, the words that were already there appear twice.
+- **Discard** deletes it.
+
+Nothing is sent until you choose. The audio stays on that device, for up to 24
+hours: it is deleted once you have its text, when you discard it, or the next
+time you open the app after that. Oracle's Conversation keeps no audio.
+
+## Limits of live dictation
 
 One live stream runs at a time per transcription computer. With that computer
 offline or on an older release, with another stream running, or in a browser

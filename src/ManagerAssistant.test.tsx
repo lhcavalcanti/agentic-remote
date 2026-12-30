@@ -31,6 +31,13 @@ import type { OracleConversation } from './use-oracle-conversation'
 import { useOracleAttachments } from './use-oracle-attachments'
 import { HubSignInExpiredError } from './hub-sign-in'
 import { PreviewFeaturesContext } from './preview-features'
+import { finishRecording, unfinishedRecordings } from './dictation/kept-audio'
+
+vi.mock('./dictation/kept-audio', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./dictation/kept-audio')>(),
+  unfinishedRecordings: vi.fn(async () => []),
+  finishRecording: vi.fn(),
+}))
 
 vi.mock('./api', () => ({
   getManager: vi.fn(),
@@ -1742,6 +1749,59 @@ describe('ManagerAssistant', () => {
       vi.unstubAllGlobals()
       Reflect.deleteProperty(navigator, 'mediaDevices')
       Reflect.deleteProperty(navigator, 'permissions')
+    })
+
+    it('offers a recording that was not finished, and adds its text to the message', async () => {
+      const left = { startedAt: Date.now(), type: 'audio/wav', seconds: 42 }
+      vi.mocked(unfinishedRecordings).mockResolvedValue([
+        { ...left, id: 'session', target: 'hub:session-1', seconds: 9 },
+        { ...left, id: 'oracle', target: 'oracle' },
+      ])
+      const saved: boolean[] = []
+      // What is stored as `place` returns, before its audio may be deleted, not once React gets to it.
+      let stored = ''
+      vi.mocked(finishRecording).mockImplementation(async (_recording, place) => {
+        saved.push(place('what is running'))
+        stored = JSON.stringify({ ...localStorage })
+      })
+      try {
+        setup()
+        await openPanel()
+        const input = screen.getByRole('textbox', { name: 'Message Oracle' })
+        fireEvent.change(input, { target: { value: 'Quick one:' } })
+        expect(await screen.findByRole('group', { name: 'Unfinished recording' })).toHaveTextContent('wasn’t finished (0:42).')
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Get the text' })) })
+        expect(input).toHaveValue('Quick one: what is running')
+        expect(saved).toEqual([true])
+        expect(stored).toContain('Quick one: what is running')
+        expect(sendManagerMessage).not.toHaveBeenCalled()
+
+        // Not saved, so not added either: pressing again does not add it twice.
+        const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Get the text' })) })
+        full.mockRestore()
+        expect(saved).toEqual([true, false])
+        expect(input).toHaveValue('Quick one: what is running')
+
+        // Once there is room again it works, with the file that was attached meanwhile.
+        let read!: () => void
+        const reading = new Promise<void>((resolve) => { read = resolve })
+        vi.mocked(uploadManagerFile).mockResolvedValueOnce({ id: 'meanwhile', name: 'notes.md', size: 3, mimeType: 'text/markdown' })
+        vi.mocked(finishRecording).mockImplementationOnce(async (_recording, place) => {
+          await reading
+          saved.push(place('now'))
+          stored = JSON.stringify({ ...localStorage })
+        })
+        fireEvent.click(screen.getByRole('button', { name: 'Get the text' }))
+        fireEvent.change(screen.getByLabelText('Oracle attachments'), { target: { files: [new File(['one'], 'notes.md')] } })
+        expect(await screen.findByText('notes.md')).toBeVisible()
+        await act(async () => { read() })
+        expect(input).toHaveValue('Quick one: what is running now')
+        expect(saved).toEqual([true, false, true])
+        expect(stored).toMatch(/Quick one: what is running now.*meanwhile/)
+      } finally {
+        vi.mocked(unfinishedRecordings).mockResolvedValue([])
+      }
     })
 
     it('records, transcribes on the hub, and adds what was said to the message', async () => {

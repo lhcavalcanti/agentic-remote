@@ -139,6 +139,7 @@ export function useVoiceRecorder({
         if (elapsed >= MAX_SECONDS && recorder.state !== 'inactive') recorder.stop()
       }, 250)
     } catch (caught) {
+      microphoneRef.current?.release(false)
       release()
       if (acquisition.wanted && !disposedRef.current) {
         callbacks.current.onError(

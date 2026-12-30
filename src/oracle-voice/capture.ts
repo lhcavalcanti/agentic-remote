@@ -196,6 +196,7 @@ export class VoiceCapture {
   }
 
   async stop(): Promise<void> {
+    const listened = this.running
     this.wanted = false
     this.running = false
     this.runId += 1
@@ -218,7 +219,7 @@ export class VoiceCapture {
     if (vad) {
       await vad.destroy().catch(() => undefined)
     }
-    microphone?.release()
+    microphone?.release(listened)
     if (audioContext && audioContext.state !== 'closed') {
       await audioContext.close().catch(() => undefined)
     }
@@ -259,7 +260,7 @@ export class VoiceCapture {
     try {
       audioContext = this.dependencies.createAudioContext()
     } catch (error) {
-      microphone.release()
+      microphone.release(false)
       this.microphone = undefined
       throw this.report(captureFailure(error))
     }
@@ -558,7 +559,7 @@ export class VoiceCapture {
   ): Promise<void> {
     if (this.microphone === microphone) this.microphone = undefined
     if (this.audioContext === audioContext) this.audioContext = undefined
-    microphone.release()
+    microphone.release(false)
     if (audioContext.state !== 'closed') {
       await audioContext.close().catch(() => undefined)
     }

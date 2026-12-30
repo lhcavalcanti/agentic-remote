@@ -171,7 +171,10 @@ describe('useVoiceRecorder', () => {
     expect(onError).toHaveBeenCalledWith(expect.stringMatching(/transcription computer changed/i))
   })
 
-  it('releases the microphone when a recorder cannot be made for it', async () => {
+  it('releases the microphone when a recorder cannot be made for it, also where the browser asks each time', async () => {
+    const track = Object.assign(new EventTarget(), { enabled: true, muted: false, readyState: 'live', stop: vi.fn() })
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValue({ getTracks: () => [track] } as unknown as MediaStream)
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'prompt' }) } })
     vi.stubGlobal('MediaRecorder', Object.assign(function Broken() {
       throw new Error('Recording is not available')
     }, { isTypeSupported: () => false }))

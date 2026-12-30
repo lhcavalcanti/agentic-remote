@@ -14076,6 +14076,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }, 250)
     } catch (caught) {
       if (startup.cancelled) return
+      recordingMicrophoneRef.current?.release(false)
       releaseRecording()
       setError(
         caught instanceof DOMException && caught.name === 'NotAllowedError'

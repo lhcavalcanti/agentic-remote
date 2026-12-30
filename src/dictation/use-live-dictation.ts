@@ -132,6 +132,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     optionsRef.current = options
   })
   const [status, setStatus] = useState<LiveDictationStatus>('idle')
+  // Until the final text has come, too: a phone that locks before that suspends the page.
   useKeepAwake(status !== 'idle')
   const [listeningLevel, setListeningLevel] = useState<ListeningLevelSource>()
   const [seconds, setSeconds] = useState(0)

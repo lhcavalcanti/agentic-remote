@@ -2876,12 +2876,15 @@ clear replacement IDs without losing, duplicating, or reordering content.
 - While any capture runs (a recording, live dictation, or Oracle's recording
   or Conversation), the browser MUST be asked to keep the screen on, from the
   tap that starts it until it ends, and asked again when a hidden page returns.
+  For live dictation that is until its final text has come, up to 35 s after
+  the microphone closes, because a phone that locks suspends the page.
   A capture MUST NOT wait for that or fail because of it.
 - Every capture MUST ask for the same microphone: one channel with echo
   cancellation, noise suppression, and gain control. Where the browser would
   ask again for the next one, or does not say, a microphone that is released
   MUST stay on, muted, for up to 5 minutes, and the next capture MUST use it
-  without a question, also when live dictation falls back to recording. It
+  without a question, also when live dictation falls back to recording. One
+  whose capture never started MUST be stopped instead. A ready microphone
   MUST be let go at once when the page is hidden or goes away or the system
   ends or mutes it, and MUST NOT be kept where the permission is, nor be shared
   by two captures.
@@ -3681,9 +3684,10 @@ computer. See [the design](design/speech-to-text-models.md).
     (§7.4): the computer that transcribes, its engine, live dictation
     availability, each speech-to-text model with its published speed and
     quality and the actions that download, switch, and delete it, and this
-    browser's microphone permission. Where an iPhone or iPad asks, it says how
-    often the installed app is asked and that the microphone stays ready, or
-    where a browser tab can allow it for good.
+    browser's microphone permission. Unless that is allowed or blocked, it says
+    how this browser stops asking, or that an installed iPhone or iPad app is
+    asked each time it is opened, and that the microphone stays on, muted, for
+    up to 5 minutes after a recording.
   - **Folders**: one card per computer with the folder new sessions start in,
     then Oracle's (blank means the same as new sessions).
   - **Remote machines**: computer pairing, removal, version, and connection status.

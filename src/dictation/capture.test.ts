@@ -182,6 +182,25 @@ describe('PCM capture', () => {
     expect(createAudioContext).not.toHaveBeenCalled()
   })
 
+  it('stops a microphone that was let go before its first sound, and keeps one that was heard ready', async () => {
+    vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'prompt' }) } })
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }))
+    const page = new EventTarget()
+    vi.stubGlobal('window', page)
+    const silent = setup()
+    await silent.start()
+    await silent.capture.stop()
+    expect(silent.track.stopped).toBe(true)
+
+    const heard = setup()
+    await heard.start()
+    heard.node.deliver(new Float32Array(1_024))
+    await heard.capture.stop()
+    expect(heard.track.stopped).toBe(false)
+    page.dispatchEvent(new Event('pagehide'))
+    expect(heard.track.stopped).toBe(true)
+  })
+
   it('refuses a browser without AudioWorklet before asking for the microphone', async () => {
     const { start, getUserMedia } = setup({ audioWorkletSupported: () => false })
     await expect(start()).rejects.toMatchObject({ code: 'audio-worklet-unavailable' })

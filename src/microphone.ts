@@ -112,7 +112,8 @@ function takeReady(): MediaStream | undefined {
   return stream
 }
 
-function letGo(): void {
+/** Stops the microphone kept ready, if any: also for a start that came to nothing. */
+export function letGo(): void {
   if (!ready) return
   const { stream, forget } = ready
   forget()

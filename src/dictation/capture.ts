@@ -143,9 +143,9 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
         source.connect(node)
       } catch (error) {
         if (current === run) release = undefined
-        // Recording takes over from audio that did not start, without asking again.
-        const handsOver = current === run && error instanceof PcmCaptureError && error.code === 'audio-suspended'
-        await cleanup(handsOver)
+        // Recording takes over at once, without asking again, unless this was stopped meanwhile.
+        if (error instanceof PcmCaptureError && error.code === 'audio-suspended') void cleanup(current === run)
+        else await cleanup(false)
         throw error instanceof PcmCaptureError ? error : new PcmCaptureError('capture-failed', errorMessage(error))
       }
 

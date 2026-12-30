@@ -480,7 +480,7 @@ import { CLOSED_SESSION_RETENTION_DAYS } from '../shared/closed-sessions'
 import { MessageTime } from './MessageTime'
 import { drawnInParts } from './markdown-document/drawing'
 import { useMarkdownDocument } from './markdown-document/use-markdown-document'
-import { openMicrophone, type OpenMicrophone } from './microphone'
+import { letGo, openMicrophone, type OpenMicrophone } from './microphone'
 import { PauseFollowingContext } from './sent-message'
 import { SentMessageContent } from './SentMessageContent'
 import { SessionPatchReceiver } from './session-patches'
@@ -8168,6 +8168,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useEffect(
     () => () => {
       if (recordingStartupRef.current) recordingStartupRef.current.cancelled = true
+      letGo()
       discardRecordingRef.current = true
       recordingKeptRef.current?.leave()
       recordingMicrophoneRef.current?.release(false)
@@ -14010,6 +14011,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ) {
         setError('Microphone recording is not supported in this browser')
       }
+      letGo()
       return
     }
     const startup = { cancelled: false }
@@ -14099,19 +14101,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       )
     } finally {
       if (recordingStartupRef.current === startup) recordingStartupRef.current = undefined
+      if (!mediaRecorderRef.current) letGo()
     }
   }
 
   function stopRecording(discard = false) {
-    if (recordingStartupRef.current) recordingStartupRef.current.cancelled = true
+    if (recordingStartupRef.current) {
+      recordingStartupRef.current.cancelled = true
+      letGo()
+    }
     // Cancelled at any time before the recorder's stop event, its audio goes nowhere.
     if (discard) discardRecordingRef.current = true
     const recorder = mediaRecorderRef.current
-    if (!recorder || recorder.state === 'inactive') {
-      releaseRecording()
-      return
-    }
-    recorder.stop()
+    if (!recorder) releaseRecording()
+    // Stopped before, its last audio and its stop event are still to come.
+    else if (recorder.state !== 'inactive') recorder.stop()
   }
 
   async function uploadFile(

@@ -2885,7 +2885,8 @@ clear replacement IDs without losing, duplicating, or reordering content.
   ask again for the next one, or does not say, a microphone that is released
   MUST stay on, muted, for up to 5 minutes, and the next capture MUST use it
   without a question, also when live dictation falls back to recording. One
-  whose capture never started MUST be stopped instead. A ready microphone
+  whose capture never started MUST be stopped instead, and so MUST a ready one
+  when the capture that was to take it is cancelled or cannot start. A ready microphone
   MUST be let go at once when the page is hidden or goes away or the system
   ends or mutes it, and MUST NOT be kept where the permission is, nor be shared
   by two captures.

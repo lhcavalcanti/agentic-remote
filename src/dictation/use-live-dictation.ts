@@ -3,6 +3,7 @@ import type { AudioOwnerPin } from '../../shared/audio-owners'
 import type { DictationCapabilities } from '../../shared/dictation'
 import { getTranscriptionOwner } from '../api'
 import { useKeepAwake } from '../keep-awake'
+import { letGo } from '../microphone'
 import {
   beginSpan,
   cancelSpan,
@@ -335,7 +336,11 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     try {
       await client.start(owner)
     } catch (error) {
-      if (stream.ended) return
+      if (stream.ended) {
+        // Cancelled as recording was to take the microphone over, which only this error has just left ready.
+        if (error instanceof LiveDictationStartError && error.code === 'audio-suspended') letGo()
+        return
+      }
       if (error instanceof LiveDictationStartError && error.fallback) return fallback(error.message)
       fail(error)
       return

@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPcmCapture, PcmCaptureError, type CaptureDeps } from './capture'
+import { openMicrophone } from '../microphone'
 import workletSource from './pcm-capture-worklet.js?raw'
 
 class FakeTrack extends EventTarget {
   stopped = false
+  enabled = true
+  readonly muted = false
   readonly readyState = 'live'
   stop() {
     this.stopped = true
@@ -165,6 +168,24 @@ describe('PCM capture', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('hands its microphone over, muted, without waiting for audio that did not start to close', async () => {
+    vi.stubGlobal('navigator', { vendor: '', permissions: { query: async () => ({ state: 'prompt' }) } })
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }))
+    vi.stubGlobal('window', new EventTarget())
+    const { start, track, context, getUserMedia } = setup()
+    context.state = 'suspended'
+    context.resume.mockImplementation(async () => undefined)
+    context.close.mockImplementation(() => new Promise<void>(() => undefined))
+    await expect(start()).rejects.toMatchObject({ code: 'audio-suspended' })
+    expect([track.stopped, track.enabled]).toEqual([false, false])
+
+    const taken = await openMicrophone({ getUserMedia })
+    expect(getUserMedia).toHaveBeenCalledOnce()
+    expect(track.enabled).toBe(true)
+    taken.release(false)
+    expect(track.stopped).toBe(true)
   })
 
   it('stops a microphone that arrives after it was stopped, also where the browser asks each time', async () => {

@@ -8,6 +8,13 @@ export interface ScrollBoxWatch {
   /** Whether the reader is scrolling up now, by wheel, touch, key or scrollbar: nothing else leaves the end. */
   readerScrollingUp(): boolean
   /**
+   * Whether putting the end in view must wait, as it would pull back a reader
+   * who is scrolling up. `onLayout` then runs once they stop.
+   */
+  waitsForReader(): boolean
+  /** Forgets what the reader was doing, as the box now shows something else. */
+  startOver(): void
+  /**
    * Whether a scroll is the browser's own, made as it laid the box out again
    * since its end was put in view at `top`: the box has a width `onLayout` has
    * not run for yet, or the view is past where the end then was, where no
@@ -32,18 +39,58 @@ export interface ScrollBoxWatch {
  */
 export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBoxWatch {
   let moved = { at: -Infinity, up: false }
+  // From a finger's first move until it lets go, however long it rests.
+  let held = false
+  let waiting = false
+  let still: ReturnType<typeof setTimeout> | undefined
   let pressed: { row: HTMLElement; height: number; opened?: boolean } | undefined
-  let touchY = 0
+  // Where each finger that landed in the box last was, until it lifts.
+  const fingers = new Map<number, number>()
   const outerSize = () => `${box.offsetWidth}x${box.offsetHeight}`
   let outer = outerSize()
-  const scrolling = () => performance.now() - moved.at < READER_SCROLL_GAP_MS
+  const scrolling = () => held || performance.now() - moved.at < READER_SCROLL_GAP_MS
   const scrollingUp = () => moved.up && scrolling()
-  const move = (up: boolean) => { moved = { at: performance.now(), up } }
+  const move = (up: boolean) => {
+    moved = { at: performance.now(), up }
+    clearTimeout(still)
+    still = setTimeout(stopped, READER_SCROLL_GAP_MS)
+  }
+  const stopped = () => {
+    if (!waiting || held) return
+    waiting = false
+    if (!pressed?.opened) onLayout()
+  }
+  const startOver = () => {
+    moved = { at: -Infinity, up: false }
+    held = waiting = false
+    fingers.clear()
+    clearTimeout(still)
+  }
   const wheel = (event: WheelEvent) => { if (event.deltaY) move(event.deltaY < 0) }
-  const touch = (event: TouchEvent) => {
-    const y = event.touches[0]?.clientY ?? touchY
-    if (event.type === 'touchmove' && y !== touchY) move(y > touchY)
-    touchY = y
+  const touched = (event: TouchEvent) => {
+    if (event.touches.length < 2) {
+      held = false
+      fingers.clear()
+    }
+    for (const { identifier, clientY } of event.changedTouches) fingers.set(identifier, clientY)
+    // On what is touched itself: redrawn meanwhile, it no longer passes them on.
+    event.target?.addEventListener('touchmove', dragged, { passive: true })
+    for (const type of ['touchend', 'touchcancel']) event.target?.addEventListener(type, lifted)
+  }
+  const dragged = (event: Event) => {
+    for (const { identifier, clientY } of (event as TouchEvent).changedTouches) {
+      const from = fingers.get(identifier)
+      if (from === undefined || clientY === from) continue
+      fingers.set(identifier, clientY)
+      held = true
+      move(clientY > from)
+    }
+  }
+  const lifted = (event: Event) => {
+    for (const { identifier } of (event as TouchEvent).changedTouches) fingers.delete(identifier)
+    if (!held || fingers.size) return
+    held = false
+    move(moved.up)
   }
   // A row the box itself has just rewrapped tells nothing of what its button opened.
   const settle = (press: NonNullable<typeof pressed>) => {
@@ -60,6 +107,7 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
   }
   const scrolled = () => { if (scrolling()) move(moved.up) }
   const key = (event: KeyboardEvent) => {
+    if (event.target !== document.body && !(event.target instanceof Node && box.contains(event.target))) return
     // A focused button takes only Space for itself.
     const typing = event.target instanceof Element && event.target.closest(
       `input, textarea, select, [contenteditable="true"]${event.key === ' ' ? ', button, summary' : ''}`)
@@ -71,8 +119,7 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
     if (event.target === box && event.offsetX >= box.clientWidth) move(true)
   }
   box.addEventListener('wheel', wheel, { passive: true })
-  box.addEventListener('touchstart', touch, { passive: true })
-  box.addEventListener('touchmove', touch, { passive: true })
+  box.addEventListener('touchstart', touched, { passive: true })
   box.addEventListener('pointerdown', pointer)
   window.addEventListener('click', clicked, true)
   box.addEventListener('scroll', scrolled, { passive: true })
@@ -103,15 +150,21 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
 
   return {
     readerScrollingUp: scrollingUp,
+    waitsForReader() {
+      if (!scrollingUp()) return false
+      waiting = true
+      return true
+    },
+    startOver,
     movedByLayout: (top) => Boolean(sizes) && !scrollingUp() && 
       (box.clientWidth !== width || (box.scrollTop > top && !(pressed?.opened && scrolling()))),
     holdsOpened: () => Boolean(pressed?.opened),
     stop() {
+      startOver()
       sizes?.disconnect()
       children?.disconnect()
       box.removeEventListener('wheel', wheel)
-      box.removeEventListener('touchstart', touch)
-      box.removeEventListener('touchmove', touch)
+      box.removeEventListener('touchstart', touched)
       box.removeEventListener('pointerdown', pointer)
       window.removeEventListener('click', clicked, true)
       box.removeEventListener('scroll', scrolled)

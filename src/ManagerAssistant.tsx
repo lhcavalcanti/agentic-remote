@@ -974,7 +974,7 @@ export function ManagerAssistant({
     followingRef.current = following
     setFollowingLatest(following)
   }, [])
-  // Where the view last put the transcript's end.
+  // Where the transcript's end last was in view, put there or gone back to.
   const endAtRef = useRef(0)
   const pinEnd = useCallback((list: HTMLElement) => {
     list.scrollTop = list.scrollHeight
@@ -1016,9 +1016,8 @@ export function ManagerAssistant({
       const previous = width
       width = list.clientWidth
       if (followingRef.current) {
-        const left = watch.readerScrollingUp() && list.scrollTop < endAtRef.current - 1 &&
-          list.scrollHeight - list.scrollTop - list.clientHeight > followThreshold
-        if (!left) pinEnd(list)
+        const left = watch.readerScrollingUp() && endAtRef.current - list.scrollTop > followThreshold
+        if (!left && !watch.waitsForReader()) pinEnd(list)
       } else if (previewRef.current && width && width !== previous) restoreLayoutAnchor(list)
     })
     transcriptWatch.current = watch
@@ -1262,7 +1261,7 @@ export function ManagerAssistant({
   // Thinking appearing, keeps a reader who is following at its end.
   useEffect(() => {
     const list = listRef.current
-    if (list && followingRef.current) pinEnd(list)
+    if (list && followingRef.current && !transcriptWatch.current?.waitsForReader()) pinEnd(list)
   }, [pinEnd, snapshot])
 
   // A confirmation needs an answer, so a new one comes into view even for a
@@ -1470,7 +1469,13 @@ export function ManagerAssistant({
     if (revealedAt !== undefined && Math.abs(list.scrollTop - revealedAt) < 1) return
     // Scrolling up stops following the conversation, and back to its end takes it up again.
     // The browser holding what the reader opened in place does neither.
-    if (!moved) setFollowing(list.scrollHeight - list.scrollTop - list.clientHeight <= followThreshold)
+    // On their way up only the reader's own way counts, not what came below meanwhile.
+    const climbing = followingRef.current && Boolean(watch?.readerScrollingUp()) &&
+      endAtRef.current - list.scrollTop <= followThreshold
+    if (moved) return
+    const atEnd = !climbing && list.scrollHeight - list.scrollTop - list.clientHeight <= followThreshold
+    if (atEnd) endAtRef.current = list.scrollTop
+    setFollowing(climbing || atEnd)
   }
 
   /** Sends `content`, or the draft when none is given, as an Ask-only question when `onlyOracle`. */

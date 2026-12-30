@@ -2718,6 +2718,21 @@ describe('ManagerAssistant', () => {
       expect(list.scrollTop).toBe(2400)
     })
 
+    it('lets a reader who came back to a longer conversation\'s end by hand scroll up from it again', async () => {
+      const { emit } = setup(conversation)
+      await openPanel()
+      const list = screen.getByRole('list', { name: 'Oracle conversation' })
+      scrollTo(list, 600)
+      scrollTo(list, 3600, 4000)
+      expect(screen.queryByRole('button', { name: 'Scroll to latest' })).not.toBeInTheDocument()
+
+      fireEvent.wheel(list, { deltaY: -100 })
+      scrollTo(list, 3500, 4000)
+      expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
+      emit({ type: 'manager.delta', messageId: 'r2', content: 'Meanwhile' })
+      expect(list.scrollTop).toBe(3500)
+    })
+
     it('offers Scroll to latest away from the end until you return there or reopen Oracle', async () => {
       const { emit } = setup(conversation)
       await openPanel()

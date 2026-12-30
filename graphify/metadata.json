@@ -2417,8 +2417,8 @@
     "src/markdown-navigation.test.ts": "f51d2999147549fddbe8cd41be99a01bbd6528ed2c3b275dcd9976898d1882dd",
     "src/markdown-navigation.ts": "c8f1012e6c77877f94788cd2c31667c42c141962adbb0e632ac87e5467956623",
     "src/message-time.ts": "942fce8834ac38214a7a468ed0b73d17a453af33203628ace943213855aa238d",
-    "src/microphone.test.ts": "d5e9b5b2c1a79f1ab1a0917a9a8149c6aae6fbc99f504009f8188aa84da87b03",
-    "src/microphone.ts": "4ee0a2ce756f6ae19f17cd59f03f989510bbfba3e55123ff6d3e22da9dbee719",
+    "src/microphone.test.ts": "b6dc336a51a8212c9b3ea0ec69a2a6970fd8aca53676c6099399e35c9a0cde6c",
+    "src/microphone.ts": "ddffbcfb6361b0d22f81b0f0f0721cc17ff597827a61cd933bf623ad12d740fe",
     "src/notifications/NotificationPanel.test.tsx": "992d6fd3298e7fd3801682337d2d7a42acf3be45928dde9116475851021eefc3",
     "src/notifications/NotificationPanel.tsx": "faac9c46e45666422fd3c7f03e2563483c73854ec5c165b05636bf62441f7d48",
     "src/notifications/grouping.ts": "ca7d30247ffdd7fcba6da0f8f4d02536cc0e98d47a80baf2e793d895d8697fe4",
@@ -3035,16 +3035,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "59e36f0d7063d2eaca1dbde24f9bf23057eae83184591114262c820e05e908f3",
+    "GRAPH_REPORT.md": "8279419a84da707410bbdbb862d84b3560a8af9e6d44ca8a1fc4577e7962a56d",
     "communities.json": "f294e04163b5d09de1438fb60dda13015e03a62f10a6ea8d84bec060187d7995",
-    "graph.html": "49a83e0e9470e4c4442cffb9f87e6e7895c5e63a4a348943cecf1aafce01b22d",
-    "graph.json": "913882f3e26f276941e47df780af42f4c2e5906e4f55f4a4553d2f3197c011d2"
+    "graph.html": "e94b02b71afa023e2f780b6e62f514d488109072d2ea86dce92641ead93706b7",
+    "graph.json": "e8a0b3d3bb3f75dfb747d16728311b3816b266188725a95ccebfcb4d7f20a0a7"
   },
   "schema_version": 1,
-  "source_commit": "f2a65d1761708ad3ba1c234c76584403918fd5a7",
-  "source_fingerprint": "fc47de5da80a3ef947bfc417bbf9255d04de63e19f6eeb858f208dd54e4e04df",
+  "source_commit": "e8ea35508d21d83a40fd90c57c78dbdc7a7bc51c",
+  "source_fingerprint": "37e2cad4a394696a128e6aa0fdeb3e350b26b6cae2828d9fb6ff7731a6600ff4",
   "working_tree_changes": [
-    "docs/design/live-dictation.md",
     "src/microphone.test.ts",
     "src/microphone.ts"
   ]

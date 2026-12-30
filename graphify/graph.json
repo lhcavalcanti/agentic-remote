@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "f2a65d1761708ad3ba1c234c76584403918fd5a7",
+  "built_at_commit": "e8ea35508d21d83a40fd90c57c78dbdc7a7bc51c",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -519753,7 +519753,7 @@
       "relation": "contains",
       "source": "src_microphone",
       "source_file": "src/microphone.ts",
-      "source_location": "L70",
+      "source_location": "L71",
       "target": "src_microphone_keepready",
       "weight": 1.0
     },
@@ -519764,7 +519764,7 @@
       "relation": "contains",
       "source": "src_microphone",
       "source_file": "src/microphone.ts",
-      "source_location": "L114",
+      "source_location": "L115",
       "target": "src_microphone_letgo",
       "weight": 1.0
     },
@@ -519786,7 +519786,7 @@
       "relation": "contains",
       "source": "src_microphone",
       "source_file": "src/microphone.ts",
-      "source_location": "L49",
+      "source_location": "L50",
       "target": "src_microphone_openmicrophone",
       "weight": 1.0
     },
@@ -519797,7 +519797,7 @@
       "relation": "contains",
       "source": "src_microphone",
       "source_file": "src/microphone.ts",
-      "source_location": "L127",
+      "source_location": "L128",
       "target": "src_microphone_stoptracks",
       "weight": 1.0
     },
@@ -519808,7 +519808,7 @@
       "relation": "contains",
       "source": "src_microphone",
       "source_file": "src/microphone.ts",
-      "source_location": "L102",
+      "source_location": "L103",
       "target": "src_microphone_takeready",
       "weight": 1.0
     },
@@ -519819,44 +519819,8 @@
       "relation": "contains",
       "source": "src_microphone",
       "source_file": "src/microphone.ts",
-      "source_location": "L122",
+      "source_location": "L123",
       "target": "src_microphone_usable",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "src_microphone_keepready",
-      "source_file": "src/microphone.ts",
-      "source_location": "L71",
-      "target": "src_microphone_letgo",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "src_microphone_keepready",
-      "source_file": "src/microphone.ts",
-      "source_location": "L97",
-      "target": "src_microphone_microphonepermission",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "src_microphone_keepready",
-      "source_file": "src/microphone.ts",
-      "source_location": "L73",
-      "target": "src_microphone_stoptracks",
       "weight": 1.0
     },
     {
@@ -519868,6 +519832,42 @@
       "source": "src_microphone_keepready",
       "source_file": "src/microphone.ts",
       "source_location": "L72",
+      "target": "src_microphone_letgo",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "src_microphone_keepready",
+      "source_file": "src/microphone.ts",
+      "source_location": "L98",
+      "target": "src_microphone_microphonepermission",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "src_microphone_keepready",
+      "source_file": "src/microphone.ts",
+      "source_location": "L74",
+      "target": "src_microphone_stoptracks",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "src_microphone_keepready",
+      "source_file": "src/microphone.ts",
+      "source_location": "L73",
       "target": "src_microphone_usable",
       "weight": 1.0
     },
@@ -519879,7 +519879,7 @@
       "relation": "calls",
       "source": "src_microphone_letgo",
       "source_file": "src/microphone.ts",
-      "source_location": "L117",
+      "source_location": "L118",
       "target": "src_microphone_forget",
       "weight": 1.0
     },
@@ -519891,7 +519891,7 @@
       "relation": "calls",
       "source": "src_microphone_letgo",
       "source_file": "src/microphone.ts",
-      "source_location": "L118",
+      "source_location": "L119",
       "target": "src_microphone_stoptracks",
       "weight": 1.0
     },
@@ -519903,7 +519903,7 @@
       "relation": "calls",
       "source": "src_microphone_microphonepermission",
       "source_file": "src/microphone.ts",
-      "source_location": "L34",
+      "source_location": "L35",
       "target": "src_microphone_letgo",
       "weight": 1.0
     },
@@ -519915,7 +519915,7 @@
       "relation": "calls",
       "source": "src_microphone_openmicrophone",
       "source_file": "src/microphone.ts",
-      "source_location": "L55",
+      "source_location": "L56",
       "target": "src_microphone_microphonepermission",
       "weight": 1.0
     },
@@ -519938,7 +519938,7 @@
       "relation": "calls",
       "source": "src_microphone_openmicrophone",
       "source_file": "src/microphone.ts",
-      "source_location": "L52",
+      "source_location": "L53",
       "target": "src_microphone_takeready",
       "weight": 1.0
     },
@@ -519950,7 +519950,7 @@
       "relation": "calls",
       "source": "src_microphone_takeready",
       "source_file": "src/microphone.ts",
-      "source_location": "L105",
+      "source_location": "L106",
       "target": "src_microphone_forget",
       "weight": 1.0
     },
@@ -519962,7 +519962,7 @@
       "relation": "calls",
       "source": "src_microphone_takeready",
       "source_file": "src/microphone.ts",
-      "source_location": "L107",
+      "source_location": "L108",
       "target": "src_microphone_stoptracks",
       "weight": 1.0
     },
@@ -519974,7 +519974,7 @@
       "relation": "calls",
       "source": "src_microphone_takeready",
       "source_file": "src/microphone.ts",
-      "source_location": "L106",
+      "source_location": "L107",
       "target": "src_microphone_usable",
       "weight": 1.0
     },
@@ -520043,7 +520043,7 @@
       "relation": "contains",
       "source": "src_microphone_test",
       "source_file": "src/microphone.test.ts",
-      "source_location": "L27",
+      "source_location": "L28",
       "target": "src_microphone_test_release",
       "weight": 1.0
     },
@@ -747594,7 +747594,7 @@
       "label": "keepReady()",
       "norm_label": "keepready()",
       "source_file": "src/microphone.ts",
-      "source_location": "L70"
+      "source_location": "L71"
     },
     {
       "_callable": true,
@@ -747606,7 +747606,7 @@
       "label": "letGo()",
       "norm_label": "letgo()",
       "source_file": "src/microphone.ts",
-      "source_location": "L114"
+      "source_location": "L115"
     },
     {
       "_callable": true,
@@ -747631,7 +747631,7 @@
       "label": "openMicrophone",
       "norm_label": "openmicrophone",
       "source_file": "src/microphone.ts",
-      "source_location": "L49"
+      "source_location": "L50"
     },
     {
       "_callable": true,
@@ -747655,7 +747655,7 @@
       "label": "stopTracks()",
       "norm_label": "stoptracks()",
       "source_file": "src/microphone.ts",
-      "source_location": "L127"
+      "source_location": "L128"
     },
     {
       "_callable": true,
@@ -747667,7 +747667,7 @@
       "label": "takeReady()",
       "norm_label": "takeready()",
       "source_file": "src/microphone.ts",
-      "source_location": "L102"
+      "source_location": "L103"
     },
     {
       "_origin": "ast",
@@ -747716,7 +747716,7 @@
       "label": "release()",
       "norm_label": "release()",
       "source_file": "src/microphone.test.ts",
-      "source_location": "L27"
+      "source_location": "L28"
     },
     {
       "_callable": true,
@@ -747740,7 +747740,7 @@
       "label": "usable()",
       "norm_label": "usable()",
       "source_file": "src/microphone.ts",
-      "source_location": "L122"
+      "source_location": "L123"
     },
     {
       "_origin": "ast",

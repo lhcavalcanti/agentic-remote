@@ -21,7 +21,8 @@ type FakeStream = ReturnType<typeof stream>
 describe('openMicrophone', () => {
   const getUserMedia = vi.fn(async (_constraints: MediaStreamConstraints) => stream() as unknown as MediaStream)
   let permission: PermissionState | 'unknown'
-  let statuses: Array<{ state: PermissionState; onchange?: () => void }>
+  // The page's answers, which live as long as it does.
+  const statuses: Array<{ state: PermissionState; onchange?: (() => void) | null }> = []
   let visibility: DocumentVisibilityState
   const settled = () => vi.advanceTimersByTimeAsync(0)
   const opened: Array<{ release(used?: boolean): void }> = []
@@ -36,7 +37,6 @@ describe('openMicrophone', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     permission = 'prompt'
-    statuses = []
     visibility = 'visible'
     getUserMedia.mockReset().mockImplementation(async () => stream() as unknown as MediaStream)
     setVendor('Google Inc.')
@@ -149,8 +149,10 @@ describe('openMicrophone', () => {
     const first = await open()
     const allow = () => {
       // Safari tells an earlier answer only of a change in its settings, not of the one to its question.
-      statuses[0].state = 'granted'
-      statuses[0].onchange?.()
+      for (const status of statuses.filter(({ state }) => state === 'prompt')) {
+        status.state = 'granted'
+        status.onchange?.()
+      }
     }
     permission = 'granted'
     if (moment === 'during a recording') allow()
@@ -165,6 +167,11 @@ describe('openMicrophone', () => {
     const second = await open()
     second.release()
     expect(second.track.stop).toHaveBeenCalledOnce()
+  })
+
+  it('listens to one answer however often it asks', async () => {
+    for (let count = 0; count < 3; count += 1) expect(await microphonePermission()).toBe('prompt')
+    expect(statuses.filter(({ onchange }) => onchange)).toHaveLength(1)
   })
 
   it('stops a microphone that was not used', async () => {

@@ -29,7 +29,8 @@ export async function microphonePermission(): Promise<PermissionState | 'unknown
   try {
     const status = await navigator.permissions.query({ name: 'microphone' as PermissionName })
     const { state } = status
-    if (state === 'prompt') {
+    if (state === 'prompt' && prompted?.state !== 'prompt') {
+      if (prompted) prompted.onchange = null
       prompted = status
       status.onchange = () => { if (status.state === 'granted') letGo() }
     }

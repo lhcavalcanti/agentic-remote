@@ -1,7 +1,7 @@
 /** A scroll this soon after the reader's last input, or after the scroll before it, is still theirs: momentum. */
 const READER_SCROLL_GAP_MS = 250
-/** What grows in the box this soon after a click in it is what the click opened. */
-const CLICK_OPENS_MS = 250
+/** What grows in the box this soon after a button in it is pressed is what the button opened. */
+const BUTTON_OPENS_MS = 250
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
 
 export interface ScrollBoxWatch {
@@ -20,18 +20,20 @@ export interface ScrollBoxWatch {
 /**
  * Watches a conversation's scroll box, so following its end needs no list of
  * what can move it: `onLayout` runs, before the browser paints, whenever the
- * box or anything directly in it changes size, except when the reader clicks
- * something open in it: that stays under the pointer.
+ * box or anything directly in it changes size, except when the reader opens
+ * something in it with a button: that stays under the pointer.
  *
  * The browser also scrolls the box by itself when it lays it out again, and
  * that scroll event looks like the reader's. `movedByLayout` tells them apart.
  */
 export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBoxWatch {
   let lastInput = -Infinity
-  let lastClick = -Infinity
+  let lastButton = -Infinity
   const scrolling = () => performance.now() - lastInput < READER_SCROLL_GAP_MS
   const input = () => { lastInput = performance.now() }
-  const clicked = () => { lastClick = performance.now() }
+  const clicked = (event: Event) => {
+    if (event.target instanceof Element && event.target.closest('button, summary')) lastButton = performance.now()
+  }
   const scrolled = () => { if (scrolling()) input() }
   const key = (event: KeyboardEvent) => {
     const typing = event.target instanceof Element &&
@@ -52,13 +54,13 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
   let sizes: ResizeObserver | undefined
   let children: MutationObserver | undefined
   let width = box.clientWidth
-  let height = box.clientHeight
+  let outer = `${box.offsetWidth}x${box.offsetHeight}`
   if (typeof ResizeObserver === 'function') {
     sizes = new ResizeObserver(() => {
-      const opened = box.clientWidth === width && box.clientHeight === height &&
-        performance.now() - lastClick < CLICK_OPENS_MS
+      const size = `${box.offsetWidth}x${box.offsetHeight}`
+      const opened = size === outer && performance.now() - lastButton < BUTTON_OPENS_MS
       width = box.clientWidth
-      height = box.clientHeight
+      outer = size
       if (!opened) onLayout()
     })
     const observe = () => {

@@ -176,17 +176,41 @@ test.describe('layout changes', () => {
     fixture.assertHealthy()
   })
 
-  test('what a click opens in the conversation stays under the pointer', async ({ page }, testInfo) => {
+  test('what a button opens in the conversation stays under the pointer', async ({ page }, testInfo) => {
     const { fixture } = await open(page, testInfo.project.use.baseURL!)
     const timeline = page.locator('.timeline')
+    // Grows after a click that opens nothing, as when a diagram arrives, then as a button opens details.
     await timeline.evaluate((element) => {
       const stack = element.querySelector<HTMLElement>('.message-stack')!
-      stack.addEventListener('click', () => { stack.style.paddingBottom = '400px' }, { once: true })
+      const button = Object.assign(document.createElement('button'), { textContent: 'Details' })
+      button.addEventListener('click', () => { stack.style.paddingBottom = '900px' })
+      stack.querySelector('.message:last-of-type, :scope > :last-child')!.append(button)
+      stack.addEventListener('dblclick', () => { stack.style.paddingBottom = '400px' })
     })
+    await expect.poll(() => belowView(page)).toBeLessThanOrEqual(1)
+    const height = () => timeline.evaluate((element) => element.scrollHeight)
+    const before = await height()
+    await page.locator('.timeline .message').last().dblclick({ position: { x: 5, y: 5 } })
+    await expect.poll(height).toBeGreaterThan(before + 300)
+    await expect.poll(() => belowView(page)).toBeLessThanOrEqual(1)
+
     const at = await timeline.evaluate((element) => element.scrollTop)
-    await page.locator('.timeline .message').last().click()
-    await expect.poll(() => belowView(page)).toBeGreaterThan(300)
+    await timeline.evaluate((element) => { [...element.querySelectorAll('button')].find((button) => button.textContent === 'Details')!.click() })
+    await expect.poll(() => belowView(page)).toBeGreaterThan(400)
     expect(await timeline.evaluate((element) => element.scrollTop)).toBe(at)
+    fixture.assertHealthy()
+  })
+
+  test('a wheel turned at the end does not lose it as the window grows and shrinks', async ({ page }, testInfo) => {
+    const { fixture } = await open(page, testInfo.project.use.baseURL!)
+    for (const conversation of ['.timeline', '.manager-transcript']) {
+      await page.locator(conversation).hover()
+      await page.mouse.wheel(0, 200)
+      await page.setViewportSize({ width: 1440, height: 1000 })
+      await page.setViewportSize({ width: 1440, height: 700 })
+      await expect.poll(() => belowView(page, conversation)).toBeLessThanOrEqual(1)
+      await page.setViewportSize({ width: 1440, height: 900 })
+    }
     fixture.assertHealthy()
   })
 

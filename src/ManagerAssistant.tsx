@@ -1016,7 +1016,9 @@ export function ManagerAssistant({
       const previous = width
       width = list.clientWidth
       if (followingRef.current) {
-        if (!watch.readerScrolling() || list.scrollTop >= endAtRef.current) pinEnd(list)
+        const left = watch.readerScrolling() && list.scrollTop < endAtRef.current - 1 &&
+          list.scrollHeight - list.scrollTop - list.clientHeight > followThreshold
+        if (!left) pinEnd(list)
       } else if (previewRef.current && width && width !== previous) restoreLayoutAnchor(list)
     })
     transcriptWatch.current = watch

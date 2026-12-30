@@ -25,6 +25,8 @@ export interface DictationClientError {
 }
 
 export interface LiveDictationCallbacks {
+  /** What the microphone captured, whether or not it could be sent. */
+  onAudio?(pcm16: Int16Array): void
   onText(state: DictationTextState): void
   /** Called once per stream that became ready, unless it was cancelled. */
   onFinal(text: string): void
@@ -147,7 +149,10 @@ export class LiveDictationClient {
     this.#capture = capture
     try {
       await capture.start(
-        (pcm16) => this.#sendAudio(pcm16),
+        (pcm16) => {
+          this.#callbacks.onAudio?.(pcm16)
+          this.#sendAudio(pcm16)
+        },
         (reason) => {
           if (this.#state === 'live') this.#callbacks.onInterrupted?.(reason)
         },

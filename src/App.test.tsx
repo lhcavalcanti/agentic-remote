@@ -146,6 +146,7 @@ import type { DocumentRenderEvent } from './markdown-document/pipeline'
 import { DocumentRendererContext } from './markdown-document/renderer'
 import type { DocumentRenderer } from './markdown-document/renderer'
 import { PWA_UPDATE_EVENT } from './pwa'
+import { finishRecording, keepAudio, unfinishedRecordings } from './dictation/kept-audio'
 import { SessionPatchReceiver } from './session-patches'
 import { currentSessionEventSequence, rememberSessionResponse } from './session-response-order'
 import * as shell from './shell'
@@ -294,6 +295,16 @@ vi.mock('./dreamer-api', async (importOriginal) => ({
 vi.mock('./activity-presentation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./activity-presentation')>()
   return { ...actual, activityPresentation: vi.fn(actual.activityPresentation) }
+})
+
+vi.mock('./dictation/kept-audio', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./dictation/kept-audio')>()
+  return {
+    ...actual,
+    keepAudio: vi.fn(actual.keepAudio),
+    unfinishedRecordings: vi.fn(async () => []),
+    finishRecording: vi.fn(),
+  }
 })
 
 vi.mock('./api', async (importOriginal) => ({
@@ -14214,6 +14225,70 @@ describe('App', () => {
       configurable: true,
       value: originalMediaDevices,
     })
+  })
+
+  it('offers a recording that was not finished in its own session, and puts its text where a finished one goes', async () => {
+    const left = { startedAt: Date.now(), type: 'audio/wav', seconds: 42 }
+    vi.mocked(unfinishedRecordings).mockResolvedValue([
+      { ...left, id: 'elsewhere', target: 'computer-1:session-9', seconds: 9 },
+      { ...left, id: 'here', target: 'computer-1:session-1' },
+    ])
+    onTestFinished(() => { vi.mocked(unfinishedRecordings).mockResolvedValue([]) })
+    const saved: boolean[] = []
+    vi.mocked(finishRecording).mockImplementation(async (_recording, place) => {
+      saved.push(place('Not lost'))
+    })
+    render(<App />)
+    const textarea = await screen.findByLabelText('Message')
+    fireEvent.change(textarea, { target: { value: 'Before' } })
+    expect(await screen.findByRole('group', { name: 'Unfinished recording' })).toHaveTextContent('wasn’t finished (0:42).')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Get the text' })) })
+    expect(textarea).toHaveValue('Before\n\nNot lost')
+    expect(sendMessage).not.toHaveBeenCalled()
+
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Get the text' })) })
+    full.mockRestore()
+    expect(saved).toEqual([true, false])
+  })
+
+  it.each([
+    ['its text arrives', undefined, 'Stop & transcribe', 'end'],
+    ['it is cancelled', undefined, 'Cancel', 'end'],
+    ['its upload fails', new TypeError('Load failed'), 'Stop & transcribe', 'leave'],
+  ] as const)('keeps the audio of a recording until %s', async (_label, failure, control, how) => {
+    class MockMediaRecorder extends EventTarget {
+      static isTypeSupported = () => true
+      state: RecordingState = 'inactive'
+      mimeType = 'audio/mp4'
+      start() { this.state = 'recording' }
+      stop() {
+        this.state = 'inactive'
+        this.dispatchEvent(new BlobEvent('dataavailable', { data: new Blob(['voice'], { type: this.mimeType }) }))
+        this.dispatchEvent(new Event('stop'))
+      }
+    }
+    const originalMediaDevices = navigator.mediaDevices
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true, value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [] })) },
+    })
+    vi.stubGlobal('MediaRecorder', MockMediaRecorder)
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: originalMediaDevices })
+    })
+    const kept = { append: vi.fn(), end: vi.fn(), leave: vi.fn() }
+    vi.mocked(keepAudio).mockReturnValueOnce(kept)
+    if (failure) vi.mocked(transcribeAudio).mockRejectedValueOnce(failure)
+    else if (control !== 'Cancel') vi.mocked(transcribeAudio).mockResolvedValueOnce({ transcript: 'said', durationSeconds: 1 })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
+    fireEvent.click(await screen.findByRole('button', { name: control }))
+    await waitFor(() => expect(kept[how].mock.calls).toEqual([failure ? [failure] : []]))
+    expect(keepAudio).toHaveBeenLastCalledWith('computer-1:session-1', 'audio/mp4')
+    expect(kept.append).toHaveBeenCalledExactlyOnceWith(expect.any(Blob))
+    expect(kept[how === 'end' ? 'leave' : 'end']).not.toHaveBeenCalled()
+    if (failure) expect(screen.getByRole('alert')).toHaveTextContent('Load failed')
   })
 
   it('cancels microphone audio without transcribing it', async () => {

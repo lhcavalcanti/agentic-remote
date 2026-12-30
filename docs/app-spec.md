@@ -2869,7 +2869,8 @@ clear replacement IDs without losing, duplicating, or reordering content.
 - Starting microphone capture MUST replace the bottom action panel with a
   compact Cancel, timer, and Stop & transcribe strip.
 - Recording controls MUST remain below the text panel.
-- Cancel MUST discard browser-memory audio without transcription.
+- Cancel MUST discard the audio, in memory and on the device, without
+  transcription.
 - Stop & transcribe MUST submit the recording for transcription and append only
   the resulting text to the originating draft.
 - Recording MUST NOT send a prompt automatically.
@@ -2888,6 +2889,32 @@ clear replacement IDs without losing, duplicating, or reordering content.
   MUST be let go at once when the page is hidden or goes away or the system
   ends or mutes it, and MUST NOT be kept where the permission is, nor be shared
   by two captures.
+- While live dictation or a recording runs, in a session or Oracle, its audio
+  MUST also be stored in this browser's IndexedDB, a second at a time, with
+  where it belongs and when it started. Oracle's Conversation MUST NOT be. The
+  audio MUST be deleted when the capture ends as it should: its text is in the
+  message box, it was cancelled, or the hub refused it and said why. A browser
+  without IndexedDB or Web Locks stores nothing and works as before.
+- Audio left by a capture that did not end so (the page was closed or
+  reloaded, the phone ended it, the connection broke, or the upload got no
+  answer) MUST be offered in a row above that session's or Oracle's message
+  box: "Recording from 4:12 PM wasn't finished (0:42)." with **Get the text**
+  and **Discard**, the oldest first and one at a time. Nothing MUST happen to
+  it by itself: no upload, retry, or insertion.
+  - Get the text MUST upload the audio as a recording is, to the computer that
+    transcribes now, and add the text where a finished recording's goes. The
+    audio MUST be deleted only once that draft was saved. A failure, also "No
+    speech", keeps the row and gives the reason.
+  - A recording another tab is still making or reading MUST NOT be offered.
+  - Audio a day old MUST be deleted when the app opens or a capture starts.
+- Limits of that row, accepted: up to the last second may be missing; words that
+  were shown but not finished come back only through Get the text; the text goes
+  at the end of the draft, not at the old caret; after a broken connection the
+  confirmed words stay in the draft, so the text repeats them; anyone who uses
+  the same browser profile can see and read what is left, as with drafts; the
+  computer that transcribes writes the upload to a temporary file, as for every
+  recording; and a page that ends between saving the draft and deleting the
+  audio offers it once more.
 
 ## 7. Attachments and audio
 
@@ -3023,7 +3050,8 @@ This does not change the app's upload limits on other access paths.
   pairing MUST close the stream without forwarding that frame.
 - Partial and final text MUST reach only the socket that sent the audio. Audio,
   partial text, and final text MUST NOT be written to disk, logs, or the
-  browser's saved drafts before dictation ends; logs MAY carry stream IDs,
+  browser's saved drafts before dictation ends, except the audio the browser
+  itself keeps until then (§6.3); logs MAY carry stream IDs,
   counters, durations, and outcomes. Live dictation MUST NOT submit anything
   to Oracle on its own or synthesize speech.
 - A Send or Enter pressed during dictation sends once its final words are in.

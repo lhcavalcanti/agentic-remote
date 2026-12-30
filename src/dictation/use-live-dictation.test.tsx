@@ -43,6 +43,8 @@ function setup(options: {
   const announcements: string[] = []
   const errors: string[] = []
   const startFallback = vi.fn()
+  const kept = { append: vi.fn(), end: vi.fn(), leave: vi.fn() }
+  const keepAudio = vi.fn(() => kept)
   const onEnd = vi.fn()
   const fetchCapabilities = vi.fn(async () => {
     const capabilities = options.capabilities ?? { live: true, computerName: 'Studio' }
@@ -68,7 +70,9 @@ function setup(options: {
       announce: (message) => announcements.push(message),
       onError: (message) => errors.push(message),
       onEnd,
+      target: () => 'studio:one',
       dependencies: {
+        keepAudio,
         captureOwner: async () => options.owner,
         fetchCapabilities,
         audioWorkletSupported: () => options.audioWorklet ?? true,
@@ -111,7 +115,7 @@ function setup(options: {
   }
   return {
     hook, textarea, clients, client, stored, announcements, errors, startFallback, onEnd, begin, text, edit, writeStored,
-    fetchCapabilities,
+    fetchCapabilities, kept, keepAudio,
   }
 }
 
@@ -320,6 +324,34 @@ describe('ending beside other changes', () => {
     expect(harness.errors).toEqual(['Live dictation could not decode three times in a row'])
     expect(harness.stored.at(-1)?.draft).toBe('Note: kept words')
     expect(harness.announcements).toEqual(['Listening', 'Dictation stopped'])
+  })
+})
+
+describe('keeping the audio', () => {
+  const failure = { code: 'unavailable', message: 'The dictation connection closed', fatal: true }
+
+  it.each([
+    ['is deleted once the final text is stored', 'end', (harness: ReturnType<typeof setup>) => harness.client().callbacks.onFinal('all of it')],
+    ['is deleted on Cancel', 'end', (harness: ReturnType<typeof setup>) => harness.hook.current.cancel()],
+    ['is deleted when an edit takes the words over', 'end', (harness: ReturnType<typeof setup>) => harness.edit('al of', 2)],
+    ['stays when the final text does not come', 'leave', (harness: ReturnType<typeof setup>) => {
+      harness.client().callbacks.onError(failure)
+      harness.client().callbacks.onFinal('all of')
+    }],
+    ['stays when its page goes away', 'leave', () => cleanup()],
+  ] as const)('%s', async (_label, how, end) => {
+    const harness = setup()
+    await harness.begin()
+    expect(harness.keepAudio).toHaveBeenCalledExactlyOnceWith('studio:one')
+    const sound = new Int16Array(1_600)
+    harness.client().callbacks.onAudio?.(sound)
+    expect(harness.kept.append).toHaveBeenCalledExactlyOnceWith(sound)
+    harness.text('all of', 'it')
+    // Nothing of it reaches the draft before it ends, as before.
+    expect(harness.stored).toEqual([])
+    act(() => { end(harness) })
+    expect(harness.kept[how]).toHaveBeenCalledOnce()
+    expect(harness.kept[how === 'end' ? 'leave' : 'end']).not.toHaveBeenCalled()
   })
 })
 

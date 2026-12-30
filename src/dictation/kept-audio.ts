@@ -1,0 +1,143 @@
+import { SubmissionError } from '../../shared/submission-error'
+import { getTranscriptionOwner, transcribeAudio } from '../api'
+import { muLaw, wavFile } from './wav'
+
+/** Where what is said to Oracle belongs; what is said to a session belongs to its key. */
+export const ORACLE = 'oracle'
+/** Dispatched on the window when a recording is left, read, or discarded. */
+export const RECORDINGS_CHANGED = 'agentic-remote:recordings-changed'
+const KEPT_MS = 24 * 60 * 60_000
+const LOCK = 'agentic-remote.recording.'
+
+export interface Recording {
+  id: string
+  target: string
+  startedAt: number
+  type: string
+  /** Its parts so far: each holds a second, under the key [id, second]. */
+  seconds: number
+}
+
+export interface KeptAudio {
+  /** Takes 100 ms of live dictation, or a second of a recorder. */
+  append(audio: Int16Array | Blob): void
+  /** It ended as it should: its audio is deleted. Whichever of this and `leave` is first counts. */
+  end(): void
+  /** It did not, so its audio waits, unless the hub refused it and the person was told. */
+  leave(failure?: unknown): void
+}
+
+let opening: Promise<IDBDatabase> | undefined
+
+function database(): Promise<IDBDatabase> {
+  opening ??= new Promise((resolve, reject) => {
+    const request = indexedDB.open('agentic-remote-recordings', 1)
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('recordings', { keyPath: 'id' })
+      request.result.createObjectStore('parts')
+    }
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  return opening
+}
+
+async function run<T>(work: (recordings: IDBObjectStore, parts: IDBObjectStore) => IDBRequest<T>, again = true): Promise<T> {
+  try {
+    const transaction = (await database()).transaction(['recordings', 'parts'], 'readwrite')
+    const request = work(transaction.objectStore('recordings'), transaction.objectStore('parts'))
+    return await new Promise((resolve, reject) => {
+      transaction.oncomplete = () => resolve(request.result)
+      transaction.onabort = () => reject(transaction.error)
+    })
+  } catch (error) {
+    // An iPhone can drop the database of a page that was in the background.
+    opening = undefined
+    if (again) return run(work, false)
+    throw error
+  }
+}
+
+const partsOf = (id: string) => IDBKeyRange.bound([id], [id, []])
+const remove = (id: string) => run((recordings, parts) => {
+  parts.delete(partsOf(id))
+  return recordings.delete(id)
+})
+
+const supported = () => Boolean(globalThis.navigator?.locks && globalThis.indexedDB)
+const changed = () => window.dispatchEvent(new Event(RECORDINGS_CHANGED))
+
+/** Stores what is being said a second at a time, under a lock that says it is live. */
+export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
+  if (!supported()) return { append() {}, end() {}, leave() {} }
+  void unfinishedRecordings().catch(() => undefined)
+  const recording: Recording = { id: crypto.randomUUID(), target, startedAt: Date.now(), type, seconds: 0 }
+  let release!: () => void
+  const over = new Promise<void>((resolve) => { release = resolve })
+  // Until its lock is gone it counts as live, so only then is it announced.
+  void navigator.locks.request(LOCK + recording.id, () => over).then(changed)
+  let ended = false
+  let frames: Uint8Array<ArrayBuffer>[] = []
+  // Each part waits for the one before it, and none follows one that failed.
+  let stored: Promise<unknown> = Promise.resolve()
+  const store = (part: Blob) => {
+    stored = stored.then(async () => {
+      const data = await part.arrayBuffer()
+      recording.seconds += 1
+      await run((recordings, parts) => {
+        parts.put(data, [recording.id, recording.seconds])
+        return recordings.put(recording)
+      })
+    })
+    stored.catch(() => undefined)
+  }
+  const flush = () => { if (frames.length > 0) store(new Blob(frames.splice(0))) }
+  const finish = async (forget: boolean) => {
+    if (ended) return
+    flush()
+    ended = true
+    await stored.catch(() => undefined)
+    if (forget) await remove(recording.id).catch(() => undefined)
+    release()
+  }
+  return {
+    append(audio) {
+      if (ended) return
+      if (audio instanceof Blob) return store(audio)
+      if (frames.push(muLaw(audio)) === 10) flush()
+    },
+    end: () => void finish(true),
+    leave: (failure) => void finish(failure instanceof SubmissionError && failure.statusCode < 500 && failure.statusCode !== 429),
+  }
+}
+
+/** The recordings left on this device, the oldest first. One a day old is deleted. */
+export async function unfinishedRecordings(): Promise<Recording[]> {
+  if (!supported()) return []
+  // The locks first: one that ends in between is then gone from the list as well.
+  const live = new Set((await navigator.locks.query()).held?.map(({ name }) => name))
+  const left = (await run<Recording[]>((recordings) => recordings.getAll())).filter(({ id }) => !live.has(LOCK + id))
+  const expired = left.filter(({ startedAt }) => Date.now() - startedAt >= KEPT_MS)
+  await Promise.all(expired.map(({ id }) => remove(id)))
+  return left.filter((recording) => !expired.includes(recording)).sort((one, other) => one.startedAt - other.startedAt)
+}
+
+/** Has a recording transcribed, and deletes it once `place` has put its text in a saved draft. */
+export async function finishRecording({ id, type }: Recording, place: (text: string) => boolean): Promise<void> {
+  await navigator.locks.request(LOCK + id, { ifAvailable: true }, async (lock) => {
+    if (!lock) throw new Error('Another tab is getting its text.')
+    const parts = await run<ArrayBuffer[]>((_, all) => all.getAll(partsOf(id)))
+    // Another tab got its text or discarded it.
+    if (parts.length === 0) return
+    const file = type === 'audio/wav' ? wavFile(parts)
+      : new File(parts, `recording.${type.includes('mp4') ? 'm4a' : 'webm'}`, { type })
+    const { transcript } = await transcribeAudio(file, await getTranscriptionOwner())
+    if (!place(transcript.trim())) throw new Error('The text is in the message, but this browser could not save it.')
+    await remove(id)
+  }).finally(changed)
+}
+
+export async function discardRecording(id: string): Promise<void> {
+  await remove(id)
+  changed()
+}

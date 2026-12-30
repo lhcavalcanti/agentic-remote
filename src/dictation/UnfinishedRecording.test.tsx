@@ -1,0 +1,77 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { discardRecording, finishRecording, unfinishedRecordings } from './kept-audio'
+import { UnfinishedRecording } from './UnfinishedRecording'
+
+vi.mock('./kept-audio', () => ({
+  RECORDINGS_CHANGED: 'changed', unfinishedRecordings: vi.fn(), finishRecording: vi.fn(), discardRecording: vi.fn(),
+}))
+
+const at = (hour: number, minute: number) => new Date(2026, 11, 30, hour, minute).getTime()
+const recording = (id: string, startedAt: number, target = 'studio:one') => ({ id, target, startedAt, type: 'audio/wav', seconds: 42 })
+
+describe('an unfinished recording', () => {
+  const place = vi.fn(() => true)
+  const show = async (target = 'studio:one') => {
+    const view = render(<UnfinishedRecording belongs={(other) => other === target} place={place} />)
+    await act(async () => undefined)
+    return view
+  }
+  const row = () => screen.queryByRole('group', { name: 'Unfinished recording' })
+  const button = (name: string) => screen.getByRole('button', { name })
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 30, 17, 0), toFake: ['Date'] })
+    vi.mocked(unfinishedRecordings).mockReset().mockResolvedValue([
+      recording('first', at(16, 12)), recording('second', at(16, 30)), recording('other', at(16, 0), 'studio:two'),
+    ])
+    vi.mocked(finishRecording).mockReset()
+    vi.mocked(discardRecording).mockReset()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('is offered where it belongs, the oldest first and one at a time', async () => {
+    await show()
+    expect(row()).toHaveTextContent('Recording from 4:12 PM wasn’t finished (0:42).')
+    expect(screen.getAllByRole('button').map((element) => element.textContent)).toEqual(['Get the text', 'Discard'])
+    expect(finishRecording).not.toHaveBeenCalled()
+    cleanup()
+    await show('oracle')
+    expect(row()).not.toBeInTheDocument()
+  })
+
+  it('gets its text once, and goes when that is in the message', async () => {
+    let done!: () => void
+    vi.mocked(finishRecording).mockReturnValueOnce(new Promise((resolve) => { done = resolve }))
+    await show()
+    fireEvent.click(button('Get the text'))
+    fireEvent.click(button('Get the text'))
+    fireEvent.click(button('Discard'))
+    expect(row()).toHaveTextContent('Getting the text…')
+    expect(finishRecording).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'first' }), place)
+    expect(discardRecording).not.toHaveBeenCalled()
+
+    // Another recording ends meanwhile, and the list leaves out the one being read.
+    vi.mocked(unfinishedRecordings).mockResolvedValue([recording('second', at(16, 30))])
+    await act(async () => { window.dispatchEvent(new Event('changed')) })
+    expect(row()).toHaveTextContent('Getting the text…')
+    await act(async () => done())
+    expect(row()).toHaveTextContent('Recording from 4:30 PM')
+  })
+
+  it('stays with the reason when that fails, until it works or is discarded', async () => {
+    vi.mocked(finishRecording).mockRejectedValueOnce(new Error('No speech was detected in the recording'))
+    await show()
+    await act(async () => { fireEvent.click(button('Get the text')) })
+    expect(row()).toHaveTextContent('Recording from 4:12 PM wasn’t finished (0:42). No speech was detected in the recording')
+    expect(discardRecording).not.toHaveBeenCalled()
+    fireEvent.click(button('Discard'))
+    expect(discardRecording).toHaveBeenCalledExactlyOnceWith('first')
+  })
+})

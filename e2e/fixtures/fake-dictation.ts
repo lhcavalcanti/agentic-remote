@@ -87,8 +87,8 @@ export function registerFakeDictationControls(app: FastifyInstance, engine: Fake
 /**
  * Replaces the microphone with the fake engine's clock signal: getUserMedia
  * returns a stream whose one track can end, and the capture worklet posts
- * 20 ms blocks of 48 kHz samples on a timer. MediaRecorder records a token
- * blob, so the record-and-upload fallback works too.
+ * 20 ms blocks of 48 kHz samples on a timer. MediaRecorder records token
+ * blobs, one a timeslice, that name the recording, so the record-and-upload fallback works too.
  */
 export async function installFakeDictationCapture(page: Page, manualLevels = false): Promise<void> {
   await page.addInitScript(({ clockSeconds, low, span, manualLevels }) => {
@@ -148,16 +148,24 @@ export async function installFakeDictationCapture(page: Page, manualLevels = fal
       static isTypeSupported() {
         return true
       }
+      private static made = 0
+      private readonly name = `synthetic audio ${++FakeMediaRecorder.made} `
+      private timer = 0
       state: 'inactive' | 'recording' = 'inactive'
       readonly mimeType = 'audio/webm'
-      start() {
+      start(timeslice: number) {
         this.state = 'recording'
+        this.timer = window.setInterval(() => this.hand(), timeslice)
+      }
+      private hand() {
+        this.dispatchEvent(Object.assign(new Event('dataavailable'), {
+          data: new Blob([this.name], { type: 'audio/webm' }),
+        }))
       }
       stop() {
         this.state = 'inactive'
-        this.dispatchEvent(Object.assign(new Event('dataavailable'), {
-          data: new Blob(['synthetic audio'], { type: 'audio/webm' }),
-        }))
+        window.clearInterval(this.timer)
+        this.hand()
         this.dispatchEvent(new Event('stop'))
       }
     }

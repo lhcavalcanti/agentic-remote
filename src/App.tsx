@@ -218,6 +218,8 @@ import {
   DeleteCategoryDialog,
 } from './SessionCategoryDialogs'
 import { useSessionCategories, type FailureReport } from './use-session-categories'
+import { keepAudio, type KeptAudio } from './dictation/kept-audio'
+import { UnfinishedRecording } from './dictation/UnfinishedRecording'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { sessionListCollisions } from './session-list-collisions'
 import { sessionListAnnouncements } from './session-list-announcements'
@@ -5564,6 +5566,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const recordingStartupRef = useRef<{ cancelled: boolean } | undefined>(undefined)
   const recordingMicrophoneRef = useRef<OpenMicrophone | undefined>(undefined)
   const recordingChunksRef = useRef<Blob[]>([])
+  const recordingKeptRef = useRef<KeptAudio | undefined>(undefined)
   const recordingSessionRef = useRef<ManagedSession | undefined>(undefined)
   const recordingIntakeSequenceRef = useRef(0)
   const recordingTimerRef = useRef<number | undefined>(undefined)
@@ -5592,6 +5595,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const key = dictationTargetRef.current
       if (key) storeDictatedDraft(key, draft, selection)
     },
+    target: () => dictationTargetRef.current!,
     startFallback: (owner) => void startRecording(owner),
     announce: (message) => announceCategory(message),
     onError: (message) => setError(message),
@@ -8165,6 +8169,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     () => () => {
       if (recordingStartupRef.current) recordingStartupRef.current.cancelled = true
       discardRecordingRef.current = true
+      recordingKeptRef.current?.leave()
       recordingMicrophoneRef.current?.release(false)
       if (recordingTimerRef.current !== undefined) {
         window.clearInterval(recordingTimerRef.current)
@@ -13899,6 +13904,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     intakeSequence: number,
     capturedOwner: CapturedTranscriptionOwner | Promise<CapturedTranscriptionOwner>,
     reportBatchError?: (message: string) => void,
+    kept?: KeptAudio,
   ) {
     if (!targetSession || unpairedSince(targetSession.computerId, intakeSequence)) {
       return
@@ -13914,6 +13920,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const result = await (owner ? transcribeAudio(file, owner) : transcribeAudio(file))
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
       appendComposerForKey(targetKey, result.transcript)
+      kept?.end()
       if (
         selectedRef.current &&
         sessionKey(selectedRef.current) === targetKey
@@ -13921,6 +13928,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         window.requestAnimationFrame(() => focusComposer(targetKey))
       }
     } catch (caught) {
+      kept?.leave(caught)
       const reportError = reportBatchError ?? setError
       reportError(caught instanceof Error ? caught.message : String(caught))
     } finally {
@@ -14032,9 +14040,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       recordingSessionRef.current = selected
       recordingIntakeSequenceRef.current = eventSequenceRef.current
       discardRecordingRef.current = false
+      const kept = keepAudio(sessionKey(selected), recorder.mimeType || 'audio/webm')
+      recordingKeptRef.current = kept
       recorder.addEventListener('dataavailable', (event) => {
         if (event.data.size > 0) {
           recordingChunksRef.current.push(event.data)
+          kept.append(event.data)
         }
       })
       recorder.addEventListener('stop', () => {
@@ -14046,6 +14057,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         recordingChunksRef.current = []
         recordingSessionRef.current = undefined
         if (discarded || chunks.length === 0) {
+          kept.end()
           return
         }
         const extension = mimeType.includes('mp4') ? 'm4a' : 'webm'
@@ -14054,7 +14066,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         })
         const intakeSequence = recordingIntakeSequenceRef.current
         const releaseIntake = holdAttachmentIntake()
-        void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence, { owner }))
+        void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence, { owner }, undefined, kept))
           .then(releaseIntake, releaseIntake)
       })
       recorder.addEventListener('error', () => {
@@ -18069,6 +18081,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 composerDrafts[sessionKey(selected)]?.deliveryUncertain)
               : Boolean(selectedKey && composerDrafts[selectedKey]?.deliveryUncertain)}
             holdLineHidden={holdLineHidden}
+            unfinishedRecording={selectedKey && (
+              <UnfinishedRecording
+                belongs={(target) => followReplacementsRef.current(target) === selectedKey}
+                hidden={holdLineHidden}
+                onFocusLost={refocusLostQueueHold}
+                place={(text) => {
+                  appendComposerForKey(selectedKey, text)
+                  return persistComposerDrafts(composerDraftsRef.current).ok
+                }}
+              />
+            )}
             composerStorageError={composerStorageError}
             acceptanceReceiptMissing={acceptanceReceiptMissing}
             missingAcceptanceOwners={missingAcceptanceOwners}

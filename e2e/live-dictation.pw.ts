@@ -177,10 +177,11 @@ test.describe('v2-listening visuals on a phone', () => {
  * routes, host and word agreement. The microphone is a generated tone.
  */
 async function open(page: Page, baseUrl: string, engine: 'ready' | 'failed' = 'ready',
-  state?: ReturnType<typeof createWorkspaceFixtureState>, stopGate?: Promise<void>, manualLevels = false) {
+  state?: ReturnType<typeof createWorkspaceFixtureState>, stopGate?: Promise<void>, manualLevels = false,
+  keepStorage = manualLevels) {
   await installFakeDictationCapture(page, manualLevels)
   const fixture = await setupWorkspaceFixture(page, {
-    baseUrl, knowledgeMode: 'hidden', state, preserveStorageOnReload: manualLevels,
+    baseUrl, knowledgeMode: 'hidden', state, preserveStorageOnReload: keepStorage,
   })
   const context = page.context()
   await context.route((url) => url.pathname.startsWith('/api/dictation/') ||
@@ -199,6 +200,23 @@ async function open(page: Page, baseUrl: string, engine: 'ready' | 'failed' = 'r
   const composer = page.getByRole('textbox', { name: 'Message', exact: true })
   await expect(composer).toBeVisible()
   return { fixture, composer }
+}
+
+/** How many recordings, and seconds of them, the browser holds. */
+function storedAudio(page: Page) {
+  return page.evaluate(() => new Promise<[number, number]>((resolve, reject) => {
+    const opening = indexedDB.open('agentic-remote-recordings')
+    opening.onerror = () => reject(opening.error)
+    opening.onsuccess = () => {
+      const reading = opening.result.transaction(['recordings', 'parts'])
+      const recordings = reading.objectStore('recordings').count()
+      const parts = reading.objectStore('parts').count()
+      reading.oncomplete = () => {
+        opening.result.close()
+        resolve([recordings.result, parts.result])
+      }
+    }
+  }))
 }
 
 /** Saves a screenshot for review when AGENTIC_REMOTE_DICTATION_SHOTS names a folder. */
@@ -383,6 +401,132 @@ test.describe('live dictation', () => {
     await expect(page.locator('.recording-panel')).toContainText('Recording 0:0')
     await page.getByRole('button', { name: /Stop & transcribe/ }).click()
     await expect(composer).toHaveValue('Transcribed fixture note')
+    fixture.assertHealthy()
+  })
+
+  test('keeps the audio of a recording that got no answer, and not of one the hub refused', async ({ page }, testInfo) => {
+    const { fixture, composer } = await open(page, testInfo.project.use.baseURL!, 'failed')
+    const row = page.getByRole('group', { name: 'Unfinished recording' })
+    let upload = ''
+    const answers = [422, 429, 503, 0]
+    await page.route('**/api/transcriptions/pinned', (route) => {
+      upload = route.request().postDataBuffer()!.toString()
+      const status = answers.shift()
+      if (status === undefined) return route.fallback()
+      return status ? route.fulfill({ status, json: { error: `Answer ${status}` } }) : route.abort()
+    })
+    for (const [reason, kept] of [['Answer 422', 0], ['Answer 429', 1], ['Answer 503', 2], [/./, 3]] as const) {
+      await page.getByRole('button', { name: 'Start microphone recording' }).click()
+      await expect.poll(async () => (await storedAudio(page))[0]).toBe(Math.max(kept, 1))
+      await page.getByRole('button', { name: /Stop & transcribe/ }).click()
+      await expect(page.getByRole('alert').filter({ hasText: reason })).toBeVisible()
+      await expect.poll(async () => (await storedAudio(page))[0]).toBe(kept)
+      await expect(row).toHaveCount(Math.min(kept, 1))
+    }
+    await row.getByRole('button', { name: 'Get the text' }).click()
+    await expect(composer).toHaveValue('Transcribed fixture note')
+    // The oldest that was kept, all of it.
+    expect(upload).toMatch(/filename="recording\.webm"[^]*synthetic audio 2 synthetic audio 2 /)
+    await expect.poll(async () => (await storedAudio(page))[0]).toBe(2)
+    fixture.assertHealthy()
+  })
+
+  test('offers the text of a dictation whose page was ended', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    const { fixture, composer } = await open(page, testInfo.project.use.baseURL!, 'ready', undefined, undefined, false, true)
+    await composer.fill('Notes:')
+    await page.getByRole('button', { name: 'Start microphone recording' }).click()
+    await expect(composer).toHaveValue(/draft the release/, { timeout: 15_000 })
+    const row = page.getByRole('group', { name: 'Unfinished recording' })
+    expect((await storedAudio(page))[1]).toBeGreaterThan(1)
+    await page.reload()
+
+    await expect(row).toContainText(/^Recording from \d+:\d\d [AP]M wasn’t finished \(0:0\d\)\./)
+    await expect(composer).toHaveValue('Notes:')
+    for (const name of ['Get the text', 'Discard']) {
+      const box = await row.getByRole('button', { name }).boundingBox()
+      expect(box!.height).toBeGreaterThanOrEqual(40)
+      expect(box!.x + box!.width).toBeLessThanOrEqual(320)
+    }
+    await shot(page, 'unfinished-320')
+
+    let sound: Buffer | null = null
+    let refusals = 1
+    await page.route('**/api/transcriptions/pinned', (route) => {
+      sound = route.request().postDataBuffer()
+      return refusals-- > 0
+        ? route.fulfill({ status: 503, json: { error: 'Parakeet is unavailable.' } })
+        : route.fallback()
+    })
+    await row.getByRole('button', { name: 'Get the text' }).click()
+    await expect(row).toContainText('Parakeet is unavailable.')
+    await expect(composer).toHaveValue('Notes:')
+    await row.getByRole('button', { name: 'Get the text' }).click()
+    await expect(composer).toHaveValue('Notes:\n\nTranscribed fixture note')
+    await expect(row).toHaveCount(0)
+    expect(sound!.includes('RIFF')).toBe(true)
+    expect(sound!.byteLength).toBeGreaterThan(32_000)
+    await expect.poll(() => storedAudio(page)).toEqual([0, 0])
+    fixture.assertHealthy()
+  })
+
+  test('keeps no audio of a dictation that ended, was discarded, or is a day old', async ({ page }, testInfo) => {
+    const { fixture, composer } = await open(page, testInfo.project.use.baseURL!, 'ready', undefined, undefined, false, true)
+    const start = page.getByRole('button', { name: 'Start microphone recording' })
+    const row = page.getByRole('group', { name: 'Unfinished recording' })
+    for (const end of ['Stop dictation', 'Cancel dictation']) {
+      await start.click()
+      await expect.poll(async () => (await storedAudio(page))[1], { timeout: 15_000 }).toBeGreaterThan(1)
+      await page.getByRole('button', { name: end }).click()
+      await expect(start).toBeVisible()
+      await expect.poll(() => storedAudio(page)).toEqual([0, 0])
+    }
+
+    const leave = async () => {
+      await start.click()
+      await expect.poll(async () => (await storedAudio(page))[1], { timeout: 15_000 }).toBeGreaterThan(1)
+      await page.reload()
+      await expect(row).toBeVisible()
+    }
+    await leave()
+    // Its text is in the message but not saved, so its audio stays.
+    const setItem = await page.evaluateHandle(() => Storage.prototype.setItem)
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError') }
+    })
+    await row.getByRole('button', { name: 'Get the text' }).click()
+    await expect(row).toContainText('this browser could not save it')
+    await page.evaluate((original) => { Storage.prototype.setItem = original }, setItem)
+    expect((await storedAudio(page))[0]).toBe(1)
+    // One that is still being made is not offered in its place.
+    await start.click()
+    await expect.poll(async () => (await storedAudio(page))[0], { timeout: 15_000 }).toBe(2)
+    await row.getByRole('button', { name: 'Discard' }).click()
+    await expect(row).toHaveCount(0)
+    await page.getByRole('button', { name: 'Cancel dictation' }).click()
+    await expect.poll(() => storedAudio(page)).toEqual([0, 0])
+
+    await leave()
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      indexedDB.open('agentic-remote-recordings').onsuccess = (opened) => {
+        const database = (opened.target as IDBOpenDBRequest).result
+        const writing = database.transaction('recordings', 'readwrite')
+        const recordings = writing.objectStore('recordings')
+        recordings.getAll().onsuccess = (read) => {
+          for (const recording of (read.target as IDBRequest).result) {
+            recordings.put({ ...recording, startedAt: recording.startedAt - 24 * 60 * 60_000 })
+          }
+        }
+        writing.oncomplete = () => {
+          database.close()
+          resolve()
+        }
+      }
+    }))
+    await page.reload()
+    await expect(composer).toBeVisible()
+    await expect.poll(() => storedAudio(page)).toEqual([0, 0])
+    await expect(row).toHaveCount(0)
     fixture.assertHealthy()
   })
 

@@ -4,9 +4,12 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getTranscriptionOwner, transcribeAudio } from './api'
 import { createPcmCapture } from './dictation/capture'
+import { keepAudio } from './dictation/kept-audio'
+import { SubmissionError } from '../shared/submission-error'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
 
 vi.mock('./api', () => ({ getTranscriptionOwner: vi.fn(), transcribeAudio: vi.fn() }))
+vi.mock('./dictation/kept-audio', () => ({ ORACLE: 'oracle', keepAudio: vi.fn() }))
 
 const originalOwner = { computerId: 'original-voice', lifecycleGeneration: 'old-pairing' }
 
@@ -32,6 +35,9 @@ class FakeRecorder extends EventTarget {
 
 describe('useVoiceRecorder', () => {
   let track: { stop: ReturnType<typeof vi.fn> }
+  /** Told what became of the audio; only the first counts. */
+  const became = vi.fn()
+  const kept = { append: vi.fn(), end: () => became('end'), leave: (...failure: unknown[]) => became('leave', ...failure) }
 
   beforeEach(() => {
     FakeRecorder.last = undefined
@@ -46,6 +52,9 @@ describe('useVoiceRecorder', () => {
     Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'granted' }) } })
     vi.mocked(getTranscriptionOwner).mockReset().mockResolvedValue(originalOwner)
     vi.mocked(transcribeAudio).mockReset()
+    kept.append.mockReset()
+    became.mockReset()
+    vi.mocked(keepAudio).mockReset().mockReturnValue(kept)
   })
 
   afterEach(() => {
@@ -111,6 +120,48 @@ describe('useVoiceRecorder', () => {
     act(() => result.current.stop(true))
     await act(async () => { recorder.dispatchEvent(new Event('stop')) })
     expect(transcribeAudio).not.toHaveBeenCalled()
+    expect(became.mock.calls).toEqual([['end']])
+  })
+
+  it.each([
+    ['is deleted once its text is there', undefined, ['end']],
+    ['is handed the reason of an upload that fails', new TypeError('Load failed'), ['leave', new TypeError('Load failed')]],
+    ['is handed a refusal too', new SubmissionError('No speech', 422), ['leave', new SubmissionError('No speech', 422)]],
+  ] as const)('keeps the audio, which %s', async (_label, failure, outcome) => {
+    if (failure) vi.mocked(transcribeAudio).mockRejectedValue(failure)
+    else vi.mocked(transcribeAudio).mockResolvedValue({ transcript: 'said' } as Awaited<ReturnType<typeof transcribeAudio>>)
+    const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
+    await act(() => result.current.start())
+    expect(keepAudio).toHaveBeenCalledExactlyOnceWith('oracle', 'audio/mp4')
+    expect(became).not.toHaveBeenCalled()
+    await act(async () => result.current.stop())
+    await act(async () => undefined)
+    expect(kept.append).toHaveBeenCalledExactlyOnceWith(expect.any(Blob))
+    expect(became.mock.calls).toEqual([outcome])
+  })
+
+  it('deletes the audio of a cancelled recording, and keeps what one had that failed or whose page went away', async () => {
+    const { result, unmount } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
+    for (const [end, outcome] of [
+      [() => result.current.stop(true), 'end'],
+      [() => FakeRecorder.last!.dispatchEvent(new Event('error')), 'leave'],
+      [unmount, 'leave'],
+    ] as const) {
+      became.mockReset()
+      await act(() => result.current.start())
+      await act(async () => { end() })
+      expect(became.mock.calls[0]).toEqual([outcome])
+    }
+  })
+
+  it('keeps the audio when its page goes away before its text is there', async () => {
+    vi.mocked(transcribeAudio).mockReturnValue(new Promise(() => undefined))
+    const { result, unmount } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
+    await act(() => result.current.start())
+    await act(async () => result.current.stop())
+    expect(became).not.toHaveBeenCalled()
+    unmount()
+    expect(became.mock.calls[0]).toEqual(['leave'])
   })
 
   it('reports a transcription that fails', async () => {

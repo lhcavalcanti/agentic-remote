@@ -31,6 +31,13 @@ import type { OracleConversation } from './use-oracle-conversation'
 import { useOracleAttachments } from './use-oracle-attachments'
 import { HubSignInExpiredError } from './hub-sign-in'
 import { PreviewFeaturesContext } from './preview-features'
+import { finishRecording, unfinishedRecordings } from './dictation/kept-audio'
+
+vi.mock('./dictation/kept-audio', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./dictation/kept-audio')>(),
+  unfinishedRecordings: vi.fn(async () => []),
+  finishRecording: vi.fn(),
+}))
 
 vi.mock('./api', () => ({
   getManager: vi.fn(),
@@ -1742,6 +1749,33 @@ describe('ManagerAssistant', () => {
       vi.unstubAllGlobals()
       Reflect.deleteProperty(navigator, 'mediaDevices')
       Reflect.deleteProperty(navigator, 'permissions')
+    })
+
+    it('offers a recording that was not finished, and adds its text to the message', async () => {
+      const left = { startedAt: Date.now(), type: 'audio/wav', seconds: 42 }
+      vi.mocked(unfinishedRecordings).mockResolvedValue([
+        { ...left, id: 'session', target: 'hub:session-1', seconds: 9 },
+        { ...left, id: 'oracle', target: 'oracle' },
+      ])
+      const saved: boolean[] = []
+      vi.mocked(finishRecording).mockImplementation(async (_recording, place) => {
+        saved.push(place('what is running'))
+        // Saved before its audio may be deleted, not once React gets to it.
+        expect(JSON.stringify({ ...localStorage })).toContain('Quick one: what is running')
+      })
+      try {
+        setup()
+        await openPanel()
+        const input = screen.getByRole('textbox', { name: 'Message Oracle' })
+        fireEvent.change(input, { target: { value: 'Quick one:' } })
+        expect(await screen.findByRole('group', { name: 'Unfinished recording' })).toHaveTextContent('wasn’t finished (0:42).')
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Get the text' })) })
+        expect(input).toHaveValue('Quick one: what is running')
+        expect(saved).toEqual([true])
+        expect(sendManagerMessage).not.toHaveBeenCalled()
+      } finally {
+        vi.mocked(unfinishedRecordings).mockResolvedValue([])
+      }
     })
 
     it('records, transcribes on the hub, and adds what was said to the message', async () => {

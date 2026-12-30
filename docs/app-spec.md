@@ -288,7 +288,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
 - The app keeps the open session in the address, so an address alone does not
   ask for it: a restored tab, a bookmark, or the browser completing an address
   only says where a page was. A link asks for its session and MUST win: one with
-  `open=1`, as notifications have, or one followed from another page. So do a
+  `open=1`, as notifications have, or one followed from another page. So does an
+  address that names a Knowledge file too, unless the tab was left on it. So do a
   reload or going Back to a page left at most five minutes ago (a browser
   restores a tab in the same way after longer), and going Back or Forward to
   another entry. A restored tab

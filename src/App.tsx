@@ -220,7 +220,7 @@ import {
 import { useSessionCategories, type FailureReport } from './use-session-categories'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { sessionListCollisions } from './session-list-collisions'
-import { readAddressOrigin, readTabMemory, rememberInTab } from './address-origin'
+import { openName, readAddressOrigin, readTabMemory, rememberInTab } from './address-origin'
 import { sessionListAnnouncements } from './session-list-announcements'
 import {
   applySessionCategoryChange,
@@ -4701,7 +4701,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Whether the reader has yet to use what the page shows since it started or
   // came back: another browser may have opened another session meanwhile.
   const useDue = useRef(true)
-  // The address the page started at, when it opened another session instead.
+  // The address the page started at, when it opened another session instead,
+  // until that one is behind it for Back.
+  const [addressAtStart] = useState(() => `${window.location.pathname}${window.location.search}`)
   const addressLeft = useRef<string>(undefined)
   const knowledgeRestoreStartedKey = useRef<string>(undefined)
   const applyKnowledgeScrollRef = useRef<(key: string) => void>(() => {})
@@ -5735,7 +5737,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }))
     void Promise.resolve()
       .then(() => saveLastOpenedSession(computerId, sessionId, open))
-      .then((saved) => rememberInTab({ knownOpen: saved.openedAt }))
+      .then((saved) => rememberInTab({ knownOpen: openName(saved) }))
       .catch((caught: unknown) => {
         console.warn('Unable to remember the opened session on the hub:', caught)
       })
@@ -5821,15 +5823,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           return
         }
         const { key, news } = hubLastOpened.current
+        const ownLastOpened = readStoredLastOpened()?.key
         const since = addressOrigin === 'typed' || news
-          ? lastOpenedKey(loaded, closingSessionsRef.current, answeredFor, [key && followReplacementsRef.current(key)])
+          ? lastOpenedKey(loaded, closingSessionsRef.current, answeredFor, [
+              key && followReplacementsRef.current(key),
+              requestedKey,
+              ownLastOpened && followReplacementsRef.current(ownLastOpened),
+            ])
           : undefined
         if (since && since !== requestedKey) {
           initialChoiceWaiting.current = false
-          if (requested && !selectedKeyStateRef.current) {
-            if (navigator.userActivation?.hasBeenActive) historyIntentRef.current = 'push'
-            else addressLeft.current = `${window.location.pathname}${window.location.search}`
-          }
+          if (requested && !selectedKeyStateRef.current) addressLeft.current = addressAtStart
           setSelectedKey((current) => current || since)
           return
         }
@@ -5871,7 +5875,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             fallbackSessionKey(loaded, closingSessionsRef.current)),
       )
     },
-    [addressOrigin, rememberOpenedSession],
+    [addressAtStart, addressOrigin, rememberOpenedSession],
   )
 
   // Asked once per page, and waited for no longer than HUB_LAST_OPENED_WAIT_MS:
@@ -5900,8 +5904,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         const openedHere = Boolean(lastOpened.open) &&
           lastOpened.open?.browser === readStoredLastOpened()?.open?.browser
         hubLastOpened.current.key = key
-        hubLastOpened.current.news = !openedHere && tabAtStart.knownOpen !== lastOpened.openedAt
-        rememberInTab({ knownOpen: lastOpened.openedAt })
+        hubLastOpened.current.news = !openedHere && tabAtStart.knownOpen !== openName(lastOpened)
+        // One that comes after the page has chosen is news to its next start.
+        if (!selectedKeyStateRef.current) rememberInTab({ knownOpen: openName(lastOpened) })
       }
       settle()
     })
@@ -5960,14 +5965,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Puts the session the address named behind the one opened instead, for
   // Back, at the reader's first press or key: Chrome's Back passes over an
   // entry a page adds to before the reader has done anything in it. A press on
-  // something redrawn under it ends without a click.
+  // something redrawn under it ends without a click. For a reader who acts
+  // before the address changes, the change itself is the new entry.
   useEffect(() => {
     const step = () => {
       const left = addressLeft.current
-      if (!left) return
-      addressLeft.current = undefined
       const shown = `${window.location.pathname}${window.location.search}`
-      if (shown === left) return
+      // Escape is no act to the browser: Back would still pass the entry over.
+      if (!left || shown === left || navigator.userActivation?.hasBeenActive === false) return
+      addressLeft.current = undefined
       window.history.replaceState({}, '', left)
       window.history.pushState({}, '', shown)
     }
@@ -7474,8 +7480,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (isPendingSessionKey(selectedKey)) {
         return
       }
-      // Nor is there one while the first choice waits for the hub.
-      if (!selectedKey && initialChoiceWaiting.current) {
+      // Nor is there one while the first choice waits for the hub, or has yet
+      // to be shown: the address still names the one it is made over.
+      if (!selectedKey && (initialChoiceWaiting.current || addressLeft.current)) {
         return
       }
       const history = readerHistory.current
@@ -7530,7 +7537,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           window.history.pushState({}, '', address)
         }
       }
-      const intent = historyIntentRef.current
+      const acted = addressLeft.current === `${window.location.pathname}${window.location.search}` &&
+        navigator.userActivation?.hasBeenActive
+      if (acted) addressLeft.current = undefined
+      const intent = acted ? 'push' : historyIntentRef.current
       historyIntentRef.current = 'replace'
       const readLaterList = !named && stayInSessionListRef.current
       if (next === `${window.location.pathname}${window.location.search}` &&

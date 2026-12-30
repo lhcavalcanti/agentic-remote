@@ -1,8 +1,11 @@
+import type { LastOpenedSession } from '../shared/contracts'
+
 /**
  * How the page's address came to name a session. The app keeps the open
  * session in the address, so the address alone doesn't say:
  *
- * - `asked`: the reader followed a link or a notification to it.
+ * - `asked`: the reader followed a link or a notification to it, or gave an
+ *   address that also names a document to read in it.
  * - `kept`: the reader was in the page showing it moments ago, and reloaded it
  *   or came Back to it.
  * - `left`: this tab showed it when the page went away, and is back, restored
@@ -16,7 +19,7 @@ export type AddressOrigin = 'asked' | 'kept' | 'left' | 'typed'
 interface TabMemory {
   /** The session its address names. */
   key?: string
-  /** When the hub's last open that this tab knows of was made: a later one is news. */
+  /** The hub's last open that this tab was told of in time to follow (`openName`): another is news. */
   knownOpen?: string
   /** When its page last went out of sight, by this computer's clock. */
   hiddenAt?: number
@@ -29,6 +32,10 @@ const MOMENTS_MS = 5 * 60_000
 const ACCESS_HOST = '.cloudflareaccess.com'
 /** Pages the reader may pass through to sign in there, though links come from them too. */
 const IDENTITY_HOSTS = ['github.com', 'login.microsoftonline.com', 'login.live.com', 'accounts.google.com']
+
+export function openName({ openedAt, open }: LastOpenedSession): string {
+  return [openedAt, open?.browser, open?.count].join(' ')
+}
 
 export function readTabMemory(): TabMemory {
   try {
@@ -62,7 +69,8 @@ function linkedFrom(referrer: string, here: boolean): boolean {
 }
 
 export function readAddressOrigin(key: string, memory = readTabMemory(), now = Date.now()): AddressOrigin {
-  if (new URLSearchParams(window.location.search).get('open') === '1') return 'asked'
+  const params = new URLSearchParams(window.location.search)
+  if (params.get('open') === '1') return 'asked'
   const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
   const here = memory.key === key
   if (navigation?.type === 'reload' || navigation?.type === 'back_forward') {
@@ -71,5 +79,6 @@ export function readAddressOrigin(key: string, memory = readTabMemory(), now = D
     return now - (memory.hiddenAt ?? now) > MOMENTS_MS ? 'left' : 'kept'
   }
   if (linkedFrom(document.referrer, here)) return 'asked'
-  return here ? 'left' : 'typed'
+  if (here) return 'left'
+  return params.has('file') ? 'asked' : 'typed'
 }

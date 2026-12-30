@@ -148,6 +148,7 @@ import type { DocumentRenderEvent } from './markdown-document/pipeline'
 import { DocumentRendererContext } from './markdown-document/renderer'
 import type { DocumentRenderer } from './markdown-document/renderer'
 import { PWA_UPDATE_EVENT } from './pwa'
+import { discardRecordings, finishRecording, keepAudio, unfinishedRecordings } from './dictation/kept-audio'
 import { SessionPatchReceiver } from './session-patches'
 import { currentSessionEventSequence, rememberSessionResponse } from './session-response-order'
 import * as shell from './shell'
@@ -296,6 +297,17 @@ vi.mock('./dreamer-api', async (importOriginal) => ({
 vi.mock('./activity-presentation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./activity-presentation')>()
   return { ...actual, activityPresentation: vi.fn(actual.activityPresentation) }
+})
+
+vi.mock('./dictation/kept-audio', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./dictation/kept-audio')>()
+  return {
+    ...actual,
+    keepAudio: vi.fn(actual.keepAudio),
+    unfinishedRecordings: vi.fn(async () => []),
+    finishRecording: vi.fn(),
+    discardRecordings: vi.fn(async () => undefined),
+  }
 })
 
 vi.mock('./api', async (importOriginal) => ({
@@ -9613,27 +9625,6 @@ describe('App', () => {
       expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument()
     })
 
-    it.each([
-      [true, 'answers'], [false, 'answers'], [true, 'wait'],
-    ] as const)('lists Background tasks in Session actions for a v2 line that takes the status row (v2 %s, %s)', async (uiV2, kind) => {
-      seedHubSettings({ previewFeatures: { uiV2 }, statusline: { enabled: true, backgroundTasks: true } })
-      vi.mocked(listComputers).mockResolvedValue([{
-        ...computer,
-        providers: computer.providers?.map((provider) => ({ ...provider, supportsBackgroundTasks: provider.id === 'copilot' })),
-      }])
-      vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
-      holding(kind === 'answers' ? heldSession : { ...session, deliveryHeldBy: 'background-commands' })
-      const { container } = render(<App />)
-      await screen.findByRole('group', { name: kind === 'answers' ? 'Queue on hold' : 'Message held' })
-      const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
-      fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
-      const tasksAction = within(header.getByRole('group', { name: 'Session actions' }))
-        .queryByRole('button', { name: 'Background tasks' })
-      // Copilot's own wait leaves the row, whose count leads to those commands.
-      if (uiV2 && kind === 'answers') expect(tasksAction).toBeVisible()
-      else expect(tasksAction).toBeNull()
-    })
-
     const buttons = (line: HTMLElement) => within(line).queryAllByRole('button').map((button) => button.textContent)
 
     it('leaves the copy in the message box to the box\'s own Send, in place of the red warning', async () => {
@@ -14216,6 +14207,231 @@ describe('App', () => {
       configurable: true,
       value: originalMediaDevices,
     })
+  })
+
+  it('offers a recording that was not finished in its own session, and puts its text where a finished one goes', async () => {
+    const left = { startedAt: Date.now(), type: 'audio/wav', seconds: 42 }
+    vi.mocked(unfinishedRecordings).mockResolvedValue([
+      { ...left, id: 'elsewhere', target: 'computer-1:session-9', seconds: 9 },
+      { ...left, id: 'here', target: 'computer-1:session-1' },
+    ])
+    onTestFinished(() => { vi.mocked(unfinishedRecordings).mockResolvedValue([]) })
+    const saved: boolean[] = []
+    let late!: () => boolean
+    vi.mocked(finishRecording).mockImplementation(async (recording, place) => {
+      late = () => place('Too late', recording)
+      saved.push(place('Not lost', recording))
+    })
+    render(<App />)
+    const textarea = await screen.findByLabelText('Message')
+    fireEvent.change(textarea, { target: { value: 'Before' } })
+    expect(await screen.findByRole('group', { name: 'Unfinished recording' })).toHaveTextContent('wasn’t finished (0:42).')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Get the text' })) })
+    expect(textarea).toHaveValue('Before\n\nNot lost')
+    expect(sendMessage).not.toHaveBeenCalled()
+
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Get the text' })) })
+    full.mockRestore()
+    expect(saved).toEqual([true, false])
+    // Not saved, so not added either: pressing again does not add it twice.
+    expect(textarea).toHaveValue('Before\n\nNot lost')
+    // The draft is as it was, so the row alone says why.
+    expect(document.querySelector('#composer-storage-warning')).not.toBeInTheDocument()
+
+    // A text for a session that is gone went nowhere, so its audio must stay.
+    act(() => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.removed', computerId: session.computerId, sessionId: session.id }),
+      } as MessageEvent)
+    })
+    expect(late()).toBe(false)
+  })
+
+  it.each([
+    ['the same', 'first', 'first', true],
+    ['none that is known', 'first', undefined, true],
+    ['one, where none was known then', undefined, 'first', true],
+    ['another', 'first', 'second', false],
+  ] as const)('offers a recording of a session whose computer now has %s pairing: %s, %s', async (_label, generation, now, offered) => {
+    const remoteSession = { ...session, id: 'remote-voice', computerId: secondComputer.id, computerName: secondComputer.name, title: 'Remote voice chat' }
+    const paired = { ...secondComputer, lifecycleGeneration: now }
+    vi.mocked(listComputers).mockResolvedValue([computer, paired])
+    vi.mocked(listSessions).mockResolvedValue([session, remoteSession])
+    vi.mocked(getSession).mockImplementation(async (id) => id === secondComputer.id ? remoteSession : session)
+    vi.mocked(unfinishedRecordings).mockResolvedValue([
+      { id: 'left', target: `${secondComputer.id}:${remoteSession.id}`, generation, startedAt: Date.now(), type: 'audio/wav', seconds: 42 },
+    ])
+    onTestFinished(() => { vi.mocked(unfinishedRecordings).mockResolvedValue([]) })
+    let place!: () => boolean
+    vi.mocked(finishRecording).mockImplementation((recording, into) => {
+      place = () => into('From the older pairing', recording)
+      return new Promise(() => undefined)
+    })
+    window.history.replaceState({}, '', `/?computer=${secondComputer.id}&session=${remoteSession.id}`)
+    render(<App />)
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Remote voice chat'))
+    await act(async () => undefined)
+    expect(screen.queryAllByRole('group', { name: 'Unfinished recording' })).toHaveLength(offered ? 1 : 0)
+    if (generation !== 'first' || now !== 'first') return
+
+    // It is paired anew while the text is awaited.
+    fireEvent.click(screen.getByRole('button', { name: 'Get the text' }))
+    act(() => {
+      const send = (event: object) => MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify(event) } as MessageEvent)
+      send({ type: 'computer.updated', computer: { ...paired, lifecycleGeneration: 'second' } })
+      send({ type: 'session.upserted', session: remoteSession })
+    })
+    fireEvent.click((await screen.findAllByText('Remote voice chat'))[0])
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Remote voice chat'))
+    let placed: boolean | undefined
+    act(() => { placed = place() })
+    expect(placed).toBe(false)
+    expect(screen.getByLabelText('Message')).toHaveValue('')
+    expect(screen.queryByRole('group', { name: 'Unfinished recording' })).not.toBeInTheDocument()
+  })
+
+  it('stores the pairing of a session’s computer with its recording', async () => {
+    keepingAudio()
+    const remoteSession = { ...session, id: 'remote-voice', computerId: secondComputer.id, computerName: secondComputer.name, title: 'Remote voice chat' }
+    vi.mocked(listComputers).mockResolvedValue([computer, { ...secondComputer, lifecycleGeneration: 'first' }])
+    vi.mocked(listSessions).mockResolvedValue([session, remoteSession])
+    vi.mocked(getSession).mockImplementation(async (id) => id === secondComputer.id ? remoteSession : session)
+    window.history.replaceState({}, '', `/?computer=${secondComputer.id}&session=${remoteSession.id}`)
+    render(<App />)
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Remote voice chat'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    expect(keepAudio).toHaveBeenLastCalledWith({ target: `${secondComputer.id}:remote-voice`, generation: 'first' }, 'audio/mp4')
+  })
+
+  /** A microphone, its recorder, and what becomes of the audio kept of it; only the first counts. */
+  function keepingAudio(rowSays = false) {
+    class MockMediaRecorder extends EventTarget {
+      static isTypeSupported = () => true
+      state: RecordingState = 'inactive'
+      mimeType = 'audio/mp4'
+      start() { this.state = 'recording' }
+      stop() {
+        this.state = 'inactive'
+        this.dispatchEvent(new BlobEvent('dataavailable', { data: new Blob(['voice'], { type: this.mimeType }) }))
+        this.dispatchEvent(new Event('stop'))
+      }
+    }
+    const originalMediaDevices = navigator.mediaDevices
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true, value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [] })) },
+    })
+    vi.stubGlobal('MediaRecorder', MockMediaRecorder)
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: originalMediaDevices })
+    })
+    const became = vi.fn()
+    const append = vi.fn()
+    vi.mocked(keepAudio).mockReturnValueOnce({ append, end: () => became('end'), leave: async (failure) => { became('leave', failure); return rowSays } })
+    return { append, became }
+  }
+
+  it.each([
+    ['its text arrives', undefined, 'Stop & transcribe', ['end']],
+    ['it is cancelled', undefined, 'Cancel', ['end']],
+    ['its upload fails', new TypeError('Load failed'), 'Stop & transcribe', ['leave', new TypeError('Load failed')]],
+  ] as const)('keeps the audio of a recording until %s', async (_label, failure, control, outcome) => {
+    const { append, became } = keepingAudio()
+    if (failure) vi.mocked(transcribeAudio).mockRejectedValueOnce(failure)
+    else if (control !== 'Cancel') vi.mocked(transcribeAudio).mockResolvedValueOnce({ transcript: 'said', durationSeconds: 1 })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
+    fireEvent.click(await screen.findByRole('button', { name: control }))
+    await waitFor(() => expect(became.mock.calls[0]).toEqual(outcome))
+    expect(keepAudio).toHaveBeenLastCalledWith({ target: 'computer-1:session-1' }, 'audio/mp4')
+    expect(append).toHaveBeenCalledExactlyOnceWith(expect.any(Blob))
+    if (failure) expect(await screen.findByRole('alert')).toHaveTextContent('Load failed')
+  })
+
+  it('leaves it to the row to say why the text of a recording did not come, where that does', async () => {
+    const { became } = keepingAudio(true)
+    vi.mocked(transcribeAudio).mockRejectedValueOnce(new TypeError('Load failed'))
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop & transcribe' }))
+    await waitFor(() => expect(became).toHaveBeenCalled())
+    expect(await screen.findByRole('button', { name: 'Start microphone recording' })).toBeEnabled()
+    expect(screen.queryByText(/Load failed/)).not.toBeInTheDocument()
+  })
+
+  it.each(['is transcribed', 'is refused', 'is still recorded'])('deletes the audio of a recording whose computer is unpaired while it %s', async (when) => {
+    const { became } = keepingAudio()
+    const remoteSession = { ...session, id: 'remote-voice', computerId: secondComputer.id, computerName: secondComputer.name, title: 'Remote voice chat' }
+    vi.mocked(listComputers).mockResolvedValue([computer, secondComputer])
+    vi.mocked(listSessions).mockResolvedValue([session, remoteSession])
+    vi.mocked(getSession).mockImplementation(async (id) => id === secondComputer.id ? remoteSession : session)
+    const recorded = when === 'is still recorded'
+    let finish!: () => void
+    const held = new Promise<void>((resolve) => { finish = resolve })
+    if (!recorded) {
+      vi.mocked(transcribeAudio).mockReturnValueOnce(held.then(() => {
+        if (when === 'is refused') throw new SubmissionError('The transcription computer changed', 409)
+        return { transcript: 'said', durationSeconds: 1 }
+      }))
+    }
+    window.history.replaceState({}, '', `/?computer=${secondComputer.id}&session=${remoteSession.id}`)
+    render(<App />)
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Remote voice chat'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
+    const stop = () => screen.findByRole('button', { name: 'Stop & transcribe' })
+    await stop()
+    if (!recorded) {
+      fireEvent.click(await stop())
+      await waitFor(() => expect(transcribeAudio).toHaveBeenCalledOnce())
+    }
+    vi.mocked(discardRecordings).mockClear()
+    act(() => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify({ type: 'computer.removed', computerId: secondComputer.id }) } as MessageEvent)
+    })
+    await waitFor(() => expect(screen.queryByText('Remote voice chat')).not.toBeInTheDocument())
+    expect(became).not.toHaveBeenCalled()
+    // What earlier recordings left there goes at once.
+    const belongs = vi.mocked(discardRecordings).mock.calls[0][0]
+    expect([belongs(`${secondComputer.id}:any`), belongs(`${session.computerId}:${session.id}`), belongs('oracle')]).toEqual([true, false, false])
+    if (recorded) fireEvent.click(await stop())
+    else await act(async () => { finish() })
+    await waitFor(() => expect(became.mock.calls[0]).toEqual(['end']))
+    if (recorded) expect(transcribeAudio).not.toHaveBeenCalled()
+  })
+
+  it('leaves the audio of a recording whose text could not be saved, and leaves saying that to the message box', async () => {
+    const { became } = keepingAudio()
+    vi.mocked(transcribeAudio).mockResolvedValueOnce({ transcript: 'said', durationSeconds: 1 })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
+    const stop = await screen.findByRole('button', { name: 'Stop & transcribe' })
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+    onTestFinished(() => full.mockRestore())
+    fireEvent.click(stop)
+    await waitFor(() => expect(became.mock.calls[0]).toEqual(['leave', 'Check whether the message has its text.']))
+    expect(screen.getByLabelText('Message')).toHaveValue('said')
+    expect(document.querySelector('#composer-storage-warning')).toHaveTextContent(/^Draft changes could not be saved/)
+  })
+
+  it('leaves the audio of a recording whose session is closed before its text comes', async () => {
+    const { became } = keepingAudio()
+    let finish!: () => void
+    vi.mocked(transcribeAudio).mockReturnValueOnce(new Promise((resolve) => {
+      finish = () => resolve({ transcript: 'said', durationSeconds: 1 })
+    }))
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop & transcribe' }))
+    await waitFor(() => expect(transcribeAudio).toHaveBeenCalledOnce())
+    act(() => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.removed', computerId: session.computerId, sessionId: session.id }),
+      } as MessageEvent)
+    })
+    await act(async () => { finish() })
+    await waitFor(() => expect(became.mock.calls[0]).toEqual(['leave', undefined]))
   })
 
   it('cancels microphone audio without transcribing it', async () => {
@@ -27336,7 +27552,7 @@ describe('App', () => {
 
   it.each([
     [true, true], [true, false], [false, true], [false, false],
-  ])('lists Background tasks in Session actions only while the status line hides its count, never retention (UI v2 %s, status line %s)', async (uiV2, statuslineShown) => {
+  ])('lists Background tasks in Session actions always in UI v2, else while the status line hides its count, and never retention (UI v2 %s, status line %s)', async (uiV2, statuslineShown) => {
     seedHubSettings({
       previewFeatures: { uiV2 },
       statusline: { enabled: statuslineShown, backgroundTasks: statuslineShown },
@@ -27360,7 +27576,7 @@ describe('App', () => {
     const actions = within(header.getByRole('group', { name: 'Session actions' }))
     expect(actions.getByRole('button', { name: 'Rename session' })).toBeVisible()
     expect(actions.queryByRole('button', { name: /retention|Kept for review/i })).not.toBeInTheDocument()
-    if (statuslineShown) {
+    if (statuslineShown && !uiV2) {
       expect(actions.queryByRole('button', { name: 'Background tasks' })).not.toBeInTheDocument()
       fireEvent.click(toggle)
       fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
@@ -37808,39 +38024,6 @@ describe('App', () => {
       vi.mocked(listSessions).mockResolvedValue([session, sibling])
       vi.mocked(getSession).mockImplementation(async (_computerId, id) => (id === sibling.id ? sibling : session))
       vi.mocked(getProviderRuntimeOptions).mockResolvedValue({ models: [] })
-    })
-
-    it.each([false, true])('lists Background tasks in Session actions while a fork strip shows, since a short v2 screen hides the status row for it (v2 %s)', async (uiV2) => {
-      seedHubSettings({ previewFeatures: { uiV2 }, statusline: { enabled: true, backgroundTasks: true } })
-      vi.mocked(listComputers).mockResolvedValue([{
-        ...forkComputer,
-        providers: forkComputer.providers?.map((provider) => ({ ...provider, supportsBackgroundTasks: provider.id === 'copilot' })),
-      }])
-      vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
-      const fork = slowFork()
-      const { container } = render(<App />)
-      await screen.findByText('Hello agent')
-      const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
-      const tasksAction = () => within(header.getByRole('group', { name: 'Session actions' }))
-        .queryByRole('button', { name: 'Background tasks' })
-      await startFork('Try a cache')
-      await fork.fail(new SubmissionError('The parent folder is busy.', 409))
-      expect(forkStatus()).toHaveTextContent('The parent folder is busy.')
-
-      fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
-      if (!uiV2) {
-        expect(tasksAction()).toBeNull()
-        return
-      }
-      fireEvent.click(tasksAction()!)
-      expect(await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })).toBeVisible()
-      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Background tasks · Project chat' })).toBeNull())
-
-      fireEvent.click(within(forkStatus()!).getByRole('button', { name: 'Dismiss fork status' }))
-      expect(forkStatus()).toBeNull()
-      if (!header.queryByRole('group', { name: 'Session actions' })) fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
-      expect(tasksAction()).toBeNull()
     })
 
     it('lets a fork line give way to the stopped session, and come back unchanged once it is reopened', async () => {

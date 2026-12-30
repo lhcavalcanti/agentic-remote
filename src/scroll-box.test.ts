@@ -11,7 +11,7 @@ describe('watchScrollBox', () => {
   const onLayout = vi.fn()
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['performance'] })
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] })
     vi.stubGlobal('ResizeObserver', class {
       constructor(callback: () => void) { resized = callback }
       observe() {}
@@ -40,6 +40,11 @@ describe('watchScrollBox', () => {
   function resizeMessage(index: number, height: number) {
     setHeight(index, height)
     resized()
+  }
+  /** What a finger does: those then on the screen are `down`, as `[id, y]`, wherever they landed. */
+  function touch(type: string, [identifier, clientY]: [number, number], down: [number, number][] = [[identifier, clientY]], on: Element = box) {
+    const list = (fingers: [number, number][]) => fingers.map(([id, y]) => ({ identifier: id, clientY: y }))
+    on.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches: list(down), changedTouches: list([[identifier, clientY]]) }))
   }
   /** Presses the first message's button, which opens something when given a height. */
   function pressButton(height?: number) {
@@ -106,7 +111,7 @@ describe('watchScrollBox', () => {
     box.dispatchEvent(new WheelEvent('wheel', { deltaY: 40 }))
     expect(watch.movedByLayout(200)).toBe(false)
     vi.advanceTimersByTime(300)
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown' }))
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'PageDown' }))
     expect(watch.movedByLayout(200)).toBe(false)
     client.width = 300
     expect(watch.movedByLayout(200)).toBe(true)
@@ -158,21 +163,132 @@ describe('watchScrollBox', () => {
 
   it('reads a finger moving down, and the keys that go up, as scrolling up', () => {
     const watch = watchScrollBox(box, onLayout)
-    const touch = (type: string, clientY: number) =>
-      box.dispatchEvent(Object.assign(new Event(type), { touches: [{ clientY }] }))
-    touch('touchstart', 300)
-    touch('touchmove', 280)
+    touch('touchstart', [1, 300])
+    touch('touchmove', [1, 280])
     expect(watch.readerScrollingUp()).toBe(false)
-    touch('touchmove', 310)
+    touch('touchmove', [1, 310])
     expect(watch.readerScrollingUp()).toBe(true)
-    touch('touchmove', 290)
+    touch('touchmove', [1, 290])
     expect(watch.readerScrollingUp()).toBe(false)
 
-    const press = (init: KeyboardEventInit) => window.dispatchEvent(new KeyboardEvent('keydown', init))
+    const press = (init: KeyboardEventInit) =>
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }))
     press({ key: 'PageDown' })
     press({ key: ' ' })
     expect(watch.readerScrollingUp()).toBe(false)
     press({ key: 'PageUp' })
+    expect(watch.readerScrollingUp()).toBe(true)
+    watch.stop()
+  })
+
+  it('holds the end back from a reader on their way up, and puts it in view once they stop', () => {
+    const watch = watchScrollBox(box, onLayout)
+    expect(watch.waitsForReader()).toBe(false)
+    for (let step = 0; step < 4; step += 1) {
+      box.dispatchEvent(new WheelEvent('wheel', { deltaY: -10 }))
+      expect(watch.waitsForReader()).toBe(true)
+      vi.advanceTimersByTime(200)
+    }
+    expect(onLayout).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(100)
+    expect(onLayout).toHaveBeenCalledOnce()
+
+    // Nothing came meanwhile, so nothing moves the view when they stop.
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: -10 }))
+    vi.advanceTimersByTime(1_000)
+    expect(onLayout).toHaveBeenCalledOnce()
+    watch.stop()
+  })
+
+  it('counts a finger that rests on the screen as on its way until it lets go, also when what it touched is gone', () => {
+    const watch = watchScrollBox(box, onLayout)
+    const row = box.querySelector('article')!
+    touch('touchstart', [1, 300], undefined, row)
+    touch('touchmove', [1, 310], undefined, row)
+    vi.advanceTimersByTime(5_000)
+    expect(watch.waitsForReader()).toBe(true)
+    row.remove()
+    touch('touchend', [1, 310], [], row)
+    expect(onLayout).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(300)
+    expect(watch.readerScrollingUp()).toBe(false)
+    expect(onLayout).toHaveBeenCalledOnce()
+    watch.stop()
+  })
+
+  it('leaves what was opened after a wait alone, and a wait that was started over', () => {
+    const watch = watchScrollBox(box, onLayout)
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: -10 }))
+    expect(watch.waitsForReader()).toBe(true)
+    pressButton(80)
+    vi.advanceTimersByTime(1_000)
+    expect(onLayout).not.toHaveBeenCalled()
+
+    document.body.click()
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: -10 }))
+    expect(watch.waitsForReader()).toBe(true)
+    watch.startOver()
+    expect(watch.readerScrollingUp()).toBe(false)
+    vi.advanceTimersByTime(1_000)
+    expect(onLayout).not.toHaveBeenCalled()
+    watch.stop()
+  })
+
+  it('goes on while a second finger taps, and does nothing once stopped', () => {
+    const watch = watchScrollBox(box, onLayout)
+    touch('touchstart', [1, 300])
+    touch('touchmove', [1, 310])
+    expect(watch.waitsForReader()).toBe(true)
+    vi.advanceTimersByTime(1_000)
+    touch('touchstart', [2, 500], [[1, 310], [2, 500]])
+    touch('touchend', [2, 500], [[1, 310]])
+    expect(watch.readerScrollingUp()).toBe(true)
+    touch('touchend', [1, 310], [])
+    vi.advanceTimersByTime(300)
+    expect(onLayout).toHaveBeenCalledOnce()
+
+    touch('touchstart', [3, 300])
+    touch('touchmove', [3, 310])
+    expect(watch.waitsForReader()).toBe(true)
+    watch.stop()
+    touch('touchend', [3, 310], [])
+    vi.advanceTimersByTime(1_000)
+    expect(onLayout).toHaveBeenCalledOnce()
+  })
+
+  it('follows a finger whose message is redrawn before it moves, and none once started over or stopped', () => {
+    const watch = watchScrollBox(box, onLayout)
+    const row = box.querySelector('article')!
+    touch('touchstart', [1, 300], undefined, row)
+    row.remove()
+    touch('touchmove', [1, 310], undefined, row)
+    expect(watch.waitsForReader()).toBe(true)
+    // Another session shows now, while the finger is still down on a row of the last one.
+    watch.startOver()
+    touch('touchmove', [1, 320], undefined, row)
+    expect(watch.readerScrollingUp()).toBe(false)
+
+    touch('touchstart', [1, 300])
+    watch.stop()
+    touch('touchmove', [1, 320])
+    expect(watch.readerScrollingUp()).toBe(false)
+    vi.advanceTimersByTime(1_000)
+    expect(onLayout).not.toHaveBeenCalled()
+  })
+
+  it('counts only the fingers that landed in it, whichever came first', () => {
+    const watch = watchScrollBox(box, onLayout)
+    touch('touchstart', [1, 300])
+    touch('touchmove', [1, 310])
+    expect(watch.waitsForReader()).toBe(true)
+    // Another rests outside the conversation, which hears nothing of it.
+    touch('touchend', [1, 310], [[2, 800]])
+    vi.advanceTimersByTime(300)
+    expect(watch.readerScrollingUp()).toBe(false)
+    expect(onLayout).toHaveBeenCalledOnce()
+
+    touch('touchstart', [3, 300], [[2, 800], [3, 300]])
+    touch('touchmove', [3, 310], [[2, 800], [3, 310]])
     expect(watch.readerScrollingUp()).toBe(true)
     watch.stop()
   })
@@ -188,10 +304,12 @@ describe('watchScrollBox', () => {
     expect(watch.readerScrollingUp()).toBe(true)
     press(button, { key: ' ', shiftKey: true })
     expect(watch.readerScrollingUp()).toBe(false)
-    const message = document.body.appendChild(document.createElement('textarea'))
-    press(message, { key: 'PageUp' })
-    expect(watch.readerScrollingUp()).toBe(false)
-    message.remove()
+    // The composer, and a tree beside the conversation.
+    for (const elsewhere of ['textarea', 'div'].map((tag) => document.body.appendChild(document.createElement(tag)))) {
+      press(elsewhere, { key: 'PageUp' })
+      expect(watch.readerScrollingUp()).toBe(false)
+      elsewhere.remove()
+    }
 
     pressButton(80)
     box.scrollTop = 300

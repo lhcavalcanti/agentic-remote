@@ -35,6 +35,9 @@ function setup(options: {
   caret?: [number, number]
   capabilities?: DictationCapabilities | Error
   owner?: AudioOwnerPin
+  rowSays?: boolean
+  /** Whether the browser saves the draft; 'gone' when its session is. */
+  saves?: boolean | 'gone'
   audioWorklet?: boolean
   microphone?: boolean
   failure?: Error | Promise<Error>
@@ -44,6 +47,8 @@ function setup(options: {
   const announcements: string[] = []
   const errors: string[] = []
   const startFallback = vi.fn()
+  const kept = { append: vi.fn(), end: vi.fn(), leave: vi.fn(async (_failure?: unknown) => options.rowSays ?? false) }
+  const keepAudio = vi.fn(() => kept)
   const onEnd = vi.fn()
   const fetchCapabilities = vi.fn(async () => {
     const capabilities = options.capabilities ?? { live: true, computerName: 'Studio' }
@@ -64,12 +69,15 @@ function setup(options: {
         draft = next
         stored.push({ draft: next, ...(selection ? { selection } : {}) })
         setValue(next)
+        return options.saves === 'gone' ? undefined : options.saves ?? true
       },
       startFallback,
       announce: (message) => announcements.push(message),
       onError: (message) => errors.push(message),
       onEnd,
+      origin: () => ({ target: 'studio:one', generation: 'first' }),
       dependencies: {
+        keepAudio,
         captureOwner: async () => options.owner,
         fetchCapabilities,
         audioWorkletSupported: () => options.audioWorklet ?? true,
@@ -112,7 +120,7 @@ function setup(options: {
   }
   return {
     hook, textarea, clients, client, stored, announcements, errors, startFallback, onEnd, begin, text, edit, writeStored,
-    fetchCapabilities,
+    fetchCapabilities, kept, keepAudio,
   }
 }
 
@@ -312,7 +320,7 @@ describe('ending beside other changes', () => {
     const harness = setup({ draft: 'Note:' })
     await harness.begin()
     harness.text('kept words', 'maybe')
-    act(() => {
+    await act(async () => {
       const { callbacks } = harness.client()
       callbacks.onError({ code: 'engine_failed', message: 'Live dictation could not decode three times in a row', fatal: true })
       callbacks.onError({ code: 'unavailable', message: 'The dictation connection closed', fatal: true })
@@ -321,6 +329,77 @@ describe('ending beside other changes', () => {
     expect(harness.errors).toEqual(['Live dictation could not decode three times in a row'])
     expect(harness.stored.at(-1)?.draft).toBe('Note: kept words')
     expect(harness.announcements).toEqual(['Listening', 'Dictation stopped'])
+  })
+})
+
+describe('keeping the audio', () => {
+  const failure = { code: 'unavailable', message: 'The dictation connection closed', fatal: true }
+
+  it.each([
+    ['is deleted once the final text is stored', 'end', (harness: ReturnType<typeof setup>) => harness.client().callbacks.onFinal('all of it')],
+    ['is deleted on Cancel', 'end', (harness: ReturnType<typeof setup>) => harness.hook.current.cancel()],
+    ['is deleted when an edit takes the words over', 'end', (harness: ReturnType<typeof setup>) => harness.edit('al of', 2)],
+    ['stays with the reason when the final text does not come', 'leave', (harness: ReturnType<typeof setup>) => {
+      harness.client().callbacks.onError(failure)
+      harness.client().callbacks.onFinal('all of')
+    }],
+    ['stays when its page goes away', 'leave', () => cleanup()],
+  ] as const)('%s', async (_label, how, end) => {
+    const harness = setup()
+    await harness.begin()
+    expect(harness.keepAudio).toHaveBeenCalledExactlyOnceWith({ target: 'studio:one', generation: 'first' })
+    const sound = new Int16Array(1_600)
+    harness.client().callbacks.onAudio?.(sound)
+    expect(harness.kept.append).toHaveBeenCalledExactlyOnceWith(sound)
+    harness.text('all of', 'it')
+    // Nothing of it reaches the draft before it ends, as before.
+    expect(harness.stored).toEqual([])
+    act(() => { end(harness) })
+    expect(harness.kept[how]).toHaveBeenCalledOnce()
+    expect(harness.kept[how === 'end' ? 'leave' : 'end']).not.toHaveBeenCalled()
+    if (harness.errors.length > 0) expect(harness.kept.leave).toHaveBeenCalledWith(failure.message)
+  })
+})
+
+describe('keeping the audio until its text is saved', () => {
+  const unsaved = 'Check whether the message has its text.'
+  const finish = (harness: ReturnType<typeof setup>) => harness.client().callbacks.onFinal('all of it')
+  const takeOver = (harness: ReturnType<typeof setup>) => harness.edit('al of', 2)
+
+  it.each([
+    ['finished, and could not be saved', false, finish, unsaved],
+    ['finished after its session was closed', 'gone', finish, undefined],
+    ['taken over by an edit that could not be saved', false, takeOver, unsaved],
+  ] as const)('leaves that of one %s', async (_label, saves, end, reason) => {
+    const harness = setup({ saves })
+    await harness.begin()
+    harness.text('all of', 'it')
+    await act(async () => { end(harness) })
+    expect(harness.kept.leave).toHaveBeenCalledExactlyOnceWith(reason)
+    expect(harness.kept.end).not.toHaveBeenCalled()
+  })
+
+  it('deletes that of a cancelled one, also when the restored draft could not be saved', async () => {
+    const harness = setup({ saves: false })
+    await harness.begin()
+    harness.text('all of', 'it')
+    await act(async () => { harness.hook.current.cancel() })
+    expect(harness.kept.end).toHaveBeenCalledOnce()
+    expect(harness.kept.leave).not.toHaveBeenCalled()
+  })
+})
+
+describe('saying why it failed', () => {
+  it.each([[false, ['The dictation connection closed']], [true, []]])('leaves that to the row where it does (%s)', async (rowSays, errors) => {
+    const harness = setup({ rowSays })
+    await harness.begin()
+    harness.client().callbacks.onAudio?.(new Int16Array(1_600))
+    await act(async () => {
+      harness.client().callbacks.onError({ code: 'unavailable', message: 'The dictation connection closed', fatal: true })
+      harness.client().callbacks.onFinal('all of')
+    })
+    expect(harness.errors).toEqual(errors)
+    expect(harness.announcements).toContain('Dictation stopped')
   })
 })
 

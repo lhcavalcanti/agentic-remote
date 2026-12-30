@@ -29,6 +29,7 @@ export function Composer(props: ComposerProps) {
     askingAside,
     sideQuestionPanel,
     notice,
+    unfinishedRecording,
     sideQuestionDraft,
     sideQuestionPending,
     selectedQueueAvailable,
@@ -138,6 +139,7 @@ export function Composer(props: ComposerProps) {
           reason={stopped.message}
         />
       ) : wait ? <DeliveryWaitLine hidden={holdLineHidden} key={sessionKey(selected)} reason={wait} /> : null}
+      {unfinishedRecording}
       <div className="composer-context">
         {notice}
         {selected.queuedDispatch || queuedEditUnconfirmed ? (

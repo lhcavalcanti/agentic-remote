@@ -61,6 +61,8 @@ import type { OracleConversation } from './use-oracle-conversation'
 import { type ScrollBoxWatch, watchScrollBox } from './scroll-box'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
 import { DictationStatus } from './dictation/DictationStatus'
+import { ORACLE } from './dictation/kept-audio'
+import { UnfinishedRecording } from './dictation/UnfinishedRecording'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { useDictationKeyboard } from './dictation/use-dictation-keyboard'
 import {
@@ -974,7 +976,7 @@ export function ManagerAssistant({
     followingRef.current = following
     setFollowingLatest(following)
   }, [])
-  // Where the view last put the transcript's end.
+  // Where the transcript's end was when it last was in view, or near enough to follow.
   const endAtRef = useRef(0)
   const pinEnd = useCallback((list: HTMLElement) => {
     list.scrollTop = list.scrollHeight
@@ -993,10 +995,11 @@ export function ManagerAssistant({
   const revealLatest = useCallback(() => {
     const list = listRef.current
     if (!list) return
+    if (followingRef.current) return pinEnd(list)
     const from = list.scrollTop
     list.scrollTop = list.scrollHeight
-    revealedAtRef.current = !followingRef.current && list.scrollTop !== from ? list.scrollTop : undefined
-  }, [])
+    revealedAtRef.current = list.scrollTop !== from ? list.scrollTop : undefined
+  }, [pinEnd])
   // Changing tabs is not a new conversation, and neither is the pane moving
   // between the side panel and the phone sheet. Keep a paused reader's place.
   const transcriptRef = useCallback((list: HTMLOListElement | null) => {
@@ -1016,9 +1019,8 @@ export function ManagerAssistant({
       const previous = width
       width = list.clientWidth
       if (followingRef.current) {
-        const left = watch.readerScrollingUp() && list.scrollTop < endAtRef.current - 1 &&
-          list.scrollHeight - list.scrollTop - list.clientHeight > followThreshold
-        if (!left) pinEnd(list)
+        const left = watch.readerScrollingUp() && endAtRef.current - list.scrollTop > followThreshold
+        if (!left && !watch.waitsForReader()) pinEnd(list)
       } else if (previewRef.current && width && width !== previous) restoreLayoutAnchor(list)
     })
     transcriptWatch.current = watch
@@ -1040,10 +1042,16 @@ export function ManagerAssistant({
     })
     window.requestAnimationFrame(() => inputRef.current?.focus())
   }, [])
+  const withTranscript = (current: string, text: string) => current.trim() ? `${current.trimEnd()} ${text}` : text
+  /** Whether the browser saves `next` as the draft: now, not once React gets to it. */
+  const saveDraft = (next: string) =>
+    !draftStorageBlockedRef.current && !storeOracleDraft(next, editingRef.current, attachments.latest())
   const voice = useVoiceRecorder({
     onTranscript: (text) => {
-      setDraft((current) => current.trim() ? `${current.trimEnd()} ${text}` : text)
+      const saved = saveDraft(withTranscript(draftRef.current, text))
+      setDraft((current) => withTranscript(current, text))
       window.requestAnimationFrame(() => inputRef.current?.focus())
+      return saved
     },
     onError: (message) => setSendError(message),
   })
@@ -1063,14 +1071,17 @@ export function ManagerAssistant({
     textarea: () => inputRef.current,
     getDraft: () => draftRef.current,
     setDraft: (next, selection) => {
+      const saved = saveDraft(next)
       setRecoveredDraft(false)
       setDraft(next)
-      if (!selection) return
+      if (!selection) return saved
       window.requestAnimationFrame(() => {
         const input = inputRef.current
         if (input && document.activeElement === input) input.setSelectionRange(selection[0], selection[1])
       })
+      return saved
     },
+    origin: () => ({ target: ORACLE }),
     startFallback: (owner) => void voice.start({ owner }),
     announce: (message) => announce(message),
     onError: (message) => setSendError(message),
@@ -1262,7 +1273,7 @@ export function ManagerAssistant({
   // Thinking appearing, keeps a reader who is following at its end.
   useEffect(() => {
     const list = listRef.current
-    if (list && followingRef.current) pinEnd(list)
+    if (list && followingRef.current && !transcriptWatch.current?.waitsForReader()) pinEnd(list)
   }, [pinEnd, snapshot])
 
   // A confirmation needs an answer, so a new one comes into view even for a
@@ -1470,7 +1481,14 @@ export function ManagerAssistant({
     if (revealedAt !== undefined && Math.abs(list.scrollTop - revealedAt) < 1) return
     // Scrolling up stops following the conversation, and back to its end takes it up again.
     // The browser holding what the reader opened in place does neither.
-    if (!moved) setFollowing(list.scrollHeight - list.scrollTop - list.clientHeight <= followThreshold)
+    // As they scroll, up or a little back, only the reader's own way counts, not what came below meanwhile.
+    const nearby = followingRef.current && Boolean(watch?.readerScrolling()) &&
+      endAtRef.current - list.scrollTop <= followThreshold
+    if (moved) return
+    const end = list.scrollHeight - list.clientHeight
+    const atEnd = !nearby && end - list.scrollTop <= followThreshold
+    if (atEnd) endAtRef.current = end
+    setFollowing(nearby || atEnd)
   }
 
   /** Sends `content`, or the draft when none is given, as an Ask-only question when `onlyOracle`. */
@@ -1978,6 +1996,18 @@ export function ManagerAssistant({
             Oracle is answering; anything you send now waits its turn.
           </p>
         ) : null}
+        <UnfinishedRecording
+          belongs={({ target }) => target === ORACLE}
+          onFocusLost={() => inputRef.current?.focus()}
+          place={(text) => {
+            const next = withTranscript(draftRef.current, text)
+            // Not saved, it changes nothing, so that the draft goes on being saved.
+            if (!saveDraft(next)) return false
+            draftRef.current = next
+            setDraft(next)
+            return true
+          }}
+        />
         {dictation.status !== 'idle' ? (
           <p className="manager-composer__dictation">
             <DictationStatus seconds={dictation.seconds} status={dictation.status}

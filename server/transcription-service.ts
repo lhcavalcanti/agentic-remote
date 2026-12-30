@@ -15,6 +15,7 @@ import { performance } from 'node:perf_hooks'
 import { pipeline } from 'node:stream/promises'
 import type { Readable } from 'node:stream'
 import { promisify } from 'node:util'
+import { NO_SPEECH } from '../shared/audio-owners.js'
 import type { AudioTranscription } from '../shared/contracts.js'
 import {
   PARAKEET_TRANSCRIPTION_TIMEOUT_MS,
@@ -25,18 +26,20 @@ import {
 
 export const MAX_AUDIO_BYTES = 25 * 1024 * 1024
 export const MAX_AUDIO_DURATION_SECONDS = 15 * 60
+/** A recorder that stops itself at the limit ends a little after it. */
+const DURATION_MARGIN_SECONDS = 5
 
 const PROBE_TIMEOUT_MS = 30_000
 const CONVERSION_TIMEOUT_MS = 90_000
 /**
  * The longest one recording can take on the computer that transcribes it:
- * probing, conversion, and the slowest model's attempt on the longest
+ * probing it twice, conversion, and the slowest model's attempt on the longest
  * recording, which reaches its deadline.
  */
 export const LONGEST_TRANSCRIPTION_MS =
-  PROBE_TIMEOUT_MS
+  2 * PROBE_TIMEOUT_MS
   + CONVERSION_TIMEOUT_MS
-  + Math.max(PARAKEET_TRANSCRIPTION_TIMEOUT_MS, MAX_AUDIO_DURATION_SECONDS * STREAMING_TRANSCRIPTION_FACTOR * 1_000)
+  + Math.max(PARAKEET_TRANSCRIPTION_TIMEOUT_MS, (MAX_AUDIO_DURATION_SECONDS + DURATION_MARGIN_SECONDS) * STREAMING_TRANSCRIPTION_FACTOR * 1_000)
 
 const execFileAsync = promisify(execFile)
 const require = createRequire(import.meta.url)
@@ -102,6 +105,7 @@ export class TranscriptionError extends Error {
   constructor(
     message: string,
     readonly statusCode: number,
+    readonly code?: string,
   ) {
     super(message)
     this.name = 'TranscriptionError'
@@ -219,11 +223,20 @@ function elapsedMs(started: number): number {
   return Math.round(performance.now() - started)
 }
 
+function requireDuration(seconds: number): void {
+  if (seconds <= MAX_AUDIO_DURATION_SECONDS + DURATION_MARGIN_SECONDS) return
+  throw new TranscriptionError(`Audio recordings must be ${MAX_AUDIO_DURATION_SECONDS / 60} minutes or shorter`, 413)
+}
+
+function unknownDuration(): TranscriptionError {
+  return new TranscriptionError('The audio duration could not be determined', 422)
+}
+
 /** A transcript that reaches the caller is never empty. */
 function spoken(transcript: string): string {
   const text = transcript.trim()
   if (!text) {
-    throw new TranscriptionError('No speech was detected in the recording', 422)
+    throw new TranscriptionError('No speech was detected in the recording', 422, NO_SPEECH)
   }
   return text
 }
@@ -323,18 +336,13 @@ export class LocalTranscriptionService implements TranscriptionService {
         )
       }
 
-      const durationSeconds = await this.probeDuration(
-        inputPath,
-        controller.signal,
-      )
-      if (durationSeconds > MAX_AUDIO_DURATION_SECONDS) {
-        throw new TranscriptionError(
-          `Audio recordings must be ${MAX_AUDIO_DURATION_SECONDS / 60} minutes or shorter`,
-          413,
-        )
-      }
-
+      const stated = await this.probeDuration(inputPath, controller.signal)
+      requireDuration(stated ?? 0)
       await this.convertAudio(inputPath, wavPath, controller.signal)
+      // A browser's WebM recording states no length, complete or cut off.
+      const durationSeconds = stated ?? await this.probeDuration(wavPath, controller.signal)
+      if (durationSeconds === undefined) throw unknownDuration()
+      requireDuration(durationSeconds)
       return await this.transcribeWithParakeet(parakeet, wavPath, durationSeconds, controller.signal)
     } catch (error) {
       if (error instanceof TranscriptionError) {
@@ -419,7 +427,7 @@ export class LocalTranscriptionService implements TranscriptionService {
       return result
     } catch (error) {
       if (signal.aborted) outcome = 'cancelled'
-      else if (error instanceof TranscriptionError && error.statusCode === 422) outcome = 'no-speech'
+      else if (error instanceof TranscriptionError && error.code === NO_SPEECH) outcome = 'no-speech'
       throw error
     } finally {
       this.logger.info(
@@ -484,10 +492,11 @@ export class LocalTranscriptionService implements TranscriptionService {
     this.packagedMediaValidated = true
   }
 
+  /** The length the file states, if it states one. */
   private async probeDuration(
     inputPath: string,
     signal: AbortSignal,
-  ): Promise<number> {
+  ): Promise<number | undefined> {
     let result: CommandResult
     try {
       result = await this.runCommand(
@@ -507,19 +516,10 @@ export class LocalTranscriptionService implements TranscriptionService {
       if (signal.aborted) {
         throw error
       }
-      throw new TranscriptionError(
-        'The audio duration could not be determined',
-        422,
-      )
+      throw unknownDuration()
     }
     const duration = Number.parseFloat(result.stdout.trim())
-    if (!Number.isFinite(duration) || duration <= 0) {
-      throw new TranscriptionError(
-        'The audio duration could not be determined',
-        422,
-      )
-    }
-    return duration
+    return duration > 0 && Number.isFinite(duration) ? duration : undefined
   }
 
   private async convertAudio(
@@ -536,6 +536,9 @@ export class LocalTranscriptionService implements TranscriptionService {
           'error',
           '-i',
           inputPath,
+          // Enough to see that it is too long, whatever length it states.
+          '-t',
+          String(MAX_AUDIO_DURATION_SECONDS + DURATION_MARGIN_SECONDS + 1),
           '-vn',
           '-ac',
           '1',

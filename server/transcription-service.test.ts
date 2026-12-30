@@ -180,25 +180,44 @@ describe('LocalTranscriptionService', () => {
     ).toEqual([])
   })
 
-  it('rejects recordings longer than the configured limit', async () => {
-    const { service } = await fixture({ runCommand: async (command) => {
-      if (path.basename(command) === 'ffprobe') {
-        return {
-          stdout: String(MAX_AUDIO_DURATION_SECONDS + 1),
-          stderr: '',
-        }
-      }
-      throw new Error('Unexpected command')
+  // A recorder that stops itself at 15 minutes ends a little after them.
+  it.each([
+    [900.4, 'transcribes'],
+    [904.9, 'transcribes'],
+    [905.1, 'refuses'],
+  ])('takes 15 minutes and a few seconds: %d s, %s', async (seconds, outcome) => {
+    const { service } = await fixture({ runCommand: async (command, args) => {
+      if (path.basename(command) === 'ffmpeg') await writeFile(args.at(-1)!, convertedWave())
+      return { stdout: String(seconds), stderr: '' }
     } })
 
-    await expect(
-      service.transcribe({
-        filename: 'long.wav',
-        mimeType: 'audio/wav',
-        stream: Readable.from('audio'),
-        truncated: () => false,
-      }),
-    ).rejects.toMatchObject({ statusCode: 413 })
+    const result = service.transcribe(recording())
+    if (outcome === 'transcribes') await expect(result).resolves.toMatchObject({ durationSeconds: seconds })
+    else {
+      await expect(result).rejects.toMatchObject({
+        statusCode: 413, message: 'Audio recordings must be 15 minutes or shorter',
+      })
+    }
+  })
+
+  // A browser's WebM recording states no length, complete or cut off.
+  it.each([
+    ['42.5', { durationSeconds: 42.5 }],
+    ['905.1', { statusCode: 413 }],
+    ['N/A', { statusCode: 422 }],
+  ])('takes the length of a recording that states none from its decoded audio: %s', async (decodedSeconds, outcome) => {
+    const conversions: string[][] = []
+    const { service } = await fixture({ runCommand: async (command, args) => {
+      if (path.basename(command) === 'ffprobe') return { stdout: args.at(-1)!.endsWith('.wav') ? decodedSeconds : 'N/A', stderr: '' }
+      conversions.push(args)
+      await writeFile(args.at(-1)!, convertedWave())
+      return { stdout: '', stderr: '' }
+    } })
+
+    const result = service.transcribe({ ...recording('recording.webm'), mimeType: 'audio/webm;codecs=opus' }).catch((error: unknown) => error)
+    expect(await result).toMatchObject(outcome)
+    // No more of it is decoded than it takes to see that it is too long.
+    expect(conversions).toEqual([expect.arrayContaining(['-t', '906'])])
   })
 
   it('removes orphaned job directories during initialization', async () => {
@@ -310,6 +329,7 @@ describe('LocalTranscriptionService engines', () => {
     await expect(service.transcribe(recording())).rejects.toMatchObject({
       statusCode: 422,
       message: 'No speech was detected in the recording',
+      code: 'NO_SPEECH',
     })
     expect(commands).toEqual(['ffprobe', 'ffmpeg'])
     expect(await jobsLeft(dataDirectory)).toEqual([])
@@ -335,7 +355,10 @@ describe('LocalTranscriptionService engines', () => {
   })
 
   it('waits as long as the slowest model may take on the longest recording', () => {
-    expect(LONGEST_TRANSCRIPTION_MS).toBeGreaterThan(transcriptionDeadlineMs('nemotron-streaming', MAX_AUDIO_DURATION_SECONDS))
+    // Probing it twice and converting it may take two and a half minutes more.
+    expect(LONGEST_TRANSCRIPTION_MS).toBeGreaterThanOrEqual(
+      150_000 + transcriptionDeadlineMs('nemotron-streaming', MAX_AUDIO_DURATION_SECONDS + 5),
+    )
   })
 })
 

@@ -381,7 +381,8 @@ export async function buildApp(
     const terminalDraftConflict = terminalDraftConflictFromError(error)
     if (error instanceof TranscriptionError || error instanceof FileUploadError) {
       noteRefusalReason(request, refusalReasonFromError(error, error.statusCode))
-      return reply.code(error.statusCode).send({ error: error.message })
+      const code = error instanceof TranscriptionError ? error.code : undefined
+      return reply.code(error.statusCode).send({ error: error.message, ...(code ? { code } : {}) })
     }
     const explicitStatusCode = errorStatusCode(error)
     if (

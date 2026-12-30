@@ -17,7 +17,7 @@ import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
 import type { QueueHoldAction } from './composer/QueueHoldLine'
-import { queueHold } from './queue-hold'
+import { deliveryWait, queueHold, stoppedQueue } from './queue-hold'
 import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
 import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import {
@@ -218,6 +218,8 @@ import {
   DeleteCategoryDialog,
 } from './SessionCategoryDialogs'
 import { useSessionCategories, type FailureReport } from './use-session-categories'
+import { discardRecordings, keepAudio, UNSAVED, type KeptAudio, type Origin } from './dictation/kept-audio'
+import { UnfinishedRecording } from './dictation/UnfinishedRecording'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { type ScrollBoxWatch, watchScrollBox } from './scroll-box'
 import { sessionListCollisions } from './session-list-collisions'
@@ -5559,6 +5561,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Where the view last put the timeline's end. A scroll read there is the
   // content moving under a reader who stayed put, not the reader leaving.
   const pinnedScrollTopRef = useRef<number | undefined>(undefined)
+  // Where its end was when it last was in view, or near enough to follow.
+  const timelineEndRef = useRef(0)
   // Expanding a long sent message is the reader going somewhere, as a scroll
   // up would be: the view stops following the end until they return to it.
   const pauseFollowing = useCallback(() => {
@@ -5592,6 +5596,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const recordingStartupRef = useRef<{ cancelled: boolean } | undefined>(undefined)
   const recordingMicrophoneRef = useRef<OpenMicrophone | undefined>(undefined)
   const recordingChunksRef = useRef<Blob[]>([])
+  const recordingKeptRef = useRef<KeptAudio | undefined>(undefined)
   const recordingSessionRef = useRef<ManagedSession | undefined>(undefined)
   const recordingIntakeSequenceRef = useRef(0)
   const recordingTimerRef = useRef<number | undefined>(undefined)
@@ -5618,8 +5623,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     },
     setDraft: (draft, selection) => {
       const key = dictationTargetRef.current
-      if (key) storeDictatedDraft(key, draft, selection)
+      return key ? storeDictatedDraft(key, draft, selection) : undefined
     },
+    origin: () => recordingOrigin(dictationTargetRef.current!),
     startFallback: (owner) => void startRecording(owner),
     announce: (message) => announceCategory(message),
     onError: (message) => setError(message),
@@ -8286,6 +8292,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (recordingStartupRef.current) recordingStartupRef.current.cancelled = true
       letGo()
       discardRecordingRef.current = true
+      void recordingKeptRef.current?.leave()
       recordingMicrophoneRef.current?.release(false)
       if (recordingTimerRef.current !== undefined) {
         window.clearInterval(recordingTimerRef.current)
@@ -9930,7 +9937,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return
     }
     timeline.scrollTop = timeline.scrollHeight
-    pinnedScrollTopRef.current = timeline.scrollTop
+    pinnedScrollTopRef.current = timelineEndRef.current = timeline.scrollTop
   }, [])
   const pinTimelineIfFollowing = useCallback(() => {
     if (!autoScrollRef.current) return
@@ -9946,8 +9953,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight > timelineBottomThreshold
     ) {
       timelineScrolled()
-      return
+      if (!autoScrollRef.current) return
     }
+    // Still near the end, but on their way up: not pulled back.
+    if (timelineWatch.current?.waitsForReader()) return
     pinTimeline()
   }, [pinTimeline])
   // Whatever changes the size of the timeline or of what is in it -- the
@@ -9967,6 +9976,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (autoScrollSessionRef.current !== selectedKey) {
       autoScrollSessionRef.current = selectedKey
       setFollowsLatest(true)
+      timelineWatch.current?.startOver()
     }
     const known = requiredActionRef.current
     if (pendingActionId === undefined) {
@@ -9993,6 +10003,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // permission not yet shown still comes into view, leaving them paused.
       const revealOnly = !autoScrollRef.current
       if (revealOnly && !revealDue) return
+      if (!revealDue && timelineWatch.current?.waitsForReader()) return
       if (requiredAction) requiredAction.shown = true
       bottomRef.current?.scrollIntoView({ block: 'end' })
       if (revealOnly) {
@@ -10061,10 +10072,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const distanceFromBottom =
       timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight
+    // As they scroll, up or a little back, only the reader's own way counts, from
+    // where the end was: what came below it meanwhile waits (`waitsForReader`).
+    const nearby = autoScrollRef.current && pinnedAt !== undefined &&
+      Boolean(timelineWatch.current?.readerScrolling()) &&
+      timelineEndRef.current - timeline.scrollTop <= timelineBottomThreshold
     // Scrolling up stops the view following the conversation, and scrolling
     // back to the end takes it up again.
-    const following = distanceFromBottom <= timelineBottomThreshold
-    pinnedScrollTopRef.current = following ? timeline.scrollTop : undefined
+    const following = nearby || distanceFromBottom <= timelineBottomThreshold
+    pinnedScrollTopRef.current = nearby ? pinnedAt : following ? timeline.scrollTop : undefined
+    if (following && !nearby) timelineEndRef.current = timeline.scrollTop + distanceFromBottom
     setFollowsLatest(following)
   }
 
@@ -10598,6 +10615,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     update: (current: ComposerDrafts) => ComposerDrafts,
     requirePersistence = false,
     allowVolatileRecoveryAdmission = false,
+    reports = true,
   ) {
     if (!composerMounted.current) {
       return false
@@ -10624,7 +10642,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
       }
       const restored = persistComposerDrafts(current)
-      reportComposerStorageFailure(persisted.error, true, restored.ok)
+      if (reports) reportComposerStorageFailure(persisted.error, true, restored.ok)
       return false
     }
     // Editing remains in memory even when storage is unavailable. Commit the
@@ -10758,13 +10776,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // handing its name to the replacement names a file that session has no
     // copy of.
     followsLineage = true,
-  ) {
+    // The draft is left as it was unless the text could also be saved, and whoever asks says so.
+    mustSave = false,
+  ): boolean {
     const targetKey = followsLineage
       ? followReplacementsRef.current(rawTargetKey)
       : rawTargetKey
     // A transcription or upload can finish after its session (or computer) is gone.
-    if (removedSessions.current.has(targetKey)) return
-    updateComposerDrafts([targetKey], (current) => {
+    if (removedSessions.current.has(targetKey)) return false
+    return updateComposerDrafts([targetKey], (current) => {
       const existing = durableComposerDraft(
         targetKey,
         current[targetKey] || { text: '', pastes: [] },
@@ -10778,7 +10798,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         text: `${existing.text}${separator}${value}`,
         pastes: existing.pastes,
       })
-    })
+    }, mustSave, false, !mustSave)
   }
 
   function removeComposerBlock(targetKey: string, value: string) {
@@ -14038,8 +14058,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     intakeSequence: number,
     capturedOwner: CapturedTranscriptionOwner | Promise<CapturedTranscriptionOwner>,
     reportBatchError?: (message: string) => void,
+    kept?: KeptAudio,
   ) {
     if (!targetSession || unpairedSince(targetSession.computerId, intakeSequence)) {
+      kept?.end()
       return
     }
     const targetKey = sessionKey(targetSession)
@@ -14052,7 +14074,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const { owner } = capture
       const result = await (owner ? transcribeAudio(file, owner) : transcribeAudio(file))
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
-      appendComposerForKey(targetKey, result.transcript)
+      if (!appendComposerForKey(targetKey, result.transcript)) {
+        void kept?.leave(removedSessions.current.has(followReplacementsRef.current(targetKey)) ? undefined
+          : UNSAVED)
+      } else kept?.end(true)
       if (
         selectedRef.current &&
         sessionKey(selectedRef.current) === targetKey
@@ -14060,9 +14085,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         window.requestAnimationFrame(() => focusComposer(targetKey))
       }
     } catch (caught) {
+      if (!unpairedSince(targetSession.computerId, intakeSequence) && await kept?.leave(caught)) return
       const reportError = reportBatchError ?? setError
       reportError(caught instanceof Error ? caught.message : String(caught))
     } finally {
+      // Its session is gone with its computer. After the others it does nothing.
+      kept?.end()
       setTranscribing(false)
       if (audioInputRef.current) {
         audioInputRef.current.value = ''
@@ -14107,21 +14135,25 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   /** Stores what dictation leaves in a session's draft, as an edit of what is there. */
-  function storeDictatedDraft(rawKey: string, value: string, selection?: [number, number]) {
+  function storeDictatedDraft(rawKey: string, value: string, selection?: [number, number]): boolean | undefined {
     const targetKey = followReplacementsRef.current(rawKey)
-    if (removedSessions.current.has(targetKey)) return
-    updateComposerDrafts([targetKey], (current) => {
+    if (removedSessions.current.has(targetKey)) return undefined
+    let unchanged = false
+    const saved = updateComposerDrafts([targetKey], (current) => {
       const existing = current[targetKey] || { text: '', pastes: [] }
-      return writeComposerEdit(current, targetKey, reconcileComposerEdit(existing, value))
-    })
+      const next = writeComposerEdit(current, targetKey, reconcileComposerEdit(existing, value))
+      unchanged = next === current
+      return next
+    }) || unchanged
     reconcileComposerAttachmentRows(targetKey)
-    if (!selection) return
+    if (!selection) return saved
     window.requestAnimationFrame(() => {
       const textarea = composerRef.current
       if (textarea && document.activeElement === textarea && selectedKeyStateRef.current === targetKey) {
         textarea.setSelectionRange(selection[0], selection[1])
       }
     })
+    return saved
   }
 
   async function startRecording(owner: AudioOwnerPin | undefined) {
@@ -14172,9 +14204,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       recordingSessionRef.current = selected
       recordingIntakeSequenceRef.current = eventSequenceRef.current
       discardRecordingRef.current = false
+      const kept = keepAudio(recordingOrigin(sessionKey(selected)), recorder.mimeType || 'audio/webm')
+      recordingKeptRef.current = kept
       recorder.addEventListener('dataavailable', (event) => {
         if (event.data.size > 0) {
           recordingChunksRef.current.push(event.data)
+          kept.append(event.data)
         }
       })
       recorder.addEventListener('stop', () => {
@@ -14186,6 +14221,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         recordingChunksRef.current = []
         recordingSessionRef.current = undefined
         if (discarded || chunks.length === 0) {
+          kept.end()
           return
         }
         const extension = mimeType.includes('mp4') ? 'm4a' : 'webm'
@@ -14194,7 +14230,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         })
         const intakeSequence = recordingIntakeSequenceRef.current
         const releaseIntake = holdAttachmentIntake()
-        void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence, { owner }))
+        void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence, { owner }, undefined, kept))
           .then(releaseIntake, releaseIntake)
       })
       recorder.addEventListener('error', () => {
@@ -16931,6 +16967,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       previous.lifecycleGeneration !== computer.lifecycleGeneration
   }
 
+  function recordingOrigin(key: string): Origin {
+    return { target: key, generation: computersRef.current.find(({ id }) => key.startsWith(`${id}:`))?.lifecycleGeneration }
+  }
+
+  /** Not once the session's computer has another pairing than it had then, both being known. */
+  function pairedAsRecorded({ target, generation }: Origin): boolean {
+    const now = recordingOrigin(target).generation
+    return generation === undefined || now === undefined || generation === now
+  }
 
   /**
    * Browser-held state for a computer that is no longer paired: its sessions
@@ -16941,6 +16986,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    */
   function discardComputerLocalState(computerId: string) {
     const owned = (key: string) => key.startsWith(`${computerId}:`)
+    void discardRecordings(owned).catch(() => undefined)
     for (const [id, entry] of sessionStartRequests.current) {
       if (entry.pairing.computerId === computerId) retireSessionCreation(id)
     }
@@ -17809,11 +17855,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   </span>
                 </button>
               ) : null}
-              {/* The status line's task count opens them; while it's hidden, this does. A v2 short
-                  screen gives the status row to the session's line, a held queue's line or the
-                  notices' bar, so each lists them here too. */}
-              {selectedSupportsBackgroundTasks && (!(statusline.enabled && statusline.backgroundTasks) ||
-                (uiV2 && (bottomNotices || sessionLine || Boolean(selected && queueHold(selected))))) ? (
+              {/* The status line's task count opens them; while it's hidden, this does. In v2 always:
+                  a short screen gives the status row to whatever line has something to answer. */}
+              {selectedSupportsBackgroundTasks && (uiV2 || !(statusline.enabled && statusline.backgroundTasks)) ? (
                 <button className="session-action" onClick={openBackgroundTasks} type="button">
                   <ListTodo aria-hidden="true" size={17} />
                   <span>Background tasks</span>
@@ -18211,6 +18255,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 composerDrafts[sessionKey(selected)]?.deliveryUncertain)
               : Boolean(selectedKey && composerDrafts[selectedKey]?.deliveryUncertain)}
             holdLineHidden={holdLineHidden}
+            unfinishedRecording={selectedKey && (
+              <UnfinishedRecording
+                belongs={(origin) => followReplacementsRef.current(origin.target) === selectedKey && pairedAsRecorded(origin)}
+                behind={Boolean(selected && (queueHold(selected) || deliveryWait(selected) || stoppedQueue(selected)))}
+                hidden={holdLineHidden}
+                onFocusLost={refocusLostQueueHold}
+                place={(text, origin) => pairedAsRecorded(origin) && appendComposerForKey(selectedKey, text, true, true)}
+              />
+            )}
             composerStorageError={composerStorageError}
             acceptanceReceiptMissing={acceptanceReceiptMissing}
             missingAcceptanceOwners={missingAcceptanceOwners}

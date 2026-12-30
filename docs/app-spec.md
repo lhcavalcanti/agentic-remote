@@ -884,8 +884,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   with or without a strip; the
   8 to 20 px this adds without the tasks count is an accepted cost. With the
   status line turned off there is no row to take, so the strip sits in the
-  flow above the message box as one line. While a strip shows in UI v2, Session actions
-  MUST list Background tasks. Focus in the row, on its Tasks button, MUST move
+  flow above the message box as one line. In UI v2, Session actions
+  MUST always list Background tasks. Focus in the row, on its Tasks button, MUST move
   to Session actions before the row is hidden, as the window becomes short or
   as the strip appears in a short window. A dialog whose opener can no longer
   take focus when it closes (hidden, removed or disabled meanwhile, like the
@@ -1860,7 +1860,9 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   or font arriving late) while the reader is
   within 48px of that end. Content moving under a reader who did not scroll
   MUST NOT stop following, and neither MUST a scroll the browser makes as it
-  lays the timeline out again: only the reader's own does. What the reader opens
+  lays the timeline out again: only the reader's own does. While they scroll
+  up, or a finger rests on the way, new content MUST NOT pull them back, also
+  before they are 48px away; if they stop before that, the end comes into view. What the reader opens
   with a button in a message or card stays under the pointer: that message or
   card growing does not move the view until their next click. Scrolling up stops following and offers **Scroll
   to latest**; returning to the end, Scroll to latest, or sending a message
@@ -2787,8 +2789,8 @@ background shell running, the same place MUST say "Copilot is holding the last
 message sent from the queue until its background commands end.", with nothing
 to answer, until the message starts or those shells end. It is derived on each
 read of the log and never stored; a held queue shows instead when both apply
-(#1127). In a short UI v2 window the held queue's line takes the status row's
-place and Session actions MUST then list Background tasks; this line leaves
+(#1127). In a short UI v2 window the held queue's line, like the row of an unfinished
+recording (§6.3), takes the status row's place; this line leaves
 the row in place, since its task count leads to those commands.
 
 If provider lookup fails before a query is registered, its unstarted queued
@@ -2900,7 +2902,8 @@ clear replacement IDs without losing, duplicating, or reordering content.
 - Starting microphone capture MUST replace the bottom action panel with a
   compact Cancel, timer, and Stop & transcribe strip.
 - Recording controls MUST remain below the text panel.
-- Cancel MUST discard browser-memory audio without transcription.
+- Cancel MUST discard the audio, in memory and on the device, without
+  transcription.
 - Stop & transcribe MUST submit the recording for transcription and append only
   the resulting text to the originating draft.
 - Recording MUST NOT send a prompt automatically.
@@ -2920,6 +2923,63 @@ clear replacement IDs without losing, duplicating, or reordering content.
   MUST be let go at once when the page is hidden or goes away or the system
   ends or mutes it, and MUST NOT be kept where the permission is, nor be shared
   by two captures.
+- While live dictation or a recording runs, in a session or Oracle, its audio
+  MUST also be stored in this browser's IndexedDB, a second at a time, with
+  where it belongs and when it started. Oracle's Conversation MUST NOT be. The
+  audio MUST be deleted once its text is in a saved draft, when it was
+  cancelled or discarded, when the hub answers that nothing was said in it
+  (`NO_SPEECH`, §7.2), when its session's computer is unpaired (one being made
+  or read then, once that is over), and after 24 hours. No other answer or
+  failure MUST delete it, nor MUST closing the session before its text comes. A
+  browser without IndexedDB or Web Locks stores nothing and works as before.
+- A recording whose microphone ends by itself, as in a call or on a locked
+  phone, or whose recorder fails, MUST be transcribed as if it had been stopped,
+  so that nothing is lost and nobody has to press anything.
+- Audio left by any other end (the page was closed or reloaded, the phone ended
+  it, the connection broke, or the hub refused it or gave no answer) MUST be
+  offered in a row above that session's or Oracle's message box: "Recording
+  from 4:12 PM wasn't finished (0:42)." and the reason, where there is one,
+  with **Get the text** and **Discard**, the oldest first and one at a time.
+  To such audio, whose text did not come, nothing MUST happen by itself: no
+  upload, retry, or insertion.
+  - Get the text MUST upload the audio as a recording is, to the computer that
+    transcribes now, and add the text where a finished recording's goes. The
+    audio MUST be deleted only once that draft was saved; text that cannot be
+    saved MUST NOT be added either. A failure, here also "No speech", keeps the
+    row and gives the reason, as a failed Discard does.
+  - A session's recording MUST also store its computer's pairing
+    (`lifecycleGeneration`). It MUST be offered, and its text added, only while
+    that computer does not have another one, both being known; that MUST be asked
+    again when the text arrives. What is not offered goes after 24 hours.
+  - A recording another tab is still making or reading MUST NOT be offered, and
+    every open tab MUST follow what one of them does with it, also when it is
+    closed while it does.
+  - In a window 420 px high or less, or 600 px where it is upright, the row MUST
+    wait while a held queue's line shows, so that Send and the microphone stay
+    in view.
+  - The reason a text did not come MUST be said once: by the row alone where the
+    row comes into view, else (another session is open, the keyboard hides it,
+    or another line or an older recording has its place) by the error at the
+    bottom as well. A failed save MUST be said once too. Where the message holds
+    the text, the message box's own alert says it, and the row asks to check
+    whether the message has the text, which is right after a reload as well.
+    Where Get the text added nothing, the row alone says it, as every failure of
+    that button: whoever opened another session meanwhile reads it on return.
+  - Audio a day old MUST be deleted when a message box opens or a capture ends.
+    One that cannot be deleted MUST NOT hide the others.
+- Limits of that row, accepted: up to the last second may be missing; words
+  that were shown but not finished come back only through Get the text; the
+  text goes at the end of the draft, not at the old caret; after a broken
+  connection the confirmed words stay in the draft, so the text repeats them;
+  anyone who uses the same browser profile can see and read what is left, as
+  with drafts; the computer that transcribes writes the upload to a temporary
+  file, as for every recording; and a page that ends between saving the draft
+  and deleting the audio offers it once more. Where the browser's own storage
+  fails, a recording that cannot be deleted, also a cancelled one, is offered
+  until it can be, and one whose text is in the message but could not be saved
+  is offered too. The row then says that the message has the text, or asks to
+  check that, and only Get the text adds it again. Audio left before its
+  session was deleted is out of reach, and goes after 24 hours.
 
 ## 7. Attachments and audio
 
@@ -2980,7 +3040,11 @@ This does not change the app's upload limits on other access paths.
   including after any node identity recheck.
 - Audio capture and selection MUST support AAC, FLAC, M4A, MP3, MP4, OGG, WAV,
   and WebM.
-- Maximum audio size is 25 MiB and maximum duration is 15 minutes.
+- Maximum audio size is 25 MiB and maximum duration is 15 minutes. The computer
+  that transcribes MUST accept 5 seconds more, because a recording that stops
+  itself at the limit ends a little after it. Audio that states no duration, as
+  a browser's WebM recording, MUST be held to the same limit by what is decoded
+  of it.
 - Conversion and transcription MUST run on one computer the deployment
   designates, defaulting to the hub.
 - A deployment MAY assign transcription to a paired computer. The hub MUST then
@@ -3005,7 +3069,9 @@ This does not change the app's upload limits on other access paths.
   actionable `503` without disrupting chat. A hub MUST continue to accept
   transcripts and allow the previous timeout budget for older paired computers.
 - A successful (`200`) response MUST NOT carry an empty transcript; a recording
-  without recognized speech MUST fail with `422`.
+  without recognized speech MUST fail with `422` and the code `NO_SPEECH`, also
+  through a hub that relays it. No other failure carries that code, and a `422`
+  without it, as an older computer sends, says nothing about speech.
 - Setup, and so update and promotion, MUST install the `parakeet-ultra`
   profile with the voice installer's pinned and verified download before it
   restarts the service, printing the model's licence notices before any
@@ -3055,7 +3121,8 @@ This does not change the app's upload limits on other access paths.
   pairing MUST close the stream without forwarding that frame.
 - Partial and final text MUST reach only the socket that sent the audio. Audio,
   partial text, and final text MUST NOT be written to disk, logs, or the
-  browser's saved drafts before dictation ends; logs MAY carry stream IDs,
+  browser's saved drafts before dictation ends, except the audio the browser
+  itself keeps until then (§6.3); logs MAY carry stream IDs,
   counters, durations, and outcomes. Live dictation MUST NOT submit anything
   to Oracle on its own or synthesize speech.
 - A Send or Enter pressed during dictation sends once its final words are in.
@@ -3782,10 +3849,10 @@ people sharing a hub share its profile. See
 - V2 Sessions rows show one written primary status. Background-only work
   reads **Working**; the Tasks action is in the session status line rather
   than the row. The status line's task count and **View background tasks**
-  (`Alt+T`) open them; Session actions lists **Background tasks** while the
-  status line or its task count is turned off, and while a fork strip, a held
-  queue's line or the notices' bar shows (a short screen hides the status row
-  for each). Row management actions overlay on hover or focus, or open
+  (`Alt+T`) open them; Session actions always lists **Background tasks**,
+  because a short screen hides the status row for a fork strip, a held queue's
+  line, an unfinished recording or the notices' bar. In UI v1 it lists them
+  while the status line or its task count is turned off. Row management actions overlay on hover or focus, or open
   from a disclosure on touch. A contrasting inset edge marks the open row
   instead of the outside selection marker. Hidden rows retain their hollow
   marker and accessible name but do not repeat the **Hidden** tag.
@@ -4115,7 +4182,7 @@ Priority order:
   where a notice covered it before; dismissing the notice brings it back. In a
   short v2 window, the bar
   takes the session status row's room while it shows, as a held queue's line
-  does, moving focus from that row to Session actions, which MUST then list
+  does, moving focus from that row to Session actions, which lists
   Background tasks. A
   conversation following its latest message MUST keep following it when the
   bar appears or changes height.

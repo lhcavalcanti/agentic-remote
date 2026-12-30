@@ -43,6 +43,18 @@ recording, muted, for up to five minutes, so the next recording starts without
 a question. Nothing is recorded or sent meanwhile. Hiding or leaving the page
 turns it off at once.
 
+While you dictate or record, the browser keeps the audio on that device
+(IndexedDB `agentic-remote-recordings`, not encrypted by the app), so that a
+locked phone, a lost connection, or a refused upload does not lose it. It is
+deleted as soon as its text is in a saved message, nothing was said in it, or
+you cancel or discard it. Audio whose text did not come stays until then, or
+until the app is next opened after 24 hours; an app that is never opened again
+does not delete it, but clearing the site's data does. Unpairing a computer
+deletes the audio of its sessions; deleting a session does not. Until then,
+anyone who can use that browser profile can have it transcribed. Audio whose
+text did not come leaves the device again only when you choose **Get the
+text**.
+
 ## Hardening a hub
 
 The hub validates the `Host` and `Origin` headers on every `/api/*` request so

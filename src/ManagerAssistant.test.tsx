@@ -31,6 +31,14 @@ import type { OracleConversation } from './use-oracle-conversation'
 import { useOracleAttachments } from './use-oracle-attachments'
 import { HubSignInExpiredError } from './hub-sign-in'
 import { PreviewFeaturesContext } from './preview-features'
+import { finishRecording, keepAudio, unfinishedRecordings } from './dictation/kept-audio'
+
+vi.mock('./dictation/kept-audio', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./dictation/kept-audio')>(),
+  keepAudio: vi.fn((await importOriginal<typeof import('./dictation/kept-audio')>()).keepAudio),
+  unfinishedRecordings: vi.fn(async () => []),
+  finishRecording: vi.fn(),
+}))
 
 vi.mock('./api', () => ({
   getManager: vi.fn(),
@@ -1744,6 +1752,92 @@ describe('ManagerAssistant', () => {
       Reflect.deleteProperty(navigator, 'permissions')
     })
 
+    it('offers a recording that was not finished, and adds its text to the message', async () => {
+      const left = { startedAt: Date.now(), type: 'audio/wav', seconds: 42 }
+      vi.mocked(unfinishedRecordings).mockResolvedValue([
+        { ...left, id: 'session', target: 'hub:session-1', seconds: 9 },
+        { ...left, id: 'oracle', target: 'oracle' },
+      ])
+      const saved: boolean[] = []
+      // What is stored as `place` returns, before its audio may be deleted, not once React gets to it.
+      let stored = ''
+      vi.mocked(finishRecording).mockImplementation(async (recording, place) => {
+        saved.push(place('what is running', recording))
+        stored = JSON.stringify({ ...localStorage })
+      })
+      try {
+        setup()
+        await openPanel()
+        const input = screen.getByRole('textbox', { name: 'Message Oracle' })
+        fireEvent.change(input, { target: { value: 'Quick one:' } })
+        expect(await screen.findByRole('group', { name: 'Unfinished recording' })).toHaveTextContent('wasn’t finished (0:42).')
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Get the text' })) })
+        expect(input).toHaveValue('Quick one: what is running')
+        expect(saved).toEqual([true])
+        expect(stored).toContain('Quick one: what is running')
+        expect(sendManagerMessage).not.toHaveBeenCalled()
+
+        // Not saved, so not added either: pressing again does not add it twice.
+        const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Get the text' })) })
+        full.mockRestore()
+        expect(saved).toEqual([true, false])
+        expect(input).toHaveValue('Quick one: what is running')
+
+        // Once there is room again it works, with the file that was attached meanwhile.
+        let read!: () => void
+        const reading = new Promise<void>((resolve) => { read = resolve })
+        vi.mocked(uploadManagerFile).mockResolvedValueOnce({ id: 'meanwhile', name: 'notes.md', size: 3, mimeType: 'text/markdown' })
+        vi.mocked(finishRecording).mockImplementationOnce(async (recording, place) => {
+          await reading
+          saved.push(place('now', recording))
+          stored = JSON.stringify({ ...localStorage })
+        })
+        fireEvent.click(screen.getByRole('button', { name: 'Get the text' }))
+        fireEvent.change(screen.getByLabelText('Oracle attachments'), { target: { files: [new File(['one'], 'notes.md')] } })
+        expect(await screen.findByText('notes.md')).toBeVisible()
+        await act(async () => { read() })
+        expect(input).toHaveValue('Quick one: what is running now')
+        expect(saved).toEqual([true, false, true])
+        expect(stored).toMatch(/Quick one: what is running now.*meanwhile/)
+      } finally {
+        vi.mocked(unfinishedRecordings).mockResolvedValue([])
+      }
+    })
+
+    it.each([
+      ['recorded', true], ['recorded', false], ['dictated', true], ['dictated', false],
+    ] as const)('deletes the audio of what was %s only when its text was saved (%s)', async (how, saves) => {
+      const became = vi.fn()
+      vi.mocked(keepAudio).mockReturnValueOnce({
+        append: vi.fn(), end: () => became('end'), leave: async (reason) => { became('leave', reason); return true },
+      })
+      const live = how === 'dictated'
+      if (live) {
+        liveDictationFake.capabilities = { live: true, computerName: 'Development' }
+        liveDictationFake.clients.length = 0
+        vi.stubGlobal('AudioWorkletNode', class {})
+      } else vi.mocked(transcribeAudio).mockResolvedValue({ transcript: 'what is running' } as Awaited<ReturnType<typeof transcribeAudio>>)
+      setup()
+      await openPanel()
+      const input = screen.getByRole('textbox', { name: 'Message Oracle' })
+      fireEvent.click(screen.getByRole('button', { name: 'Dictate to Oracle' }))
+      const stop = await screen.findByRole('button', { name: live ? 'Stop dictation' : /Stop & transcribe/ })
+      if (live) await screen.findByText('Listening · 0:00')
+      const full = saves ? undefined
+        : vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+      try {
+        fireEvent.click(stop)
+        if (live) await act(async () => liveDictationFake.clients[0].callbacks.onFinal('what is running'))
+        await waitFor(() => expect(input).toHaveValue('what is running'))
+        await waitFor(() => expect(became.mock.calls[0]).toEqual(saves ? ['end']
+          : ['leave', 'Check whether the message has its text.']))
+      } finally {
+        full?.mockRestore()
+        liveDictationFake.capabilities = undefined
+      }
+    })
+
     it('records, transcribes on the hub, and adds what was said to the message', async () => {
       const owner = { computerId: 'original-voice', lifecycleGeneration: 'original-generation' }
       vi.mocked(getTranscriptionOwner).mockResolvedValueOnce(owner).mockResolvedValueOnce(owner)
@@ -2716,6 +2810,70 @@ describe('ManagerAssistant', () => {
       measure(list, 2400, 1560)
       emit({ type: 'manager.delta', messageId: 'r3', content: 'More' })
       expect(list.scrollTop).toBe(2400)
+    })
+
+    it('lets a reader who came back to a longer conversation\'s end by hand scroll up from it again', async () => {
+      const { emit } = setup(conversation)
+      await openPanel()
+      const list = screen.getByRole('list', { name: 'Oracle conversation' })
+      scrollTo(list, 600)
+      scrollTo(list, 3600, 4000)
+      expect(screen.queryByRole('button', { name: 'Scroll to latest' })).not.toBeInTheDocument()
+
+      fireEvent.wheel(list, { deltaY: -100 })
+      scrollTo(list, 3500, 4000)
+      expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
+      emit({ type: 'manager.delta', messageId: 'r2', content: 'Meanwhile' })
+      expect(list.scrollTop).toBe(3500)
+    })
+
+    it('keeps following a reader who went up a little and back while an answer grew', async () => {
+      const { emit } = setup(conversation)
+      await openPanel()
+      const list = screen.getByRole('list', { name: 'Oracle conversation' })
+      scrollTo(list, 1600)
+      fireEvent.wheel(list, { deltaY: -20 })
+      scrollTo(list, 1580)
+      measure(list, 2400, 1580)
+      emit({ type: 'manager.delta', messageId: 'r2', content: 'Much more' })
+      expect(list.scrollTop).toBe(1580)
+
+      fireEvent.wheel(list, { deltaY: 5 })
+      scrollTo(list, 1585, 2400)
+      expect(screen.queryByRole('button', { name: 'Scroll to latest' })).not.toBeInTheDocument()
+      emit({ type: 'manager.delta', messageId: 'r2', content: ' and more' })
+      expect(list.scrollTop).toBe(2400)
+    })
+
+    it('measures a reader\'s way up from the end itself, also after coming back near it or to a new confirmation', async () => {
+      const { emit } = setup(conversation)
+      await openPanel()
+      const list = screen.getByRole('list', { name: 'Oracle conversation' })
+      const jump = () => screen.queryByRole('button', { name: 'Scroll to latest' })
+      scrollTo(list, 600)
+      scrollTo(list, 1560)
+      expect(jump()).not.toBeInTheDocument()
+      fireEvent.wheel(list, { deltaY: -20 })
+      scrollTo(list, 1540)
+      expect(jump()).toBeInTheDocument()
+
+      scrollTo(list, 1600)
+      fireEvent.wheel(list, { deltaY: -10 })
+      scrollTo(list, 1590)
+      measure(list, 2400, 1590)
+      emit({
+        type: 'manager.message',
+        message: {
+          id: 'c1', role: 'activity', content: 'Close "Docs"? Its PR merged.', createdAt: 't', tool: 'close_session', sessionRefs: [docs],
+          confirmation: { kind: 'close-session', ...docs, state: 'pending' },
+        },
+      })
+      expect(list.scrollTop).toBe(2400)
+      scrollTo(list, 2000, 2400)
+      expect(jump()).not.toBeInTheDocument()
+      fireEvent.wheel(list, { deltaY: -60 })
+      scrollTo(list, 1940, 2400)
+      expect(jump()).toBeInTheDocument()
     })
 
     it('offers Scroll to latest away from the end until you return there or reopen Oracle', async () => {

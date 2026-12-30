@@ -2926,15 +2926,15 @@ clear replacement IDs without losing, duplicating, or reordering content.
 - While live dictation or a recording runs, in a session or Oracle, its audio
   MUST also be stored in this browser's IndexedDB, a second at a time, with
   where it belongs and when it started. Oracle's Conversation MUST NOT be. The
-  audio MUST be deleted when its text is in the message box, when it was
+  audio MUST be deleted once its text is in a saved draft, when it was
   cancelled or discarded, when the hub answers that nothing was said in it
   (`NO_SPEECH`, §7.2), when its session's computer is unpaired (one being made
-  or read then, once that is over), and after 24 hours. No other answer or failure MUST delete it, nor
-  MUST closing the session before its text comes. A browser without IndexedDB or
-  Web Locks stores nothing and works as before.
+  or read then, once that is over), and after 24 hours. No other answer or
+  failure MUST delete it, nor MUST closing the session before its text comes. A
+  browser without IndexedDB or Web Locks stores nothing and works as before.
 - A recording whose microphone ends by itself, as in a call or on a locked
-  phone, MUST be transcribed as if it had been stopped. The next rule is for
-  audio whose text did not come.
+  phone, or whose recorder fails, MUST be transcribed as if it had been stopped.
+  The next rule is for audio whose text did not come.
 - Audio left by any other end (the page was closed or reloaded, the phone ended
   it, the connection broke, or the hub refused it or gave no answer) MUST be
   offered in a row above that session's or Oracle's message box: "Recording
@@ -2969,9 +2969,11 @@ clear replacement IDs without losing, duplicating, or reordering content.
   that cannot be deleted, also a cancelled one, is offered until it can be, and
   one whose text is in the message but could not be saved is offered too. The
   row then says that the message has the text, and only Get the text adds it
-  again.
-  Audio left before its session was deleted is out of reach, and goes after 24
-  hours.
+  again. Audio left before its session was deleted is out of reach, and goes
+  after 24 hours. Audio belongs to the session it was recorded for, by its
+  computer's ID: after an unpairing this browser did not see, or a new pairing
+  under the same ID, it may still be offered in that session until it is a day
+  old.
 
 ## 7. Attachments and audio
 

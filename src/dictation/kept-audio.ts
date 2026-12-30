@@ -7,6 +7,9 @@ import { muLaw, wavFile } from './wav'
 export const ORACLE = 'oracle'
 /** Dispatched on the window when this tab or another leaves, reads, or discards a recording. */
 export const RECORDINGS_CHANGED = 'agentic-remote:recordings-changed'
+export const UNSAVED = 'Its text is in the message, but this browser could not save it.'
+const PLACED = 'Its text is in the message. This browser could not delete the recording.'
+export const UNDELETED = 'This browser could not delete it.'
 const KEPT_MS = 24 * 60 * 60_000
 const LOCK = 'agentic-remote.recording.'
 
@@ -24,8 +27,11 @@ export interface Recording {
 export interface KeptAudio {
   /** Takes 100 ms of live dictation, or a second of a recorder. */
   append(audio: Int16Array | Blob): void
-  /** It ended as it should: its audio is deleted. Whichever of this and `leave` is first counts. */
-  end(): void
+  /**
+   * It was cancelled, or its text is in a saved draft (`placed`): its audio is
+   * deleted. Whichever of this and `leave` is first counts.
+   */
+  end(placed?: boolean): void
   /**
    * It did not, so its audio waits with the reason, unless nothing was said in
    * it. Resolves to whether its row now says why, so that nothing else has to.
@@ -104,20 +110,23 @@ export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
         parts.put(data, [recording.id, recording.seconds])
         return recordings.put(recording)
       })
+      // From now on every tab waits for its lock.
+      if (recording.seconds === 1) changed()
     })
     stored.catch(() => undefined)
   }
   const flush = () => { if (frames.length > 0) store(new Blob(frames.splice(0))) }
-  const finish = async (forget: boolean, failure?: unknown) => {
+  const explain = (reason: string) => run((recordings) => recordings.put({ ...recording, reason }))
+  const finish = async (forget: boolean, failure?: unknown, undeleted = UNDELETED) => {
     if (ended) return false
     flush()
     ended = true
     const says = await stored.then(async () => {
-      if (failure === undefined || recording.seconds === 0) return false
-      await run((recordings) => recordings.put({ ...recording, reason: reasonOf(failure) }))
-      return !forget && [...rows].some((takes) => takes(target))
+      if (forget || failure === undefined || recording.seconds === 0) return false
+      await explain(reasonOf(failure))
+      return [...rows].some((takes) => takes(target))
     }).catch(() => false)
-    if (forget) await remove(recording.id).catch(() => undefined)
+    if (forget) await remove(recording.id).catch(() => explain(undeleted)).catch(() => undefined)
     release()
     return says
   }
@@ -127,7 +136,7 @@ export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
       if (audio instanceof Blob) return store(audio)
       if (frames.push(muLaw(audio)) === 10) flush()
     },
-    end: () => void finish(true),
+    end: (placed) => void finish(true, undefined, placed ? PLACED : UNDELETED),
     leave: (failure) => finish(failure instanceof SubmissionError && failure.code === NO_SPEECH, failure),
   }
 }
@@ -162,7 +171,7 @@ export async function finishRecording(recording: Recording, place: (text: string
         : new File(parts, `recording.${type.includes('mp4') ? 'm4a' : 'webm'}`, { type })
       const { transcript } = await transcribeAudio(file, await getTranscriptionOwner())
       if (!place(transcript.trim())) throw new Error('This browser could not save the text.')
-      await remove(id).catch(() => { throw new Error('Its text is in the message. This browser could not delete the recording.') })
+      await remove(id).catch(() => { throw new Error(PLACED) })
     } catch (failure) {
       await run((recordings) => recordings.put({ ...recording, reason: reasonOf(failure) })).catch(() => { throw failure })
     }

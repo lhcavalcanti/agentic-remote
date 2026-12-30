@@ -46,7 +46,7 @@ turns it off at once.
 While you dictate or record, the browser keeps the audio on that device
 (IndexedDB `agentic-remote-recordings`, not encrypted by the app), so that a
 locked phone, a lost connection, or a refused upload does not lose it. It is
-deleted as soon as its text is in the message box, nothing was said in it, or
+deleted as soon as its text is in a saved message, nothing was said in it, or
 you cancel or discard it. Audio whose text did not come stays until then, or
 until the app is next opened after 24 hours; an app that is never opened again
 does not delete it, but clearing the site's data does. Unpairing a computer

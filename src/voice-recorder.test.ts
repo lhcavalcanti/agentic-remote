@@ -9,7 +9,9 @@ import { openMicrophone } from './microphone'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
 
 vi.mock('./api', () => ({ getTranscriptionOwner: vi.fn(), transcribeAudio: vi.fn() }))
-vi.mock('./dictation/kept-audio', () => ({ ORACLE: 'oracle', keepAudio: vi.fn() }))
+vi.mock('./dictation/kept-audio', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./dictation/kept-audio')>(), keepAudio: vi.fn(),
+}))
 
 const originalOwner = { computerId: 'original-voice', lifecycleGeneration: 'old-pairing' }
 
@@ -193,7 +195,7 @@ describe('useVoiceRecorder', () => {
   ] as const)('keeps the audio, which %s', async (_label, failure, outcome) => {
     if (failure) vi.mocked(transcribeAudio).mockRejectedValue(failure)
     else vi.mocked(transcribeAudio).mockResolvedValue({ transcript: 'said' } as Awaited<ReturnType<typeof transcribeAudio>>)
-    const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
+    const { result } = renderHook(() => useVoiceRecorder({ onTranscript: () => true, onError: vi.fn() }))
     await act(() => result.current.start())
     expect(keepAudio).toHaveBeenCalledExactlyOnceWith('oracle', 'audio/mp4')
     expect(became).not.toHaveBeenCalled()
@@ -203,11 +205,20 @@ describe('useVoiceRecorder', () => {
     expect(became.mock.calls).toEqual([outcome])
   })
 
-  it('deletes the audio of a cancelled recording, and keeps what one had that failed or whose page went away', async () => {
+  it('keeps the audio when its text could not be saved', async () => {
+    vi.mocked(transcribeAudio).mockResolvedValue({ transcript: 'said' } as Awaited<ReturnType<typeof transcribeAudio>>)
+    const onTranscript = vi.fn(() => false)
+    const { result } = renderHook(() => useVoiceRecorder({ onTranscript, onError: vi.fn() }))
+    await act(() => result.current.start())
+    await act(async () => result.current.stop())
+    expect(onTranscript).toHaveBeenCalledExactlyOnceWith('said')
+    expect(became.mock.calls[0]).toEqual(['leave', 'Its text is in the message, but this browser could not save it.'])
+  })
+
+  it('deletes the audio of a cancelled recording, and keeps what one had whose page went away', async () => {
     const { result, unmount } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
     for (const [end, outcome] of [
       [() => result.current.stop(true), ['end']],
-      [() => FakeRecorder.last!.dispatchEvent(new Event('error')), ['leave', 'The microphone recording failed']],
       [unmount, ['leave']],
     ] as const) {
       became.mockReset()
@@ -234,9 +245,7 @@ describe('useVoiceRecorder', () => {
     const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError }))
     await act(() => result.current.start())
     await act(async () => result.current.stop())
-    await act(() => result.current.start())
-    await act(async () => { FakeRecorder.last!.dispatchEvent(new Event('error')) })
-    expect(onError.mock.calls).toEqual(says ? [] : [['Answer 503'], ['The microphone recording failed']])
+    expect(onError.mock.calls).toEqual(says ? [] : [['Answer 503']])
     expect(result.current.transcribing).toBe(false)
   })
 
@@ -353,16 +362,16 @@ describe('useVoiceRecorder', () => {
     expect(track.stop).toHaveBeenCalledOnce()
   })
 
-  it('never transcribes a recording that failed', async () => {
+  it('transcribes what was recorded until its recorder failed, and says that it failed', async () => {
+    vi.mocked(transcribeAudio).mockResolvedValue({ transcript: 'until then' } as Awaited<ReturnType<typeof transcribeAudio>>)
     const onError = vi.fn()
-    const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError }))
+    const onTranscript = vi.fn(() => true)
+    const { result } = renderHook(() => useVoiceRecorder({ onTranscript, onError }))
     await act(() => result.current.start())
-    await act(async () => {
-      FakeRecorder.last!.dispatchEvent(new Event('error'))
-    })
-    await act(async () => undefined)
-    expect(onError).toHaveBeenCalledWith('The microphone recording failed')
-    expect(transcribeAudio).not.toHaveBeenCalled()
+    await act(async () => { FakeRecorder.last!.dispatchEvent(new Event('error')) })
+    expect(onError).toHaveBeenCalledExactlyOnceWith('The microphone recording failed')
+    expect(onTranscript).toHaveBeenCalledExactlyOnceWith('until then')
+    expect(became.mock.calls[0]).toEqual(['end'])
     expect(track.stop).toHaveBeenCalled()
     expect(result.current.recording).toBe(false)
   })

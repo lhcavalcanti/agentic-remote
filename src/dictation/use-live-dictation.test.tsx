@@ -36,6 +36,8 @@ function setup(options: {
   capabilities?: DictationCapabilities | Error
   owner?: AudioOwnerPin
   rowSays?: boolean
+  /** Whether the browser saves the draft; 'gone' when its session is. */
+  saves?: boolean | 'gone'
   audioWorklet?: boolean
   microphone?: boolean
   failure?: Error | Promise<Error>
@@ -67,6 +69,7 @@ function setup(options: {
         draft = next
         stored.push({ draft: next, ...(selection ? { selection } : {}) })
         setValue(next)
+        return options.saves === 'gone' ? undefined : options.saves ?? true
       },
       startFallback,
       announce: (message) => announcements.push(message),
@@ -355,6 +358,34 @@ describe('keeping the audio', () => {
     expect(harness.kept[how]).toHaveBeenCalledOnce()
     expect(harness.kept[how === 'end' ? 'leave' : 'end']).not.toHaveBeenCalled()
     if (harness.errors.length > 0) expect(harness.kept.leave).toHaveBeenCalledWith(failure.message)
+  })
+})
+
+describe('keeping the audio until its text is saved', () => {
+  const unsaved = 'Its text is in the message, but this browser could not save it.'
+  const finish = (harness: ReturnType<typeof setup>) => harness.client().callbacks.onFinal('all of it')
+  const takeOver = (harness: ReturnType<typeof setup>) => harness.edit('al of', 2)
+
+  it.each([
+    ['finished, and could not be saved', false, finish, unsaved],
+    ['finished after its session was closed', 'gone', finish, undefined],
+    ['taken over by an edit that could not be saved', false, takeOver, unsaved],
+  ] as const)('leaves that of one %s', async (_label, saves, end, reason) => {
+    const harness = setup({ saves })
+    await harness.begin()
+    harness.text('all of', 'it')
+    await act(async () => { end(harness) })
+    expect(harness.kept.leave).toHaveBeenCalledExactlyOnceWith(reason)
+    expect(harness.kept.end).not.toHaveBeenCalled()
+  })
+
+  it('deletes that of a cancelled one, also when the restored draft could not be saved', async () => {
+    const harness = setup({ saves: false })
+    await harness.begin()
+    harness.text('all of', 'it')
+    await act(async () => { harness.hook.current.cancel() })
+    expect(harness.kept.end).toHaveBeenCalledOnce()
+    expect(harness.kept.leave).not.toHaveBeenCalled()
   })
 })
 

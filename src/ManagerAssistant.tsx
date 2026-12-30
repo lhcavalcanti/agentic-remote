@@ -1043,10 +1043,15 @@ export function ManagerAssistant({
     window.requestAnimationFrame(() => inputRef.current?.focus())
   }, [])
   const withTranscript = (current: string, text: string) => current.trim() ? `${current.trimEnd()} ${text}` : text
+  /** Whether the browser saves `next` as the draft: now, not once React gets to it. */
+  const saveDraft = (next: string) =>
+    !draftStorageBlockedRef.current && !storeOracleDraft(next, editingRef.current, attachments.latest())
   const voice = useVoiceRecorder({
     onTranscript: (text) => {
+      const saved = saveDraft(withTranscript(draftRef.current, text))
       setDraft((current) => withTranscript(current, text))
       window.requestAnimationFrame(() => inputRef.current?.focus())
+      return saved
     },
     onError: (message) => setSendError(message),
   })
@@ -1066,13 +1071,15 @@ export function ManagerAssistant({
     textarea: () => inputRef.current,
     getDraft: () => draftRef.current,
     setDraft: (next, selection) => {
+      const saved = saveDraft(next)
       setRecoveredDraft(false)
       setDraft(next)
-      if (!selection) return
+      if (!selection) return saved
       window.requestAnimationFrame(() => {
         const input = inputRef.current
         if (input && document.activeElement === input) input.setSelectionRange(selection[0], selection[1])
       })
+      return saved
     },
     target: () => ORACLE,
     startFallback: (owner) => void voice.start({ owner }),
@@ -1995,7 +2002,7 @@ export function ManagerAssistant({
           place={(text) => {
             const next = withTranscript(draftRef.current, text)
             // Not saved, it changes nothing, so that the draft goes on being saved.
-            if (draftStorageBlockedRef.current || storeOracleDraft(next, editingRef.current, attachments.latest())) return false
+            if (!saveDraft(next)) return false
             draftRef.current = next
             setDraft(next)
             return true

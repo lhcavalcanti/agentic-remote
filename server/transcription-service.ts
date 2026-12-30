@@ -25,6 +25,8 @@ import {
 
 export const MAX_AUDIO_BYTES = 25 * 1024 * 1024
 export const MAX_AUDIO_DURATION_SECONDS = 15 * 60
+/** A recorder that stops itself at the limit ends a little after it. */
+const DURATION_MARGIN_SECONDS = 5
 
 const PROBE_TIMEOUT_MS = 30_000
 const CONVERSION_TIMEOUT_MS = 90_000
@@ -36,7 +38,7 @@ const CONVERSION_TIMEOUT_MS = 90_000
 export const LONGEST_TRANSCRIPTION_MS =
   PROBE_TIMEOUT_MS
   + CONVERSION_TIMEOUT_MS
-  + Math.max(PARAKEET_TRANSCRIPTION_TIMEOUT_MS, MAX_AUDIO_DURATION_SECONDS * STREAMING_TRANSCRIPTION_FACTOR * 1_000)
+  + Math.max(PARAKEET_TRANSCRIPTION_TIMEOUT_MS, (MAX_AUDIO_DURATION_SECONDS + DURATION_MARGIN_SECONDS) * STREAMING_TRANSCRIPTION_FACTOR * 1_000)
 
 const execFileAsync = promisify(execFile)
 const require = createRequire(import.meta.url)
@@ -327,7 +329,7 @@ export class LocalTranscriptionService implements TranscriptionService {
         inputPath,
         controller.signal,
       )
-      if (durationSeconds > MAX_AUDIO_DURATION_SECONDS) {
+      if (durationSeconds > MAX_AUDIO_DURATION_SECONDS + DURATION_MARGIN_SECONDS) {
         throw new TranscriptionError(
           `Audio recordings must be ${MAX_AUDIO_DURATION_SECONDS / 60} minutes or shorter`,
           413,

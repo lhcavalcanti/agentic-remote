@@ -2976,7 +2976,9 @@ This does not change the app's upload limits on other access paths.
   including after any node identity recheck.
 - Audio capture and selection MUST support AAC, FLAC, M4A, MP3, MP4, OGG, WAV,
   and WebM.
-- Maximum audio size is 25 MiB and maximum duration is 15 minutes.
+- Maximum audio size is 25 MiB and maximum duration is 15 minutes. The computer
+  that transcribes MUST accept 5 seconds more, because a recording that stops
+  itself at the limit ends a little after it.
 - Conversion and transcription MUST run on one computer the deployment
   designates, defaulting to the hub.
 - A deployment MAY assign transcription to a paired computer. The hub MUST then

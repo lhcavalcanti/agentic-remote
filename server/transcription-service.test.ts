@@ -180,25 +180,24 @@ describe('LocalTranscriptionService', () => {
     ).toEqual([])
   })
 
-  it('rejects recordings longer than the configured limit', async () => {
-    const { service } = await fixture({ runCommand: async (command) => {
-      if (path.basename(command) === 'ffprobe') {
-        return {
-          stdout: String(MAX_AUDIO_DURATION_SECONDS + 1),
-          stderr: '',
-        }
-      }
-      throw new Error('Unexpected command')
+  // A recorder that stops itself at 15 minutes ends a little after them.
+  it.each([
+    [900.4, 'transcribes'],
+    [904.9, 'transcribes'],
+    [905.1, 'refuses'],
+  ])('takes 15 minutes and a few seconds: %d s, %s', async (seconds, outcome) => {
+    const { service } = await fixture({ runCommand: async (command, args) => {
+      if (path.basename(command) === 'ffmpeg') await writeFile(args.at(-1)!, convertedWave())
+      return { stdout: String(seconds), stderr: '' }
     } })
 
-    await expect(
-      service.transcribe({
-        filename: 'long.wav',
-        mimeType: 'audio/wav',
-        stream: Readable.from('audio'),
-        truncated: () => false,
-      }),
-    ).rejects.toMatchObject({ statusCode: 413 })
+    const result = service.transcribe(recording())
+    if (outcome === 'transcribes') await expect(result).resolves.toMatchObject({ durationSeconds: seconds })
+    else {
+      await expect(result).rejects.toMatchObject({
+        statusCode: 413, message: 'Audio recordings must be 15 minutes or shorter',
+      })
+    }
   })
 
   it('removes orphaned job directories during initialization', async () => {
@@ -335,7 +334,10 @@ describe('LocalTranscriptionService engines', () => {
   })
 
   it('waits as long as the slowest model may take on the longest recording', () => {
-    expect(LONGEST_TRANSCRIPTION_MS).toBeGreaterThan(transcriptionDeadlineMs('nemotron-streaming', MAX_AUDIO_DURATION_SECONDS))
+    // Probing and converting it may take two minutes more.
+    expect(LONGEST_TRANSCRIPTION_MS).toBeGreaterThanOrEqual(
+      120_000 + transcriptionDeadlineMs('nemotron-streaming', MAX_AUDIO_DURATION_SECONDS + 5),
+    )
   })
 })
 

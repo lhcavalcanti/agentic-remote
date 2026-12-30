@@ -90,6 +90,11 @@ export function notificationBrief(value: string): string {
  * A hub alert that asked to be notified, such as a Copilot CLI that failed its
  * startup check. One per computer, so a repeat replaces rather than piles up.
  */
+/** A link that asks the app for a session, unlike the address a page showing it has (`src/address-origin.ts`). */
+export function sessionLink(computerId: string, sessionId: string): string {
+  return `/?computer=${encodeURIComponent(computerId)}&session=${encodeURIComponent(sessionId)}&open=1`
+}
+
 export function alertNotification(computerId: string | undefined, message: string): NotificationPayload {
   return {
     title: 'Agentic Remote needs attention',

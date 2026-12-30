@@ -948,6 +948,7 @@ describe('The last opened session', () => {
     await expect(saveLastOpenedSession('hub', 'session-b')).resolves.toEqual(lastOpened)
     expect(fetchMock).toHaveBeenCalledWith('/api/last-opened-session', expect.objectContaining({
       method: 'PUT',
+      keepalive: true,
       body: JSON.stringify({ computerId: 'hub', sessionId: 'session-b' }),
     }))
   })

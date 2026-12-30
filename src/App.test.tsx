@@ -32606,7 +32606,7 @@ describe('App', () => {
     window.history.replaceState(
       {},
       '',
-      '/?computer=computer-1&session=session-2',
+      '/?computer=computer-1&session=session-2&open=1',
     )
     localStorage.setItem(
       'agentic-remote:knowledge-mode',
@@ -34091,8 +34091,8 @@ describe('App', () => {
       expect(screen.queryByText('Not found')).not.toBeInTheDocument()
     })
 
-    it('opens the session an address names instead, and remembers it as opened', async () => {
-      window.history.replaceState({}, '', `/?computer=${computer.id}&session=${busy.id}`)
+    it('opens the session a link names instead, and remembers it as opened', async () => {
+      window.history.replaceState({}, '', `/?computer=${computer.id}&session=${busy.id}&open=1`)
       vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord(opened))
       openedHere(opened)
 
@@ -34100,6 +34100,114 @@ describe('App', () => {
       await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
       await waitFor(() => expect(saveLastOpenedSession).toHaveBeenCalledWith(computer.id, busy.id))
       expect(JSON.parse(localStorage.getItem(lastOpenedKey)!)).toMatchObject({ sessionId: busy.id })
+      expect(window.location.search).toBe(`?computer=${computer.id}&session=${busy.id}`)
+    })
+
+    describe('with an address left from an earlier visit', () => {
+      const left = `/?computer=${computer.id}&session=${busy.id}`
+      const restored = () => sessionStorage.setItem('agentic-remote:tab-session', `${computer.id}:${busy.id}`)
+      const loadedBy = (type: string) => vi.spyOn(performance, 'getEntriesByType')
+        .mockReturnValue([{ type } as unknown as PerformanceEntry])
+
+      beforeEach(() => {
+        window.history.replaceState({}, '', left)
+      })
+
+      it.each(['a restored tab', 'an address the browser completed'])('opens the session last opened on another computer from %s, and Back returns to the one it named', async (from) => {
+        if (from === 'a restored tab') restored()
+        let answer!: (lastOpened: LastOpenedSession | null) => void
+        vi.mocked(fetchLastOpenedSession).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+
+        render(<App />)
+        await screen.findAllByText('Busy chat')
+        await settle()
+        // Neither is shown, nor the address touched, until the hub answers.
+        expect(document.querySelector('.session-item--active')).toBeNull()
+        expect(window.location.search).toBe(left.slice(1))
+
+        await act(async () => answer(openedRecord(opened)))
+        await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+        expect(window.location.search).toBe(`?computer=${computer.id}&session=${opened.id}`)
+        // The app chose it: the old address must not become the last session opened.
+        expect(saveLastOpenedSession).not.toHaveBeenCalled()
+
+        act(() => { window.history.back() })
+        await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+      })
+
+      it('keeps a restored tab on its session while nothing was opened in another browser since', async () => {
+        restored()
+        // This browser's other tab opened the hub's last one.
+        localStorage.setItem(lastOpenedKey, JSON.stringify({
+          ...openedRecord(opened), hubOpenedAt: openedRecord(opened).openedAt,
+        }))
+        vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord(opened))
+
+        render(<App />)
+        await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+        await settle()
+        expect(saveLastOpenedSession).not.toHaveBeenCalled()
+      })
+
+      it('keeps a page the reader reloads on its session', async () => {
+        restored()
+        loadedBy('reload')
+        vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord(opened))
+
+        render(<App />)
+        await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+      })
+
+      it.each([
+        ['another page links to it', 'https://notes.example/today', 'Busy chat'],
+        ['the reader signs in on the way', 'https://team.cloudflareaccess.com/', 'Opened chat'],
+      ])('treats the address as a link only when it is one: %s', async (_name, referrer, title) => {
+        vi.spyOn(document, 'referrer', 'get').mockReturnValue(referrer)
+        vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord(opened))
+
+        render(<App />)
+        await waitFor(() => expect(activeTitle()).toContain(title))
+      })
+
+      it.each([
+        ['the hub has none', null],
+        ['its session is gone', openedRecord({ computerId: computer.id, id: 'session-gone' })],
+      ])('opens the session it names when %s', async (_name, lastOpened) => {
+        vi.mocked(fetchLastOpenedSession).mockResolvedValue(lastOpened)
+
+        render(<App />)
+        await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+      })
+    })
+
+    it('counts the session shown as opened once the reader uses it, and again after coming back to the page', async () => {
+      vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord(opened))
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+      await settle()
+      expect(saveLastOpenedSession).not.toHaveBeenCalled()
+
+      fireEvent.wheel(document.querySelector('.timeline')!)
+      await waitFor(() => expect(saveLastOpenedSession).toHaveBeenCalledExactlyOnceWith(computer.id, opened.id))
+      fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'a' })
+      await settle()
+      expect(saveLastOpenedSession).toHaveBeenCalledTimes(1)
+
+      // Another browser may have opened another session meanwhile. The key
+      // that closes the page, and a look at the session list, are not use.
+      act(() => { window.dispatchEvent(new Event('focus')) })
+      fireEvent.keyDown(document.body, { key: 'w', metaKey: true })
+      fireEvent.click(screen.getByRole('button', { name: /^Recently closed/ }))
+      await settle()
+      expect(saveLastOpenedSession).toHaveBeenCalledTimes(1)
+      fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'a' })
+      await waitFor(() => expect(saveLastOpenedSession).toHaveBeenCalledTimes(2))
+
+      // Choosing another session records that one alone.
+      act(() => { window.dispatchEvent(new Event('focus')) })
+      fireEvent.click(sessionButton('Busy chat'))
+      await waitFor(() => expect(saveLastOpenedSession).toHaveBeenLastCalledWith(computer.id, busy.id))
+      expect(saveLastOpenedSession).toHaveBeenCalledTimes(3)
     })
 
     it('remembers each session the reader opens, and none the app chose by itself', async () => {
@@ -34112,7 +34220,7 @@ describe('App', () => {
       fireEvent.click(sessionButton('Opened chat'))
       await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
       expect(saveLastOpenedSession).toHaveBeenCalledExactlyOnceWith(computer.id, opened.id)
-      expect(JSON.parse(localStorage.getItem(lastOpenedKey)!)).toEqual({
+      expect(JSON.parse(localStorage.getItem(lastOpenedKey)!)).toMatchObject({
         computerId: computer.id, sessionId: opened.id, openedAt: expect.any(String),
       })
       await settle()

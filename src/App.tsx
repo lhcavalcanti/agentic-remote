@@ -220,6 +220,7 @@ import {
 import { useSessionCategories, type FailureReport } from './use-session-categories'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { sessionListCollisions } from './session-list-collisions'
+import { readAddressOrigin, rememberTabSession } from './address-origin'
 import { sessionListAnnouncements } from './session-list-announcements'
 import {
   applySessionCategoryChange,
@@ -284,6 +285,7 @@ import type {
   HubWireEvent,
   ManagedSession,
   KnowledgeRoot,
+  LastOpenedSession,
   SessionKnowledgeBinding,
   SessionOrderSnapshot,
   SessionStatus,
@@ -4118,22 +4120,28 @@ function findReadLaterFocusTarget(sidebar: HTMLElement | null, key: string | und
     sidebar.querySelector<HTMLElement>('.session-list__heading h2')
 }
 
-/** The session this browser last opened, as it remembered it. */
-function readStoredLastOpened(): string | undefined {
+/**
+ * The session this browser last opened, as it remembered it, and when the hub
+ * says it was opened, once the hub has answered.
+ */
+function readStoredLastOpened(): { key: string; openedAt?: string; hubOpenedAt?: string } | undefined {
   const stored = readStoredOrder<unknown>(LAST_OPENED_STORAGE_KEY, undefined)
   if (!stored || typeof stored !== 'object') return undefined
-  const { computerId, sessionId } = stored as Record<string, unknown>
+  const { computerId, sessionId, openedAt, hubOpenedAt } = stored as Record<string, unknown>
   return typeof computerId === 'string' && computerId && typeof sessionId === 'string' && sessionId
-    ? sessionKey({ computerId, id: sessionId })
+    ? {
+        key: sessionKey({ computerId, id: sessionId }),
+        openedAt: typeof openedAt === 'string' ? openedAt : undefined,
+        hubOpenedAt: typeof hubOpenedAt === 'string' ? hubOpenedAt : undefined,
+      }
     : undefined
 }
 
 /**
- * The session to open when the address names none: the first of `lastOpened`
- * that is listed, neither closed nor closing, and whose computer answered for
- * it, or else the first listed, which is the most recently active.
+ * The first of `lastOpened` the page can start at: listed, neither closed nor
+ * closing, and its computer answered for it.
  */
-function startupSessionKey(
+function lastOpenedKey(
   sessions: readonly ManagedSession[],
   closing: ReadonlySet<string>,
   answeredFor: ReadonlySet<string> | undefined,
@@ -4150,7 +4158,7 @@ function startupSessionKey(
       return key
     }
   }
-  return fallbackSessionKey(sessions, closing)
+  return undefined
 }
 
 // After the page returns (unlock, wake), requests can fail before the network or
@@ -4665,12 +4673,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Captured before the first synchronisation, so a direct session link is not
   // erased by the address being rewritten while sessions are still loading.
   const initialUrlSelection = useRef(initialLocationSelection.current.selection)
+  // Read once, before the page writes its own.
+  const [addressOrigin] = useState(() =>
+    initialUrlSelection.current ? readAddressOrigin(initialUrlSelection.current) : undefined)
   // Which session the hub says was last opened in any browser, asked once as
-  // the page starts. With no session in the address, the first choice waits
+  // the page starts. Unless a link or a reload asks for a session, the first choice waits
   // for it, but no longer than HUB_LAST_OPENED_WAIT_MS, so another session is
   // never shown first.
-  const hubLastOpened = useRef<{ settled: boolean; key?: string }>({ settled: false })
-  const hubLastOpenedRequest = useRef<Promise<string | undefined>>(undefined)
+  const hubLastOpened = useRef<{ settled: boolean; key?: string; openedHere?: boolean }>({ settled: false })
+  const hubLastOpenedRequest = useRef<Promise<LastOpenedSession | null>>(undefined)
   const [hubLastOpenedSettled, setHubLastOpenedSettled] = useState(false)
   // Whether the first choice is waiting for that answer.
   const initialChoiceWaiting = useRef(false)
@@ -4679,6 +4690,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // An open not remembered yet: its session is not listed yet, or the page is
   // out of sight. `shown` once the page has shown it.
   const pendingOpen = useRef<{ key: string; shown: boolean }>(undefined)
+  // Whether the reader has yet to use what the page shows since it started or
+  // came back: another browser may have opened another session meanwhile.
+  const useDue = useRef(true)
+  const openWrites = useRef(Promise.resolve())
   const knowledgeRestoreStartedKey = useRef<string>(undefined)
   const applyKnowledgeScrollRef = useRef<(key: string) => void>(() => {})
   // Whether the next selection change is the user navigating (a new history
@@ -5702,13 +5717,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const computerId = key.slice(0, separator)
     const sessionId = key.slice(separator + 1)
-    writeStored(LAST_OPENED_STORAGE_KEY, JSON.stringify({
-      computerId,
-      sessionId,
-      openedAt: new Date().toISOString(),
-    }))
-    void Promise.resolve()
+    const openedAt = new Date().toISOString()
+    const store = (hubOpenedAt?: string) =>
+      writeStored(LAST_OPENED_STORAGE_KEY, JSON.stringify({ computerId, sessionId, openedAt, hubOpenedAt }))
+    useDue.current = false
+    store()
+    // One at a time, so the hub keeps the later of two opens.
+    openWrites.current = openWrites.current
       .then(() => saveLastOpenedSession(computerId, sessionId))
+      .then((saved) => {
+        // Unless another open, in this tab or another, came after it.
+        const stored = readStoredLastOpened()
+        if (stored?.key === key && stored.openedAt === openedAt) store(saved.openedAt)
+      })
       .catch((caught: unknown) => {
         console.warn('Unable to remember the opened session on the hub:', caught)
       })
@@ -5765,7 +5786,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /**
    * Opens what the address asked for, if nothing is open yet, and otherwise
-   * the session last opened (`startupSessionKey`).
+   * the session last opened (`lastOpenedKey`).
    *
    * Startup and the socket's own refresh race, and either can be the one that
    * lands first, so both have to be able to honour a link.
@@ -5787,6 +5808,25 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         requestedKey !== undefined &&
         answeredFor !== undefined &&
         !answeredFor.has(requestedKey.slice(0, requestedKey.indexOf(':')))
+      // Only a link or a reload asks for the session the address names. One
+      // left from an earlier visit gives way to a session opened since.
+      if (requestedKey && (addressOrigin === 'tab' || addressOrigin === 'typed')) {
+        if (!hubLastOpened.current.settled) {
+          initialChoiceWaiting.current = true
+          return
+        }
+        const { key, openedHere } = hubLastOpened.current
+        const since = addressOrigin === 'tab' && openedHere
+          ? undefined
+          : lastOpenedKey(loaded, closingSessionsRef.current, answeredFor, [key && followReplacementsRef.current(key)])
+        if (since && since !== requestedKey) {
+          initialChoiceWaiting.current = false
+          // Back returns to the one the address named.
+          if (requested && !selectedKeyStateRef.current) historyIntentRef.current = 'push'
+          setSelectedKey((current) => current || since)
+          return
+        }
+      }
       const named = requested
         ? sessionKey(requested)
         : requestedKey &&
@@ -5800,6 +5840,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // somewhere else.
         if (
           requested &&
+          addressOrigin === 'link' &&
           !addressOpenRemembered.current &&
           (selectedKeyStateRef.current ?? named) === named
         ) {
@@ -5813,20 +5854,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return
       }
       initialChoiceWaiting.current = false
-      const lastOpened = [hubLastOpened.current.key, readStoredLastOpened()]
+      const lastOpened = [hubLastOpened.current.key, readStoredLastOpened()?.key]
         .map((key) => key && followReplacementsRef.current(key))
       setSelectedKey(
         (current) =>
           current ||
-          startupSessionKey(
-            loaded,
-            closingSessionsRef.current,
-            answeredFor,
-            lastOpened,
-          ),
+          // Else the first listed, which is the most recently active.
+          (lastOpenedKey(loaded, closingSessionsRef.current, answeredFor, lastOpened) ??
+            fallbackSessionKey(loaded, closingSessionsRef.current)),
       )
     },
-    [rememberOpenedSession],
+    [addressOrigin, rememberOpenedSession],
   )
 
   // Asked once per page, and waited for no longer than HUB_LAST_OPENED_WAIT_MS:
@@ -5835,16 +5873,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     let active = true
     hubLastOpenedRequest.current ??= Promise.resolve()
       .then(() => fetchLastOpenedSession())
-      .then(
-        (lastOpened) =>
-          lastOpened
-            ? sessionKey({ computerId: lastOpened.computerId, id: lastOpened.sessionId })
-            : undefined,
-        (caught: unknown) => {
-          console.warn('Unable to read the last opened session from the hub:', caught)
-          return undefined
-        },
-      )
+      .catch((caught: unknown) => {
+        console.warn('Unable to read the last opened session from the hub:', caught)
+        return null
+      })
     const settle = () => {
       if (active && !hubLastOpened.current.settled) {
         hubLastOpened.current.settled = true
@@ -5852,11 +5884,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
     }
     const timer = window.setTimeout(settle, HUB_LAST_OPENED_WAIT_MS)
-    void hubLastOpenedRequest.current.then((key) => {
+    void hubLastOpenedRequest.current.then((lastOpened) => {
       if (!active) {
         return
       }
-      hubLastOpened.current.key = key
+      if (lastOpened) {
+        const key = sessionKey({ computerId: lastOpened.computerId, id: lastOpened.sessionId })
+        const stored = readStoredLastOpened()
+        hubLastOpened.current.key = key
+        hubLastOpened.current.openedHere = stored?.key === key && stored.hubOpenedAt === lastOpened.openedAt
+      }
       settle()
     })
     return () => {
@@ -5885,6 +5922,30 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useEffect(() => {
     settlePendingOpen(selectedKey, sessions)
   }, [selectedKey, sessions, settlePendingOpen])
+
+  // What the page shows counts as opened once the reader uses it. A shortcut
+  // may be the one that closes the page.
+  useEffect(() => {
+    const back = () => { useDue.current = true }
+    const used = (event: Event) => {
+      const key = selectedKeyStateRef.current
+      if (!useDue.current || !key || document.visibilityState !== 'visible') return
+      if (event instanceof KeyboardEvent && (event.metaKey || event.ctrlKey || event.altKey || event.key === 'Shift')) return
+      // In the conversation, or a key pressed with nothing focused: the session list is on the way elsewhere.
+      if (event.target !== document.body && !(event.target instanceof Element && event.target.closest('main'))) return
+      if (sessionsRef.current.some((session) => sessionKey(session) === key)) rememberOpenedSession(key)
+    }
+    // Heard after the app's own handlers, so choosing another session records that one alone.
+    const uses = ['click', 'keydown', 'wheel', 'touchmove'] as const
+    for (const type of uses) window.addEventListener(type, used, { passive: true })
+    window.addEventListener('focus', back)
+    document.addEventListener('visibilitychange', back)
+    return () => {
+      for (const type of uses) window.removeEventListener(type, used)
+      window.removeEventListener('focus', back)
+      document.removeEventListener('visibilitychange', back)
+    }
+  }, [rememberOpenedSession])
 
   useEffect(() => {
     const seen = () => settlePendingOpen(selectedKeyStateRef.current, sessionsRef.current)
@@ -7369,6 +7430,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (isPendingSessionKey(selectedKey)) {
         return
       }
+      // Nor is there one while the first choice waits for the hub. The one
+      // shown may be what Back returns to.
+      if (!selectedKey && initialChoiceWaiting.current) {
+        return
+      }
       const history = readerHistory.current
       // An older render may synchronize before the click and shortcut commit.
       // Wait for that selection before appending each of their entries.
@@ -7414,6 +7480,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             },
           ).toString()}`
         : window.location.pathname
+      if (named) rememberTabSession(sessionKey({ computerId: named.computer, id: named.session }))
       for (const step of history.steps.splice(0)) {
         const address = `${window.location.pathname}?${new URLSearchParams(step)}`
         if (address !== `${window.location.pathname}${window.location.search}`) {

@@ -549,6 +549,8 @@ export async function saveLastOpenedSession(
   const response = await request<{ lastOpened: LastOpenedSession }>('/api/last-opened-session', {
     method: 'PUT',
     cache: 'no-store',
+    // Still sent when the reader closes the page right after opening it.
+    keepalive: true,
     body: JSON.stringify({ computerId, sessionId } satisfies LastOpenedSessionInput),
   })
   return response.lastOpened

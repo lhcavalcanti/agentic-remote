@@ -265,22 +265,31 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   last known open sessions, if any, without marking that computer's list as
   current (`answeredComputerIds`). A slow computer MUST NOT hold up the usable
   snapshot until the browser's 15-second deadline.
-- Without a session in the address (a new tab, or an installed app launched
-  afresh), the app MUST open the session last opened in any browser of the
+- Unless a link or a reload asks for a session, a page that starts MUST open
+  the session last opened in any browser of the
   hub, else the one last opened in this browser, each only while it is listed,
   not closing, and its computer answered, else the most recently active one,
-  without showing another session first. Only a session the reader opens counts
-  (selecting it, following a link or notification to it, going Back or Forward
-  to it, or creating or reopening it), never one the app chose by itself. The
+  without showing another session first. A session counts as opened when the
+  reader opens it (selecting it, following a link or notification to it, going
+  Back or Forward to it, or creating or reopening it), and when they first use
+  the conversation shown (a click, key, or scroll in it) after the page starts or
+  comes back; never only because the app chose or restored it. The
   hub MUST keep it in its own file, `last-opened-session.json`, and the browser
   in its own storage; recording MUST NOT block or fail the UI, and a hub that
-  predates it leaves each browser its own. An address that names a session
-  MUST still win, and an open page MUST NOT change its session because another
-  browser opened one.
+  predates it leaves each browser its own. An open page MUST NOT change its
+  session because another browser opened one.
+- The app keeps the open session in the address, so an address alone does not
+  ask for it: a restored tab, a bookmark, or the browser completing an address
+  only says where a page was. A link asks for its session, and MUST win: one
+  with `open=1`, as notifications have, or one followed from another page. So
+  does a reload. A restored tab MUST keep its session when no other browser has
+  opened one since. When the session last opened replaces a listed one the address
+  names, Back MUST return to that one. If the hub cannot name an openable
+  session, the address decides.
 - Each different session the reader selects MUST have its own browser history
   entry, including selections made by shortcut before an earlier session
-  finishes loading. Startup selection and stale-link correction MUST NOT push
-  an entry, and Back and Forward follow the existing entries.
+  finishes loading. Startup selection, except over a listed session the address
+  names, and stale-link correction MUST NOT push an entry, and Back and Forward follow the existing entries.
 - A coordinated read-only refresh (manual, reconnect, or visibility return)
   MUST bound its requests. A gateway `502`, `503`, or `504` or a read timeout
   MUST mark the data stale as reconnecting as soon as it arrives on a visible

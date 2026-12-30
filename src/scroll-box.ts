@@ -1,0 +1,112 @@
+/** A scroll this soon after the reader's last move up, or after the scroll before it, is still theirs: momentum. */
+const READER_SCROLL_GAP_MS = 250
+const ROW = '.message-stack > *, .timeline > *, .manager-transcript > *'
+const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home'])
+
+export interface ScrollBoxWatch {
+  /** Whether the reader is scrolling up now, by wheel, touch, key or scrollbar: nothing else leaves the end. */
+  readerScrollingUp(): boolean
+  /**
+   * Whether a scroll is the browser's own, made as it laid the box out again
+   * since its end was put in view at `top`: the box has a width `onLayout` has
+   * not run for yet, or the view is past where the end then was, where no
+   * reader could have gone. At another height alone it moves only to the end.
+   */
+  movedByLayout(top: number): boolean
+  stop(): void
+}
+
+/**
+ * Watches a conversation's scroll box, so following its end needs no list of
+ * what can move it: `onLayout` runs, before the browser paints, whenever the
+ * box or anything directly in it changes size, except while the message or
+ * card that changed is the one a button has just opened something in, until the
+ * reader's next click: what they opened stays under the pointer.
+ *
+ * The browser also scrolls the box by itself when it lays it out again, and
+ * that scroll event looks like the reader's. `movedByLayout` tells them apart.
+ */
+export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBoxWatch {
+  let lastUp = -Infinity
+  let pressed: { row: HTMLElement; height: number; opened?: boolean } | undefined
+  let touchY = 0
+  const outerSize = () => `${box.offsetWidth}x${box.offsetHeight}`
+  let outer = outerSize()
+  const scrollingUp = () => performance.now() - lastUp < READER_SCROLL_GAP_MS
+  const move = (up: boolean) => { lastUp = up ? performance.now() : -Infinity }
+  const wheel = (event: WheelEvent) => { if (event.deltaY) move(event.deltaY < 0) }
+  const touch = (event: TouchEvent) => {
+    const y = event.touches[0]?.clientY ?? touchY
+    if (event.type === 'touchmove' && y !== touchY) move(y > touchY)
+    touchY = y
+  }
+  // A row the box itself has just rewrapped tells nothing of what its button opened.
+  const settle = (press: NonNullable<typeof pressed>) => {
+    press.opened ??= press.row.offsetHeight !== press.height && outerSize() === outer
+  }
+  const clicked = (event: Event) => {
+    const row = event.target instanceof Element && event.target.closest('button, summary')?.closest<HTMLElement>(ROW)
+    pressed = undefined
+    if (!row || !box.contains(row)) return
+    const press = { row, height: row.offsetHeight }
+    pressed = press
+    // What a button opens is there by the next frame. What comes later came by itself.
+    requestAnimationFrame(() => settle(press))
+  }
+  const scrolled = () => { if (scrollingUp()) move(true) }
+  const key = (event: KeyboardEvent) => {
+    const typing = event.target instanceof Element &&
+      event.target.closest('input, textarea, select, button, [contenteditable="true"]')
+    if ((UP_KEYS.has(event.key) || (event.key === ' ' && event.shiftKey)) && !typing) move(true)
+  }
+  // Only the scrollbar lies past the client width: a press on a link or a tool isn't a scroll.
+  const pointer = (event: PointerEvent) => {
+    if (event.target === box && event.offsetX >= box.clientWidth) move(true)
+  }
+  box.addEventListener('wheel', wheel, { passive: true })
+  box.addEventListener('touchstart', touch, { passive: true })
+  box.addEventListener('touchmove', touch, { passive: true })
+  box.addEventListener('pointerdown', pointer)
+  window.addEventListener('click', clicked, true)
+  box.addEventListener('scroll', scrolled, { passive: true })
+  window.addEventListener('keydown', key, true)
+
+  let sizes: ResizeObserver | undefined
+  let children: MutationObserver | undefined
+  let width = box.clientWidth
+  if (typeof ResizeObserver === 'function') {
+    sizes = new ResizeObserver(() => {
+      const size = outerSize()
+      if (pressed) settle(pressed)
+      const height = pressed?.row.offsetHeight ?? 0
+      const opening = pressed?.opened && size === outer && height !== pressed.height
+      if (pressed) pressed.height = height
+      width = box.clientWidth
+      outer = size
+      if (!opening) onLayout()
+    })
+    const observe = () => {
+      sizes!.disconnect()
+      for (const element of [box, ...box.children]) sizes!.observe(element, { box: 'border-box' })
+    }
+    observe()
+    children = new MutationObserver(observe)
+    children.observe(box, { childList: true })
+  }
+
+  return {
+    readerScrollingUp: scrollingUp,
+    movedByLayout: (top) => Boolean(sizes) && !scrollingUp() && (box.clientWidth !== width || box.scrollTop > top),
+    stop() {
+      sizes?.disconnect()
+      children?.disconnect()
+      box.removeEventListener('wheel', wheel)
+      box.removeEventListener('touchstart', touch)
+      box.removeEventListener('touchmove', touch)
+      box.removeEventListener('pointerdown', pointer)
+      window.removeEventListener('click', clicked, true)
+      box.removeEventListener('scroll', scrolled)
+      window.removeEventListener('keydown', key, true)
+    },
+  }
+}

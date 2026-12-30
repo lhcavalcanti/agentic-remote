@@ -34270,6 +34270,17 @@ describe('App', () => {
         await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
       })
 
+      it('opens the hub\'s last session from a restored tab whose own is gone, though it knew of that open', async () => {
+        window.history.replaceState({}, '', `/?computer=${computer.id}&session=session-gone`)
+        sessionStorage.setItem('agentic-remote:tab', JSON.stringify({
+          key: `${computer.id}:session-gone`, knownOpen: openName(openedRecord(opened)),
+        }))
+        localStorage.setItem(lastOpenedKey, JSON.stringify({ ...openedRecord(busy), open: { browser: 'this-browser', count: 1 } }))
+
+        render(<App />)
+        await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+      })
+
       it('opens the session of an address that names a document too, unless the tab was left on it', async () => {
         window.history.replaceState({}, '', `${left}&file=guides%2Fsetup.md`)
         // The tab last showed the session, without that document.

@@ -5823,12 +5823,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           return
         }
         const { key, news } = hubLastOpened.current
-        const ownLastOpened = readStoredLastOpened()?.key
-        const since = lastOpenedKey(loaded, closingSessionsRef.current, answeredFor, [
-          addressOrigin === 'typed' || news ? key && followReplacementsRef.current(key) : undefined,
-          requestedKey,
-          ownLastOpened && followReplacementsRef.current(ownLastOpened),
-        ])
+        const lastOpened = [key, readStoredLastOpened()?.key]
+          .map((opened) => opened && followReplacementsRef.current(opened))
+        const since = lastOpenedKey(loaded, closingSessionsRef.current, answeredFor,
+          addressOrigin === 'typed' || news
+            ? [lastOpened[0], requestedKey, lastOpened[1]]
+            : [requestedKey, ...lastOpened])
         if (since && since !== requestedKey) {
           initialChoiceWaiting.current = false
           if (requested && !selectedKeyStateRef.current) addressLeft.current = addressAtStart

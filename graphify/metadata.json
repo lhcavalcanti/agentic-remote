@@ -1074,9 +1074,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 389,
+  "communities": 387,
   "community_algorithm": "louvain-seed-42",
-  "edges": 48167,
+  "edges": 48168,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1351,7 +1351,7 @@
     "docs/design/host-monitor.md": "0a8d7e3b75a910731cdc3d7ee1cb26d91fd48e8208b1c0d39402583a7abc3296",
     "docs/design/host-telemetry.md": "0f24296e58fd30f2cac64c4eafef5fdc2bb92d3862f468f18c96f5c76f832417",
     "docs/design/launch-identity.md": "469c8a2841cf80c2e9372b1204e4a5e9311dd429f39cdce00be395302e5207f8",
-    "docs/design/live-dictation.md": "dadd8902904ac56d33b82e10663bf0440162fd67b461c024d6c14e0a2b5c4d23",
+    "docs/design/live-dictation.md": "c4e1bed20fb832280755dc402d923231e52443c6d58921fb5ab041c1d524d285",
     "docs/design/notification-center.md": "4f05bc89e36b8167601e1334260f914abce68b4b39522fcdc439ba4632b8c383",
     "docs/design/oracle-conversation-mode.md": "a0bbf65a4c17f55db917d32fca522d262268a5894687e1563dae9e4ba10a141c",
     "docs/design/oracle-dreamer.md": "11c1f4789e4c630f8fc909d2b719835ef239584cddd4b76f84e7dc89c3376b1f",
@@ -2417,8 +2417,8 @@
     "src/markdown-navigation.test.ts": "f51d2999147549fddbe8cd41be99a01bbd6528ed2c3b275dcd9976898d1882dd",
     "src/markdown-navigation.ts": "c8f1012e6c77877f94788cd2c31667c42c141962adbb0e632ac87e5467956623",
     "src/message-time.ts": "942fce8834ac38214a7a468ed0b73d17a453af33203628ace943213855aa238d",
-    "src/microphone.test.ts": "876dd002a421ae3e6f620887d29783d632ff6b881f91a3a1297d58b132c14ee4",
-    "src/microphone.ts": "a030f04e10cb8d6ff099bfa1c1930aa0c233c08f316a6ef958db64ed5f0008ba",
+    "src/microphone.test.ts": "d5e9b5b2c1a79f1ab1a0917a9a8149c6aae6fbc99f504009f8188aa84da87b03",
+    "src/microphone.ts": "4ee0a2ce756f6ae19f17cd59f03f989510bbfba3e55123ff6d3e22da9dbee719",
     "src/notifications/NotificationPanel.test.tsx": "992d6fd3298e7fd3801682337d2d7a42acf3be45928dde9116475851021eefc3",
     "src/notifications/NotificationPanel.tsx": "faac9c46e45666422fd3c7f03e2563483c73854ec5c165b05636bf62441f7d48",
     "src/notifications/grouping.ts": "ca7d30247ffdd7fcba6da0f8f4d02536cc0e98d47a80baf2e793d895d8697fe4",
@@ -3035,27 +3035,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "66a88b9c19812cd7c806927c3b82252f30d814332f9b269481185e323081dc68",
-    "communities.json": "1bc1d3d0e8bbb00c8fa00b95537606e9765d7bf9a7eb9a1ba430c53420ae8dda",
-    "graph.html": "0621fd1dba0de951a6ba2ceb1d380c7e4b7de2c7f0ac15ff846a4c1e4c1ba19c",
-    "graph.json": "c4d17ca546edd93dbcc2e25a9fe458b6f4b05e5e88c078af29ec296469ef25a6"
+    "GRAPH_REPORT.md": "59e36f0d7063d2eaca1dbde24f9bf23057eae83184591114262c820e05e908f3",
+    "communities.json": "f294e04163b5d09de1438fb60dda13015e03a62f10a6ea8d84bec060187d7995",
+    "graph.html": "49a83e0e9470e4c4442cffb9f87e6e7895c5e63a4a348943cecf1aafce01b22d",
+    "graph.json": "913882f3e26f276941e47df780af42f4c2e5906e4f55f4a4553d2f3197c011d2"
   },
   "schema_version": 1,
-  "source_commit": "c8779bc5129a8f0a4eef6d817f2178ebdb8af5d0",
-  "source_fingerprint": "383f58d32ec21cb867adb89d4371fc48de73e8a5af7437311be4172db10557f3",
+  "source_commit": "f2a65d1761708ad3ba1c234c76584403918fd5a7",
+  "source_fingerprint": "fc47de5da80a3ef947bfc417bbf9255d04de63e19f6eeb858f208dd54e4e04df",
   "working_tree_changes": [
     "docs/design/live-dictation.md",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/dictation/capture.test.ts",
-    "src/dictation/capture.ts",
-    "src/keep-awake.test.ts",
-    "src/keep-awake.ts",
     "src/microphone.test.ts",
-    "src/microphone.ts",
-    "src/oracle-voice/capture.test.ts",
-    "src/oracle-voice/capture.ts",
-    "src/voice-recorder.test.ts",
-    "src/voice-recorder.ts"
+    "src/microphone.ts"
   ]
 }

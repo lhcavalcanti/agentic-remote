@@ -21,6 +21,7 @@ type FakeStream = ReturnType<typeof stream>
 describe('openMicrophone', () => {
   const getUserMedia = vi.fn(async (_constraints: MediaStreamConstraints) => stream() as unknown as MediaStream)
   let permission: PermissionState | 'unknown'
+  let statuses: Array<{ state: PermissionState; onchange?: () => void }>
   let visibility: DocumentVisibilityState
   const settled = () => vi.advanceTimersByTimeAsync(0)
   const opened: Array<{ release(used?: boolean): void }> = []
@@ -35,6 +36,7 @@ describe('openMicrophone', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     permission = 'prompt'
+    statuses = []
     visibility = 'visible'
     getUserMedia.mockReset().mockImplementation(async () => stream() as unknown as MediaStream)
     setVendor('Google Inc.')
@@ -45,7 +47,8 @@ describe('openMicrophone', () => {
       value: {
         query: async () => {
           if (permission === 'unknown') throw new TypeError('microphone is not a permission name')
-          return { state: permission }
+          statuses.push({ state: permission })
+          return statuses.at(-1)
         },
       },
     })
@@ -136,6 +139,29 @@ describe('openMicrophone', () => {
     await vi.advanceTimersByTimeAsync(2 * 60_000)
     expect(await microphonePermission()).toBe('granted')
 
+    const second = await open()
+    second.release()
+    expect(second.track.stop).toHaveBeenCalledOnce()
+  })
+
+  it.each(['during a recording', 'after it'])('believes a change to Allow in the settings of Safari made %s', async (moment) => {
+    setVendor('Apple Computer, Inc.')
+    const first = await open()
+    const allow = () => {
+      // Safari tells an earlier answer only of a change in its settings, not of the one to its question.
+      statuses[0].state = 'granted'
+      statuses[0].onchange?.()
+    }
+    permission = 'granted'
+    if (moment === 'during a recording') allow()
+    first.release()
+    await settled()
+    if (moment === 'after it') {
+      expect(first.track.stop).not.toHaveBeenCalled()
+      allow()
+    }
+    expect(first.track.stop).toHaveBeenCalledOnce()
+    expect(await microphonePermission()).toBe('granted')
     const second = await open()
     second.release()
     expect(second.track.stop).toHaveBeenCalledOnce()

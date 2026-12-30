@@ -15,20 +15,25 @@ export interface OpenMicrophone {
 }
 
 let ready: { stream: MediaStream; forget(): void } | undefined
-let prompted = false
+let prompted: PermissionStatus | undefined
 let streams = 0
 let lastStopped = -Infinity
 
 /**
  * The browser's permission for the microphone. Safari calls one it asked for
  * granted while it records and for a minute after, and then asks again, so
- * there `prompt` stands for that long once it was seen.
+ * there `prompt` stands for that long once it was seen. The answer that said it
+ * changes only when the person changes the setting itself.
  */
 export async function microphonePermission(): Promise<PermissionState | 'unknown'> {
   try {
-    const { state } = await navigator.permissions.query({ name: 'microphone' as PermissionName })
-    if (state === 'prompt') prompted = true
-    const passing = state === 'granted' && prompted && navigator.vendor.startsWith('Apple') &&
+    const status = await navigator.permissions.query({ name: 'microphone' as PermissionName })
+    const { state } = status
+    if (state === 'prompt') {
+      prompted = status
+      status.onchange = () => { if (status.state === 'granted') letGo() }
+    }
+    const passing = state === 'granted' && prompted?.state === 'prompt' && navigator.vendor.startsWith('Apple') &&
       (streams > 0 || Date.now() - lastStopped < SAFARI_FORGETS_MS)
     return passing ? 'prompt' : state
   } catch {

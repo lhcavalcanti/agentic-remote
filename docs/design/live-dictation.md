@@ -169,8 +169,10 @@ minute after capture ends, but not while a track is live, even a disabled one.
 | It arrived after its capture was cancelled | Stops at once |
 
 Safari reports `granted` while it captures and for that minute after, even when
-it will ask again, so a `prompt` seen earlier on the page stands for that long.
-An app on the Home Screen still asks once each time it is opened (WebKit bug 327237).
+it will ask again, so a `prompt` seen earlier on the page stands for that long,
+unless that answer itself changed, as it does when the person sets Microphone to
+Allow in the website settings. An app on the Home Screen still asks once each
+time it is opened (WebKit bug 327237).
 
 ## Fallback
 

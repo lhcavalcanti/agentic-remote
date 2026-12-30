@@ -104,6 +104,8 @@ export function keepAudio(target: string, type = 'audio/wav'): KeptAudio {
         parts.put(data, [recording.id, recording.seconds])
         return recordings.put(recording)
       })
+      // From now on every tab waits for its lock.
+      if (recording.seconds === 1) changed()
     })
     stored.catch(() => undefined)
   }

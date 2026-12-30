@@ -1431,7 +1431,7 @@
     "e2e/hub-restart.pw.ts": "10128e0e7df98c2ee549c396f4118b8f6bd35e800542414fa91928f1fff6ec13",
     "e2e/installed-viewport.pw.ts": "a84b0ac6ef41e0e1038e5f8f2356d3563af50513e766fab56dec1b8b2030ea37",
     "e2e/last-opened-session.pw.ts": "f943637b24f55822e5014b8c57825bddaaa9f525ed341ec9450d085866c0715a",
-    "e2e/live-dictation.pw.ts": "ff662866e7bad6c92c28fb6dbeb7efc795606bb84881c0421119ac4b04eca4ad",
+    "e2e/live-dictation.pw.ts": "aeec48ba202fd5104679bd6153b506487ea7a1846816c85db7e2e3e36332e9c2",
     "e2e/live-dictation.pw.ts-snapshots/v2-listening-bars-no-preference-chromium-linux.png": "7ced9493eb3f01847a5693730249ede1a093db75e0b6225282e7b0e9fcd2c554",
     "e2e/long-sent-message.pw.ts": "9699dec72def8df45b0d60cd93b9dd1ef72ead0d61b1c68280fa61e21e9f9344",
     "e2e/mermaid-viewer.pw.ts": "d094e297247eeaa55a226e3ca2215f0ad7b94e021d993ee6bdb271ff8d049c6c",
@@ -2365,7 +2365,7 @@
     "src/dictation/caret-line.ts": "da2d8bbf95f3af792f1d46c0361a22d62e42e60d2d27b34a7aed65b1a7173c09",
     "src/dictation/draft-span.test.ts": "98f3b9db6b6814e4c8581763b49657a479876bacc070b7e9955dbf567f5bef0c",
     "src/dictation/draft-span.ts": "4e24a321152b6082683bcb77377be790b09060e8a7352890dd52c7e1fb99a071",
-    "src/dictation/kept-audio.ts": "5ddef5550cd6d424db68f9675471983c56ebc17377b854ae6512bb6b481bfc43",
+    "src/dictation/kept-audio.ts": "b00b0b288d153bee87d23ab78cc94de967c5d3276bef05eba296184c9ab4ae13",
     "src/dictation/level.test.ts": "72d49e5a70e92d405b876322678eb6bce1ff5f780accf9555c4443b3beff3b40",
     "src/dictation/level.ts": "4ba116e1f0fb75da6ec39840e05db4ef6d7d7471c70664196d898d4686431523",
     "src/dictation/live-dictation-client.test.ts": "a8737c12342c5bb6a4d5b3cf87bcc41333f4481ce4d53a98863557284a9694fe",
@@ -3051,19 +3051,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "588985dfeed9b91f76660d8f085d8d5777cbbe0ddca6ae1c42e509e1947ffcaa",
+    "GRAPH_REPORT.md": "a30518fdd59b164399a2736f36f5c5a24f284ca1a729e3186d8e749093969b57",
     "communities.json": "e51367ede6f2e2fcfe9e52225940e071e0df9c7a66cc4f133b36d2caa351faa7",
-    "graph.html": "e824a069073108eb353c55076b871c1a8d2fe761590bbff22a0fc3d702dec4ea",
-    "graph.json": "ea1e40bbc65203a98b7102852699edda5673540ffed0564c260a1572e0a93522"
+    "graph.html": "11c7ccef4d506210a7a8e41bea4e2ed9c3d198c254adebe8caa6d485af32db2c",
+    "graph.json": "d9ab021f677454c5cedd90b78971dce2bacf4a83aa3c4e04e1a4778a4a1edd5f"
   },
   "schema_version": 1,
-  "source_commit": "2294d71f87affa59f10fb7cfd7d6afbe4bcdce6e",
-  "source_fingerprint": "442d09f9d42d0229e7d497a9e41963992af7a719f9d72488a5e612f4f63d5e9f",
+  "source_commit": "e913d66c3ab2e7af44ca7642e5440c0c7d6eb4b7",
+  "source_fingerprint": "12d58e1e32802d8f41ef495735750f4411db74e9ec1200973183d8eba13914b4",
   "working_tree_changes": [
-    "docs/app-spec.md",
     "e2e/live-dictation.pw.ts",
-    "src/dictation/UnfinishedRecording.test.tsx",
-    "src/dictation/UnfinishedRecording.tsx",
     "src/dictation/kept-audio.ts"
   ]
 }

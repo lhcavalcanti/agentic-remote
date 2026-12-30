@@ -555,6 +555,17 @@ test.describe('live dictation', () => {
     expect(sound!.includes('RIFF')).toBe(true)
     expect(sound!.byteLength).toBeGreaterThan(32_000)
     await expect.poll(() => storedAudio(page)).toEqual([0, 0])
+
+    // One begun in another tab since this one last looked, and closed with it.
+    const recorder = await page.context().newPage()
+    await installFakeDictationCapture(recorder)
+    await recorder.clock.setFixedTime(new Date(FIXTURE_NOW))
+    await recorder.goto(fixture.url)
+    await recorder.getByRole('button', { name: 'Start microphone recording' }).click()
+    await expect.poll(async () => (await storedAudio(page))[1], { timeout: 15_000 }).toBeGreaterThan(1)
+    await expect(row).toHaveCount(0)
+    await recorder.close()
+    await expect(row).toBeVisible()
     fixture.assertHealthy()
   })
 
@@ -632,6 +643,7 @@ test.describe('live dictation', () => {
         }
       }
     }))
+    await page.reload()
     await leave()
     expect((await storedAudio(page))[0]).toBe(2)
     await row.getByRole('button', { name: 'Discard' }).click()

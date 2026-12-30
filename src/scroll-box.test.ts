@@ -6,6 +6,8 @@ describe('watchScrollBox', () => {
   let resized: () => void
   let box: HTMLElement
   let client: { width: number; height: number }
+  let outerHeight: number
+  let nextFrame: () => void
   const onLayout = vi.fn()
 
   beforeEach(() => {
@@ -15,7 +17,9 @@ describe('watchScrollBox', () => {
       observe() {}
       disconnect() {}
     })
+    vi.stubGlobal('requestAnimationFrame', (callback: () => void) => { nextFrame = callback })
     client = { width: 400, height: 600 }
+    outerHeight = 600
     box = document.createElement('div')
     box.className = 'timeline'
     box.innerHTML = '<div class="message-stack"><article><button>Show all</button></article><article></article></div>'
@@ -24,15 +28,25 @@ describe('watchScrollBox', () => {
       clientWidth: { get: () => client.width },
       clientHeight: { get: () => client.height },
       offsetWidth: { get: () => 400 },
-      offsetHeight: { get: () => 600 },
+      offsetHeight: { get: () => outerHeight },
     })
     onLayout.mockReset()
   })
 
   /** Gives the message at `index` another height, as laid out. */
-  function resizeMessage(index: number, height: number) {
+  function setHeight(index: number, height: number) {
     Object.defineProperty(box.querySelectorAll('article')[index], 'offsetHeight', { configurable: true, value: height })
+  }
+  function resizeMessage(index: number, height: number) {
+    setHeight(index, height)
     resized()
+  }
+  /** Presses the first message's button, which opens something when given a height. */
+  function pressButton(height?: number) {
+    box.querySelector('button')!.click()
+    if (height) setHeight(0, height)
+    nextFrame()
+    if (height) resized()
   }
 
   afterEach(() => {
@@ -43,27 +57,41 @@ describe('watchScrollBox', () => {
 
   it('leaves the message a button opens something in alone, also when that loads late or brings up the scrollbar', () => {
     const watch = watchScrollBox(box, onLayout)
-    box.querySelector('button')!.click()
     client.width = 385
-    resizeMessage(0, 80)
-    vi.advanceTimersByTime(2_000)
+    pressButton(80)
     resizeMessage(0, 400)
     expect(onLayout).not.toHaveBeenCalled()
 
     resizeMessage(1, 90)
     expect(onLayout).toHaveBeenCalledTimes(1)
-    box.querySelectorAll('article')[1].click()
-    resizeMessage(0, 500)
+    watch.stop()
+  })
+
+  it('follows another message after the box resized around what a button opened', () => {
+    const watch = watchScrollBox(box, onLayout)
+    pressButton(80)
+    outerHeight = 500
+    resizeMessage(0, 120)
+    expect(onLayout).toHaveBeenCalledTimes(1)
+    resizeMessage(1, 90)
     expect(onLayout).toHaveBeenCalledTimes(2)
     watch.stop()
   })
 
-  it('reports what grows on its own after a button is pressed: another message at once, or its own later', () => {
+  it('leaves what was opened alone only until the next click anywhere', () => {
     const watch = watchScrollBox(box, onLayout)
-    box.querySelector('button')!.click()
+    pressButton(80)
+    document.body.click()
+    resizeMessage(0, 500)
+    expect(onLayout).toHaveBeenCalledTimes(1)
+    watch.stop()
+  })
+
+  it('reports what grows on its own after a button that opens nothing, in its message or another', () => {
+    const watch = watchScrollBox(box, onLayout)
+    pressButton()
     resizeMessage(1, 300)
     expect(onLayout).toHaveBeenCalledTimes(1)
-    vi.advanceTimersByTime(300)
     resizeMessage(0, 300)
     expect(onLayout).toHaveBeenCalledTimes(2)
     watch.stop()

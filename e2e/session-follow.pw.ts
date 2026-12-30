@@ -179,17 +179,17 @@ test.describe('layout changes', () => {
   test('what a button opens in the conversation stays under the pointer', async ({ page }, testInfo) => {
     const { fixture } = await open(page, testInfo.project.use.baseURL!)
     const timeline = page.locator('.timeline')
-    // One button only copies, as a diagram arrives in the message below it. The
-    // other opens details in its own message, whose output loads a while later.
+    // One button only copies, as a diagram arrives in its message. The other
+    // opens details in the same message, whose output loads a while later.
     await timeline.evaluate((element) => {
-      const [above, last] = [...element.querySelectorAll<HTMLElement>('.message-stack > *')].slice(-2)
-      const button = (label: string, row: HTMLElement, press: () => void) => {
+      const last = [...element.querySelectorAll<HTMLElement>('.message-stack > *')].at(-1)!
+      const button = (label: string, press: () => void) => {
         const added = Object.assign(document.createElement('button'), { textContent: label })
         added.addEventListener('click', press)
-        row.append(added)
+        last.append(added)
       }
-      button('Copy it', above, () => { last.style.paddingBottom = '400px' })
-      button('Zoom in', last, () => {
+      button('Copy it', () => { setTimeout(() => { last.style.paddingBottom = '400px' }, 100) })
+      button('Zoom in', () => {
         last.style.paddingBottom = '700px'
         setTimeout(() => { last.style.paddingBottom = '1300px' }, 400)
       })
@@ -202,9 +202,17 @@ test.describe('layout changes', () => {
     await expect.poll(() => belowView(page)).toBeLessThanOrEqual(1)
 
     const at = await timeline.evaluate((element) => element.scrollTop)
-    await page.getByRole('button', { name: 'Zoom in' }).click()
+    // Its message begins above the view: a click by the pointer would scroll there first.
+    await page.getByRole('button', { name: 'Zoom in' }).press('Enter')
     await expect.poll(() => belowView(page)).toBeGreaterThan(800)
     expect(await timeline.evaluate((element) => element.scrollTop)).toBe(at)
+
+    // Back in the message box, the reader is done with it.
+    await page.getByRole('textbox', { name: 'Message', exact: true }).click()
+    await timeline.evaluate((element) => {
+      [...element.querySelectorAll<HTMLElement>('.message-stack > *')].at(-1)!.style.paddingBottom = '1500px'
+    })
+    await expect.poll(() => belowView(page)).toBeLessThanOrEqual(1)
     fixture.assertHealthy()
   })
 

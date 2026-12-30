@@ -1072,9 +1072,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 361,
+  "communities": 371,
   "community_algorithm": "louvain-seed-42",
-  "edges": 48118,
+  "edges": 48122,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1335,7 +1335,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "85bfabeac7bb87ecd1d74106c405c3180076870d14cb653fb0397a9b1b585619",
+    "docs/app-spec.md": "2d60b9e9b0c0dbac578ffc8355e2bd2d590bc6d58dff2680d3a06cea16831e57",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1444,7 +1444,7 @@
     "e2e/screenshot-stability.ts": "7f52b64902d7dc77c02cd11a69682dd46f3c6028d19221098794ef31d2c7e16a",
     "e2e/sdk-background-queue.pw.ts": "372f18c2ca1fd864e268d5e7dc3f4d9ed96c821ab3231a5cd5fc45086a32d2a2",
     "e2e/session-categories.pw.ts": "266754fbc4d91ae0e96e06cf66af0836973d24a1029165acd46b73bcc73a26f1",
-    "e2e/session-follow.pw.ts": "64771ad5c887849dc00282926d5c9f92553157d311a5693e65f7effa42ad0faa",
+    "e2e/session-follow.pw.ts": "3256d8d09a3355268436e7cbab9094e8b476cc13552fa10b37ebf2ba711ebdff",
     "e2e/session-fork.pw.ts": "da95bfec796f0bcf9e02b9a80c6d7700f4d405cd7680dc3c28265d152576d788",
     "e2e/session-hide.pw.ts": "52cf4aadfc0087bcf66e998aaa328486c009b3282c40b936b619e2624022f931",
     "e2e/session-list-deadline.pw.ts": "f6733eb9afd5b33ade660f7b6a1b3f75c0a7871ea3d4b3e43fc9e161f8161fbe",
@@ -2463,8 +2463,8 @@
     "src/scheduler/format.ts": "8d4ba4e8253658cfb274d171a3acfb343638e2d6800f53b4b03d28e55f1f246b",
     "src/scheduler/scheduler.css": "8d682fb8ab54b90f2c1ce45d3e28502c4b4a7f74da2fd0e2cdbaa6e0fa688a52",
     "src/scheduler/use-scheduler.ts": "019aecf3c2ac687ada09a4f306423959a1b00bc125ccd3ed229c66dd8f812d35",
-    "src/scroll-box.test.ts": "b2fa58afee8340a40420ad6d656603c912f6f2f79eba446ddea3175806baeefd",
-    "src/scroll-box.ts": "f027e8818698acce672d98eb757d12fb4a1bf827016890966447635db9cd31e0",
+    "src/scroll-box.test.ts": "5a0d31c95f3d914ac0f5eec53e17fa8a41a5287e5156aaed8d48823c2f1fc260",
+    "src/scroll-box.ts": "18a47fd1e1e9638b2d7795d3086b69dffd99d085e5a05d2765bdc7ec5a6f7fcd",
     "src/sent-message.ts": "dae6a7760381979cd03fd55ede82c1ddd1b848ca85d65134e5c3589db6c546c0",
     "src/session-actions-focus.ts": "d16d055bcb0cd635747fe0a76f39b59ec05932ecadb8be70f0b00532e8635180",
     "src/session-fork-rows.css": "564873ef8cc25bf62fec43566ccf19f4acc2298af4570476523ad14694f33f47",
@@ -2589,7 +2589,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 16366,
+  "nodes": 16368,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -3031,14 +3031,14 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "95dff85fff234c8c59d113db849d55afe963e07d08238b84c0ff409e9c1f3962",
-    "communities.json": "011af4d00a090a27ff8c731e7a02d34b2e58b1128e127d4f5dbfcb1386b81b26",
-    "graph.html": "a1e118e0a3d87bc479e0d44181d6bb3e3f86e48dea527117ee12eceb539ad46b",
-    "graph.json": "a943089fbc2b811f569a64290882948e5336a971ae21be77ae9c4a2baf5ab54f"
+    "GRAPH_REPORT.md": "c97929f8f0a1edbe0f72f71c2d0213af395cd029b05ab7c901ef9eafe0978221",
+    "communities.json": "32c702bcfbe569fd574407a8b2ebefbde2dc73ae80be12c84ca74d12967a877d",
+    "graph.html": "9b655994d86c8626c91cc5ac8c8cfb5f8e4f80765c04e118b560247f3ff7b19a",
+    "graph.json": "a839af9515378ef43e8a985be190218f0a8ddf4d9cf844e757b9a2509273af6b"
   },
   "schema_version": 1,
-  "source_commit": "277d2c9b9811e480c4207f706a51876eac87d046",
-  "source_fingerprint": "0e060177a93378a875c8fad183a45cbce24cdc2710e40b84ba2f6866cb24fce2",
+  "source_commit": "9a3c9dc8f3d54fd4def57f110c9cfa81935b0913",
+  "source_fingerprint": "38f721026fd98e7803facd0607c1eaacaee44f01a31d51eac9248789c64fa205",
   "working_tree_changes": [
     "docs/app-spec.md",
     "e2e/session-follow.pw.ts",

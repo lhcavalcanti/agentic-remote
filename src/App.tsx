@@ -14062,8 +14062,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const { owner } = capture
       const result = await (owner ? transcribeAudio(file, owner) : transcribeAudio(file))
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
-      // Its session was closed meanwhile, or its draft could not be saved.
-      if (!appendComposerForKey(targetKey, result.transcript)) kept?.leave()
+      if (!appendComposerForKey(targetKey, result.transcript)) {
+        kept?.leave(removedSessions.current.has(followReplacementsRef.current(targetKey)) ? undefined
+          : 'Its text is in the message, but this browser could not save it.')
+      }
       if (
         selectedRef.current &&
         sessionKey(selectedRef.current) === targetKey

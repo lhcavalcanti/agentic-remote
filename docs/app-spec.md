@@ -2926,8 +2926,8 @@ clear replacement IDs without losing, duplicating, or reordering content.
   where it belongs and when it started. Oracle's Conversation MUST NOT be. The
   audio MUST be deleted when its text is in the message box, when it was
   cancelled or discarded, when the hub answers that nothing was said in it
-  (`NO_SPEECH`, §7.2), when its session's computer is unpaired, and after 24
-  hours. No other answer or failure MUST delete it, nor
+  (`NO_SPEECH`, §7.2), when its session's computer is unpaired (one being made
+  or read then, once that is over), and after 24 hours. No other answer or failure MUST delete it, nor
   MUST closing the session before its text comes. A browser without IndexedDB or
   Web Locks stores nothing and works as before.
 - A recording whose microphone ends by itself, as in a call or on a locked
@@ -2958,7 +2958,10 @@ clear replacement IDs without losing, duplicating, or reordering content.
   computer that transcribes writes the upload to a temporary file, as for every
   recording; and a page that ends between saving the draft and deleting the
   audio offers it once more. Where the browser's own storage fails, a recording
-  that cannot be deleted, also a cancelled one, is offered until it can be.
+  that cannot be deleted, also a cancelled one, is offered until it can be, and
+  one whose text is in the message but could not be saved is offered too. The
+  row then says that the message has the text, and only Get the text adds it
+  again.
   Audio left before its session was deleted is out of reach, and goes after 24
   hours.
 

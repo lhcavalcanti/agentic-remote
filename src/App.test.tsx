@@ -14332,6 +14332,19 @@ describe('App', () => {
     if (recorded) expect(transcribeAudio).not.toHaveBeenCalled()
   })
 
+  it('leaves the audio of a recording whose text could not be saved, and says that the message has it', async () => {
+    const { became } = keepingAudio()
+    vi.mocked(transcribeAudio).mockResolvedValueOnce({ transcript: 'said', durationSeconds: 1 })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
+    const stop = await screen.findByRole('button', { name: 'Stop & transcribe' })
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+    onTestFinished(() => full.mockRestore())
+    fireEvent.click(stop)
+    await waitFor(() => expect(became.mock.calls[0]).toEqual(['leave', 'Its text is in the message, but this browser could not save it.']))
+    expect(screen.getByLabelText('Message')).toHaveValue('said')
+  })
+
   it('leaves the audio of a recording whose session is closed before its text comes', async () => {
     const { became } = keepingAudio()
     let finish!: () => void

@@ -18,7 +18,12 @@ export function UnfinishedRecording({ belongs, place, hidden, onFocusLost }: {
   useEffect(() => {
     void look()
     window.addEventListener(RECORDINGS_CHANGED, look)
-    return () => window.removeEventListener(RECORDINGS_CHANGED, look)
+    // A tab that was closed while it read one tells nobody.
+    document.addEventListener('visibilitychange', look)
+    return () => {
+      window.removeEventListener(RECORDINGS_CHANGED, look)
+      document.removeEventListener('visibilitychange', look)
+    }
   }, [look])
   const working = reading.find(({ target }) => belongs(target))
   const recording = working ?? found.find(({ target }) => belongs(target))

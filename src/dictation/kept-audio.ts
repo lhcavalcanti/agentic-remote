@@ -153,8 +153,7 @@ export async function finishRecording(recording: Recording, place: (text: string
     } catch (failure) {
       await run((recordings) => recordings.put({ ...recording, reason: reasonOf(failure) })).catch(() => { throw failure })
     }
-  })
-  changed()
+  }).finally(changed)
 }
 
 export async function discardRecording(id: string): Promise<void> {
@@ -162,7 +161,10 @@ export async function discardRecording(id: string): Promise<void> {
   changed()
 }
 
-/** Deletes what was left of sessions that went with their computer. */
+/** Deletes the audio of sessions that went with their computer: of one being made or read, once that is over. */
 export async function discardRecordings(belongs: (target: string) => boolean): Promise<void> {
-  for (const { id, target } of await unfinishedRecordings()) if (belongs(target)) await discardRecording(id)
+  if (!supported()) return
+  for (const { id, target } of await run<Recording[]>((recordings) => recordings.getAll())) {
+    if (belongs(target)) void navigator.locks.request(LOCK + id, () => remove(id)).then(changed, changed)
+  }
 }

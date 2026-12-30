@@ -408,17 +408,20 @@ test.describe('live dictation', () => {
     const { fixture, composer } = await open(page, testInfo.project.use.baseURL!, 'failed')
     const row = page.getByRole('group', { name: 'Unfinished recording' })
     let upload = ''
+    let answerLate!: () => void
+    const late = new Promise<void>((resolve) => { answerLate = resolve })
     // An older computer sends a bare 422, for silence too.
     const answers = [
       { status: 422, json: { error: 'No speech', code: 'NO_SPEECH' } },
       ...[422, 413, 503].map((status) => ({ status, json: { error: `Answer ${status}` } })),
-      'none' as const,
+      'none' as const, undefined, 'late' as const,
     ]
-    await page.route('**/api/transcriptions/pinned', (route) => {
+    await page.route('**/api/transcriptions/pinned', async (route) => {
       upload = route.request().postDataBuffer()!.toString()
       const answer = answers.shift()
       if (!answer) return route.fallback()
-      return answer === 'none' ? route.abort() : route.fulfill(answer)
+      if (answer === 'late') await late
+      return typeof answer === 'string' ? route.abort() : route.fulfill(answer)
     })
     for (const [reason, kept] of [['No speech', 0], ['Answer 422', 1], ['Answer 413', 2], ['Answer 503', 3], [/./, 4]] as const) {
       await page.clock.setFixedTime(new Date(Date.parse(FIXTURE_NOW) + kept * 1_000))
@@ -437,9 +440,13 @@ test.describe('live dictation', () => {
     await expect(row).toContainText('Answer 413')
     await expect.poll(async () => (await storedAudio(page))[0]).toBe(3)
 
-    // What is left goes with the session's computer.
+    // What is left goes with the session's computer, also one that is being read.
+    await row.getByRole('button', { name: 'Get the text' }).click()
+    await expect(row).toContainText('Getting the text…')
     const { computerId } = createWorkspaceFixtureState().sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
     fixture.emit({ type: 'computer.removed', computerId })
+    await expect.poll(async () => (await storedAudio(page))[0]).toBe(1)
+    answerLate()
     await expect.poll(() => storedAudio(page)).toEqual([0, 0])
     fixture.assertHealthy()
   })
@@ -469,9 +476,9 @@ test.describe('live dictation', () => {
     await expect(otherRow).toBeVisible()
 
     let answer!: () => void
-    const answered = new Promise<void>((resolve) => { answer = resolve })
+    let answered = new Promise<void>((resolve) => { answer = resolve })
     let sound: Buffer | null = null
-    let refusals = 1
+    let refusals = 2
     await page.route('**/api/transcriptions/pinned', async (route) => {
       sound = route.request().postDataBuffer()
       await answered
@@ -485,6 +492,18 @@ test.describe('live dictation', () => {
     answer()
     await expect(row).toContainText('Parakeet is unavailable.')
     await expect(otherRow).toContainText('Parakeet is unavailable.')
+    // It is offered there again also when the reason could not be stored.
+    answered = new Promise<void>((resolve) => { answer = resolve })
+    const put = await page.evaluateHandle(() => IDBObjectStore.prototype.put)
+    await row.getByRole('button', { name: 'Get the text' }).click()
+    await expect(otherRow).toHaveCount(0)
+    await page.evaluate(() => {
+      IDBObjectStore.prototype.put = () => { throw new DOMException('Internal error', 'UnknownError') }
+    })
+    answer()
+    await expect(row).toContainText('Parakeet is unavailable.')
+    await expect(otherRow).toBeVisible()
+    await page.evaluate((original) => { IDBObjectStore.prototype.put = original }, put)
     await expect(composer).toHaveValue('Notes:')
     await row.getByRole('button', { name: 'Get the text' }).click()
     await expect(composer).toHaveValue('Notes:\n\nTranscribed fixture note')

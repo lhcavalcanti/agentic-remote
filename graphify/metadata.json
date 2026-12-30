@@ -1082,9 +1082,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 359,
+  "communities": 368,
   "community_algorithm": "louvain-seed-42",
-  "edges": 48422,
+  "edges": 48423,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1345,7 +1345,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "eafd8048c908ddad5b98831c751900117265d0eea91aae7a34b83594ace5dbb5",
+    "docs/app-spec.md": "8f2e98febb63a3bee75625608634f0ebbe39b4bdbb1c6aec22f10e2552377761",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1431,7 +1431,7 @@
     "e2e/hub-restart.pw.ts": "10128e0e7df98c2ee549c396f4118b8f6bd35e800542414fa91928f1fff6ec13",
     "e2e/installed-viewport.pw.ts": "a84b0ac6ef41e0e1038e5f8f2356d3563af50513e766fab56dec1b8b2030ea37",
     "e2e/last-opened-session.pw.ts": "f943637b24f55822e5014b8c57825bddaaa9f525ed341ec9450d085866c0715a",
-    "e2e/live-dictation.pw.ts": "2316d540d3653feb4f3fd831ba8931eb163e05e6551da678826c9943bf9fdd3f",
+    "e2e/live-dictation.pw.ts": "769d2f1d256ce5e9f3d49f90d1da18e5fc1803e909cefb101ca1ee79957df59d",
     "e2e/live-dictation.pw.ts-snapshots/v2-listening-bars-no-preference-chromium-linux.png": "7ced9493eb3f01847a5693730249ede1a093db75e0b6225282e7b0e9fcd2c554",
     "e2e/long-sent-message.pw.ts": "9699dec72def8df45b0d60cd93b9dd1ef72ead0d61b1c68280fa61e21e9f9344",
     "e2e/mermaid-viewer.pw.ts": "d094e297247eeaa55a226e3ca2215f0ad7b94e021d993ee6bdb271ff8d049c6c",
@@ -2251,8 +2251,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "f0b761a9b5cdcd009973376179b300c02e8d310f6d94311d35c6953fa05be5a2",
-    "src/App.tsx": "0949f53ddacc48c7c7149bf4fc8877dc428a9c7beecf852618f1033465866632",
+    "src/App.test.tsx": "be3dee762c6f16be9b0e7599c466cbff23990ab382ef29863d49227438318676",
+    "src/App.tsx": "957ca703d6d16298270574d7a1c58a02d3d83c3211941d8279cf2b77934ec46d",
     "src/ConnectionNotice.tsx": "0cff470a4b325fb02f813597b1ec2f046d8afe56fbf26e63825e9075f5d073b1",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2358,14 +2358,14 @@
     "src/dev-tunnels-upload.ts": "b60ecf8742d9d29015c2c044455e295912f53996cac201c15d58d7f021d4df8e",
     "src/dictation/DictationStatus.tsx": "898924d293f24e17a1054faf8b9cddd56693ba464f26443568991a8cffc5423d",
     "src/dictation/ListeningVisual.tsx": "e77acd2659e453dc9de83d11255274bb3a7d90eefcb747d659732663a43deb41",
-    "src/dictation/UnfinishedRecording.test.tsx": "b2f79cf3fcf7b2a29dad73889ccd50b62e6315079a3cc38baf0f23609c86955b",
-    "src/dictation/UnfinishedRecording.tsx": "1bdd964d41133d0d1b4d018d2a57a93df27adf35bfc013b49ad3d60fe60e7311",
+    "src/dictation/UnfinishedRecording.test.tsx": "41e127cd6e7802c27c849fd0c88a7c93e283c49ab4e8933c39ee2c708490cece",
+    "src/dictation/UnfinishedRecording.tsx": "33ed7c673a9cdd38dc142ea7dc275640c1e41f26bd77a7684f7ee6e1274338ae",
     "src/dictation/capture.test.ts": "675c0cfc7d24425df9f92f0d4cc312f880751df4225302cdb7805e476ab7f2cb",
     "src/dictation/capture.ts": "1ae7d62ad8e2445495422fe5aa7421f6fba9881d0f411992e8a642a6857b7310",
     "src/dictation/caret-line.ts": "da2d8bbf95f3af792f1d46c0361a22d62e42e60d2d27b34a7aed65b1a7173c09",
     "src/dictation/draft-span.test.ts": "98f3b9db6b6814e4c8581763b49657a479876bacc070b7e9955dbf567f5bef0c",
     "src/dictation/draft-span.ts": "4e24a321152b6082683bcb77377be790b09060e8a7352890dd52c7e1fb99a071",
-    "src/dictation/kept-audio.ts": "9779b26ea61ed756210258ad9340c457303b01acdd3ee05b0e39f6541c4b8b68",
+    "src/dictation/kept-audio.ts": "bd380d0a8a53819c33d9a45737d39fc4dbf9f007c9a57c64597fa00119311467",
     "src/dictation/level.test.ts": "72d49e5a70e92d405b876322678eb6bce1ff5f780accf9555c4443b3beff3b40",
     "src/dictation/level.ts": "4ba116e1f0fb75da6ec39840e05db4ef6d7d7471c70664196d898d4686431523",
     "src/dictation/live-dictation-client.test.ts": "a8737c12342c5bb6a4d5b3cf87bcc41333f4481ce4d53a98863557284a9694fe",
@@ -2609,7 +2609,7 @@
     "vite.config.ts": "58e72972023ecd22047a6b1602050a277b5f6f898b8923e179f447c84c416070"
   },
   "mode": "local-ast-only",
-  "nodes": 16448,
+  "nodes": 16449,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -3051,15 +3051,21 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c87e3028d70293c48131afd82ef380320b6b671382390efed7e9d4713c0d1b01",
-    "communities.json": "a4e26805bbf6ab897d9604ad8d3d700c66f58563b746998a2d8eaeabcabd30b1",
-    "graph.html": "3c79b1a06009463fe152a44e84bbb0eab1c1fd3663eb2fbe848e1a1406be97ae",
-    "graph.json": "d031884f5c9e8a5d16374c0840c42e05dd28858cc3e3f45912fd56ff98ea9c0b"
+    "GRAPH_REPORT.md": "8cf60305dc8b2f80e612a554038d714a0b295b470b13339a4df8fd81a1545fd1",
+    "communities.json": "32d1f3831e857353ea6fc0d2f65466966bf6da7762a8ec28d4a62c99fcf5c2ee",
+    "graph.html": "25df59d080f32df1ab6c9e8d780ea5cceb1156ca37d696a8562d25b22a38b2de",
+    "graph.json": "fbbff8573771f5f72cb1e1e9e1c19fec167c30b12c94f1f8f77f96c5efab95d6"
   },
   "schema_version": 1,
-  "source_commit": "4cfc0e4622f14b3e69e7e1fc4dc7f94937d15f58",
-  "source_fingerprint": "8f1f03ff0705bae39177e9dd30c21bb69a8e888b53673c9afa31d0f76c88e58f",
+  "source_commit": "3a583ef9461a92a47aa7d7afdc8b5fb3de2b4370",
+  "source_fingerprint": "58cb417adc306006ab9d37ec435c817567dc3f0abb8be2edfd541635dfc7265b",
   "working_tree_changes": [
-    "src/ManagerAssistant.test.tsx"
+    "docs/app-spec.md",
+    "e2e/live-dictation.pw.ts",
+    "src/App.test.tsx",
+    "src/App.tsx",
+    "src/dictation/UnfinishedRecording.test.tsx",
+    "src/dictation/UnfinishedRecording.tsx",
+    "src/dictation/kept-audio.ts"
   ]
 }

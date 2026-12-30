@@ -90,6 +90,16 @@ describe('an unfinished recording', () => {
     expect(button('Get the text')).not.toHaveAttribute('aria-disabled')
   })
 
+  it('comes back in a tab the reader returns to, after the tab that was reading it was closed', async () => {
+    const left = await unfinishedRecordings()
+    vi.mocked(unfinishedRecordings).mockResolvedValue([])
+    await show()
+    expect(row()).not.toBeInTheDocument()
+    vi.mocked(unfinishedRecordings).mockResolvedValue(left)
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(row()).toHaveTextContent('Recording from 4:12 PM')
+  })
+
   it('says so when it cannot be deleted', async () => {
     vi.mocked(discardRecording).mockRejectedValueOnce(new DOMException('Internal error', 'UnknownError'))
     await show()

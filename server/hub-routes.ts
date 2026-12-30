@@ -100,6 +100,7 @@ const sessionOrderBootstrapSchema = z.object({
 const lastOpenedSessionSchema: z.ZodType<LastOpenedSessionInput> = z.object({
   computerId: z.string().min(1).max(200),
   sessionId: z.string().min(1).max(200),
+  open: z.object({ browser: z.string().min(1).max(64), count: z.number().int().positive() }).optional(),
 })
 
 const addComputerSchema = z.object({
@@ -988,7 +989,7 @@ export async function registerHubRoutes(
         { statusCode: 400 },
       )
     }
-    return { lastOpened: await store.record(input.data.computerId, input.data.sessionId) }
+    return { lastOpened: await store.record(input.data.computerId, input.data.sessionId, input.data.open) }
   })
 
   // Only a session the custom order lists may be placed in a category, as

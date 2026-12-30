@@ -77,6 +77,7 @@ import type {
   LastOpenedSession,
   LastOpenedSessionInput,
   LastOpenedSessionResponse,
+  SessionOpen,
   PushDeviceEnrollment,
   PushDeviceEnrollmentResult,
   PushDeviceSummary,
@@ -516,11 +517,16 @@ export async function bootstrapSessionOrder(
 
 function lastOpenedSessionFrom(value: unknown): LastOpenedSession | null {
   if (!isRecord(value)) return null
-  const { computerId, sessionId, openedAt } = value
+  const { computerId, sessionId, openedAt, open } = value
   return typeof computerId === 'string' && computerId &&
     typeof sessionId === 'string' && sessionId &&
     typeof openedAt === 'string'
-    ? { computerId, sessionId, openedAt }
+    ? {
+        computerId, sessionId, openedAt,
+        ...(isRecord(open) && typeof open.browser === 'string' && typeof open.count === 'number'
+          ? { open: { browser: open.browser, count: open.count } }
+          : {}),
+      }
     : null
 }
 
@@ -545,11 +551,14 @@ export async function fetchLastOpenedSession(): Promise<LastOpenedSession | null
 export async function saveLastOpenedSession(
   computerId: string,
   sessionId: string,
+  open: SessionOpen,
 ): Promise<LastOpenedSession> {
   const response = await request<{ lastOpened: LastOpenedSession }>('/api/last-opened-session', {
     method: 'PUT',
     cache: 'no-store',
-    body: JSON.stringify({ computerId, sessionId } satisfies LastOpenedSessionInput),
+    // Still sent when the reader closes the page right after opening it.
+    keepalive: true,
+    body: JSON.stringify({ computerId, sessionId, open } satisfies LastOpenedSessionInput),
   })
   return response.lastOpened
 }

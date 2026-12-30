@@ -928,7 +928,8 @@ describe('API request headers', () => {
 })
 
 describe('The last opened session', () => {
-  const lastOpened = { computerId: 'hub', sessionId: 'session-b', openedAt: '2026-12-05T12:00:00.000Z' }
+  const open = { browser: 'home', count: 3 }
+  const lastOpened = { computerId: 'hub', sessionId: 'session-b', openedAt: '2026-12-05T12:00:00.000Z', open }
 
   it('reads the session last opened in any browser, and none from a hub that does not keep it', async () => {
     const fetchMock = vi.fn(async () => Response.json({ lastOpened }))
@@ -945,10 +946,11 @@ describe('The last opened session', () => {
   it('records a session the reader opened', async () => {
     const fetchMock = vi.fn(async () => Response.json({ lastOpened }))
     vi.stubGlobal('fetch', fetchMock)
-    await expect(saveLastOpenedSession('hub', 'session-b')).resolves.toEqual(lastOpened)
+    await expect(saveLastOpenedSession('hub', 'session-b', open)).resolves.toEqual(lastOpened)
     expect(fetchMock).toHaveBeenCalledWith('/api/last-opened-session', expect.objectContaining({
       method: 'PUT',
-      body: JSON.stringify({ computerId: 'hub', sessionId: 'session-b' }),
+      keepalive: true,
+      body: JSON.stringify({ computerId: 'hub', sessionId: 'session-b', open }),
     }))
   })
 })

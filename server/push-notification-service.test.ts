@@ -163,7 +163,7 @@ describe('PushNotificationService', () => {
       title: 'Action needed · Project',
       body: 'development · Hidden question text',
       data: {
-        url: '/?computer=computer&session=session',
+        url: '/?computer=computer&session=session&open=1',
       },
       priority: 'high',
       tag: 'agentic-action-computer-session',
@@ -267,7 +267,7 @@ describe('PushNotificationService', () => {
       title: 'Finished · Project',
       body: 'development · No action needed',
       priority: 'low',
-      data: { url: '/?computer=computer&session=session' },
+      data: { url: '/?computer=computer&session=session&open=1' },
     })
     expect(sender.mock.calls[4]?.[2]).toEqual({
       TTL: 900,
@@ -987,7 +987,7 @@ describe('PushNotificationService', () => {
       body: 'You have an update. Open Agentic Remote for details.',
       tag: 'agentic-action-computer-session',
       priority: 'high',
-      data: { url: '/?computer=computer&session=session' },
+      data: { url: '/?computer=computer&session=session&open=1' },
     })
     expect(sentTo(detailed.endpoint).options).toMatchObject({ TTL: 3_600, urgency: 'high' })
     expect(sentTo(generic.endpoint).options).toMatchObject({ TTL: 3_600, urgency: 'high' })

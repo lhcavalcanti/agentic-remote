@@ -17,7 +17,8 @@ describe('watchScrollBox', () => {
     })
     client = { width: 400, height: 600 }
     box = document.createElement('div')
-    box.innerHTML = '<div><button>Show all</button><p>Text</p></div>'
+    box.className = 'timeline'
+    box.innerHTML = '<div class="message-stack"><article><button>Show all</button></article><article></article></div>'
     document.body.append(box)
     Object.defineProperties(box, {
       clientWidth: { get: () => client.width },
@@ -28,32 +29,43 @@ describe('watchScrollBox', () => {
     onLayout.mockReset()
   })
 
+  /** Gives the message at `index` another height, as laid out. */
+  function resizeMessage(index: number, height: number) {
+    Object.defineProperty(box.querySelectorAll('article')[index], 'offsetHeight', { configurable: true, value: height })
+    resized()
+  }
+
   afterEach(() => {
     box.remove()
     vi.unstubAllGlobals()
     vi.useRealTimers()
   })
 
-  it('leaves what a button opens alone, also when it brings up the scrollbar', () => {
+  it('leaves the message a button opens something in alone, also when that loads late or brings up the scrollbar', () => {
     const watch = watchScrollBox(box, onLayout)
-    const button = box.querySelector('button')!
-    button.addEventListener('click', () => { button.textContent = 'Show less' })
-    button.click()
+    box.querySelector('button')!.click()
     client.width = 385
-    resized()
+    resizeMessage(0, 80)
+    vi.advanceTimersByTime(2_000)
+    resizeMessage(0, 400)
     expect(onLayout).not.toHaveBeenCalled()
 
-    vi.advanceTimersByTime(300)
-    resized()
-    expect(onLayout).toHaveBeenCalledOnce()
+    resizeMessage(1, 90)
+    expect(onLayout).toHaveBeenCalledTimes(1)
+    box.querySelectorAll('article')[1].click()
+    resizeMessage(0, 500)
+    expect(onLayout).toHaveBeenCalledTimes(2)
     watch.stop()
   })
 
-  it.each(['p', 'button'])('reports what grows after a click on a %s that opens nothing', (target) => {
+  it('reports what grows on its own after a button is pressed: another message at once, or its own later', () => {
     const watch = watchScrollBox(box, onLayout)
-    box.querySelector<HTMLElement>(target)!.click()
-    resized()
-    expect(onLayout).toHaveBeenCalledOnce()
+    box.querySelector('button')!.click()
+    resizeMessage(1, 300)
+    expect(onLayout).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(300)
+    resizeMessage(0, 300)
+    expect(onLayout).toHaveBeenCalledTimes(2)
     watch.stop()
   })
 

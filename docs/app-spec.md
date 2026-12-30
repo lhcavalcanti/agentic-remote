@@ -1834,7 +1834,9 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   or font arriving late) while the reader is
   within 48px of that end. Content moving under a reader who did not scroll
   MUST NOT stop following, and neither MUST a scroll the browser makes as it
-  lays the timeline out again: only the reader's own does. Scrolling up stops following and offers **Scroll
+  lays the timeline out again: only the reader's own does. What the reader opens
+  with a button in a message or card stays under the pointer: that message or
+  card growing does not move the view until they click elsewhere. Scrolling up stops following and offers **Scroll
   to latest**; returning to the end, Scroll to latest, or sending a message
   follows again.
 - A long session MUST open without its whole transcript. The browser reads a

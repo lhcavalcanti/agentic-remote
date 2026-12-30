@@ -179,27 +179,31 @@ test.describe('layout changes', () => {
   test('what a button opens in the conversation stays under the pointer', async ({ page }, testInfo) => {
     const { fixture } = await open(page, testInfo.project.use.baseURL!)
     const timeline = page.locator('.timeline')
-    // Grows after a click that opens nothing, as when a diagram arrives, then as a button opens details.
+    // One button only copies, as a diagram arrives in the message below it. The
+    // other opens details in its own message, whose output loads a while later.
     await timeline.evaluate((element) => {
-      const stack = element.querySelector<HTMLElement>('.message-stack')!
-      const button = Object.assign(document.createElement('button'), { textContent: 'Details' })
-      button.addEventListener('click', () => {
-        button.ariaExpanded = 'true'
-        stack.style.paddingBottom = '900px'
+      const [above, last] = [...element.querySelectorAll<HTMLElement>('.message-stack > *')].slice(-2)
+      const button = (label: string, row: HTMLElement, press: () => void) => {
+        const added = Object.assign(document.createElement('button'), { textContent: label })
+        added.addEventListener('click', press)
+        row.append(added)
+      }
+      button('Copy it', above, () => { last.style.paddingBottom = '400px' })
+      button('Zoom in', last, () => {
+        last.style.paddingBottom = '700px'
+        setTimeout(() => { last.style.paddingBottom = '1300px' }, 400)
       })
-      stack.querySelector('.message:last-of-type, :scope > :last-child')!.append(button)
-      stack.addEventListener('dblclick', () => { stack.style.paddingBottom = '400px' })
     })
     await expect.poll(() => belowView(page)).toBeLessThanOrEqual(1)
     const height = () => timeline.evaluate((element) => element.scrollHeight)
     const before = await height()
-    await page.locator('.timeline .message').last().dblclick({ position: { x: 5, y: 5 } })
+    await page.getByRole('button', { name: 'Copy it' }).click()
     await expect.poll(height).toBeGreaterThan(before + 300)
     await expect.poll(() => belowView(page)).toBeLessThanOrEqual(1)
 
     const at = await timeline.evaluate((element) => element.scrollTop)
-    await timeline.evaluate((element) => { [...element.querySelectorAll('button')].find((button) => button.textContent === 'Details')!.click() })
-    await expect.poll(() => belowView(page)).toBeGreaterThan(400)
+    await page.getByRole('button', { name: 'Zoom in' }).click()
+    await expect.poll(() => belowView(page)).toBeGreaterThan(800)
     expect(await timeline.evaluate((element) => element.scrollTop)).toBe(at)
     fixture.assertHealthy()
   })

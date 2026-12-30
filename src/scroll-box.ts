@@ -1,14 +1,9 @@
 /** A scroll this soon after the reader's last move up, or after the scroll before it, is still theirs: momentum. */
 const READER_SCROLL_GAP_MS = 250
-/** What grows in the box this soon after a button in it is pressed is what the button opened. */
+/** A row that starts to change size this soon after a button in it is pressed does so because of the button. */
 const BUTTON_OPENS_MS = 250
+const ROW = '.message-stack > *, .timeline > *, .manager-transcript > *'
 const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home'])
-
-/** What a button shows of having opened something: the disclosure it is, its state, or its label. */
-const shownState = (button: Element) => [
-  button.getAttribute('aria-expanded'), button.getAttribute('aria-pressed'),
-  button.closest('details')?.open, button.textContent,
-].join()
 
 export interface ScrollBoxWatch {
   /** Whether the reader is scrolling up now, by wheel, touch, key or scrollbar: nothing else leaves the end. */
@@ -26,15 +21,16 @@ export interface ScrollBoxWatch {
 /**
  * Watches a conversation's scroll box, so following its end needs no list of
  * what can move it: `onLayout` runs, before the browser paints, whenever the
- * box or anything directly in it changes size, except when the reader opens
- * something in it with a button: that stays under the pointer.
+ * box or anything directly in it changes size, except while the message or
+ * card that changed is the one the reader has just opened something in, until
+ * they click elsewhere: what they opened stays under the pointer.
  *
  * The browser also scrolls the box by itself when it lays it out again, and
  * that scroll event looks like the reader's. `movedByLayout` tells them apart.
  */
 export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBoxWatch {
   let lastUp = -Infinity
-  let pressed: { button: Element; state: string; at: number } | undefined
+  let pressed: { row: HTMLElement; height: number; at: number; opened?: boolean } | undefined
   let touchY = 0
   const scrollingUp = () => performance.now() - lastUp < READER_SCROLL_GAP_MS
   const move = (up: boolean) => { lastUp = up ? performance.now() : -Infinity }
@@ -45,8 +41,8 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
     touchY = y
   }
   const clicked = (event: Event) => {
-    const button = event.target instanceof Element ? event.target.closest('button, summary') : null
-    pressed = button ? { button, state: shownState(button), at: performance.now() } : undefined
+    const row = event.target instanceof Element && event.target.closest('button, summary')?.closest<HTMLElement>(ROW)
+    pressed = row ? { row, height: row.offsetHeight, at: performance.now() } : undefined
   }
   const scrolled = () => { if (scrollingUp()) move(true) }
   const key = (event: KeyboardEvent) => {
@@ -73,11 +69,13 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
   if (typeof ResizeObserver === 'function') {
     sizes = new ResizeObserver(() => {
       const size = `${box.offsetWidth}x${box.offsetHeight}`
-      const opened = size === outer && pressed && performance.now() - pressed.at < BUTTON_OPENS_MS &&
-        shownState(pressed.button) !== pressed.state
+      const height = pressed?.row.offsetHeight
+      const opening = pressed && size === outer && height !== pressed.height &&
+        (pressed.opened || performance.now() - pressed.at < BUTTON_OPENS_MS)
+      if (pressed && opening) pressed = { ...pressed, height: height!, opened: true }
       width = box.clientWidth
       outer = size
-      if (!opened) onLayout()
+      if (!opening) onLayout()
     })
     const observe = () => {
       sizes!.disconnect()

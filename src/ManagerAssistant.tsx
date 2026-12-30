@@ -974,7 +974,7 @@ export function ManagerAssistant({
     followingRef.current = following
     setFollowingLatest(following)
   }, [])
-  // Where the view last put the transcript's end.
+  // Where the transcript's end last was in view, put there or gone back to.
   const endAtRef = useRef(0)
   const pinEnd = useCallback((list: HTMLElement) => {
     list.scrollTop = list.scrollHeight
@@ -1472,7 +1472,10 @@ export function ManagerAssistant({
     // On their way up only the reader's own way counts, not what came below meanwhile.
     const climbing = followingRef.current && Boolean(watch?.readerScrollingUp()) &&
       endAtRef.current - list.scrollTop <= followThreshold
-    if (!moved) setFollowing(climbing || list.scrollHeight - list.scrollTop - list.clientHeight <= followThreshold)
+    if (moved) return
+    const atEnd = !climbing && list.scrollHeight - list.scrollTop - list.clientHeight <= followThreshold
+    if (atEnd) endAtRef.current = list.scrollTop
+    setFollowing(climbing || atEnd)
   }
 
   /** Sends `content`, or the draft when none is given, as an Ask-only question when `onlyOracle`. */

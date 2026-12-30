@@ -1758,10 +1758,11 @@ describe('ManagerAssistant', () => {
         { ...left, id: 'oracle', target: 'oracle' },
       ])
       const saved: boolean[] = []
+      // What is stored as `place` returns, before its audio may be deleted, not once React gets to it.
+      let stored = ''
       vi.mocked(finishRecording).mockImplementation(async (_recording, place) => {
         saved.push(place('what is running'))
-        // Saved before its audio may be deleted, not once React gets to it.
-        expect(JSON.stringify({ ...localStorage })).toContain('Quick one: what is running')
+        stored = JSON.stringify({ ...localStorage })
       })
       try {
         setup()
@@ -1772,6 +1773,7 @@ describe('ManagerAssistant', () => {
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Get the text' })) })
         expect(input).toHaveValue('Quick one: what is running')
         expect(saved).toEqual([true])
+        expect(stored).toContain('Quick one: what is running')
         expect(sendManagerMessage).not.toHaveBeenCalled()
 
         // Not saved, so not added either: pressing again does not add it twice.
@@ -1788,7 +1790,7 @@ describe('ManagerAssistant', () => {
         vi.mocked(finishRecording).mockImplementationOnce(async (_recording, place) => {
           await reading
           saved.push(place('now'))
-          expect(JSON.stringify({ ...localStorage })).toMatch(/Quick one: what is running now.*meanwhile/)
+          stored = JSON.stringify({ ...localStorage })
         })
         fireEvent.click(screen.getByRole('button', { name: 'Get the text' }))
         fireEvent.change(screen.getByLabelText('Oracle attachments'), { target: { files: [new File(['one'], 'notes.md')] } })
@@ -1796,6 +1798,7 @@ describe('ManagerAssistant', () => {
         await act(async () => { read() })
         expect(input).toHaveValue('Quick one: what is running now')
         expect(saved).toEqual([true, false, true])
+        expect(stored).toMatch(/Quick one: what is running now.*meanwhile/)
       } finally {
         vi.mocked(unfinishedRecordings).mockResolvedValue([])
       }

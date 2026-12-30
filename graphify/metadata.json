@@ -2263,7 +2263,7 @@
     "src/KnowledgeRootChoices.tsx": "0eab2c54bd6a3187487a50e323204cae90c235469ae25e5bf7c61686c8a20852",
     "src/KnowledgeRootSelector.test.tsx": "817e7fdf9002ea5ed7c4869ef82a78627385729528699707daa79b0adf748f05",
     "src/KnowledgeRootSelector.tsx": "bf822308bd25c81dbfbc3de2ca99a95753c7bd8d360199bf9e00ad30225c76fc",
-    "src/ManagerAssistant.test.tsx": "2828de05eb8feb24c5b0af8f67d41b0ef885a9565e8a3ac6dec11cb0d409346c",
+    "src/ManagerAssistant.test.tsx": "416e93b8c41733358bccfe1baa095bbf8d9f3ca20f17229bc2577c28b617dc7b",
     "src/ManagerAssistant.tsx": "7e86378a46e2f5d9245974c3b600596b5bd12432e73b149746377bcccab17ae3",
     "src/MarkdownCodeBlock.test.tsx": "f92210b2bad77a9df4da410e7b428737b033301ade52d5c08b610aafb2779885",
     "src/MarkdownCodeBlock.tsx": "d69989f2fb317145596010432b8ba5ae51e7733059d4e05e2c11625348fcdf7b",
@@ -3051,22 +3051,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "d236b2ea73cbd934c1abb76727bf4f24639e6f977adec50fa5f4b40a89cb1290",
+    "GRAPH_REPORT.md": "c87e3028d70293c48131afd82ef380320b6b671382390efed7e9d4713c0d1b01",
     "communities.json": "a4e26805bbf6ab897d9604ad8d3d700c66f58563b746998a2d8eaeabcabd30b1",
-    "graph.html": "792d7f003240aadce23855230d2f80e732c2807d870f3e90576a3e294f041967",
-    "graph.json": "61f843af6e3f225696835ecdc886f6ed54ba16c3c0711de416b49b18b771855a"
+    "graph.html": "3c79b1a06009463fe152a44e84bbb0eab1c1fd3663eb2fbe848e1a1406be97ae",
+    "graph.json": "d031884f5c9e8a5d16374c0840c42e05dd28858cc3e3f45912fd56ff98ea9c0b"
   },
   "schema_version": 1,
-  "source_commit": "5d53050558b1e481fe19ffebb0617d10787a068e",
-  "source_fingerprint": "ac84097715c06f9003801f9ea81a2fa0d7ad67fe4ad54b5598be0f3222fa8fa8",
+  "source_commit": "4cfc0e4622f14b3e69e7e1fc4dc7f94937d15f58",
+  "source_fingerprint": "8f1f03ff0705bae39177e9dd30c21bb69a8e888b53673c9afa31d0f76c88e58f",
   "working_tree_changes": [
-    "SECURITY.md",
-    "docs/app-spec.md",
-    "e2e/live-dictation.pw.ts",
-    "e2e/stop-holds-queue.pw.ts",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/dictation/kept-audio.ts",
-    "src/index.css"
+    "src/ManagerAssistant.test.tsx"
   ]
 }

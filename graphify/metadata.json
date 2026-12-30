@@ -1078,7 +1078,7 @@
   "inputs": {
     ".github/CODEOWNERS": "334716e0471a01eadddb55757e7794ef5d9a4a11f8ea1d68487604c64a0cb421",
     ".github/copilot-instructions.md": "03d9664de9489495b64bdda845ea7419e677bfa6b14145e03cd9fcc6cca79a30",
-    ".github/dependabot.yml": "52c28e88a8d6e2d9ba2d494bb3cb49b9bbc46b51c33cdb2271737ed135a8cecb",
+    ".github/dependabot.yml": "5d18c674c5585608b43671f562036bf14b17132b5a320584252e9d581959ef68",
     ".github/skills/agentic-remote-navigation/SKILL.md": "d1ef87ab4f5a13d5197d3c3bfd60b77009b02852b9850b2fb1020bf3b4fea268",
     ".github/skills/frontend-design/LICENSE.txt": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
     ".github/skills/frontend-design/SKILL.md": "dc239b9eb5e8fc8632af8c4ac87c5544482b584b638c2d12098db07959228eab",
@@ -1097,7 +1097,7 @@
     ".github/skills/frontend-design/references/product-workspaces.md": "519350b7a3b72449abf44be54e21ae8702c0172317881cf5958fa40c83c23526",
     ".github/workflows/apple-check.yml": "a74fd47d1c9068cc6424fb2997d10f4100dd0cb3fa665d7c179d7c6b6f3e3192",
     ".github/workflows/light-check.yml": "4e91195f5390eb8d454c96dc14f6b9fd4ea8df85e836e411060f7d02efe594ca",
-    ".gitignore": "db0ed988dc3205186422a64c1814f7dd82820b88394bb18d55ca855462bbdabb",
+    ".gitignore": "e3d5e3cef9387dbe0130c632fcabd8f8fd8b70dfbc050b864a0c50cf40d786b9",
     ".oxlintrc.json": "07c58c79b4cf22b23a6f2b8179b11b19c52ac01e0045111dec7a66522e6428b5",
     ".superpowers/sdd/2026-10-16-oracle-conversation-mode/task-10-report.md": "3aa07ed148155c0a36425f2d85b6d74d8f683475d9cdb79d749db024d816aeb9",
     ".superpowers/sdd/2026-10-16-oracle-conversation-mode/task-11-report.md": "ed7accb0bd63b71c8f1690f27805d7dc1c1f8d5976cfb683319352c76ff34d5e",
@@ -3027,19 +3027,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "80537659cb69ba443025dfa0b77efb81ad9480e818e92e6a7fb69447b64c5454",
+    "GRAPH_REPORT.md": "2f9bd9409ac5bde83974dc7bc499ea86d34abad373b5071e6f62981dafc67c12",
     "communities.json": "c774725978c6e8500132cfc09e4e89b522a7ca9481a97fbc11069e6eaca001bb",
-    "graph.html": "9b327793812da8c89dd70dbcbe75f451b2d48e592c15deda247c58809b196950",
-    "graph.json": "90c7b8d18fccb3de5e121bb13efc4c11aa0141d83597d86c62c7c2f917ff419f"
+    "graph.html": "b389eb0b25317fda78a2baeac94b84cfa9a1ac964fc7f62cd2e83794f5d9cb63",
+    "graph.json": "6e78e5c98fe8fd6ccfe257ce0997818f808f82867f974b337a637e9bf52e0ebd"
   },
   "schema_version": 1,
-  "source_commit": "d86922dc2cc5278b842c86d6106d30aa9e140586",
-  "source_fingerprint": "cf4ee927b4d2d04dacff146c693ea223ff8cd419683aa27a332cd86afcd735e8",
+  "source_commit": "60f9392a1b3f8fb35162b1f031fda6a097b14f76",
+  "source_fingerprint": "e7d09328f6ad122f647636b354e977d04507b31dfc6623d55091a1ca8702ee14",
   "working_tree_changes": [
     ".github/dependabot.yml",
-    ".github/skills/agentic-remote-navigation/SKILL.md",
-    ".gitignore",
-    "docs/app-spec.md",
-    "server/version-policy.test.ts"
+    ".gitignore"
   ]
 }

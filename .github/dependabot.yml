@@ -5,8 +5,8 @@ updates:
     schedule:
       interval: weekly
     # Release-age policy: take only versions public for at least 3 days. This is
-    # Dependabot's current default, pinned here and in the entries below so the
-    # policy survives a change of default.
+    # Dependabot's current default, pinned here so the policy survives a change
+    # of default.
     cooldown:
       default-days: 3
     open-pull-requests-limit: 5

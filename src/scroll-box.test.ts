@@ -256,15 +256,21 @@ describe('watchScrollBox', () => {
     expect(onLayout).toHaveBeenCalledOnce()
   })
 
-  it('follows a finger whose message is redrawn before it moves, and none once stopped', () => {
+  it('follows a finger whose message is redrawn before it moves, and none once started over or stopped', () => {
     const watch = watchScrollBox(box, onLayout)
     const row = box.querySelector('article')!
     touch('touchstart', [1, 300], undefined, row)
     row.remove()
     touch('touchmove', [1, 310], undefined, row)
     expect(watch.waitsForReader()).toBe(true)
-    watch.stop()
+    // Another session shows now, while the finger is still down on a row of the last one.
+    watch.startOver()
     touch('touchmove', [1, 320], undefined, row)
+    expect(watch.readerScrollingUp()).toBe(false)
+
+    touch('touchstart', [1, 300])
+    watch.stop()
+    touch('touchmove', [1, 320])
     expect(watch.readerScrollingUp()).toBe(false)
     vi.advanceTimersByTime(1_000)
     expect(onLayout).not.toHaveBeenCalled()

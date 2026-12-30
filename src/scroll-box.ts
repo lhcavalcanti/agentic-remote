@@ -63,6 +63,7 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
   const startOver = () => {
     moved = { at: -Infinity, up: false }
     held = waiting = false
+    fingers.clear()
     clearTimeout(still)
   }
   const wheel = (event: WheelEvent) => { if (event.deltaY) move(event.deltaY < 0) }
@@ -164,7 +165,6 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
       children?.disconnect()
       box.removeEventListener('wheel', wheel)
       box.removeEventListener('touchstart', touched)
-      fingers.clear()
       box.removeEventListener('pointerdown', pointer)
       window.removeEventListener('click', clicked, true)
       box.removeEventListener('scroll', scrolled)

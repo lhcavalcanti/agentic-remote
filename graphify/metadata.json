@@ -2473,8 +2473,8 @@
     "src/scheduler/format.ts": "8d4ba4e8253658cfb274d171a3acfb343638e2d6800f53b4b03d28e55f1f246b",
     "src/scheduler/scheduler.css": "8d682fb8ab54b90f2c1ce45d3e28502c4b4a7f74da2fd0e2cdbaa6e0fa688a52",
     "src/scheduler/use-scheduler.ts": "019aecf3c2ac687ada09a4f306423959a1b00bc125ccd3ed229c66dd8f812d35",
-    "src/scroll-box.test.ts": "aebd78a469a21be3a8558f566cd78ea10f7df054d7b58c39488ab12e3de802a5",
-    "src/scroll-box.ts": "efb4a15dd273cbe21afae8dc0e2be60677d8bad0e45982c1a9c228f32a74cb6b",
+    "src/scroll-box.test.ts": "0c732226e9b132ac55cec2271f1fc7ff08eda08aab19d09b507c346f30ae65c0",
+    "src/scroll-box.ts": "d54c69d7b20d2e3a4b988552b13c9781c2b52988d7415c1795c6213d11b4d7a2",
     "src/sent-message.ts": "dae6a7760381979cd03fd55ede82c1ddd1b848ca85d65134e5c3589db6c546c0",
     "src/session-actions-focus.ts": "d16d055bcb0cd635747fe0a76f39b59ec05932ecadb8be70f0b00532e8635180",
     "src/session-fork-rows.css": "564873ef8cc25bf62fec43566ccf19f4acc2298af4570476523ad14694f33f47",
@@ -3041,17 +3041,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "1b22a03b37ec887c5ae2248985ffe8de4c5285aa99c995033589976846fc6444",
+    "GRAPH_REPORT.md": "10770dc42214d5763cba999688d8cce50d589204051b94180ec32b583f054881",
     "communities.json": "523b83c0d36a3ac490b540b9096b2e7c2b0bae0f6f686c2c8f48ad3ba55b55c2",
-    "graph.html": "c4e09cf944d9c378e7eccddb993d416f3c4cf8cc950501f0f25f0dea84ad7b90",
-    "graph.json": "9b08132e30c7951dbc8ae759a7ec02a3c45874f7dfd27aafc91f9f33eedebcf5"
+    "graph.html": "2a50d195fd58874acf8d9b23f07d6005dc63b21845a7f6c51e8304ecadf1b1b9",
+    "graph.json": "0e5ddf10b1d7f6c72a2cde38f2002b6f0820090fe3e4ba33f839b4feffb1a77f"
   },
   "schema_version": 1,
-  "source_commit": "020145536a26ed1cbd7b578569a32a911576dc95",
-  "source_fingerprint": "6e3933488cbebc08ea1d1e7b44f064426d4b751c0e914c027501959060ed44d8",
+  "source_commit": "a66a3f872c2156a7750ef41ab7175d06644ce75d",
+  "source_fingerprint": "f9aa823068813fe154dffdf88cf4856da26b5506edbf64aa7087f17ae1856a84",
   "working_tree_changes": [
-    "src/ManagerAssistant.test.tsx",
-    "src/ManagerAssistant.tsx",
     "src/scroll-box.test.ts",
     "src/scroll-box.ts"
   ]

@@ -292,8 +292,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   address that names a Knowledge file too, unless the tab was left on it. So do a
   reload or going Back to a page left at most five minutes ago (a browser
   restores a tab in the same way after longer), and going Back or Forward to
-  another entry. A restored tab
-  MUST keep its session unless another browser has opened one since the tab last
+  another entry. The page left within those five minutes keeps its session but is
+  not opened by it, even by going Back: a browser that restores the tab reports
+  the same, and must not replace the session last opened. Using it opens it. A
+  restored tab MUST keep its session unless another browser has opened one since the tab last
   knew. Returning from signing in counts as restored. When the identity provider
   is GitHub, Microsoft, or Google, a link there without `open=1` to the very
   session its tab showed last looks the same to the page, and is treated so

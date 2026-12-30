@@ -1,4 +1,5 @@
 import { DICTATION_LIMITS } from '../../shared/dictation'
+import { openMicrophone, type OpenMicrophone } from '../microphone'
 import { Pcm16Resampler } from '../oracle-voice/pcm'
 import { createPcmLevelMeter } from './level'
 
@@ -80,16 +81,19 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
       if (!deps.mediaDevices?.getUserMedia) {
         throw new PcmCaptureError('media-devices-unavailable', 'Microphone recording is not supported in this browser')
       }
-      let stream: MediaStream
+      let microphone: OpenMicrophone
       try {
-        stream = await deps.mediaDevices.getUserMedia({
-          audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-        })
+        microphone = await openMicrophone(deps.mediaDevices)
       } catch (error) {
         throw error instanceof DOMException && error.name === 'NotAllowedError'
           ? new PcmCaptureError('permission-denied', 'Microphone permission was denied')
           : new PcmCaptureError('capture-failed', errorMessage(error))
       }
+      if (current !== run) {
+        microphone.release(false)
+        throw new PcmCaptureError('capture-failed', 'Capture was stopped')
+      }
+      const { stream } = microphone
       const tracks = stream.getTracks()
       let context: AudioContext | undefined
       let node: AudioWorkletNode | undefined
@@ -109,12 +113,12 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
         const state = context?.state as string | undefined
         if (state === 'interrupted' || state === 'suspended') interrupt('The microphone was interrupted')
       }
-      const cleanup = async () => {
+      const cleanup = async (used = true) => {
         for (const track of tracks) {
           track.removeEventListener('ended', ended)
           track.removeEventListener('mute', muted)
-          track.stop()
         }
+        microphone.release(used)
         deps.document?.removeEventListener('visibilitychange', visibility)
         context?.removeEventListener('statechange', statechange)
         if (node) node.port.onmessage = null
@@ -135,7 +139,7 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
         node = deps.createWorkletNode(context)
         source.connect(node)
       } catch (error) {
-        await cleanup()
+        await cleanup(current === run)
         throw error instanceof PcmCaptureError ? error : new PcmCaptureError('capture-failed', errorMessage(error))
       }
 

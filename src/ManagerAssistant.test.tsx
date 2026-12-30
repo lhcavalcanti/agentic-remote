@@ -1734,11 +1734,14 @@ describe('ManagerAssistant', () => {
         configurable: true,
         value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [track] })) },
       })
+      // A browser that keeps the permission, so a recording that ends lets its microphone go.
+      Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'granted' }) } })
     })
 
     afterEach(() => {
       vi.unstubAllGlobals()
       Reflect.deleteProperty(navigator, 'mediaDevices')
+      Reflect.deleteProperty(navigator, 'permissions')
     })
 
     it('records, transcribes on the hub, and adds what was said to the message', async () => {

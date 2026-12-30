@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { AudioOwnerPin } from '../../shared/audio-owners'
 import type { DictationCapabilities } from '../../shared/dictation'
 import { getTranscriptionOwner } from '../api'
+import { useKeepAwake } from '../keep-awake'
 import {
   beginSpan,
   cancelSpan,
@@ -131,6 +132,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     optionsRef.current = options
   })
   const [status, setStatus] = useState<LiveDictationStatus>('idle')
+  useKeepAwake(status !== 'idle')
   const [listeningLevel, setListeningLevel] = useState<ListeningLevelSource>()
   const [seconds, setSeconds] = useState(0)
   const [view, setView] = useState<{ draft: string; tentativeWords: number }>()

@@ -266,6 +266,29 @@ describe('useOracleConversation', () => {
     expect(clients).toHaveLength(2)
   })
 
+  it('keeps the screen on from the tap until the conversation has ended', async () => {
+    vi.mocked(getOracleVoiceCapabilities).mockResolvedValue(availableCapability)
+    const release = vi.fn(async () => undefined)
+    const request = vi.fn(async () => ({ release }))
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } })
+    try {
+      const { result } = renderConversation()
+      await waitFor(() => expect(result.current.capability).toEqual(availableCapability))
+      expect(request).not.toHaveBeenCalled()
+      await act(async () => result.current.start())
+      expect(request).toHaveBeenCalledExactlyOnceWith('screen')
+      for (const state of ['listening', 'speaking', 'reconnecting', 'listening'] as const) {
+        await act(async () => clients[0].state(state))
+      }
+      expect(release).not.toHaveBeenCalled()
+      await act(async () => result.current.stop())
+      await waitFor(() => expect(result.current.state).toBe('off'))
+      expect(release).toHaveBeenCalledOnce()
+    } finally {
+      Reflect.deleteProperty(navigator, 'wakeLock')
+    }
+  })
+
   it('maps manager-send and TTS failures to Error until the live stream recovers', async () => {
     vi.mocked(getOracleVoiceCapabilities).mockResolvedValue(availableCapability)
     const { result, onFinalTranscript } = renderConversation()

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
 import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import { getTranscriptionOwner, transcribeAudio } from './api'
+import { useKeepAwake } from './keep-awake'
+import { openMicrophone, type OpenMicrophone } from './microphone'
 
 /** "1:05" for a recording that has run 65 seconds. */
 export function recordingDuration(seconds: number): string {
@@ -31,10 +33,12 @@ export function useVoiceRecorder({
   // The microphone being asked for, and whether it is still wanted when it arrives.
   const acquiringRef = useRef<{ wanted: boolean } | undefined>(undefined)
   const disposedRef = useRef(false)
-  const streamRef = useRef<MediaStream | undefined>(undefined)
+  const microphoneRef = useRef<OpenMicrophone | undefined>(undefined)
   const chunksRef = useRef<Blob[]>([])
   const discardRef = useRef(false)
   const timerRef = useRef<number | undefined>(undefined)
+  const [awake, setAwake] = useState(false)
+  useKeepAwake(awake)
   const callbacks = useRef({ onTranscript, onError })
   useEffect(() => {
     callbacks.current = { onTranscript, onError }
@@ -45,9 +49,10 @@ export function useVoiceRecorder({
       window.clearInterval(timerRef.current)
       timerRef.current = undefined
     }
-    for (const track of streamRef.current?.getTracks() ?? []) track.stop()
-    streamRef.current = undefined
+    microphoneRef.current?.release()
+    microphoneRef.current = undefined
     recorderRef.current = undefined
+    setAwake(false)
     setRecording(false)
     setSeconds(0)
   }, [])
@@ -85,21 +90,22 @@ export function useVoiceRecorder({
     const acquisition = { wanted: true }
     acquiringRef.current = acquisition
     setStarting(true)
+    setAwake(true)
     try {
       const current = await getTranscriptionOwner()
       if (!acquisition.wanted || disposedRef.current) return
       if (capture && !sameAudioOwnerPin(capture.owner, current)) throw new Error(DICTATION_OWNER_CHANGED_MESSAGE)
       const owner = capture ? capture.owner : current
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      // Held from here, so every way out below releases it.
-      streamRef.current = stream
+      const microphone = await openMicrophone()
       if (!acquisition.wanted || disposedRef.current) {
-        release()
+        microphone.release(false)
         return
       }
+      // Held from here, so every way out below releases it.
+      microphoneRef.current = microphone
       const preferredType = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
         .find((type) => MediaRecorder.isTypeSupported(type))
-      const recorder = new MediaRecorder(stream, preferredType ? { mimeType: preferredType } : undefined)
+      const recorder = new MediaRecorder(microphone.stream, preferredType ? { mimeType: preferredType } : undefined)
       recorderRef.current = recorder
       chunksRef.current = []
       discardRef.current = false
@@ -158,7 +164,7 @@ export function useVoiceRecorder({
       const recorder = recorderRef.current
       if (recorder && recorder.state !== 'inactive') recorder.stop()
       if (timerRef.current !== undefined) window.clearInterval(timerRef.current)
-      for (const track of streamRef.current?.getTracks() ?? []) track.stop()
+      microphoneRef.current?.release()
     }
   }, [])
 

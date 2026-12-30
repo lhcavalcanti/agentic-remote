@@ -9,6 +9,8 @@ import {
 } from '../../shared/transcription-models'
 import { fetchTranscriptionModels, manageTranscriptionModel } from '../api'
 import { fetchDictationCapabilities } from '../dictation/live-dictation-client'
+import { microphonePermission } from '../microphone'
+import { installedAsApp, onIPhoneOrIPad } from '../pwa'
 import { SpeechModelCard, type SpeechModelControl } from './SpeechModelCard'
 
 type MicrophonePermission = PermissionState | 'unknown'
@@ -17,7 +19,7 @@ export interface TranscriptionSettingsProps {
   fetchModels?: (signal?: AbortSignal) => Promise<TranscriptionModels>
   manageModel?: (action: TranscriptionModelAction, modelId: SpeechModelId, owner?: AudioOwnerPin) => Promise<TranscriptionModels>
   fetchCapabilities?: () => Promise<DictationCapabilities>
-  queryMicrophonePermission?: () => Promise<PermissionState>
+  queryMicrophonePermission?: () => Promise<MicrophonePermission>
   /** How often a download or switch in progress is read. */
   pollMs?: number
 }
@@ -34,11 +36,6 @@ const engineNames = { parakeet: 'Parakeet' } as const
 /** Where focus goes in a card when the control that had it goes away: the next thing to press, else its name. */
 const FOCUS_ORDER: readonly SpeechModelControl[] = ['keep', 'cancel', 'download', 'use', 'delete']
 
-async function browserMicrophonePermission(): Promise<PermissionState> {
-  const status = await navigator.permissions.query({ name: 'microphone' as PermissionName })
-  return status.state
-}
-
 function messageOf(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback
 }
@@ -53,7 +50,7 @@ export function TranscriptionSettings({
   fetchModels = fetchTranscriptionModels,
   manageModel = manageTranscriptionModel,
   fetchCapabilities = fetchDictationCapabilities,
-  queryMicrophonePermission = browserMicrophonePermission,
+  queryMicrophonePermission = microphonePermission,
   pollMs = 1_000,
 }: TranscriptionSettingsProps) {
   const [models, setModels] = useState<TranscriptionModels>()
@@ -350,7 +347,15 @@ export function TranscriptionSettings({
           <dd>{microphone ? permissionLabels[microphone] : 'Checking…'}</dd>
         </dl>
       </div>
-      {microphone && microphone !== 'granted' ? (
+      {microphone === 'prompt' && onIPhoneOrIPad() ? (
+        <p className="dialog-message">
+          {installedAsApp()
+            ? 'iPhone and iPad ask once each time you open the installed app. '
+            : 'To stop being asked, allow the microphone in the browser’s website settings. '}
+          After a recording, the microphone stays ready but muted for up to 5
+          minutes, so the orange dot can stay on that long.
+        </p>
+      ) : microphone && microphone !== 'granted' ? (
         <p className="dialog-message">
           {microphone === 'denied'
             ? 'Allow the microphone in this site’s settings, next to the address bar. '

@@ -440,6 +440,7 @@ import {
   type SettingsProfileKey,
   type SettingsProfileValues,
 } from '../shared/settings-profile'
+import { useKeepAwake } from './keep-awake'
 import { knowledgeRestoreAction } from './knowledge-restore'
 import {
   collapseKnowledgeFolder,
@@ -482,6 +483,7 @@ import { CLOSED_SESSION_RETENTION_DAYS } from '../shared/closed-sessions'
 import { MessageTime } from './MessageTime'
 import { drawnInParts } from './markdown-document/drawing'
 import { useMarkdownDocument } from './markdown-document/use-markdown-document'
+import { openMicrophone, type OpenMicrophone } from './microphone'
 import { PauseFollowingContext } from './sent-message'
 import { SentMessageContent } from './SentMessageContent'
 import { SessionPatchReceiver } from './session-patches'
@@ -4790,6 +4792,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     Record<string, ComposerAttachment[]>
   >(() => readComposerAttachments(composerDrafts))
   const [recording, setRecording] = useState(false)
+  const [recordingAwake, setRecordingAwake] = useState(false)
+  useKeepAwake(recordingAwake)
   const [recordingSeconds, setRecordingSeconds] = useState(0)
   const [permissionBusy, setPermissionBusy] = useState(false)
   const [userInputBusy, setUserInputBusy] = useState(false)
@@ -5584,7 +5588,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   )
   const mediaRecorderRef = useRef<MediaRecorder | undefined>(undefined)
   const recordingStartupRef = useRef<{ cancelled: boolean } | undefined>(undefined)
-  const recordingStreamRef = useRef<MediaStream | undefined>(undefined)
+  const recordingMicrophoneRef = useRef<OpenMicrophone | undefined>(undefined)
   const recordingChunksRef = useRef<Blob[]>([])
   const recordingSessionRef = useRef<ManagedSession | undefined>(undefined)
   const recordingIntakeSequenceRef = useRef(0)
@@ -8280,9 +8284,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (recorder && recorder.state !== 'inactive') {
         recorder.stop()
       }
-      for (const track of recordingStreamRef.current?.getTracks() || []) {
-        track.stop()
-      }
+      recordingMicrophoneRef.current?.release()
     },
     [],
   )
@@ -14064,11 +14066,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       window.clearInterval(recordingTimerRef.current)
       recordingTimerRef.current = undefined
     }
-    for (const track of recordingStreamRef.current?.getTracks() || []) {
-      track.stop()
-    }
-    recordingStreamRef.current = undefined
+    recordingMicrophoneRef.current?.release()
+    recordingMicrophoneRef.current = undefined
     mediaRecorderRef.current = undefined
+    setRecordingAwake(false)
     setRecording(false)
     setRecordingSeconds(0)
   }
@@ -14135,24 +14136,25 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const startup = { cancelled: false }
     recordingStartupRef.current = startup
+    setRecordingAwake(true)
     setError(undefined)
     try {
       const current = await getTranscriptionOwner()
       if (startup.cancelled) return
       if (!sameAudioOwnerPin(owner, current)) throw new Error(DICTATION_OWNER_CHANGED_MESSAGE)
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const microphone = await openMicrophone()
       if (startup.cancelled) {
-        for (const track of stream.getTracks()) track.stop()
+        microphone.release(false)
         return
       }
-      recordingStreamRef.current = stream
+      recordingMicrophoneRef.current = microphone
       const preferredType = [
         'audio/mp4',
         'audio/webm;codecs=opus',
         'audio/webm',
       ].find((type) => MediaRecorder.isTypeSupported(type))
       const recorder = new MediaRecorder(
-        stream,
+        microphone.stream,
         preferredType ? { mimeType: preferredType } : undefined,
       )
       mediaRecorderRef.current = recorder

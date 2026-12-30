@@ -13343,6 +13343,11 @@ describe('App', () => {
       configurable: true,
       value: { getUserMedia },
     })
+    // A browser that keeps the permission, so a recording that ends lets its microphone go.
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'granted' }) } })
+    const releaseScreen = vi.fn(async () => undefined)
+    const keepScreen = vi.fn(async () => ({ release: releaseScreen }))
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: keepScreen } })
     vi.stubGlobal('MediaRecorder', MockMediaRecorder)
 
     render(<App />)
@@ -13360,7 +13365,13 @@ describe('App', () => {
     expect(
       document.querySelector('.composer')?.lastElementChild,
     ).toHaveClass('recording-panel')
-    expect(getUserMedia).toHaveBeenCalledWith({ audio: true })
+    expect(getUserMedia).toHaveBeenCalledWith({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    })
+    // Live dictation asked in the tap, and handed the screen on to the recording.
+    expect(keepScreen).toHaveBeenCalledOnce()
+    await act(async () => undefined)
+    expect(releaseScreen).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: /Stop & transcribe/ }))
 
@@ -13375,8 +13386,11 @@ describe('App', () => {
       ),
     )
     expect(stopTrack).toHaveBeenCalledOnce()
+    expect(releaseScreen).toHaveBeenCalledOnce()
 
     vi.unstubAllGlobals()
+    Reflect.deleteProperty(navigator, 'permissions')
+    Reflect.deleteProperty(navigator, 'wakeLock')
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
       value: originalMediaDevices,
@@ -13455,7 +13469,8 @@ describe('App', () => {
         if (outcome === 'unmount during permission') {
           expect(getUserMedia).toHaveBeenCalledOnce()
           view.unmount()
-          await act(async () => { grantPermission({ getTracks: () => [{ stop: stopTrack }] } as unknown as MediaStream) })
+          const track = Object.assign(new EventTarget(), { readyState: 'live', stop: stopTrack })
+          await act(async () => { grantPermission({ getTracks: () => [track] } as unknown as MediaStream) })
           expect(stopTrack).toHaveBeenCalledOnce()
         }
 
@@ -13701,7 +13716,7 @@ describe('App', () => {
       render(<App />)
       fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
       await waitFor(() => expect(document.querySelector('.recording-panel')).toHaveTextContent('Recording 0:00'))
-      expect(getUserMedia).toHaveBeenCalledWith({ audio: true })
+      expect(getUserMedia).toHaveBeenCalledOnce()
       expect(liveDictationFake.clients).toEqual([])
       await waitFor(() => expect(document.querySelector('.session-category-announcement'))
         .toHaveTextContent('Recording instead. Studio is offline'))

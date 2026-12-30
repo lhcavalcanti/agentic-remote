@@ -326,8 +326,8 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       await client.start(owner)
     } catch (error) {
       if (stream.ended) {
-        // Cancelled as recording was to take the microphone over.
-        letGo()
+        // Cancelled as recording was to take the microphone over, which only this error has just left ready.
+        if (error instanceof LiveDictationStartError && error.code === 'audio-suspended') letGo()
         return
       }
       if (error instanceof LiveDictationStartError && error.fallback) return fallback(error.message)

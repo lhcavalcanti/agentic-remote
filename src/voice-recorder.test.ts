@@ -145,6 +145,13 @@ describe('useVoiceRecorder', () => {
       await act(() => starting)
     })
 
+    it('stops it in a browser that cannot record', async () => {
+      vi.stubGlobal('MediaRecorder', undefined)
+      const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
+      await act(() => result.current.start({ owner: originalOwner }))
+      expect(ready.stop).toHaveBeenCalledOnce()
+    })
+
     it('stops it when the recording may not start', async () => {
       const onError = vi.fn()
       const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError }))

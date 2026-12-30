@@ -1836,9 +1836,7 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   MUST NOT stop following, and neither MUST a scroll the browser makes as it
   lays the timeline out again: only the reader's own does. What the reader opens
   with a button in a message or card stays under the pointer: that message or
-  card growing does not move the view until their next click. A scroll past the
-  old end while it is open, the reader's or the browser's as it holds what they
-  opened in place, stops following, as opening a tool's details does. Scrolling up stops following and offers **Scroll
+  card growing does not move the view until their next click. Scrolling up stops following and offers **Scroll
   to latest**; returning to the end, Scroll to latest, or sending a message
   follows again.
 - A long session MUST open without its whole transcript. The browser reads a

@@ -1456,7 +1456,9 @@ export function ManagerAssistant({
   function transcriptScrolled() {
     const list = listRef.current
     if (!list) return
-    if (followingRef.current && transcriptWatch.current?.movedByLayout(endAtRef.current)) pinEnd(list)
+    const watch = transcriptWatch.current
+    const moved = followingRef.current && watch?.movedByLayout(endAtRef.current)
+    if (moved && !watch?.holdsOpened()) pinEnd(list)
     pausedOffset.current = list.scrollTop
     const anchoredAt = anchoredAtRef.current
     anchoredAtRef.current = undefined
@@ -1467,7 +1469,8 @@ export function ManagerAssistant({
     revealedAtRef.current = undefined
     if (revealedAt !== undefined && Math.abs(list.scrollTop - revealedAt) < 1) return
     // Scrolling up stops following the conversation, and back to its end takes it up again.
-    setFollowing(list.scrollHeight - list.scrollTop - list.clientHeight <= followThreshold)
+    // The browser holding what the reader opened in place does neither.
+    if (!moved) setFollowing(list.scrollHeight - list.scrollTop - list.clientHeight <= followThreshold)
   }
 
   /** Sends `content`, or the draft when none is given, as an Ask-only question when `onlyOracle`. */

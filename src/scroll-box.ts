@@ -1,7 +1,8 @@
-/** A scroll this soon after the reader's last move up, or after the scroll before it, is still theirs: momentum. */
+/** A scroll this soon after the reader's last move, or after the scroll before it, is still theirs: momentum. */
 const READER_SCROLL_GAP_MS = 250
 const ROW = '.message-stack > *, .timeline > *, .manager-transcript > *'
 const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home'])
+const DOWN_KEYS = new Set(['ArrowDown', 'PageDown', 'End', ' '])
 
 export interface ScrollBoxWatch {
   /** Whether the reader is scrolling up now, by wheel, touch, key or scrollbar: nothing else leaves the end. */
@@ -14,6 +15,8 @@ export interface ScrollBoxWatch {
    * height alone it moves only to the end.
    */
   movedByLayout(top: number): boolean
+  /** Whether the view stays where the reader opened something, rather than at the end. */
+  holdsOpened(): boolean
   stop(): void
 }
 
@@ -28,13 +31,14 @@ export interface ScrollBoxWatch {
  * that scroll event looks like the reader's. `movedByLayout` tells them apart.
  */
 export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBoxWatch {
-  let lastUp = -Infinity
+  let moved = { at: -Infinity, up: false }
   let pressed: { row: HTMLElement; height: number; opened?: boolean } | undefined
   let touchY = 0
   const outerSize = () => `${box.offsetWidth}x${box.offsetHeight}`
   let outer = outerSize()
-  const scrollingUp = () => performance.now() - lastUp < READER_SCROLL_GAP_MS
-  const move = (up: boolean) => { lastUp = up ? performance.now() : -Infinity }
+  const scrolling = () => performance.now() - moved.at < READER_SCROLL_GAP_MS
+  const scrollingUp = () => moved.up && scrolling()
+  const move = (up: boolean) => { moved = { at: performance.now(), up } }
   const wheel = (event: WheelEvent) => { if (event.deltaY) move(event.deltaY < 0) }
   const touch = (event: TouchEvent) => {
     const y = event.touches[0]?.clientY ?? touchY
@@ -54,11 +58,12 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
     // What a button opens is there by the next frame. What comes later came by itself.
     requestAnimationFrame(() => settle(press))
   }
-  const scrolled = () => { if (scrollingUp()) move(true) }
+  const scrolled = () => { if (scrolling()) move(moved.up) }
   const key = (event: KeyboardEvent) => {
     const typing = event.target instanceof Element &&
       event.target.closest('input, textarea, select, button, [contenteditable="true"]')
-    if ((UP_KEYS.has(event.key) || (event.key === ' ' && event.shiftKey)) && !typing) move(true)
+    const up = UP_KEYS.has(event.key) || (event.key === ' ' && event.shiftKey)
+    if ((up || DOWN_KEYS.has(event.key)) && !typing) move(up)
   }
   // Only the scrollbar lies past the client width: a press on a link or a tool isn't a scroll.
   const pointer = (event: PointerEvent) => {
@@ -98,7 +103,8 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
   return {
     readerScrollingUp: scrollingUp,
     movedByLayout: (top) => Boolean(sizes) && !scrollingUp() && 
-      (box.clientWidth !== width || (!pressed?.opened && box.scrollTop > top)),
+      (box.clientWidth !== width || (box.scrollTop > top && !(pressed?.opened && scrolling()))),
+    holdsOpened: () => Boolean(pressed?.opened),
     stop() {
       sizes?.disconnect()
       children?.disconnect()

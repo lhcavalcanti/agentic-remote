@@ -78,6 +78,19 @@ describe('watchScrollBox', () => {
     watch.stop()
   })
 
+  it('does not take a message the box rewrapped before the next frame for one a button opened something in', () => {
+    const watch = watchScrollBox(box, onLayout)
+    box.querySelector('button')!.click()
+    outerHeight = 500
+    setHeight(0, 80)
+    nextFrame()
+    resized()
+    expect(onLayout).toHaveBeenCalledTimes(1)
+    resizeMessage(0, 300)
+    expect(onLayout).toHaveBeenCalledTimes(2)
+    watch.stop()
+  })
+
   it('leaves what was opened alone only until the next click anywhere', () => {
     const watch = watchScrollBox(box, onLayout)
     pressButton(80)

@@ -30,6 +30,8 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
   let lastUp = -Infinity
   let pressed: { row: HTMLElement; height: number; opened?: boolean } | undefined
   let touchY = 0
+  const outerSize = () => `${box.offsetWidth}x${box.offsetHeight}`
+  let outer = outerSize()
   const scrollingUp = () => performance.now() - lastUp < READER_SCROLL_GAP_MS
   const move = (up: boolean) => { lastUp = up ? performance.now() : -Infinity }
   const wheel = (event: WheelEvent) => { if (event.deltaY) move(event.deltaY < 0) }
@@ -38,7 +40,10 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
     if (event.type === 'touchmove' && y !== touchY) move(y > touchY)
     touchY = y
   }
-  const settle = (press: NonNullable<typeof pressed>) => { press.opened ??= press.row.offsetHeight !== press.height }
+  // A row the box itself has just rewrapped tells nothing of what its button opened.
+  const settle = (press: NonNullable<typeof pressed>) => {
+    press.opened ??= press.row.offsetHeight !== press.height && outerSize() === outer
+  }
   const clicked = (event: Event) => {
     const row = event.target instanceof Element && event.target.closest('button, summary')?.closest<HTMLElement>(ROW)
     pressed = undefined
@@ -69,10 +74,9 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
   let sizes: ResizeObserver | undefined
   let children: MutationObserver | undefined
   let width = box.clientWidth
-  let outer = `${box.offsetWidth}x${box.offsetHeight}`
   if (typeof ResizeObserver === 'function') {
     sizes = new ResizeObserver(() => {
-      const size = `${box.offsetWidth}x${box.offsetHeight}`
+      const size = outerSize()
       if (pressed) settle(pressed)
       const height = pressed?.row.offsetHeight ?? 0
       const opening = pressed?.opened && size === outer && height !== pressed.height

@@ -220,7 +220,7 @@ import {
 import { useSessionCategories, type FailureReport } from './use-session-categories'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { sessionListCollisions } from './session-list-collisions'
-import { readAddressOrigin, readTabMemory, rememberInTab } from './address-origin'
+import { nextOpen, readAddressOrigin, readTabMemory, rememberInTab } from './address-origin'
 import { sessionListAnnouncements } from './session-list-announcements'
 import {
   applySessionCategoryChange,
@@ -286,6 +286,7 @@ import type {
   ManagedSession,
   KnowledgeRoot,
   LastOpenedSession,
+  SessionOpen,
   SessionKnowledgeBinding,
   SessionOrderSnapshot,
   SessionStatus,
@@ -4124,15 +4125,14 @@ function findReadLaterFocusTarget(sidebar: HTMLElement | null, key: string | und
  * The session this browser last opened, as it remembered it, and when the hub
  * says it was opened, once the hub has answered.
  */
-function readStoredLastOpened(): { key: string; openedAt?: string; hubOpenedAt?: string } | undefined {
+function readStoredLastOpened(): { key: string; open?: Partial<SessionOpen> } | undefined {
   const stored = readStoredOrder<unknown>(LAST_OPENED_STORAGE_KEY, undefined)
   if (!stored || typeof stored !== 'object') return undefined
-  const { computerId, sessionId, openedAt, hubOpenedAt } = stored as Record<string, unknown>
+  const { computerId, sessionId, open } = stored as Record<string, unknown>
   return typeof computerId === 'string' && computerId && typeof sessionId === 'string' && sessionId
     ? {
         key: sessionKey({ computerId, id: sessionId }),
-        openedAt: typeof openedAt === 'string' ? openedAt : undefined,
-        hubOpenedAt: typeof hubOpenedAt === 'string' ? hubOpenedAt : undefined,
+        open: open && typeof open === 'object' ? open : undefined,
       }
     : undefined
 }
@@ -4695,7 +4695,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Whether the reader has yet to use what the page shows since it started or
   // came back: another browser may have opened another session meanwhile.
   const useDue = useRef(true)
-  const openWrite = useRef<AbortController>(undefined)
   // The address the page started at, when it opened another session instead.
   const addressLeft = useRef<string>(undefined)
   const knowledgeRestoreStartedKey = useRef<string>(undefined)
@@ -5721,25 +5720,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const computerId = key.slice(0, separator)
     const sessionId = key.slice(separator + 1)
-    const openedAt = new Date().toISOString()
-    const store = (hubOpenedAt?: string) =>
-      writeStored(LAST_OPENED_STORAGE_KEY, JSON.stringify({ computerId, sessionId, openedAt, hubOpenedAt }))
+    const open = nextOpen()
     useDue.current = false
-    store()
-    // The hub keeps the later of two opens, so one still on its way is dropped.
-    openWrite.current?.abort()
-    const write = new AbortController()
-    openWrite.current = write
+    writeStored(LAST_OPENED_STORAGE_KEY, JSON.stringify({
+      computerId, sessionId, openedAt: new Date().toISOString(), open,
+    }))
     void Promise.resolve()
-      .then(() => saveLastOpenedSession(computerId, sessionId, write.signal))
-      .then((saved) => {
-        rememberInTab({ knownOpen: saved.openedAt })
-        // Unless another open, in this tab or another, came after it.
-        const stored = readStoredLastOpened()
-        if (stored?.key === key && stored.openedAt === openedAt) store(saved.openedAt)
-      })
+      .then(() => saveLastOpenedSession(computerId, sessionId, open))
+      .then((saved) => rememberInTab({ knownOpen: saved.openedAt }))
       .catch((caught: unknown) => {
-        if (!write.signal.aborted) console.warn('Unable to remember the opened session on the hub:', caught)
+        console.warn('Unable to remember the opened session on the hub:', caught)
       })
   }, [])
 
@@ -5899,12 +5889,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       if (lastOpened) {
         const key = sessionKey({ computerId: lastOpened.computerId, id: lastOpened.sessionId })
-        // This browser made it, even if its page closed before the hub
-        // answered: then the two clocks are all there is to go by.
-        const stored = readStoredLastOpened()
-        const openedHere = stored?.key === key && (stored.hubOpenedAt
-          ? stored.hubOpenedAt === lastOpened.openedAt
-          : Math.abs(Date.parse(stored.openedAt ?? '') - Date.parse(lastOpened.openedAt)) < 60_000)
+        // This browser made it, even if its page closed before the hub answered.
+        const { open } = lastOpened
+        const stored = readStoredLastOpened()?.open
+        const openedHere = Boolean(open) && stored?.page === open?.page && stored?.count === open?.count
         hubLastOpened.current.key = key
         hubLastOpened.current.news = !openedHere && tabAtStart.knownOpen !== lastOpened.openedAt
         rememberInTab({ knownOpen: lastOpened.openedAt })

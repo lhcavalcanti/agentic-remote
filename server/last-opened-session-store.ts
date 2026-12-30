@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { LastOpenedSession } from '../shared/contracts.js'
+import type { LastOpenedSession, SessionOpen } from '../shared/contracts.js'
 
 /** Bumped only when a load-breaking shape change ships. */
 const STATE_VERSION = 1
@@ -18,14 +18,19 @@ function isId(value: unknown): value is string {
 /** The open a file of this release's version holds, or none when it holds none. */
 function parseRecord(parsed: unknown): LastOpenedSession | null {
   if (!isRecord(parsed)) return null
-  const { version, computerId, sessionId, openedAt } = parsed
+  const { version, computerId, sessionId, openedAt, open } = parsed
   if (
     version !== STATE_VERSION || !isId(computerId) || !isId(sessionId) ||
     typeof openedAt !== 'string' || !Number.isFinite(Date.parse(openedAt))
   ) {
     return null
   }
-  return { computerId, sessionId, openedAt }
+  return {
+    computerId, sessionId, openedAt,
+    ...(isRecord(open) && isId(open.page) && typeof open.count === 'number'
+      ? { open: { page: open.page, count: open.count } }
+      : {}),
+  }
 }
 
 /**
@@ -73,14 +78,20 @@ export class LastOpenedSessionStore {
     return this.last ? { ...this.last } : null
   }
 
-  /** Records an open at the hub's time, persisted before it is reported. */
-  record(computerId: string, sessionId: string): Promise<LastOpenedSession> {
+  /**
+   * Records an open at the hub's time, persisted before it is reported. One
+   * that arrives after a later open of the same page changes nothing.
+   */
+  record(computerId: string, sessionId: string, open?: SessionOpen): Promise<LastOpenedSession> {
     const next: LastOpenedSession = {
       computerId,
       sessionId,
       openedAt: new Date(this.now()).toISOString(),
+      ...(open ? { open } : {}),
     }
     const run = this.writes.then(async () => {
+      const last = this.last
+      if (open && last?.open?.page === open.page && last.open.count > open.count) return { ...last }
       if (!this.newerRelease) await this.persist(next)
       this.last = next
       return { ...next }

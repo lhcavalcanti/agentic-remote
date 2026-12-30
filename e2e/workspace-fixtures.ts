@@ -1662,7 +1662,7 @@ export async function setupWorkspaceFixture(
       return
     }
     if (path === '/api/last-opened-session' && method === 'PUT') {
-      const input = request.postDataJSON() as { computerId?: unknown; sessionId?: unknown }
+      const input = request.postDataJSON() as { computerId?: unknown; sessionId?: unknown; open?: LastOpenedSession['open'] }
       if (typeof input.computerId !== 'string' || !input.computerId ||
         typeof input.sessionId !== 'string' || !input.sessionId) {
         await respond({ error: 'Name the session that was opened' }, 400)
@@ -1672,6 +1672,7 @@ export async function setupWorkspaceFixture(
         computerId: input.computerId,
         sessionId: input.sessionId,
         openedAt: options.realClock ? new Date().toISOString() : FIXTURE_NOW,
+        open: input.open,
       }
       await respond({ lastOpened: state.lastOpenedSession })
       return

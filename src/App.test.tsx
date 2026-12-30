@@ -22,6 +22,7 @@ import type {
   ComputerSummary,
   KnowledgeRoot,
   LastOpenedSession,
+  SessionOpen,
   ManagedSession,
   QueuedPrompt,
   SessionKnowledgeBinding,
@@ -2565,8 +2566,8 @@ describe('App', () => {
     })
     // No browser of the hub has opened a session yet; an open is kept.
     vi.mocked(fetchLastOpenedSession).mockResolvedValue(null)
-    vi.mocked(saveLastOpenedSession).mockImplementation(async (computerId, sessionId) => ({
-      computerId, sessionId, openedAt: '2026-07-22T03:00:00.000Z',
+    vi.mocked(saveLastOpenedSession).mockImplementation(async (computerId, sessionId, open) => ({
+      computerId, sessionId, openedAt: '2026-07-22T03:00:00.000Z', open,
     }))
     vi.mocked(listSessions).mockResolvedValue([session])
     // The snapshot asks for the list and for which computers answered for
@@ -18646,7 +18647,7 @@ describe('App', () => {
       await creation.finish(started())
 
       await waitFor(() =>
-        expect(saveLastOpenedSession).toHaveBeenCalledExactlyOnceWith('computer-1', 'created-session', expect.any(AbortSignal)))
+        expect(saveLastOpenedSession).toHaveBeenCalledExactlyOnceWith('computer-1', 'created-session', { page: expect.any(String), count: expect.any(Number) }))
       expect(JSON.parse(localStorage.getItem('agentic-remote:last-opened-session')!))
         .toMatchObject({ computerId: 'computer-1', sessionId: 'created-session' })
     })
@@ -33968,7 +33969,9 @@ describe('App', () => {
     const lastOpenedKey = 'agentic-remote:last-opened-session'
     const openedRecord = (target: Pick<ManagedSession, 'computerId' | 'id'>): LastOpenedSession => ({
       computerId: target.computerId, sessionId: target.id, openedAt: '2026-07-22T01:00:00.000Z',
+      open: { page: 'another-page', count: 2 },
     })
+    const anyOpen = { page: expect.any(String), count: expect.any(Number) }
     const openedHere = (target: Pick<ManagedSession, 'computerId' | 'id'>) =>
       localStorage.setItem(lastOpenedKey, JSON.stringify(openedRecord(target)))
     const activeTitle = () => document.querySelector('.session-item--active')?.textContent
@@ -34098,7 +34101,7 @@ describe('App', () => {
 
       render(<App />)
       await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
-      await waitFor(() => expect(saveLastOpenedSession).toHaveBeenCalledWith(computer.id, busy.id, expect.any(AbortSignal)))
+      await waitFor(() => expect(saveLastOpenedSession).toHaveBeenCalledWith(computer.id, busy.id, anyOpen))
       expect(JSON.parse(localStorage.getItem(lastOpenedKey)!)).toMatchObject({ sessionId: busy.id })
       expect(window.location.search).toBe(`?computer=${computer.id}&session=${busy.id}`)
     })
@@ -34144,10 +34147,9 @@ describe('App', () => {
       })
 
       it.each([
-        ['this browser made the last open', () => localStorage.setItem(lastOpenedKey, JSON.stringify({
-          ...openedRecord(opened), hubOpenedAt: openedRecord(opened).openedAt,
+        ['this browser made the last open, whatever its clock says', () => localStorage.setItem(lastOpenedKey, JSON.stringify({
+          ...openedRecord(opened), openedAt: '2026-07-20T00:00:00.000Z',
         }))],
-        ['its page closed before the hub confirmed the last open', () => openedHere(opened)],
         ['the tab knew of the last open already', () => inTab({ knownOpen: openedRecord(opened).openedAt })],
       ])('keeps a restored tab on its session when %s', async (_name, prepare) => {
         inTab()
@@ -34173,11 +34175,12 @@ describe('App', () => {
         await waitFor(() => expect(activeTitle()).toContain(title))
       })
 
-      it('takes an open of the same session in another browser, long after this one\'s, for news', async () => {
+      it.each([
+        ['in another browser', { page: 'this-page', count: 2 }],
+        ['before opens had names', undefined],
+      ])('takes an open of the session this browser opened too, moments apart, for news when made %s', async (_name, open) => {
         inTab()
-        localStorage.setItem(lastOpenedKey, JSON.stringify({
-          ...openedRecord(opened), openedAt: '2026-07-20T00:00:00.000Z',
-        }))
+        localStorage.setItem(lastOpenedKey, JSON.stringify({ ...openedRecord(opened), open }))
 
         render(<App />)
         await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
@@ -34265,19 +34268,20 @@ describe('App', () => {
       expect(vi.mocked(saveLastOpenedSession).mock.calls[3].slice(0, 2)).toEqual([computer.id, busy.id])
     })
 
-    it('tells the hub of the later of two opens at once, dropping the one still on its way', async () => {
-      const signals: Array<AbortSignal | undefined> = []
-      vi.mocked(saveLastOpenedSession).mockImplementation((_computerId, _sessionId, signal) => {
-        signals.push(signal)
+    it('tells the hub of a second open at once, and which of the two came later', async () => {
+      const opens: SessionOpen[] = []
+      vi.mocked(saveLastOpenedSession).mockImplementation((_computerId, _sessionId, open) => {
+        opens.push(open)
         return new Promise(() => undefined)
       })
       render(<App />)
       await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
       fireEvent.click(sessionButton('Opened chat'))
-      await waitFor(() => expect(signals).toHaveLength(1))
+      await waitFor(() => expect(opens).toHaveLength(1))
       fireEvent.click(sessionButton('Busy chat'))
-      await waitFor(() => expect(signals).toHaveLength(2))
-      expect(signals.map((signal) => signal?.aborted)).toEqual([true, false])
+      await waitFor(() => expect(opens).toHaveLength(2))
+      expect(opens[1]).toEqual({ page: opens[0].page, count: opens[0].count + 1 })
+      expect(JSON.parse(localStorage.getItem(lastOpenedKey)!)).toMatchObject({ sessionId: busy.id, open: opens[1] })
     })
 
     it('remembers each session the reader opens, and none the app chose by itself', async () => {
@@ -34289,7 +34293,7 @@ describe('App', () => {
 
       fireEvent.click(sessionButton('Opened chat'))
       await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
-      expect(saveLastOpenedSession).toHaveBeenCalledExactlyOnceWith(computer.id, opened.id, expect.any(AbortSignal))
+      expect(saveLastOpenedSession).toHaveBeenCalledExactlyOnceWith(computer.id, opened.id, anyOpen)
       expect(JSON.parse(localStorage.getItem(lastOpenedKey)!)).toMatchObject({
         computerId: computer.id, sessionId: opened.id, openedAt: expect.any(String),
       })
@@ -34297,14 +34301,14 @@ describe('App', () => {
 
       fireEvent.keyDown(window, { key: 'ArrowDown', code: 'ArrowDown', altKey: true })
       await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
-      expect(saveLastOpenedSession).toHaveBeenLastCalledWith(computer.id, busy.id, expect.any(AbortSignal))
+      expect(saveLastOpenedSession).toHaveBeenLastCalledWith(computer.id, busy.id, anyOpen)
       expect(JSON.parse(localStorage.getItem(lastOpenedKey)!)).toMatchObject({ sessionId: busy.id })
 
       act(() => {
         window.history.back()
       })
       await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
-      await waitFor(() => expect(saveLastOpenedSession).toHaveBeenLastCalledWith(computer.id, opened.id, expect.any(AbortSignal)))
+      await waitFor(() => expect(saveLastOpenedSession).toHaveBeenLastCalledWith(computer.id, opened.id, anyOpen))
       expect(saveLastOpenedSession).toHaveBeenCalledTimes(3)
     })
 
@@ -34356,7 +34360,7 @@ describe('App', () => {
       fireEvent.click(within(card).getByRole('button', { name: 'Reopen Release review' }))
 
       await waitFor(() => expect(activeTitle()).toContain('Release review'))
-      expect(saveLastOpenedSession).toHaveBeenCalledExactlyOnceWith(computer.id, closed.id, expect.any(AbortSignal))
+      expect(saveLastOpenedSession).toHaveBeenCalledExactlyOnceWith(computer.id, closed.id, anyOpen)
     })
 
     it('never moves an open page to a session opened in another browser', async () => {

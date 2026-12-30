@@ -52,6 +52,20 @@ describe('LastOpenedSessionStore', () => {
     expect(reloaded.current()).toEqual(recorded)
   })
 
+  it('keeps the later open of a page when its earlier one arrives after it, across a restart', async () => {
+    const { store: lastOpened, directory } = await store()
+    const later = await lastOpened.record('hub', 'session-b', { page: 'home', count: 2 })
+    expect(later).toMatchObject({ sessionId: 'session-b', open: { page: 'home', count: 2 } })
+    await expect(lastOpened.record('hub', 'session-a', { page: 'home', count: 1 })).resolves.toEqual(later)
+
+    const { store: reloaded } = await store(directory)
+    expect(reloaded.current()).toEqual(later)
+    await expect(reloaded.record('hub', 'session-a', { page: 'home', count: 1 })).resolves.toEqual(later)
+    // Another page counts its own opens.
+    await expect(reloaded.record('hub', 'session-c', { page: 'work', count: 1 }))
+      .resolves.toMatchObject({ sessionId: 'session-c' })
+  })
+
   it('keeps the last of several opens recorded at once', async () => {
     const { store: lastOpened, directory, file } = await store()
     await Promise.all(['a', 'b', 'c', 'd'].map((id) => lastOpened.record('hub', `session-${id}`)))

@@ -1079,6 +1079,12 @@ export interface SessionOrderSnapshot {
   order: Record<string, string[]>
 }
 
+/** Which open of which page this is: clocks differ, and opens may arrive out of order. */
+export interface SessionOpen {
+  page: string
+  count: number
+}
+
 /**
  * The session a reader last opened in any browser of a hub, which a browser
  * starting with no session in its address opens. Only one is kept, with the
@@ -1088,12 +1094,15 @@ export interface LastOpenedSession {
   computerId: string
   sessionId: string
   openedAt: string
+  /** Absent when an earlier release recorded it. */
+  open?: SessionOpen
 }
 
 /** What `PUT /api/last-opened-session` takes: the session the reader opened. */
 export interface LastOpenedSessionInput {
   computerId: string
   sessionId: string
+  open?: SessionOpen
 }
 
 /** What `/api/last-opened-session` answers; null before any session was opened. */

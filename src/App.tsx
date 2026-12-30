@@ -9948,6 +9948,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       timelineScrolled()
       return
     }
+    // Still near the end, but on their way up: not pulled back.
+    if (timelineWatch.current?.waitsForReader()) return
     pinTimeline()
   }, [pinTimeline])
   // Whatever changes the size of the timeline or of what is in it -- the
@@ -9993,6 +9995,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // permission not yet shown still comes into view, leaving them paused.
       const revealOnly = !autoScrollRef.current
       if (revealOnly && !revealDue) return
+      if (!revealDue && timelineWatch.current?.waitsForReader()) return
       if (requiredAction) requiredAction.shown = true
       bottomRef.current?.scrollIntoView({ block: 'end' })
       if (revealOnly) {

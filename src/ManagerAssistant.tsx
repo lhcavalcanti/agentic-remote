@@ -1018,7 +1018,7 @@ export function ManagerAssistant({
       if (followingRef.current) {
         const left = watch.readerScrollingUp() && list.scrollTop < endAtRef.current - 1 &&
           list.scrollHeight - list.scrollTop - list.clientHeight > followThreshold
-        if (!left) pinEnd(list)
+        if (!left && !watch.waitsForReader()) pinEnd(list)
       } else if (previewRef.current && width && width !== previous) restoreLayoutAnchor(list)
     })
     transcriptWatch.current = watch
@@ -1262,7 +1262,7 @@ export function ManagerAssistant({
   // Thinking appearing, keeps a reader who is following at its end.
   useEffect(() => {
     const list = listRef.current
-    if (list && followingRef.current) pinEnd(list)
+    if (list && followingRef.current && !transcriptWatch.current?.waitsForReader()) pinEnd(list)
   }, [pinEnd, snapshot])
 
   // A confirmation needs an answer, so a new one comes into view even for a

@@ -8,6 +8,11 @@ export interface ScrollBoxWatch {
   /** Whether the reader is scrolling up now, by wheel, touch, key or scrollbar: nothing else leaves the end. */
   readerScrollingUp(): boolean
   /**
+   * Whether putting the end in view must wait, as it would pull back a reader
+   * who is scrolling up. `onLayout` then runs once they stop.
+   */
+  waitsForReader(): boolean
+  /**
    * Whether a scroll is the browser's own, made as it laid the box out again
    * since its end was put in view at `top`: the box has a width `onLayout` has
    * not run for yet, or the view is past where the end then was, where no
@@ -32,18 +37,43 @@ export interface ScrollBoxWatch {
  */
 export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBoxWatch {
   let moved = { at: -Infinity, up: false }
+  // From a finger's first move until it lets go, however long it rests.
+  let held = false
+  let waiting = false
+  let still: ReturnType<typeof setTimeout> | undefined
   let pressed: { row: HTMLElement; height: number; opened?: boolean } | undefined
   let touchY = 0
   const outerSize = () => `${box.offsetWidth}x${box.offsetHeight}`
   let outer = outerSize()
-  const scrolling = () => performance.now() - moved.at < READER_SCROLL_GAP_MS
+  const scrolling = () => held || performance.now() - moved.at < READER_SCROLL_GAP_MS
   const scrollingUp = () => moved.up && scrolling()
-  const move = (up: boolean) => { moved = { at: performance.now(), up } }
+  const move = (up: boolean) => {
+    moved = { at: performance.now(), up }
+    clearTimeout(still)
+    still = setTimeout(stopped, READER_SCROLL_GAP_MS)
+  }
+  const stopped = () => {
+    if (!waiting || held) return
+    waiting = false
+    onLayout()
+  }
   const wheel = (event: WheelEvent) => { if (event.deltaY) move(event.deltaY < 0) }
   const touch = (event: TouchEvent) => {
     const y = event.touches[0]?.clientY ?? touchY
-    if (event.type === 'touchmove' && y !== touchY) move(y > touchY)
+    if (event.type === 'touchstart') {
+      held = false
+      // On what is touched itself: redrawn meanwhile, it no longer passes them on.
+      for (const type of ['touchend', 'touchcancel']) event.target?.addEventListener(type, lifted, { once: true })
+    } else if (y !== touchY) {
+      held = true
+      move(y > touchY)
+    }
     touchY = y
+  }
+  const lifted = () => {
+    if (!held) return
+    held = false
+    move(moved.up)
   }
   // A row the box itself has just rewrapped tells nothing of what its button opened.
   const settle = (press: NonNullable<typeof pressed>) => {
@@ -103,10 +133,16 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
 
   return {
     readerScrollingUp: scrollingUp,
+    waitsForReader() {
+      if (!scrollingUp()) return false
+      waiting = true
+      return true
+    },
     movedByLayout: (top) => Boolean(sizes) && !scrollingUp() && 
       (box.clientWidth !== width || (box.scrollTop > top && !(pressed?.opened && scrolling()))),
     holdsOpened: () => Boolean(pressed?.opened),
     stop() {
+      clearTimeout(still)
       sizes?.disconnect()
       children?.disconnect()
       box.removeEventListener('wheel', wheel)

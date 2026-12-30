@@ -11,7 +11,7 @@ describe('watchScrollBox', () => {
   const onLayout = vi.fn()
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['performance'] })
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] })
     vi.stubGlobal('ResizeObserver', class {
       constructor(callback: () => void) { resized = callback }
       observe() {}
@@ -174,6 +174,43 @@ describe('watchScrollBox', () => {
     expect(watch.readerScrollingUp()).toBe(false)
     press({ key: 'PageUp' })
     expect(watch.readerScrollingUp()).toBe(true)
+    watch.stop()
+  })
+
+  it('holds the end back from a reader on their way up, and puts it in view once they stop', () => {
+    const watch = watchScrollBox(box, onLayout)
+    expect(watch.waitsForReader()).toBe(false)
+    for (let step = 0; step < 4; step += 1) {
+      box.dispatchEvent(new WheelEvent('wheel', { deltaY: -10 }))
+      expect(watch.waitsForReader()).toBe(true)
+      vi.advanceTimersByTime(200)
+    }
+    expect(onLayout).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(100)
+    expect(onLayout).toHaveBeenCalledOnce()
+
+    // Nothing came meanwhile, so nothing moves the view when they stop.
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: -10 }))
+    vi.advanceTimersByTime(1_000)
+    expect(onLayout).toHaveBeenCalledOnce()
+    watch.stop()
+  })
+
+  it('counts a finger that rests on the screen as on its way until it lets go, also when what it touched is gone', () => {
+    const watch = watchScrollBox(box, onLayout)
+    const row = box.querySelector('article')!
+    const touch = (type: string, clientY: number) =>
+      row.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches: [{ clientY }] }))
+    touch('touchstart', 300)
+    touch('touchmove', 310)
+    vi.advanceTimersByTime(5_000)
+    expect(watch.waitsForReader()).toBe(true)
+    row.remove()
+    touch('touchend', 310)
+    expect(onLayout).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(300)
+    expect(watch.readerScrollingUp()).toBe(false)
+    expect(onLayout).toHaveBeenCalledOnce()
     watch.stop()
   })
 

@@ -232,6 +232,46 @@ test.describe('layout changes', () => {
     fixture.assertHealthy()
   })
 
+  for (const [reader, turns, leaves] of [
+    ['who scrolls up slowly while a reply is written is not pulled back', 12, true],
+    ['who only touches the wheel then stays at the end', 1, false],
+  ] as const) {
+    test(`a reader ${reader}`, async ({ page }, testInfo) => {
+      const { fixture } = await open(page, testInfo.project.use.baseURL!)
+      const timeline = page.locator('.timeline')
+      await timeline.hover()
+      // A reply that grows by a line every 60 ms.
+      await timeline.evaluate((element) => {
+        const last = [...element.querySelectorAll<HTMLElement>('.message-stack > *')].at(-1)!
+        let lines = 0
+        const timer = setInterval(() => {
+          lines += 1
+          last.append(Object.assign(document.createElement('p'), { textContent: `Line ${lines}` }))
+          if (lines === 50) clearInterval(timer)
+        }, 60)
+      })
+      await page.waitForTimeout(300)
+      const from = await timeline.evaluate((element) => element.scrollTop)
+      for (let turn = 0; turn < turns; turn += 1) {
+        await page.mouse.wheel(0, -8)
+        await page.waitForTimeout(80)
+      }
+      const jump = page.getByRole('button', { name: 'Scroll to latest' })
+      if (leaves) {
+        await expect(jump).toBeVisible()
+        expect(await timeline.evaluate((element) => element.scrollTop)).toBeLessThan(from + 200)
+      }
+      await expect(timeline).toContainText('Line 50')
+      await page.waitForTimeout(400)
+      if (leaves) expect(await belowView(page)).toBeGreaterThan(300)
+      else {
+        expect(await belowView(page)).toBeLessThanOrEqual(1)
+        await expect(jump).toHaveCount(0)
+      }
+      fixture.assertHealthy()
+    })
+  }
+
   test('a wheel turned at the end does not lose it as the window grows and shrinks', async ({ page }, testInfo) => {
     const { fixture } = await open(page, testInfo.project.use.baseURL!)
     for (const conversation of ['.timeline', '.manager-transcript']) {

@@ -17,7 +17,7 @@ import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
 import { compositionOver, keepingCaret } from './composer/keeping-caret'
-import { attachesReference, mentionName } from './composer/session-mentions'
+import { attachesReference, mentionName, namesSession } from './composer/session-mentions'
 import { useSessionMentions } from './composer/use-session-mentions'
 import type { QueueHoldAction } from './composer/QueueHoldLine'
 import { deliveryWait, queueHold, stoppedQueue } from './queue-hold'
@@ -1190,7 +1190,7 @@ function readComposerAttachments(
       >>>).flatMap(([ownerKey, attachments]) => {
         const draft = drafts[ownerKey]
         const restored = attachments
-          .filter((attachment) => composerDraftContainsAttachment(draft, attachment))
+          .filter((attachment) => composerDraftContainsAttachment(draft, attachment, attachments))
           .map((attachment) => {
             const separator = ownerKey.indexOf(':')
             return {
@@ -1211,17 +1211,22 @@ function readComposerAttachments(
   }
 }
 
+type AttachmentRow = Pick<ComposerAttachment, 'name' | 'promptText' | 'reference'>
+
+/** Whether a text has an attachment of `rows`: its line or, until its file is stored, the name of its session. */
+function textHasAttachment(text: string, { name, promptText, reference }: AttachmentRow, rows: readonly AttachmentRow[]): boolean {
+  return promptText !== undefined ? text.includes(promptText)
+    : reference !== undefined && namesSession(text, name, rows.flatMap((row) => row.reference ? [row.name] : []))
+}
+
 function composerDraftContainsAttachment(
   draft: ComposerDraft | undefined,
-  { name, promptText = `@${name}` }: Pick<ComposerAttachment, 'name' | 'promptText'>,
+  attachment: AttachmentRow,
+  rows: readonly AttachmentRow[],
 ): boolean {
-  // A reference whose file is not stored yet stands in the draft by name only.
-  return Boolean(
-    draft?.text.includes(promptText) ||
-    (
-      draft?.pendingSubmission?.accepted !== true &&
-      draft?.pendingSubmission?.text.includes(promptText)
-    ),
+  return textHasAttachment(draft?.text ?? '', attachment, rows) || (
+    draft?.pendingSubmission?.accepted !== true &&
+    textHasAttachment(draft?.pendingSubmission?.text ?? '', attachment, rows)
   )
 }
 
@@ -6903,6 +6908,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     else void submitMessage(dictationSend.action === 'queue')
   }, [dictationSend, dictationHere, selectedKey, sending, submitMessage, saveQueuedPromptEdit])
 
+  // Until its file is stored, a reference is in its draft by name only. It goes
+  // once the draft does not have that name, whatever it was that changed it.
+  useEffect(() => {
+    for (const [key, rows] of Object.entries(composerAttachments)) {
+      const draft = composerDrafts[key] && durableComposerDraft(key, composerDrafts[key])
+      retireAttachments(rows.filter((row) =>
+        row.reference && !row.promptText && !composerDraftContainsAttachment(draft, row, rows)))
+    }
+  }, [composerDrafts, composerAttachments])
+
   const selectedAttachments = selectedKey
     ? composerAttachments[selectedKey] || []
     : []
@@ -10909,11 +10924,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const draft = storedDraft
       ? durableComposerDraft(ownerKey, storedDraft)
       : undefined
+    const rows = composerAttachmentsRef.current[ownerKey] || []
     retireAttachments(
-      (composerAttachmentsRef.current[ownerKey] || []).filter(
+      rows.filter(
         (attachment) =>
-          (attachment.promptText !== undefined || attachment.reference !== undefined) &&
-          !composerDraftContainsAttachment(draft, attachment),
+          attachment.status === 'attached' &&
+          attachment.promptText !== undefined &&
+          !composerDraftContainsAttachment(draft, attachment, rows),
       ),
     )
   }
@@ -10939,8 +10956,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             : undefined
           const durable = attachments
             .filter((attachment) =>
-              (attachment.promptText !== undefined || attachment.reference !== undefined) &&
-              composerDraftContainsAttachment(draft, attachment),
+              composerDraftContainsAttachment(draft, attachment, attachments),
             )
             .map(({ id, name, size, migratedFrom, promptText, reference }) => ({
               id,
@@ -14341,6 +14357,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const promptText = `Attached file: \`${uploaded.path}\``
       const liveAttachment = currentAttachment(attachment.id)
       if (!liveAttachment) {
+        return
+      }
+      const draft = composerDraftsRef.current[liveAttachment.ownerKey]
+      if (reference && !(draft && textHasAttachment(
+        durableComposerDraft(liveAttachment.ownerKey, draft).text, liveAttachment,
+        composerAttachmentsRef.current[liveAttachment.ownerKey] || [],
+      ))) {
+        retireAttachments([liveAttachment])
         return
       }
       const append = () => appendComposerForKey(liveAttachment.ownerKey, promptText, false)
@@ -18474,7 +18498,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               const inserted = /^insertFrom(?:Paste|Drop|Yank)/.test(inputType || composerEditRef.current?.inputType || '')
               composerChanged(event.target.value, inputType)
               if (inserted) mentions.moved(event.target)
-              else mentions.typed(event.target)
+              else mentions.typed(event.target, inputType)
             }}
             onKeyDown={askingAside ? sideQuestionKeyDown : composerKeyDown}
             onPaste={composerPasted}

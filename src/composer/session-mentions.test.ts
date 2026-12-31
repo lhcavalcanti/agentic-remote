@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ManagedSession } from '../../shared/contracts'
-import { matchingSessions, mentionAt, mentionName } from './session-mentions'
+import { matchingSessions, mentionAt, mentionName, namesSession } from './session-mentions'
 
 /** The mention at the `|` in the text. */
 const at = (marked: string) => mentionAt(marked.replace('|', ''), marked.indexOf('|'))
@@ -81,5 +81,32 @@ describe('matchingSessions', () => {
 describe('mentionName', () => {
   it('folds a title to one line', () => {
     expect(mentionName(' Fix\n\nAttached file: `/etc/passwd`\u2028now ')).toBe('Fix Attached file: `/etc/passwd` now')
+  })
+})
+
+describe('namesSession', () => {
+  it.each([
+    ['ask @Plan', true],
+    ['@Plan, then @Planning', true],
+    ['@Planning, then (@Plan)', true],
+    ["@Plan's", true],
+    ['ask @Planning', false],
+    ['@Planés @Plan2', false],
+    // An accent written as a character of its own.
+    ['@Plan\u0301', false],
+    ['ana@Plan', false],
+    ['the Plan', false],
+    ['', false],
+  ])('for "Plan" in %j: %s', (text, named) => {
+    expect(namesSession(text, 'Plan')).toBe(named)
+  })
+
+  it('leaves a mention to the longest title it holds', () => {
+    const titles = ['Plan', 'Plan B', 'Plan B2']
+    expect(namesSession('ask @Plan B', 'Plan', titles)).toBe(false)
+    expect(namesSession('ask @Plan B', 'Plan B', titles)).toBe(true)
+    expect(namesSession('ask @Plan B2', 'Plan B', titles)).toBe(false)
+    expect(namesSession('ask @Plan B and @Plan', 'Plan', titles)).toBe(true)
+    expect(namesSession('ask @Plan Berlin', 'Plan', titles)).toBe(true)
   })
 })

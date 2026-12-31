@@ -4,6 +4,16 @@ import { isBuiltin } from 'node:module'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'vite'
+import { phonePairNodeRepair } from '../server/phone-enrollment-root-entry.js'
+
+function launcher() {
+  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
+  const check = `var v=process.versions.node.split(".").map(Number);if(v[0]<22||(v[0]===22&&v[1]<12)){process.stderr.write(${JSON.stringify(`${phonePairNodeRepair}\n`)});process.exit(1)}`
+  const shell = `if [ ! -x /usr/bin/node ]; then printf '%s\\n' ${quote(phonePairNodeRepair)} >&2; exit 1; fi; /usr/bin/node -e ${quote(check)} || exit 1; exec /usr/bin/node "$@"`
+  // A shell/JS polyglot: Node ignores the shell line as a comment; the shell
+  // only runs a clean-environment builtin-only version check before exec.
+  return `#!/bin/sh\n':' //; exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin SUDO_USER="\${SUDO_USER-}" /bin/sh -c ${quote(shell)} -- "$0" "$@"\n`
+}
 
 type BundleItem = { type: string; imports?: string[]; dynamicImports?: string[]; code?: string; source?: unknown }
 export function verifyPhonePairBundle(items: BundleItem[]): string {
@@ -51,7 +61,7 @@ async function bundled(entry: string, rootBootstrap = false) {
   }
   return code
 }
-export async function buildPhonePairArtifact(outputDirectory = resolve('.phone-pair-artifacts')) {
+export async function buildPhonePairArtifact(outputDirectory = resolve('phone-pair')) {
   if (process.getuid?.() === 0) throw new Error('Build as an unprivileged worker; root must never execute checkout build tooling')
   const output = resolve(outputDirectory)
   const fromWorkspace = relative(process.cwd(), output)
@@ -64,7 +74,7 @@ export async function buildPhonePairArtifact(outputDirectory = resolve('.phone-p
   // post-guard module initialization boundary instead.
   const encoded = Buffer.from(command).toString('base64')
   const bytes = Buffer.from(
-    '#!/usr/bin/env -S -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /usr/bin/node\n' +
+    launcher() +
     `const phonePairPayload = "${encoded}";\n` + entry,
   )
   const sha256 = createHash('sha256').update(bytes).digest('hex')

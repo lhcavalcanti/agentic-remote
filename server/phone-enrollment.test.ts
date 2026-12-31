@@ -1,6 +1,6 @@
-import { createHash, generateKeyPairSync } from 'node:crypto'
+import { createECDH, createHash, generateKeyPairSync } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PhonePairingInvitation, phonePairingProposal, phonePairingProposalDigest } from './phone-enrollment.js'
+import { PhonePairingInvitation, phonePairingProposal, phonePairingProposalDigest, phonePairingQrInvitation } from './phone-enrollment.js'
 
 vi.mock('node:os', () => ({ platform: () => 'linux' }))
 function point() {
@@ -15,13 +15,51 @@ beforeEach(() => { vi.spyOn(process, 'getuid').mockReturnValue(0) })
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('root-confirmed QR transcript', () => {
+  it('matches the independent native compact QR, HMAC and canonical proposal-digest vector', () => {
+    const qr = 'ARPHONE:380/E9100UP5K.R7WE QETX504E ND7%E43FZ249E4SP42$4L35+E5EQ5X$5746QF60R6J%6%47CG7VR75*7100KB0*M0DY0W016C1PN1:Y1I12$C2BO2UZ2423ND3.O3G 3KJ0M03WVUZQ5J49S*N/:SIYKGTU%J0*EG1XTTFK8HKF$81EJF3'
+    const phone = createECDH('prime256v1')
+    phone.setPrivateKey(Buffer.from('00'.repeat(31) + '02', 'hex'))
+    const invitation = phonePairingQrInvitation(qr)
+    expect(invitation).toMatchObject({ origin: 'https://test-work-4317.usw2.devtunnels.ms', issued: 1_800_000_000_000, expires: 1_800_000_300_000 })
+    const proposal = phonePairingProposal(qr, phone.getPublicKey().toString('base64url'))
+    expect(proposal.mac).toBe('XKN7mmfWsoWYSaCkn4gScH0O4iP6WffKsT_AixpbFPI')
+    expect(proposal.comparison).toBe('1426-5289-2928')
+    expect(phonePairingProposalDigest(proposal)).toBe('d92521458d2fd86e27172dcbfa4b0c6defdb092e25d691bceedd67f64a6f41bf')
+  })
+  it('quantizes real root invitations before HMAC and emits a full-strength compact private QR', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_123)
+    const address = `https://${'a'.repeat(57)}-65535.${'a'.repeat(15)}.devtunnels.ms`
+    const invite = new PhonePairingInvitation(address, issuer)
+    expect(invite.metadata).toMatchObject({ issued: 1_800_000_000_000, expires: 1_800_000_300_000 })
+    const qr = invite.qrText()
+    expect(qr).toMatch(/^ARPHONE:[0-9A-Z $%*+\-./:]+$/)
+    expect(qr.length).toBeLessThanOrEqual(278)
+    const decoded = phonePairingQrInvitation(qr)
+    expect(decoded).toMatchObject(invite.metadata)
+    expect(Buffer.from(decoded.id, 'base64url')).toHaveLength(32)
+    expect(Buffer.from(decoded.secret, 'base64url')).toHaveLength(32)
+    const candidate = phonePairingProposal(qr, device)
+    expect(invite.confirm(candidate, false, 1_800_000_000_124).deviceKey).toBe(device)
+  })
+
+  it('retains JSON QR decoding and exact arbitrary-millisecond transcripts', () => {
+    const invite = new PhonePairingInvitation(origin, issuer, 1234)
+    expect(invite.qrText()).toMatch(/^agenticremote-pair:/)
+    const candidate = phonePairingProposal(invite.qrText(), device)
+    expect(invite.confirm(candidate, false, 1235).deviceKey).toBe(device)
+  })
+
+  it.each(['ARPHONE:0', 'ARPHONE::::', 'ARPHONE:aa', 'ARPHONE:0000', 'ARPHONE:00='])(
+    'rejects malformed and noncanonical compact encoding: %s', qr => {
+      expect(() => phonePairingProposal(qr, device)).toThrow('Phone pairing unavailable')
+    })
+
   it('authenticates the whole proposed device and keeps renewal off by default', () => {
     const invite = new PhonePairingInvitation(origin, issuer, 1000)
     const qr = invite.qrText()
     const proposal = phonePairingProposal(qr, device)
     expect(invite.confirm(proposal, false, 1001)).toEqual({ deviceKey: device, renewal: false, comparison: proposal.comparison })
-    expect(JSON.stringify(proposal)).not.toContain(JSON.parse(
-      Buffer.from(qr.split('#')[1], 'base64url').toString()).secret)
+    expect(JSON.stringify(proposal)).not.toContain(phonePairingQrInvitation(qr).secret)
     expect(() => invite.confirm(proposal, true, 1002)).toThrow('Phone pairing unavailable')
   })
 

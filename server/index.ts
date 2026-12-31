@@ -1,5 +1,5 @@
 import { buildApp } from './app.js'
-import { loadPhoneLoginIssuer } from './phone-login-issuer.js'
+import { defaultPhoneDevicesConfig, loadPhoneLoginIssuer } from './phone-login-issuer.js'
 import { PhoneEnrollmentStore } from './phone-enrollment-store.js'
 import type { PhoneEnrollmentBroker } from './phone-enrollment-routes.js'
 import { createStartupPhases, startManagedServer } from './startup-phases.js'
@@ -20,8 +20,8 @@ const phoneLogin = role === 'hub' ? await loadPhoneLoginIssuer() : undefined
 let phoneEnrollment: PhoneEnrollmentBroker | undefined
 if (phoneLogin?.v2) {
   const configPath = process.env.AGENTIC_REMOTE_PHONE_LOGIN_CONFIG?.trim()
-  const devicesPath = process.env.AGENTIC_REMOTE_PHONE_DEVICES_CONFIG?.trim()
-  if (!configPath || !devicesPath) throw new Error('Phone enrollment requires the trusted issuer and device policy')
+  const devicesPath = process.env.AGENTIC_REMOTE_PHONE_DEVICES_CONFIG?.trim() || defaultPhoneDevicesConfig
+  if (!configPath) throw new Error('Phone enrollment requires the trusted issuer')
   const store = new PhoneEnrollmentStore({
     configPath, devicesPath,
     directory: process.env.AGENTIC_REMOTE_PHONE_PAIRING_DIRECTORY?.trim() || '/run/agentic-remote/phone-enrollment',

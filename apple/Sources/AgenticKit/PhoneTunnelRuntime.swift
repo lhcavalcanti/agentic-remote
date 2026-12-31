@@ -1,6 +1,9 @@
 import CryptoKit
 import Foundation
 import Observation
+#if os(iOS)
+import UIKit
+#endif
 
 @MainActor @Observable package final class PhoneTunnelRuntime {
     private let helper: PhoneTunnelMaintenance
@@ -11,7 +14,7 @@ import Observation
     private var closed = false
     private var checking = false
     private var lastChecked: ContinuousClock.Instant?
-    private var attempted: Data?
+    private var flight: Task<Void, Never>?
     package private(set) var issue: PhoneTunnelIssue?
 
     package init(profile: UUID, transport: URLProtocol.Type? = nil, storage: (any LoginVault)? = nil,
@@ -21,7 +24,7 @@ import Observation
         pairing = PhoneEnrollmentSession(profile: profile, storage: enrollmentStorage)
     }
 
-    package func close() { closed = true; client = nil; pending = nil; helper.close() }
+    package func close() { closed = true; flight?.cancel(); client = nil; pending = nil; helper.close() }
     package func forget() throws { try helper.forget(); try pairing.forget() }
     package func cannotReadPairing() { issue = PhoneTunnelIssue(code: "pairing-unavailable", command: nil) }
     package func attach(_ client: Hub) throws {
@@ -68,6 +71,30 @@ import Observation
     }
 
     package func poll<Key: HPKEDiffieHellmanPrivateKey>(
+        profile: Profile, logins: NativeLogins, device: Key, issuer: String, current: @escaping @MainActor () -> Bool,
+        rememberPhone: @escaping @MainActor @Sendable () -> Bool
+    ) async where Key.PublicKey == P256.KeyAgreement.PublicKey {
+        guard !closed, current(), !Task.isCancelled, profile.id == profileID else { return }
+        if let flight { await flight.value; return }
+        let task = Task {
+            defer { flight = nil }
+            #if os(iOS)
+            let budget = RenewalBudget { expire in
+                let app = UIApplication.shared
+                let id = app.beginBackgroundTask(withName: "Finish private tunnel renewal", expirationHandler: expire)
+                guard id != .invalid else { return nil }
+                return { app.endBackgroundTask(id) }
+            }
+            defer { budget.end() }
+            #endif
+            await check(profile: profile, logins: logins, device: device, issuer: issuer,
+                        current: current, rememberPhone: rememberPhone)
+        }
+        flight = task
+        await task.value
+    }
+
+    private func check<Key: HPKEDiffieHellmanPrivateKey>(
         profile: Profile, logins: NativeLogins, device: Key, issuer: String, current: () -> Bool,
         rememberPhone: @escaping @MainActor @Sendable () -> Bool
     ) async where Key.PublicKey == P256.KeyAgreement.PublicKey {
@@ -83,7 +110,6 @@ import Observation
             issue = PhoneTunnelIssue(code: "pairing-changed", command: nil)
             return
         }
-        var renewing = false, submitted = false
         do {
             if client.lease?.unsaved != nil { logins.retryStorage() }
             _ = try settle(profile: profile, logins: logins, device: device.publicKey, issuer: issuer)
@@ -93,15 +119,15 @@ import Observation
             let status = try await helper.inspect(grant, device: device, issuer: issuer, current: current)
             guard !closed, current(), !Task.isCancelled else { return }
             issue = status
-            guard status == nil, helper.mayRenew, rememberPhone(), client.lease?.unsaved == nil,
-                  !authorization.valid(at: .now.addingTimeInterval(900), remember: true) else { return }
-            let identity = Data(SHA256.hash(data: authorization.data + authorization.binding +
-                Data("|\(authorization.expires.timeIntervalSince1970)|\(authorization.issuerExpires?.timeIntervalSince1970 ?? 0)".utf8)))
-            guard attempted != identity else { return }
-            renewing = true
-            attempted = identity
+            guard status == nil, helper.mayRenew, rememberPhone(), client.acceptedPhoneGrant, client.lease?.unsaved == nil,
+                  Date.now.timeIntervalSince(authorization.issued) > 3600 else { return }
             _ = try await helper.renew(grant, device: device, issuer: issuer, current: current,
-                                       rememberPhone: rememberPhone, willSubmit: { submitted = true }) { next in
+                                       rememberPhone: rememberPhone) { next in
+                let probe = Hub(grant: next, policy: .phone, transport: client.transport)
+                defer { probe.close() }
+                _ = try await probe.computers()
+                guard probe.acceptedPhoneGrant, !closed, current(), !Task.isCancelled, rememberPhone(),
+                      case .phone(let active) = client.phoneGrant?.saved, active == authorization else { throw HubError.stale }
                 if case .phone(let received) = next.saved { pending = received }
                 let saved = try logins.persistPhone(next, client: client, profile: profile)
                 return saved
@@ -111,10 +137,8 @@ import Observation
         } catch let problem as PhoneTunnelIssue {
             guard !closed, current(), !Task.isCancelled else { return }
             issue = problem.code == "unsupported" ? nil : problem
-            if renewing && (!submitted || problem.attempted == false) { attempted = nil }
         } catch {
             guard !closed, current(), !Task.isCancelled else { return }
-            if renewing && !submitted { attempted = nil }
             issue = PhoneTunnelIssue(code: "maintenance-offline", command: nil)
         }
     }

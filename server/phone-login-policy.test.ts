@@ -22,6 +22,25 @@ describe('root phone device policy', () => {
     expect(phoneDeviceAuthority(JSON.stringify(permitted), profile, 'b'.repeat(64))).toBeUndefined()
   })
 
+  it('accepts phone names and pairing dates without changing sign-in permissions or identity', () => {
+    const original = phoneDeviceAuthority(JSON.stringify(policy), profile, id)
+    const named = { ...policy, devices: [{ key: deviceKey, epoch, name: 'Work iPhone',
+      pairedAt: '2026-12-31T14:00:00.000Z' }] }
+    expect(phoneDeviceAuthority(JSON.stringify(named), profile, id)).toEqual(original)
+    named.devices[0].name = 'Travel iPhone'
+    named.devices[0].pairedAt = '2026-12-30T14:00:00.000Z'
+    expect(phoneDeviceAuthority(JSON.stringify(named), profile, id)).toEqual(original)
+  })
+
+  it.each([
+    { name: '' }, { name: 'x'.repeat(65) }, { name: 'Bad\nname' },
+    { pairedAt: 'not-a-date' }, { pairedAt: '2026-12-31T14:00:00+01:00' },
+  ])('refuses invalid phone display metadata: %j', metadata => {
+    expect(() => phoneDeviceAuthority(JSON.stringify({ ...policy,
+      devices: [{ key: deviceKey, epoch, ...metadata }] }), profile, id))
+      .toThrow('Phone device policy unavailable')
+  })
+
   it.each([
     { origin: 'https://other-4318.usw2.devtunnels.ms' },
     { username: 'another-owner' },

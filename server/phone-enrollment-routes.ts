@@ -11,12 +11,13 @@ export type PhoneEnrollmentBroker = {
   readInvite: (id: string) => Promise<{ id: string; origin: string; issuer: string; issued: number; expires: number }>
   propose: (proposal: PhonePairingProposal) => Promise<unknown>
   status: (id: string, device: string, options: { completion: true }) =>
-    Promise<{ status: 'pending' } | { status: 'paired'; confirmedAt: number }>
+    Promise<{ status: 'pending' | 'declined' | 'expired' } |
+      { status: 'paired'; confirmedAt: number; proposal: string; epoch: string }>
 }
 type Attempt = {
   proposal: PhonePairingProposal; state: string; sequence: number; approval: string
   deadline: number; elapsedDeadline: number; invitationExpires: number
-  prechecked?: Promise<void>; proposed?: boolean; claimed?: boolean; device?: PhoneDeviceAuthority
+  prechecked?: Promise<void>; preparing?: Promise<void>; proposed?: boolean; claimed?: boolean; device?: PhoneDeviceAuthority
 }
 const base = '/api/phone-login/pair'
 const identifier = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
@@ -28,20 +29,24 @@ const proofSchema = z.strictObject({
 })
 const suite = new CipherSuite({ kem: new DhkemP256HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() })
 const text = new TextEncoder()
-const script = `var form=document.querySelector('form'),approval=form.elements.approval.value,status=document.getElementById('status');
+const script = `var form=document.querySelector('form'),approval=form.elements.approval.value,statusElement=document.getElementById('status');
 async function run(){
- var prepared=await fetch('${base}/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({approval:approval})});
- if(!prepared.ok)throw Error('prepare');
+ if(form.dataset.prepared!=='true'){
+  var prepared=await fetch('${base}/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({approval:approval})});
+  if(!prepared.ok)throw Error('prepare');
+ }
  for(;;){
   var response=await fetch('${base}/status?approval='+approval,{cache:'no-store'});
   if(!response.ok)throw Error('status');
   var result=await response.json();
-  if(result.status==='paired'){status.textContent='Connecting… Checking this private tunnel may take about 15 seconds. Keep this page open.';form.requestSubmit();return;}
-  status.textContent='Confirm on your computer. Keep this page open while its owner confirms the code.';
+  if(result.status==='declined'){statusElement.textContent='Declined on your computer. Ask its owner to run the pairing command again, then scan the new code.';return;}
+  if(result.status==='expired'){statusElement.textContent='Pairing code expired. Ask its owner to run the pairing command again, then scan the new code.';return;}
+  if(result.status==='paired'){statusElement.textContent='Connecting\\u2026 Checking this private tunnel may take about 15 seconds. Keep this page open.';form.requestSubmit();return;}
+  statusElement.textContent='Confirm on your computer. Keep this page open while its owner confirms the code.';
   await new Promise(function(resolve){setTimeout(resolve,1000);});
  }
 }
-run().catch(function(){status.textContent="Pairing didn't finish. Return to the app and tap Connect for a new sign-in. This attempt will not be repeated.";});`
+run().catch(function(){statusElement.textContent="Pairing didn't finish. Return to the app and tap Connect for a new sign-in. This attempt will not be repeated.";});`
 const scriptHash = createHash('sha256').update(script).digest('base64')
 const refuse = (reply: FastifyReply, status: number) => reply.code(status).type('text/plain').send(
   'Pairing could not be confirmed. Return to the app and start a fresh sign-in; never repeat an unclear attempt.')
@@ -76,11 +81,78 @@ export async function registerPhoneEnrollment(
     return current?.binding === attempt.device.binding && current.revision === attempt.device.revision &&
       current.key === attempt.proposal.deviceKey
   }
+  function page(attempt: Attempt, reply: FastifyReply, outcome: 'pending' | 'declined' | 'expired' = 'pending') {
+    const message = outcome === 'declined' ? 'Declined on your computer.' :
+      outcome === 'expired' ? 'Pairing code expired.' : "Waiting for this computer's owner. This code lasts five minutes."
+    return reply.type('text/html; charset=utf-8').send(`<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width"><title>Confirm pairing</title>
+<h1>Confirm on your computer</h1><p>Phone comparison: <strong>${attempt.proposal.comparison}</strong></p>
+<p id="status" role="status">${message}</p>${outcome === 'pending' ? `
+<form method="post" action="${base}/finish" data-prepared="${attempt.proposed === true}"><input type="hidden" name="approval" value="${attempt.approval}">
+<button type="submit" formaction="${base}/continue">Continue pairing</button></form>
+<noscript>Confirm on your computer, then tap Continue pairing. No grant is issued before confirmation.</noscript>
+<script>${script}</script>` :
+      '<p>Ask the computer owner to run the pairing command again, then return to the app and scan the new code.</p>'}</html>`)
+  }
+  async function prepare(attempt: Attempt) {
+    attempt.preparing ??= (async () => {
+      attempt.proposed = true
+      await store.propose(attempt.proposal)
+      attempt.prechecked = v2!.precheck!(() => {}, () => live(attempt), () => attempt.claimed === true)
+      // Retain the rejection for issue() while the owner reads the comparison.
+      attempt.prechecked.catch(() => {})
+    })()
+    await attempt.preparing
+  }
+  async function status(attempt: Attempt) {
+    if (!attempt.proposed || attempt.claimed) return undefined
+    if (attempt.device) return !live(attempt) ? 'expired' : await unchanged(attempt) ? 'paired' : undefined
+    const result = await store.status(attempt.proposal.id, attempt.proposal.deviceKey, { completion: true })
+    if (result.status !== 'paired') return result.status === 'pending' && !live(attempt) ? 'expired' : result.status
+    if (!Number.isSafeInteger(result.confirmedAt) || result.confirmedAt > now() ||
+      result.confirmedAt >= attempt.invitationExpires ||
+      result.proposal !== phonePairingProposalDigest(attempt.proposal)) return undefined
+    if (now() >= result.confirmedAt + 120_000) return 'expired'
+    const device = await v2!.device(phoneDeviceID(attempt.proposal.deviceKey))
+    if (!device || device.key !== attempt.proposal.deviceKey || device.epoch !== result.epoch) return undefined
+    attempt.device = device
+    attempt.deadline = result.confirmedAt + 120_000
+    attempt.elapsedDeadline = Math.min(attempt.elapsedDeadline + 120_000, performance.now() + attempt.deadline - now())
+    return 'paired'
+  }
+  async function finish(attempt: Attempt, reply: FastifyReply) {
+    const device = attempt.device
+    if (!device || !attempt.proposed || attempt.claimed || !live(attempt)) return refuse(reply, 403)
+    attempt.claimed = true
+    const previous = issuance
+    let release: () => void = () => {}
+    issuance = new Promise<void>(resolve => { release = resolve })
+    let consumed = false
+    try {
+      await previous
+      if (!live(attempt) || !await unchanged(attempt)) throw new Error('Phone pairing changed')
+      const record = await v2!.ledger.ensure(device.binding)
+      await v2!.ledger.consume(device.binding, record.generation, attempt.sequence)
+      consumed = true
+      const prepared = v2!.prepare(device, () => {}, () => live(attempt), false, attempt.prechecked)
+      const grant = await prepared.issue(async () => reply.raw.destroyed ? 'closed' :
+        !live(attempt) ? 'deadline' : await unchanged(attempt) ? 'ok' : 'mismatch')
+      if (!live(attempt) || reply.raw.destroyed || !await unchanged(attempt)) throw new Error('Phone pairing changed')
+      const current = await v2!.ledger.snapshot(device.binding)
+      return await callback(attempt, reply, 'complete', { ...grant, generation: current?.generation,
+        sequence: current?.sequence, epoch: device.epoch })
+    } catch {
+      const record = await v2!.ledger.snapshot(device.binding)
+      return await callback(attempt, reply, 'failure', { code: 'sign-in-incomplete',
+        attempted: consumed || (record?.sequence ?? 0) >= attempt.sequence, generation: record?.generation,
+        sequence: record?.sequence, epoch: device.epoch })
+    } finally { release() }
+  }
   await app.register(async routes => {
     routes.addHook('onRequest', async (_request, reply) => {
-      reply.header('cache-control', 'no-store').header('pragma', 'no-cache').header('referrer-policy', 'no-referrer')
+      reply.header('cache-control', 'no-store').header('pragma', 'no-cache').header('referrer-policy', 'same-origin')
         .header('x-content-type-options', 'nosniff').header('content-security-policy',
-          `default-src 'none'; script-src 'sha256-${scriptHash}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`)
+          `default-src 'none'; script-src 'sha256-${scriptHash}'; connect-src 'self'; form-action 'self' agenticremote-login:; base-uri 'none'; frame-ancestors 'none'`)
     })
     routes.setErrorHandler((_error, request, reply) => {
       request.log.warn({ event: 'phone-enrollment.refused' }, 'Phone enrollment could not be confirmed')
@@ -90,7 +162,7 @@ export async function registerPhoneEnrollment(
       const match = /^approval=([A-Za-z0-9_-]{43})$/.exec(String(body))
       done(null, match ? { approval: match[1] } : {})
     })
-    routes.get(`${base}/*`, { logLevel: 'silent' }, async (request, reply) => {
+    routes.get(`${base}/*`, { exposeHeadRoute: false, logLevel: 'silent' }, async (request, reply) => {
       const wildcard = z.strictObject({ '*': z.string().max(4110) }).parse(request.params)['*']
       const segments = /^([A-Za-z0-9_-]{1,2048})\/([A-Za-z0-9_-]{110,2048})\/start$/.exec(wildcard)
       if (!segments) return refuse(reply, 400)
@@ -113,7 +185,15 @@ export async function registerPhoneEnrollment(
       const proof = proofSchema.parse(JSON.parse(Buffer.from(await receiver.open(box.subarray(65))).toString('utf8')))
       if (proof.proposal !== phonePairingProposalDigest(candidate) || proof.issued > now() + 60_000 ||
         proof.issued < now() - 300_000) return refuse(reply, 403)
-      for (const [id, item] of attempts) if (!live(item)) attempts.delete(id)
+      for (const [id, item] of attempts) if (!live(item)) {
+        if (item.proposed && !item.claimed) {
+          try { if (await status(item) === 'paired') continue }
+          catch {
+            request.log.warn({ event: 'phone-enrollment.status-unavailable' }, 'Phone enrollment confirmation could not be read')
+          }
+        }
+        attempts.delete(id)
+      }
       if (attempts.size >= 32 || [...attempts.values()].some(item =>
         item.proposal.deviceKey === candidate.deviceKey && (item.state === state || item.sequence === proof.sequence)) ||
         [...attempts.values()].filter(item => item.proposal.deviceKey === candidate.deviceKey).length >= 4) return refuse(reply, 429)
@@ -122,71 +202,42 @@ export async function registerPhoneEnrollment(
       const attempt: Attempt = { proposal: candidate, state, sequence: proof.sequence, approval, deadline,
         elapsedDeadline: performance.now() + deadline - now(), invitationExpires: invitation.expires }
       attempts.set(approval, attempt)
-      return reply.type('text/html').send(`<!doctype html><meta name="viewport" content="width=device-width"><title>Confirm pairing</title>
-<h1>Confirm on your computer</h1><p>Phone comparison: <strong>${candidate.comparison}</strong></p>
-<p id="status">Waiting for this computer's owner. This code lasts five minutes.</p>
-<form method="post" action="${base}/finish"><input type="hidden" name="approval" value="${approval}"></form>
-<noscript>Return to the app and use Connect. This pairing page needs JavaScript; no grant has been issued.</noscript><script>${script}</script>`)
+      return page(attempt, reply)
     })
     routes.post(`${base}/prepare`, { logLevel: 'silent' }, async (request, reply) => {
       if (request.headers.origin !== issuer.origin) return refuse(reply, 403)
       const { approval } = approvalBody.parse(request.body)
       const attempt = attempts.get(approval)
       if (!attempt || !live(attempt) || attempt.proposed || attempt.claimed) return refuse(reply, 403)
-      attempt.proposed = true
-      await store.propose(attempt.proposal)
-      attempt.prechecked = v2.precheck!(() => {}, () => live(attempt), () => attempt.claimed === true)
-      // Retain the rejection for issue(); avoid an unhandled promise while the
-      // operator is still reading the comparison.
-      attempt.prechecked.catch(() => {})
+      await prepare(attempt)
       return { status: 'pending' }
     })
     routes.get(`${base}/status`, { logLevel: 'silent' }, async (request, reply) => {
       const { approval } = approvalBody.parse(request.query)
       if (request.url !== `${base}/status?approval=${approval}`) return refuse(reply, 400)
       const attempt = attempts.get(approval)
-      if (!attempt?.proposed || attempt.claimed) return refuse(reply, 403)
-      if (attempt.device) return live(attempt) && await unchanged(attempt) ? { status: 'paired' } : refuse(reply, 403)
-      const result = await store.status(attempt.proposal.id, attempt.proposal.deviceKey, { completion: true })
-      if (result.status === 'pending') return live(attempt) ? { status: 'pending' } : refuse(reply, 403)
-      if (!Number.isSafeInteger(result.confirmedAt) || result.confirmedAt > now() ||
-        result.confirmedAt >= attempt.invitationExpires || now() >= result.confirmedAt + 120_000) return refuse(reply, 403)
-      const device = await v2.device(phoneDeviceID(attempt.proposal.deviceKey))
-      if (!device || device.key !== attempt.proposal.deviceKey) return refuse(reply, 403)
-      attempt.device = device
-      attempt.deadline = result.confirmedAt + 120_000
-      attempt.elapsedDeadline = Math.min(attempt.elapsedDeadline + 120_000, performance.now() + attempt.deadline - now())
-      return { status: 'paired' }
+      if (!attempt) return refuse(reply, 403)
+      const result = await status(attempt)
+      return result ? { status: result } : refuse(reply, 403)
     })
     routes.post(`${base}/finish`, { logLevel: 'silent' }, async (request, reply) => {
       if (request.headers.origin !== issuer.origin) return refuse(reply, 403)
       const { approval } = approvalBody.parse(request.body)
       const attempt = attempts.get(approval)
-      if (!attempt?.device || !attempt.proposed || attempt.claimed || !live(attempt)) return refuse(reply, 403)
-      attempt.claimed = true
-      const previous = issuance
-      let release: () => void = () => {}
-      issuance = new Promise<void>(resolve => { release = resolve })
-      let consumed = false
-      try {
-        await previous
-        if (!live(attempt) || !await unchanged(attempt)) throw new Error('Phone pairing changed')
-        const record = await v2.ledger.ensure(attempt.device.binding)
-        await v2.ledger.consume(attempt.device.binding, record.generation, attempt.sequence)
-        consumed = true
-        const prepared = v2.prepare(attempt.device, () => {}, () => live(attempt), false, attempt.prechecked)
-        const grant = await prepared.issue(async () => reply.raw.destroyed ? 'closed' :
-          !live(attempt) ? 'deadline' : await unchanged(attempt) ? 'ok' : 'mismatch')
-        if (!live(attempt) || reply.raw.destroyed || !await unchanged(attempt)) throw new Error('Phone pairing changed')
-        const current = await v2.ledger.snapshot(attempt.device.binding)
-        return await callback(attempt, reply, 'complete', { ...grant, generation: current?.generation,
-          sequence: current?.sequence, epoch: attempt.device.epoch })
-      } catch {
-        const record = await v2.ledger.snapshot(attempt.device.binding)
-        return await callback(attempt, reply, 'failure', { code: 'sign-in-incomplete',
-          attempted: consumed || (record?.sequence ?? 0) >= attempt.sequence, generation: record?.generation,
-          sequence: record?.sequence, epoch: attempt.device.epoch })
-      } finally { release() }
+      return attempt ? finish(attempt, reply) : refuse(reply, 403)
+    })
+    routes.post(`${base}/continue`, { logLevel: 'silent' }, async (request, reply) => {
+      if (request.headers.origin !== issuer.origin) return refuse(reply, 403)
+      const { approval } = approvalBody.parse(request.body)
+      const attempt = attempts.get(approval)
+      if (!attempt || attempt.claimed) return refuse(reply, 403)
+      if (!attempt.proposed) {
+        if (!live(attempt)) return page(attempt, reply, 'expired')
+        await prepare(attempt)
+      } else await attempt.preparing
+      const result = await status(attempt)
+      if (!result) return refuse(reply, 403)
+      return result === 'paired' ? finish(attempt, reply) : page(attempt, reply, result)
     })
   })
 }

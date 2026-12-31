@@ -11,8 +11,9 @@ enum OrganizationAnchor: Hashable {
 
 @Observable @MainActor
 final class OrganizationDrag {
-    let projected: Bool
-    init(projected: Bool = true) { self.projected = projected }
+    private let isEditor: Bool
+    var rowSpacing: CGFloat { isEditor ? 8 : 0 }
+    init(isEditor: Bool = false) { self.isEditor = isEditor }
     struct Lift {
         let id = UUID()
         let item: OrganizationItem
@@ -76,7 +77,7 @@ final class OrganizationDrag {
         let title: String
         switch item {
         case .session(let key):
-            guard snapshot.manualOrder, let row = snapshot.session(key) else { return }
+            guard snapshot.canReorderSessions, let row = snapshot.session(key) else { return }
             anchor = .session(key); title = row.title
         case .category(let id):
             guard let category = snapshot.categories.first(where: { $0.id == id }) else { return }
@@ -106,7 +107,7 @@ final class OrganizationDrag {
         guard capture.matches(space.data, epoch: space.epoch) else { return false }
         // Organize includes hidden rows. Sessions can gain or lose visible
         // rows on an attention or unread update without a category edit.
-        guard projected else { return true }
+        guard !isEditor else { return true }
         let rows = SidebarRows(space.data, visible: space.filtered(.all, ""), filtering: false,
                                selected: space.selection?.key, revealed: nil)
         return rows.displayedIDs == visible
@@ -186,12 +187,13 @@ final class OrganizationDrag {
                     label = (after ? "After " : "Before ") + (snapshot.categories.first { $0.id == id }?.name ?? "")
                 } else {
                     let row = frames.first {
-                        if case .session = $0.key { return $0.value.contains(point) }
+                        // Keep the insertion line live as a gap scrolls under the finger.
+                        if case .session = $0.key { return $0.value.insetBy(dx: 0, dy: -rowSpacing / 2).contains(point) }
                         return false
                     }
                     if let (node, rowFrame) = row, case .session(let key) = node {
                         anchor = node; after = point.y > rowFrame.midY
-                        if projected, case .session(let active) = lift.item,
+                        if case .session(let active) = lift.item,
                            let move = SessionOrganization.placement(active, over: key, after: after, in: snapshot, visible: lift.visible) {
                             let slot = move.slot
                             if slot.marker != key {
@@ -234,7 +236,7 @@ final class OrganizationDrag {
                     }
                 }
                 if let edit = SessionOrganization.drop(lift.item, at: destination, in: snapshot,
-                                                       visible: lift.visible, projected: projected) {
+                                                       visible: lift.visible) {
                     proposed = Hover(edit: edit, anchor: anchor, after: after, outline: outline, label: label)
                 }
             }
@@ -319,8 +321,7 @@ private struct OrganizationActions: ViewModifier {
 
     private func edit(_ step: Int) -> OrganizationEdit? {
         guard enabled, space.ready, !space.busy, !space.actionUncertain else { return nil }
-        return SessionOrganization.step(item, by: step, in: snapshot, visible: visible, display: display,
-                                        projected: drag.projected)
+        return SessionOrganization.step(item, by: step, in: snapshot, visible: visible, display: display)
     }
     func body(content: Content) -> some View {
         content.accessibilityActions {
@@ -359,7 +360,7 @@ private struct OrganizationDragSurface: ViewModifier {
             .gesture(OrganizationHold(
                 eligible: { point in
                     guard canLift, let item = drag.source(at: point) else { return false }
-                    if case .session = item { return snapshot.manualOrder }
+                    if case .session = item { return snapshot.canReorderSessions }
                     return true
                 },
                 begin: { point in

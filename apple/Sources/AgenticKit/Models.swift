@@ -150,6 +150,8 @@ package struct Snapshot: Sendable {
     package internal(set) var settingsTemporarilyUnavailable = false
     package var sessionAlerts: Bool { (settings?.values.notificationScope ?? "all") == "all" }
     package var manualOrder: Bool { (settings?.values.sessionSort ?? "custom") == "custom" }
+    // A missing sort key means custom. A missing settings response is only a display fallback.
+    package var canReorderSessions: Bool { settings != nil && !settingsTemporarilyUnavailable && manualOrder }
     var lastOpened: Key?
 
     mutating func apply(_ value: SessionOrder) {

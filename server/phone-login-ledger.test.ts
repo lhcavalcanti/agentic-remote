@@ -133,13 +133,21 @@ describe('restrictive phone grant ledger', () => {
   it('refuses a live or unidentified lock before mint readiness and preserves it', async () => {
     const ledger = new PhoneGrantLedger(directory)
     const path = join(directory, `${binding}.lock`)
-    for (const bytes of [JSON.stringify({ version: 2, pid: process.pid }), '']) {
+    for (const bytes of [JSON.stringify({ version: 2, pid: process.pid }), ...(process.platform === 'linux' ? [] : [''])]) {
       await writeFile(path, bytes, { mode: 0o600 })
       await expect(ledger.assertReady(binding)).rejects.toThrow('Phone grant state unavailable')
       expect(await readFile(path, 'utf8')).toBe(bytes)
     }
   })
 
+  it.runIf(process.platform === 'linux')('recovers a crash before writing the lock owner without resetting its spent sequence', async () => {
+    const ledger = new PhoneGrantLedger(directory)
+    const entry = await ledger.record(binding, Date.now() + 60_000)
+    await ledger.consume(binding, entry.generation, 4)
+    await writeFile(join(directory, `${binding}.lock`), '', { mode: 0o600 })
+    await expect(new PhoneGrantLedger(directory).consume(binding, entry.generation, 5))
+      .resolves.toEqual({ ...entry, sequence: 5 })
+  })
   it('checks corrupt state and writable storage without creating or changing a grant record', async () => {
     const ledger = new PhoneGrantLedger(directory)
     await ledger.assertReady(binding)

@@ -402,6 +402,23 @@ function originAllowed(
   return policy.origins.has(parsed.origin)
 }
 
+export function registerHubOriginPolicy(app: FastifyInstance, policy = originPolicy()) {
+  app.addHook('onRequest', async (request, reply) => {
+    if (isSessionResourceRoute(request.routeOptions.url)) reply.header('cache-control', 'no-store')
+    const origin = request.headers.origin
+    const isApiRoute = request.routeOptions.url?.startsWith('/api/') || request.url.startsWith('/api/')
+    if (!isApiRoute) return
+    if (!hostAllowed(request.headers.host, policy)) {
+      noteRefusalReason(request, 'host-not-allowed')
+      return reply.code(403).send({ error: 'Origin is not allowed' })
+    }
+    if (origin && !originAllowed(origin, request.headers.host, policy)) {
+      noteRefusalReason(request, 'origin-not-allowed')
+      return reply.code(403).send({ error: 'Origin is not allowed' })
+    }
+  })
+}
+
 /**
  * The part of the notification state a cleared conversation has to carry with
  * it. Kept to what the clear route needs so the routes do not depend on the
@@ -541,23 +558,7 @@ export async function registerHubRoutes(
     return orderWork
   }
   const readResource = resourceRequestHandler(app)
-  app.addHook('onRequest', async (request, reply) => {
-    if (isSessionResourceRoute(request.routeOptions.url)) reply.header('cache-control', 'no-store')
-    const origin = request.headers.origin
-    // Routing decodes escaped segments; the wire spelling is not the API boundary.
-    const isApiRoute =
-      request.routeOptions.url?.startsWith('/api/') ||
-      request.url.startsWith('/api/')
-    if (!isApiRoute) return
-    if (!hostAllowed(request.headers.host, policy)) {
-      noteRefusalReason(request, 'host-not-allowed')
-      return reply.code(403).send({ error: 'Origin is not allowed' })
-    }
-    if (origin && !originAllowed(origin, request.headers.host, policy)) {
-      noteRefusalReason(request, 'origin-not-allowed')
-      return reply.code(403).send({ error: 'Origin is not allowed' })
-    }
-  })
+  registerHubOriginPolicy(app, policy)
   if (oracleVoice) await registerOracleVoiceRoutes(app, oracleVoice)
 
   const sessionKnowledgeLifecycle = sessionKnowledge

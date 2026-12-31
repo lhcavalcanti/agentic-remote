@@ -40,7 +40,7 @@ beforeEach(async () => {
   vi.spyOn(process, 'geteuid').mockReturnValue(0)
   vi.spyOn(fs, 'chown').mockResolvedValue(undefined)
   const owner = (path: string) => path.includes('/proposals/') || path.includes('/ledger') ? hubUid : 0
-  const group = (path: string, gid: number) => path.includes('/run/') ? hubGid : gid
+  const group = (path: string, gid: number) => path.includes('/run/') || path.startsWith(devicesPath) ? hubGid : gid
   vi.spyOn(fs, 'lstat').mockImplementation((async (path: PathLike) => {
     const stat = await realLstat(path)
     return Object.assign(stat, { uid: owner(String(path)), gid: group(String(path), stat.gid) })
@@ -78,6 +78,98 @@ async function propose(invite: PhonePairingInvitation, key = device) {
 const approve = async () => ({ confirmed: true, renewal: false })
 
 describe('trusted local phone enrollment storage', () => {
+  it('records a safe name and UTC pairing date without changing completion binding', async () => {
+    const invite = await invitation(), candidate = await propose(invite)
+    await store.confirm(invite, candidate, async () => ({ confirmed: true, renewal: true, name: 'Work iPhone' }))
+    const record = JSON.parse(await fs.readFile(devicesPath, 'utf8')).devices[0]
+    expect(record).toMatchObject({ key: device, name: 'Work iPhone' })
+    expect(new Date(record.pairedAt).toISOString()).toBe(record.pairedAt)
+    const completion = await store.status(invite.metadata.id, device, { completion: true })
+    expect(completion).toMatchObject({ status: 'paired', proposal: phonePairingProposalDigest(candidate), epoch: record.epoch })
+    await store.allowOriginalRenewal(hubGid)
+    expect(JSON.parse(await fs.readFile(devicesPath, 'utf8')).devices[0]).toEqual(record)
+    expect(await store.list()).toEqual(expect.arrayContaining([expect.objectContaining({ number: 1, name: 'Work iPhone', pairedAt: record.pairedAt })]))
+  })
+
+  it('resolves phone numbers and unique names, rejecting duplicate names before a write', async () => {
+    const invite = await invitation(), candidate = await propose(invite)
+    await store.confirm(invite, candidate, async () => ({ confirmed: true, renewal: false, name: 'Work iPhone' }))
+    await store.allowOriginalRenewal(hubGid)
+    expect((await store.list())[1]).toMatchObject({ number: 2, name: 'iPhone', pairedAt: undefined })
+    await store.remove('2', hubGid)
+    await store.remove('Work iPhone', hubGid)
+    expect((await store.list()).every(record => record.original && !record.v2)).toBe(true)
+    await store.allowOriginalRenewal(hubGid)
+    const next = await invitation(), nextCandidate = await propose(next)
+    await store.confirm(next, nextCandidate, async () => ({ confirmed: true, renewal: false, name: 'iPhone' }))
+    const before = await fs.readFile(devicesPath, 'utf8')
+    await expect(store.remove('iPhone', hubGid)).rejects.toThrow(/ambiguous|more than one/i)
+    expect(await fs.readFile(devicesPath, 'utf8')).toBe(before)
+  })
+
+  it('matches a full device ID before a different phone with that same name', async () => {
+    const originalID = phoneDeviceID(original), invite = await invitation(), candidate = await propose(invite)
+    await store.confirm(invite, candidate, async () => ({ confirmed: true, renewal: false, name: originalID }))
+    await store.allowOriginalRenewal(hubGid)
+    expect((await store.findDevice(originalID)).key).toBe(original)
+    await store.remove('1', hubGid)
+    expect((await store.list()).some(record => record.key === device)).toBe(false)
+  })
+
+  it.each(['bad\nname', '\x1b[2J', '\u202Ename', 'x'.repeat(65)])('rejects unsafe phone name %j before saving permissions', async name => {
+    const invite = await invitation(), candidate = await propose(invite)
+    await expect(store.confirm(invite, candidate, async () => ({ confirmed: true, renewal: false, name }))).rejects.toThrow(/name/i)
+    await expect(fs.readFile(devicesPath)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it.each([{ name: 'bad\u007fname' }, { pairedAt: 'not-a-date' }, { pairedAt: '2026-12-31T10:00:00+01:00' }])('rejects malformed stored metadata %j without a rewrite', async metadata => {
+    await store.allowOriginalRenewal(hubGid)
+    const policy = JSON.parse(await fs.readFile(devicesPath, 'utf8'))
+    Object.assign(policy.devices[0], metadata)
+    const bytes = JSON.stringify(policy)
+    await fs.writeFile(devicesPath, bytes)
+    await expect(store.list()).rejects.toThrow()
+    await expect(store.allowOriginalRenewal(hubGid)).rejects.toThrow()
+    expect(await fs.readFile(devicesPath, 'utf8')).toBe(bytes)
+  })
+  it('keeps pre-outcome-directory invitations readable without relaxing existing path trust', async () => {
+    const invite = await invitation()
+    await fs.rmdir(join(store.directory, 'outcomes'))
+    expect(await store.readInvite(invite.metadata.id)).toMatchObject(invite.metadata)
+    expect(await store.status(invite.metadata.id, device, { completion: true })).toEqual({ status: 'pending' })
+  })
+  it('publishes root-owned declined and expired outcomes without granting authority', async () => {
+    const declined = await invitation(), candidate = await propose(declined)
+    await expect(store.confirm(declined, candidate, async () => ({ confirmed: false, renewal: false }))).rejects.toThrow(/declined/i)
+    expect(await store.status(declined.metadata.id, device, { completion: true })).toEqual({ status: 'declined' })
+    await expect(store.readInvite(declined.metadata.id)).rejects.toThrow(/declined/i)
+    const expired = await invitation()
+    vi.spyOn(Date, 'now').mockReturnValue(expired.metadata.expires + 1)
+    await store.expire(expired)
+    expect(await store.status(expired.metadata.id, device, { completion: true })).toEqual({ status: 'expired' })
+    const outcome = join(store.directory, 'outcomes', `${expired.metadata.id}.json`)
+    expect((await fs.stat(outcome)).mode & 0o777).toBe(0o640)
+    await expect(fs.readFile(devicesPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await fs.readFile(configPath, 'utf8')).toBe(configBytes)
+  })
+
+  it('lists and removes v2 devices while explicitly preserving original legacy authorization', async () => {
+    const invite = await invitation(), candidate = await propose(invite)
+    await store.confirm(invite, candidate, approve)
+    await store.allowOriginalRenewal(hubGid)
+    expect(await store.list()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: phoneDeviceID(device), key: device, original: false, v2: true }),
+      expect.objectContaining({ id: phoneDeviceID(original), original: true, renewal: true, v2: true }),
+    ]))
+    await store.remove(phoneDeviceID(device), hubGid)
+    expect((await store.list()).some(entry => entry.key === device)).toBe(false)
+    expect(await store.status(invite.metadata.id, device, { completion: true })).toEqual({ status: 'pending' })
+    expect(await store.remove('original', hubGid)).toEqual({ legacyRemains: true })
+    expect(await store.list()).toEqual([expect.objectContaining({ original: true, v2: false, renewal: false })])
+    expect(await fs.readFile(configPath, 'utf8')).toBe(configBytes)
+    await expect(store.remove('0'.repeat(64), hubGid)).rejects.toThrow()
+  })
+
   it('connects the actual broker, root confirmation, policy and sealed browser completion', async () => {
     const invite = await invitation()
     const candidate = phonePairingProposal(invite.qrText(), device)
@@ -175,7 +267,8 @@ describe('trusted local phone enrollment storage', () => {
     expect(await store.status(invite.metadata.id, device)).toBe('paired')
     expect(await store.readInvite(invite.metadata.id)).toEqual({ ...invite.metadata, hubUid, hubGid })
     const policy = JSON.parse(await fs.readFile(devicesPath, 'utf8'))
-    expect(policy.devices).toEqual([{ key: device, epoch: expect.stringMatching(/^[\w-]{43}$/), renewal: true }])
+    expect(policy.devices).toEqual([{ key: device, epoch: expect.stringMatching(/^[\w-]{43}$/), renewal: true,
+      name: 'iPhone', pairedAt: expect.any(String) }])
     expect(await fs.readFile(configPath, 'utf8')).toBe(configBytes)
   })
 
@@ -183,7 +276,7 @@ describe('trusted local phone enrollment storage', () => {
     const first = await invitation(), candidate = await propose(first)
     await store.confirm(first, candidate, approve)
     const prior = JSON.parse(await fs.readFile(devicesPath, 'utf8'))
-    await store.allowOriginalRenewal()
+    await store.allowOriginalRenewal(hubGid)
     const next = await invitation(), repeated = await propose(next)
     expect(await store.status(next.metadata.id, device)).toBe('pending')
     await store.confirm(next, repeated, approve)
@@ -247,10 +340,11 @@ describe('trusted local phone enrollment storage', () => {
     await expect(store.readProposal(invite.metadata.id)).rejects.toThrow(/expired/i)
     await expect(store.propose(candidate)).rejects.toThrow(/expired/i)
     await expect(store.status(invite.metadata.id, device)).rejects.toThrow(/expired/i)
-    expect(await store.status(invite.metadata.id, device, { completion: true })).toEqual({ status: 'paired', confirmedAt })
+    const expected = { status: 'paired', confirmedAt, proposal: phonePairingProposalDigest(candidate), epoch: record.epoch }
+    expect(await store.status(invite.metadata.id, device, { completion: true })).toEqual(expected)
     expect(await store.status(invite.metadata.id, original, { completion: true })).toEqual({ status: 'pending' })
     vi.spyOn(Date, 'now').mockReturnValue(confirmedAt + 120_000)
-    expect(await store.status(invite.metadata.id, device, { completion: true })).toEqual({ status: 'paired', confirmedAt })
+    expect(await store.status(invite.metadata.id, device, { completion: true })).toEqual(expected)
     vi.spyOn(Date, 'now').mockReturnValue(confirmedAt + 120_001)
     await expect(store.status(invite.metadata.id, device, { completion: true })).rejects.toThrow(/expired/i)
   })
@@ -294,7 +388,7 @@ describe('trusted local phone enrollment storage', () => {
       if (String(to).includes('/confirmations/')) throw new Error('synthetic confirmation publication failure')
       return rename(from, to)
     })
-    await expect(store.confirm(invite, candidate, approve)).rejects.toThrow(/confirmation.*fail/i)
+    await expect(store.confirm(invite, candidate, approve)).rejects.toMatchObject({ code: 'PHONE_POLICY_PERSISTED' })
     const policy = JSON.parse(await fs.readFile(devicesPath, 'utf8'))
     expect(policy.devices[0]).toMatchObject({ key: device, renewal: false })
     expect(await store.status(invite.metadata.id, device)).toBe('pending')
@@ -303,9 +397,9 @@ describe('trusted local phone enrollment storage', () => {
   })
 
   it('permission-only uses the original configured key and preserves its existing epoch', async () => {
-    await store.allowOriginalRenewal()
+    await store.allowOriginalRenewal(hubGid)
     const prior = await fs.readFile(devicesPath, 'utf8')
-    await store.allowOriginalRenewal()
+    await store.allowOriginalRenewal(hubGid)
     expect(await fs.readFile(devicesPath, 'utf8')).toBe(prior)
     expect(JSON.parse(prior).devices[0]).toMatchObject({ key: original, renewal: true })
     expect(await fs.readFile(configPath, 'utf8')).toBe(configBytes)
@@ -315,7 +409,7 @@ describe('trusted local phone enrollment storage', () => {
     const invite = await invitation(), candidate = phonePairingProposal(invite.qrText(), device)
     vi.spyOn(process, 'getuid').mockReturnValue(777)
     await expect(store.propose(candidate)).rejects.toThrow()
-    await expect(store.allowOriginalRenewal()).rejects.toThrow()
+    await expect(store.allowOriginalRenewal(hubGid)).rejects.toThrow()
     await expect(store.publishInvite(invite.metadata, hubUid, hubGid)).rejects.toThrow()
     vi.spyOn(process, 'getuid').mockReturnValue(0)
     await propose(invite)
@@ -387,7 +481,7 @@ describe('trusted local phone enrollment storage', () => {
 
   it.each(['unknown-fields', 'duplicate-keys', 'wrong-identity', 'wrong-owner', 'group-writable', 'full-policy'])(
     'validates the whole existing root policy before writing: %s', async kind => {
-      await store.allowOriginalRenewal()
+      await store.allowOriginalRenewal(hubGid)
       const next = JSON.parse(await fs.readFile(devicesPath, 'utf8'))
       if (kind === 'unknown-fields') next.extra = true
       if (kind === 'duplicate-keys') next.devices.push(next.devices[0])
@@ -409,7 +503,7 @@ describe('trusted local phone enrollment storage', () => {
         }) as typeof fs.open)
       }
       const prior = await fs.readFile(devicesPath, 'utf8')
-      await expect(store.allowOriginalRenewal()).rejects.toThrow()
+      await expect(store.allowOriginalRenewal(hubGid)).rejects.toThrow()
       expect(await fs.readFile(devicesPath, 'utf8')).toBe(prior)
     })
 
@@ -426,7 +520,7 @@ describe('trusted local phone enrollment storage', () => {
 
   it('rejects executable trusted config files and set-id public metadata', async () => {
     await fs.chmod(configPath, 0o700)
-    await expect(store.allowOriginalRenewal()).rejects.toThrow()
+    await expect(store.allowOriginalRenewal(hubGid)).rejects.toThrow()
     await fs.chmod(configPath, 0o600)
     const invite = await invitation()
     await fs.chmod(join(directory, 'run', 'invites', `${invite.metadata.id}.json`), 0o4644)
@@ -440,7 +534,7 @@ describe('trusted local phone enrollment storage', () => {
         if (kind.endsWith('symlink')) await fs.symlink(join(directory, 'original.json'), configPath)
         else await fs.link(join(directory, 'original.json'), configPath)
       } else if (kind.startsWith('policy')) {
-        await store.allowOriginalRenewal()
+        await store.allowOriginalRenewal(hubGid)
         await fs.rename(devicesPath, join(directory, 'old-policy.json'))
         if (kind.endsWith('symlink')) await fs.symlink(join(directory, 'old-policy.json'), devicesPath)
         else await fs.link(join(directory, 'old-policy.json'), devicesPath)
@@ -453,7 +547,7 @@ describe('trusted local phone enrollment storage', () => {
       } else {
         await fs.chmod(directory, 0o777)
       }
-      await expect(store.allowOriginalRenewal()).rejects.toThrow()
+      await expect(store.allowOriginalRenewal(hubGid)).rejects.toThrow()
     })
 
   it('rejects proposal hardlinks, symlinks, excess bytes, and substituted file owners', async () => {
@@ -484,20 +578,20 @@ describe('trusted local phone enrollment storage', () => {
   })
 
   it('keeps policy bytes on rename failure and refuses stale or concurrent root locks', async () => {
-    await store.allowOriginalRenewal()
+    await store.allowOriginalRenewal(hubGid)
     const prior = await fs.readFile(devicesPath, 'utf8')
     const invite = await invitation(), candidate = await propose(invite)
     vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('synthetic rename failure'))
     await expect(store.confirm(invite, candidate, approve)).rejects.toThrow('synthetic rename failure')
     expect(await fs.readFile(devicesPath, 'utf8')).toBe(prior)
     await fs.writeFile(`${devicesPath}.lock`, '{"pid":1}', { mode: 0o600 })
-    await expect(store.allowOriginalRenewal()).rejects.toThrow(/owner recovery/i)
+    await expect(store.allowOriginalRenewal(hubGid)).rejects.toThrow(/owner recovery/i)
     expect(await fs.readFile(`${devicesPath}.lock`, 'utf8')).toBe('{"pid":1}')
     expect(await fs.readdir(dirname(devicesPath))).not.toContain('devices.json.tmp')
   })
 
   it('does not report success when fsync fails, or silently clear an active root lock', async () => {
-    await store.allowOriginalRenewal()
+    await store.allowOriginalRenewal(hubGid)
     const prior = await fs.readFile(devicesPath, 'utf8')
     const open = vi.mocked(fs.open).getMockImplementation()!
     vi.spyOn(fs, 'open').mockImplementation((async (...args: Parameters<typeof fs.open>) => {
@@ -505,7 +599,7 @@ describe('trusted local phone enrollment storage', () => {
       if (String(args[0]).endsWith('.tmp')) vi.spyOn(handle, 'sync').mockRejectedValue(new Error('synthetic fsync failure'))
       return handle
     }) as typeof fs.open)
-    await expect(store.allowOriginalRenewal()).rejects.toThrow('synthetic fsync failure')
+    await expect(store.allowOriginalRenewal(hubGid)).rejects.toThrow('synthetic fsync failure')
     expect(await fs.readFile(devicesPath, 'utf8')).toBe(prior)
     let release!: () => void
     let locked!: () => void
@@ -519,9 +613,9 @@ describe('trusted local phone enrollment storage', () => {
       }
       return handle
     }) as typeof fs.open)
-    const first = store.allowOriginalRenewal()
+    const first = store.allowOriginalRenewal(hubGid)
     await acquired
-    try { await expect(store.allowOriginalRenewal()).rejects.toThrow(/owner recovery/i) } finally { release() }
+    try { await expect(store.allowOriginalRenewal(hubGid)).rejects.toThrow(/owner recovery/i) } finally { release() }
     await first
     expect(await fs.readFile(devicesPath, 'utf8')).toBe(prior)
     expect(await fs.readdir(directory)).not.toEqual(expect.arrayContaining([expect.stringMatching(/\.tmp$|\.lock$/)]))

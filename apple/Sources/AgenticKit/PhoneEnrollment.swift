@@ -35,14 +35,80 @@ package struct PhoneEnrollment: Sendable {
     private let invitation: Invitation
     private let secret: Data
 
-    package init(qr: String, now: Date = .now) throws {
+    private static let alphabet = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:".utf8)
+
+    private static func base45(_ bytes: [UInt8]) -> String {
+        var result = [UInt8]()
+        for index in stride(from: 0, to: bytes.count, by: 2) {
+            let pair = index + 1 < bytes.count
+            let value = pair ? Int(bytes[index]) * 256 + Int(bytes[index + 1]) : Int(bytes[index])
+            result += [alphabet[value % 45], alphabet[value / 45 % 45]]
+            if pair { result.append(alphabet[value / 2025]) }
+        }
+        return String(decoding: result, as: UTF8.self)
+    }
+
+    private static func decode(_ qr: String) throws -> Invitation {
+        let compact = "ARPHONE:"
+        if qr.hasPrefix(compact) {
+            let text = Array(qr.dropFirst(compact.count).utf8)
+            guard !text.isEmpty, text.count <= 270, text.count % 3 != 1 else { throw Failure.invalid }
+            var bytes = [UInt8]()
+            for index in stride(from: 0, to: text.count, by: 3) {
+                let group = Array(text[index..<min(index + 3, text.count)])
+                let digits = group.compactMap { alphabet.firstIndex(of: $0) }
+                guard digits.count == group.count else { throw Failure.invalid }
+                let value = digits[0] + digits[1] * 45 + (digits.count == 3 ? digits[2] * 2025 : 0)
+                if digits.count == 3 {
+                    guard value <= 65535 else { throw Failure.invalid }
+                    bytes += [UInt8(value >> 8), UInt8(value & 255)]
+                } else {
+                    guard value <= 255 else { throw Failure.invalid }
+                    bytes.append(UInt8(value))
+                }
+            }
+            guard base45(bytes) == String(qr.dropFirst(compact.count)) else { throw Failure.invalid }
+            var cursor = 0
+            func take(_ count: Int) throws -> Data {
+                guard cursor + count <= bytes.count else { throw Failure.invalid }
+                defer { cursor += count }
+                return Data(bytes[cursor..<cursor + count])
+            }
+            func number(_ count: Int) throws -> Int64 {
+                try take(count).reduce(Int64(0)) { ($0 << 8) | Int64($1) }
+            }
+            guard try number(1) == 1 else { throw Failure.invalid }
+            let issued = try number(4) * 1000, ttl = try number(2), port = try number(2), idLength = try number(1)
+            guard (1...300).contains(ttl), (1...65535).contains(port), (1...57).contains(idLength),
+                  let id = String(data: try take(Int(idLength)), encoding: .utf8),
+                  id.range(of: "^[a-z0-9](?:[a-z0-9-]{0,55}[a-z0-9])?$", options: .regularExpression) != nil
+            else { throw Failure.invalid }
+            let clusterLength = try number(1)
+            guard (1...15).contains(clusterLength),
+                  let cluster = String(data: try take(Int(clusterLength)), encoding: .utf8),
+                  cluster.range(of: "^[a-z][a-z0-9]{0,14}$", options: .regularExpression) != nil,
+                  id.utf8.count + String(port).utf8.count + 1 <= 63
+            else { throw Failure.invalid }
+            let invitationID = try take(32), secret = try take(32), compressed = try take(33)
+            guard cursor == bytes.count, let first = compressed.first, first == 2 || first == 3 else { throw Failure.invalid }
+            let issuer = try P256.KeyAgreement.PublicKey(compressedRepresentation: compressed)
+            guard issuer.compressedRepresentation == compressed else { throw Failure.invalid }
+            return Invitation(version: 2, id: invitationID.webValue,
+                origin: "https://\(id)-\(port).\(cluster).devtunnels.ms",
+                issuer: PhoneLoginKeys.encode(issuer), secret: secret.webValue, issued: issued, expires: issued + ttl * 1000)
+        }
         let prefix = "agenticremote-pair://invite#"
-        guard qr.utf8.count <= 4096, qr.hasPrefix(prefix),
+        guard qr.hasPrefix(prefix),
               let data = try? Data(webValue: String(qr.dropFirst(prefix.count))),
               data.webValue == String(qr.dropFirst(prefix.count)),
               let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              Set(fields.keys) == ["version", "id", "origin", "issuer", "issued", "expires", "secret"],
-              let value = try? JSONDecoder().decode(Invitation.self, from: data),
+              Set(fields.keys) == ["version", "id", "origin", "issuer", "issued", "expires", "secret"]
+        else { throw Failure.invalid }
+        return try JSONDecoder().decode(Invitation.self, from: data)
+    }
+
+    package init(qr: String, now: Date = .now) throws {
+        guard qr.utf8.count <= 4096, let value = try? Self.decode(qr),
               value.version == 2, value.issued >= 0, value.expires >= value.issued,
               value.expires <= 9_007_199_254_740_991, value.expires - value.issued > 0,
               value.expires - value.issued <= 300_000,

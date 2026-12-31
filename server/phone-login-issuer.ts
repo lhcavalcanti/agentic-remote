@@ -8,7 +8,7 @@ import { platform, userInfo } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { z } from 'zod'
 import { PhoneGrantLedger } from './phone-login-ledger.js'
-import { phoneDeviceAuthorities, phoneDeviceAuthority, phoneDeviceID, type PhoneDeviceAuthority } from './phone-login-policy.js'
+import { phoneDeviceAuthorities, phoneDeviceID, type PhoneDeviceAuthority } from './phone-login-policy.js'
 
 export const phoneLoginSteps = [
   'profile', 'cli', 'account', 'tunnel', 'acl', 'port-acl', 'precheck-wait', 'issue-profile', 'issue-cli',
@@ -170,7 +170,11 @@ function tunnelFor(origin: string) {
 
 // A root-owned file in a replaceable directory is still worker-controlled.
 // Check the complete chain from / down, rejecting symlinks at every step.
-async function trustedPath(path: string, config = false) {
+const absent = (error: unknown) =>
+  typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
+export const defaultPhoneDevicesConfig = '/etc/agentic-remote/phone-devices.json'
+
+async function trustedPath(path: string, config = false, optional = false): Promise<boolean> {
   requireValid(platform() === 'linux' && resolve(path) === path && path !== '/' && (!config || path.startsWith('/etc/')))
   const parents: string[] = []
   for (let parent = dirname(path); ; parent = dirname(parent)) {
@@ -178,13 +182,22 @@ async function trustedPath(path: string, config = false) {
     if (parent === '/') break
   }
   for (const parent of parents.reverse()) {
-    const stat = await lstat(parent)
-    requireValid(stat.isDirectory() && stat.uid === 0 && !(stat.mode & 0o022))
+    try {
+      const stat = await lstat(parent)
+      requireValid(stat.isDirectory() && stat.uid === 0 && !(stat.mode & 0o022))
+    } catch (error) {
+      if (!optional || !absent(error)) throw error
+    }
   }
-  const stat = await lstat(path)
+  const stat = await lstat(path).catch((error: unknown) => {
+    if (optional && absent(error)) return undefined
+    throw error
+  })
+  if (!stat) return false
   requireValid(stat.isFile() && stat.uid === 0 && !(stat.mode & 0o6022))
   if (config) requireValid(!(stat.mode & 0o007) && stat.size <= 16384)
   else requireValid(stat.mode & 0o111)
+  return true
 }
 
 async function checkCli(profile: PhoneGrantProfile) {
@@ -473,8 +486,29 @@ export async function loadPhoneLoginIssuer(): Promise<PhoneLoginIssuer | undefin
     const point = Buffer.from(deviceKey, 'base64url')
     requireValid(deviceKey !== issuerPublicKey && point.length === 65 && point[0] === 4 && point.toString('base64url') === deviceKey &&
       ECDH.convertKey(point, 'prime256v1').equals(point))
-    const devicesPath = process.env.AGENTIC_REMOTE_PHONE_DEVICES_CONFIG?.trim()
-    if (devicesPath) phoneDeviceAuthority(await readProfile(devicesPath), profile, phoneDeviceID(deviceKey))
+    const override = process.env.AGENTIC_REMOTE_PHONE_DEVICES_CONFIG?.trim()
+    const devicesPath = override || defaultPhoneDevicesConfig
+    let lastPolicyFailure: string | undefined
+    const devices = async () => {
+      try {
+        if (!await trustedPath(devicesPath, true, !override)) {
+          throw Object.assign(new Error('Policy not installed'), { code: 'ENOENT' })
+        }
+        const result = phoneDeviceAuthorities(await readFile(devicesPath, 'utf8'), profile)
+        lastPolicyFailure = undefined
+        return result
+      }
+      catch (error) {
+        const reason = absent(error) ? 'not installed' : 'unsafe, unreadable or invalid'
+        if (lastPolicyFailure !== reason) {
+          console.warn(`Phone device policy ${reason}. Renewal, one-step sign-in and QR pairing are disabled. ` +
+            'Ask root to run sudo agentic-remote-phone-pair allow-renewal or repair the device policy. Legacy sign-in remains available.')
+          lastPolicyFailure = reason
+        }
+        return []
+      }
+    }
+    await devices()
     await checkCli(profile)
     await trustedPath(creds)
     const der = await credential('decrypt', Buffer.from(checkedCiphertext(issuerCredential)))
@@ -487,13 +521,13 @@ export async function loadPhoneLoginIssuer(): Promise<PhoneLoginIssuer | undefin
       der.fill(0)
     }
     const unchanged = async () => requireValid(await readProfile(path) === original)
-    const ledger = devicesPath ? new PhoneGrantLedger(resolve(
+    const ledger = new PhoneGrantLedger(resolve(
       process.env.AGENTIC_REMOTE_DATA_DIR || resolve(userInfo().homedir, '.agentic-remote'), 'phone-login-v2',
-    )) : undefined
+    ))
     const device = async (id: string) => {
       await unchanged()
-      requireValid(devicesPath)
-      return phoneDeviceAuthority(await readProfile(devicesPath), profile, id)
+      requireValid(/^[0-9a-f]{64}$/.test(id))
+      return (await devices()).find(value => value.id === id)
     }
     const prepare = (trace: PhoneLoginTrace, pending: () => boolean,
       selected?: PhoneDeviceAuthority, renewal = false, enrollmentPrechecked?: Promise<void>): PreparedDetailedPhoneGrant => {
@@ -504,10 +538,6 @@ export async function loadPhoneLoginIssuer(): Promise<PhoneLoginIssuer | undefin
       let renewalDeadline: number | undefined
       const check = async () => {
         await unchanged()
-        if (!devicesPath) {
-          requireValid(!selected && !renewal)
-          return
-        }
         const next = await device(selected?.id ?? phoneDeviceID(deviceKey))
         if (!selected && !renewal && (legacyOnly || (!approved && !next))) {
           legacyOnly = true
@@ -553,6 +583,8 @@ export async function loadPhoneLoginIssuer(): Promise<PhoneLoginIssuer | undefin
         }),
       }
     }
+    const loginExecutable = /^\/[A-Za-z0-9/._-]+$/.test(profile.cliPath) ? profile.cliPath :
+      `'${profile.cliPath.replaceAll("'", "'\\''")}'`
     return {
       origin, deviceKey, issuerKey,
       prepare: (trace, pending) => {
@@ -561,17 +593,16 @@ export async function loadPhoneLoginIssuer(): Promise<PhoneLoginIssuer | undefin
           issue: current => prepared.issue(current).then(({ token }) => token),
         }
       },
-      ...(ledger ? { v2: {
+      v2: {
         device, devices: async () => {
           await unchanged()
-          requireValid(devicesPath)
-          return phoneDeviceAuthorities(await readProfile(devicesPath), profile)
+          return devices()
         }, ledger, prepare: (selected, trace, pending, renewal, prechecked) => prepare(trace, pending, selected, renewal, prechecked),
         precheck: (trace, pending, claimed) => guarded(async () => {
           await step(trace, 'profile', unchanged)
           await precheckPhoneGrant(profile, trace, pending, claimed)
         }),
-        ownerLoginCommand: `/usr/local/bin/devtunnel user login -d${profile.provider.toLowerCase() === 'github' ? ' -g' : ''}`,
+        ownerLoginCommand: `${loginExecutable} user login -d${profile.provider.toLowerCase() === 'github' ? ' -g' : ''}`,
         inspect: async (selected: PhoneDeviceAuthority) => {
           let failed: PhoneLoginStep | undefined
           try {
@@ -585,7 +616,7 @@ export async function loadPhoneLoginIssuer(): Promise<PhoneLoginIssuer | undefin
             return failed === 'account' ? 'owner-login' as const : 'unavailable' as const
           }
         },
-      } } : {}),
+      },
     }
   })
 }

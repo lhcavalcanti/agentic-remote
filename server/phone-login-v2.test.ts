@@ -184,6 +184,14 @@ describe('versioned private phone exchange', () => {
     }
   }, 35_000)
 
+  it('disables maintenance for the original legacy phone without falsely reporting a revoked grant', async () => {
+    authority = undefined
+    const state = randomBytes(32).toString('base64url')
+    expect((await app.inject({ url: `${base}/challenge?device=${deviceID}&state=${state}` })).statusCode).toBe(404)
+    expect((await app.inject({ url: `${base}/challenge?device=${'b'.repeat(64)}&state=${state}` })).statusCode).toBe(403)
+    expect(minted).toBe(0)
+  })
+
   it('warns about owner sign-in while the current grant still works, without minting', async () => {
     const { state, body } = await challenge()
     const result = await app.inject({ method: 'POST', url: `${base}/status`, payload: {
@@ -205,6 +213,39 @@ describe('versioned private phone exchange', () => {
     expect(minted).toBe(1)
     expect((await app.inject({ method: 'POST', url: `${base}/renew`, payload: request })).statusCode).toBe(409)
     expect(minted).toBe(1)
+  })
+
+  it('consumes the challenge floor before renewal and recovers a lost reply with a fresh sequence', async () => {
+    const first = await challenge()
+    expect(first.body.sequence).toBe(0)
+    const renew = async (attempt: Awaited<ReturnType<typeof challenge>>) => app.inject({
+      method: 'POST', url: `${base}/renew`, payload: {
+        device: deviceID, state: attempt.state,
+        proof: await proof('renew-proof', attempt.state, attempt.body.nonce, { nonce: attempt.body.nonce }),
+      },
+    })
+    expect((await renew(first)).statusCode).toBe(200)
+    expect((await ledger.snapshot(authority!.binding))?.sequence).toBe(1)
+    const stale = await challenge()
+    await ledger.consume(authority!.binding, stale.body.generation, 2)
+    expect((await renew(stale)).statusCode).toBe(503)
+    expect(minted).toBe(1)
+    const freshAttempt = await challenge()
+    expect(freshAttempt.body.sequence).toBe(2)
+    expect((await renew(freshAttempt)).statusCode).toBe(200)
+    expect((await ledger.snapshot(authority!.binding))?.sequence).toBe(3)
+    expect(minted).toBe(2)
+  })
+
+  it.each([2 ** 48 - 1, Number.MAX_SAFE_INTEGER - 1])('refuses exhausted renewal sequence %s before minting', async limit => {
+    const stored = (await ledger.snapshot(authority!.binding))!
+    await ledger.consume(authority!.binding, stored.generation, limit)
+    const { state, body } = await challenge()
+    const result = await app.inject({ method: 'POST', url: `${base}/renew`, payload: {
+      device: deviceID, state, proof: await proof('renew-proof', state, body.nonce, { nonce: body.nonce }),
+    } })
+    expect(result.statusCode).toBe(503)
+    expect(minted).toBe(0)
   })
 
   it.each(['permission', 'expiry', 'device'] as const)('refuses %s changes before a renewal mint', async change => {
@@ -262,7 +303,7 @@ describe('versioned private phone exchange', () => {
     const result = await app.inject(`/api/phone-login/start?state=${state}`)
     expect(result.statusCode).toBe(200)
     expect(result.body).toContain('requestSubmit')
-    expect(result.headers['referrer-policy']).toBe('no-referrer')
+    expect(result.headers['referrer-policy']).toBe('same-origin')
     expect((await ledger.snapshot(authority!.binding))?.sequence).toBe(0)
     expect(minted).toBe(0)
     const approval = /name="approval" value="([A-Za-z0-9_-]{43})"/.exec(result.body)![1]
@@ -358,7 +399,7 @@ describe('versioned private phone exchange', () => {
     expect(result.statusCode).toBe(200)
     expect(result.body).toContain('requestSubmit')
     expect(result.body).toContain('Connecting')
-    expect(result.headers['referrer-policy']).toBe('no-referrer')
+    expect(result.headers['referrer-policy']).toBe('same-origin')
     expect((await ledger.snapshot(authority!.binding))?.sequence).toBe(0)
     expect(minted).toBe(0)
     const approval = /name="approval" value="([A-Za-z0-9_-]{43})"/.exec(result.body)![1]

@@ -73,11 +73,11 @@ final class PhoneRuntime: Identifiable {
     }
 
     func refreshConnection() async {
-        await maintainTunnel?()
         let checking = checkingSessions && !space.tunnelConnected
         guard !space.tunnelConnected, space.lastRefresh == nil || checking else {
             await space.refresh(checkingAccess: checking)
-            await maintainTunnel?()
+            guard !Task.isCancelled else { return }
+            Task { await maintainTunnel?() }
             return
         }
         // MFA may temporarily background the app. The hub owns the initial
@@ -87,7 +87,8 @@ final class PhoneRuntime: Identifiable {
             guard space.epoch == epoch, !space.refreshing else { return }
             await space.refresh(checkingAccess: checking)
         }.value
-        await maintainTunnel?()
+        guard !Task.isCancelled else { return }
+        Task { await maintainTunnel?() }
     }
 }
 

@@ -45,7 +45,11 @@ even after issuer pairing removal. No background keepalive extends authorization
 
 Browserless phone renewal requires a separate root-owned device policy,
 explicit per-device permission, a still-valid accepted grant and the phone's
-remember setting. Neither the app nor the hub's API can add a phone or allow
+remember setting. Foreground renewal begins only after the authorization is
+older than one hour, within its hub-recorded lifetime; a pre-v2 grant may need
+one fresh sign-in to initialize that history. Continuations are bounded,
+uncertain/spent requests are not replayed, and fresh attempts are capped at
+three per rolling hour. Neither the app nor the hub's API can add a phone or allow
 renewal; those policy changes require root on the hub computer. Local code
 running as the hub user remains trusted-administrator equivalent: that user
 holds the official CLI login and can mint `connect` grants outside these API
@@ -62,12 +66,24 @@ Microsoft's authorization lifetime.
 QR enrollment requires full-transcript HMAC authentication and explicit
 confirmation in a trusted root terminal. Use the separately installed,
 self-contained root-owned pairing tool, not a worker-writable release or its
-dependencies. The invitation secret
+dependencies. Its builtin-only bootstrap checks its physical tool, protected
+parents and system executables before loading bundled dependencies. Protected
+distribution executable symlinks are permitted; its own tool and configuration
+symlinks are not. Installation hashes a bounded root-private copy against an
+digest pinned in trusted GitHub documentation, not hub-served content or the
+worker's adjacent hash file, before atomic publication. Normal unprivileged
+builds publish the artifact with each release; installing it remains an
+explicit owner action using the populated GitHub block. A missing operator
+profile can be created only by the first trusted root TTY run using an exact
+files-only local account lookup. The invitation secret
 is never put in the hub's pending store; root's confirmation binds the exact
 proposal, issuer and current device epoch. A device-authenticated proof and a
 durably consumed sequence gate the completion POST. A five-minute invitation
 cannot admit new requests during its bounded post-confirmation completion.
 Native pending state is device-only and does not contain the QR secret.
+Root-published declined/expired outcomes grant nothing. Device removal stops
+new v2 authority, not accepted bearers; removing the original explicitly leaves
+its legacy browser authorization in the unchanged `phone.json`.
 
 ## Microphone
 

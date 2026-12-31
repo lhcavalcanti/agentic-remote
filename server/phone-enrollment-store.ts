@@ -5,7 +5,7 @@ import { platform } from 'node:os'
 import { dirname, isAbsolute, join, parse, resolve } from 'node:path'
 import { z } from 'zod'
 import { PhonePairingInvitation, phonePairingProposalDigest, phonePairingProposalSchema as proposal, type PhonePairingProposal } from './phone-enrollment.js'
-import { phoneDeviceAuthorities } from './phone-login-policy.js'
+import { phoneDeviceAuthorities, phoneDeviceID, phoneDeviceMetadataFields } from './phone-login-policy.js'
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
 const point = z.string().length(87)
@@ -21,6 +21,11 @@ const confirmation = z.strictObject({
   version: z.literal(2), id, invitationDigest: digest, proposalDigest: digest, deviceKey: point, epoch: id,
   confirmedAt: z.number().finite(),
 })
+const terminalOutcome = z.strictObject({
+  version: z.literal(2), id, invitationDigest: digest,
+  status: z.enum(['declined', 'expired']), recordedAt: z.number().int().nonnegative(),
+  proposal: digest.optional(),
+})
 const statusOptions = z.strictObject({ completion: z.boolean().optional() })
 const originalConfig = z.strictObject({
   origin: publicInvite.shape.origin,
@@ -30,12 +35,31 @@ const originalConfig = z.strictObject({
   deviceKey: point, issuerPublicKey: point, issuerCredential: z.string().max(8192),
 })
 export type PublicPhoneInvitation = z.infer<typeof publicInvite>
-export type PhoneEnrollmentDecision = { confirmed: boolean; renewal: boolean }
+export type PhoneEnrollmentDecision = { confirmed: boolean; renewal: boolean; name?: string }
+const deviceRecord = z.strictObject({
+  key: point, epoch: id, renewal: z.boolean().default(false), ...phoneDeviceMetadataFields,
+})
+function deviceRecords(bytes: string, config: z.infer<typeof originalConfig>) {
+  phoneDeviceAuthorities(bytes, config)
+  return z.object({ devices: z.array(deviceRecord).max(32) }).parse(JSON.parse(bytes)).devices
+}
 export type PhoneEnrollmentPaths = { directory: string; configPath: string; devicesPath: string }
 export type PhoneEnrollmentStatusOptions = z.infer<typeof statusOptions>
-export type PhoneEnrollmentCompletionStatus = { status: 'pending' } | { status: 'paired'; confirmedAt: number }
+export type PhoneEnrollmentCompletionStatus = { status: 'pending' | 'declined' | 'expired' } |
+  { status: 'paired'; confirmedAt: number; proposal: string; epoch: string }
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT'
 export class PhoneEnrollmentError extends Error {}
+export class PhoneEnrollmentPartialSuccessError extends PhoneEnrollmentError {
+  readonly code = 'PHONE_POLICY_PERSISTED'
+}
+export class PhoneEnrollmentTerminalError extends PhoneEnrollmentError {
+  readonly code: string
+  constructor(readonly status: 'declined' | 'expired') {
+    super(`Phone pairing ${status}`)
+    this.code = `PHONE_ENROLLMENT_${status.toUpperCase()}`
+  }
+}
+type EnrollmentStatus = 'pending' | 'paired' | 'declined' | 'expired'
 const failure = (reason: string) => new PhoneEnrollmentError(`Phone enrollment unavailable: ${reason}`)
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const invitationDigest = (invite: PublicPhoneInvitation) => hash([
@@ -165,7 +189,7 @@ async function removeOwned(path: string, owned: Stats) {
     await unlink(path)
   } catch (error) { if (!missing(error)) throw error }
 }
-async function atomicWrite(path: string, bytes: string, directory: FileHandle, gid?: number) {
+async function atomicWrite(path: string, bytes: string, directory: FileHandle, gid: number) {
   const temporary = `${path}.${randomBytes(16).toString('hex')}.tmp`
   const output = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
   const owned = await output.stat()
@@ -173,12 +197,12 @@ async function atomicWrite(path: string, bytes: string, directory: FileHandle, g
   let closed = false
   try {
     await output.writeFile(bytes)
-    if (gid !== undefined) await output.chown(0, gid)
+    await output.chown(0, gid)
     // IDs are readable only by root and the configured hub group.
-    await output.chmod(gid === undefined ? 0o644 : 0o640)
+    await output.chmod(0o640)
     const prepared = await output.stat()
-    checkedFile(prepared, 0, 16384, gid !== undefined)
-    if (gid !== undefined && prepared.gid !== gid) throw failure('invitation file group changed')
+    checkedFile(prepared, 0, 16384, true)
+    if (prepared.gid !== gid) throw failure('root policy/invitation file group changed')
     await output.sync()
     await output.close()
     closed = true
@@ -267,6 +291,8 @@ export class PhoneEnrollmentStore {
       } finally { await proposals.close() }
       const confirmations = await groupDirectory(join(this.directory, 'confirmations'), hubGid, true)
       try { await confirmations.sync() } finally { await confirmations.close() }
+      const outcomes = await groupDirectory(join(this.directory, 'outcomes'), hubGid, true)
+      try { await outcomes.sync() } finally { await outcomes.close() }
       await atomicWrite(this.invitePath(value.id), JSON.stringify(value), invitations, hubGid)
     } finally { await invitations.close() }
   }
@@ -284,7 +310,9 @@ export class PhoneEnrollmentStore {
     return invite
   }
   async readInvite(value: string): Promise<PublicPhoneInvitation> {
-    return this.active(await this.inviteSnapshot(value))
+    const invite = await this.inviteSnapshot(value), ended = await this.ended(invite)
+    if (ended) throw new PhoneEnrollmentTerminalError(ended)
+    return this.active(invite)
   }
 
   private async proposalHandle(invite: PublicPhoneInvitation) {
@@ -356,17 +384,19 @@ export class PhoneEnrollmentStore {
   }
 
   status(value: string, deviceKey: string, options: { completion: true }): Promise<PhoneEnrollmentCompletionStatus>
-  status(value: string, deviceKey: string, options?: { completion?: false }): Promise<'pending' | 'paired'>
-  status(value: string, deviceKey: string, options: PhoneEnrollmentStatusOptions): Promise<'pending' | 'paired' | PhoneEnrollmentCompletionStatus>
+  status(value: string, deviceKey: string, options?: { completion?: false }): Promise<EnrollmentStatus>
+  status(value: string, deviceKey: string, options: PhoneEnrollmentStatusOptions): Promise<EnrollmentStatus | PhoneEnrollmentCompletionStatus>
   async status(value: string, deviceKey: string,
-    options: PhoneEnrollmentStatusOptions = {}): Promise<'pending' | 'paired' | PhoneEnrollmentCompletionStatus> {
+    options: PhoneEnrollmentStatusOptions = {}): Promise<EnrollmentStatus | PhoneEnrollmentCompletionStatus> {
     const { completion } = statusOptions.parse(options)
     const pending = (): 'pending' | { status: 'pending' } => completion ? { status: 'pending' } : 'pending'
     checkedPoint(deviceKey)
     const invite = await this.inviteSnapshot(value)
-    if (!completion) this.active(invite)
     const config = await this.config()
     if (invite.origin !== config.origin || invite.issuer !== config.issuerPublicKey) throw failure('invitation identity mismatch')
+    const ended = await this.ended(invite)
+    if (ended) return completion ? { status: ended } : ended
+    if (!completion) this.active(invite)
     const committed = await trustedRead(this.confirmationPath(value), 4096, true, true, invite.hubGid)
     if (committed === undefined) { this.active(invite); return pending() }
     const record = confirmation.parse(JSON.parse(committed))
@@ -382,12 +412,14 @@ export class PhoneEnrollmentStore {
     const paired = bytes !== undefined && phoneDeviceAuthorities(bytes, config).some(device =>
       device.key === deviceKey && device.epoch === record.epoch)
     if (!paired) return pending()
-    return completion ? { status: 'paired', confirmedAt: record.confirmedAt } : 'paired'
+    return completion ? { status: 'paired', confirmedAt: record.confirmedAt, proposal: record.proposalDigest, epoch: record.epoch } : 'paired'
   }
 
-  private async update(deviceKey: string, renewal: boolean, preserveEpoch: boolean,
-    expected?: PublicPhoneInvitation, publishConfirmation?: (epoch: string) => Promise<void>, deadline?: number): Promise<void> {
+  private async update(deviceKey: string, renewal: boolean, preserveEpoch: boolean, hubGid: number,
+    expected?: PublicPhoneInvitation, publishConfirmation?: (epoch: string) => Promise<void>, deadline?: number, remove = false,
+    metadata?: Pick<z.infer<typeof deviceRecord>, 'name' | 'pairedAt'>): Promise<void> {
     requirePhoneEnrollmentRoot()
+    if (!Number.isInteger(hubGid) || hubGid < 1 || hubGid > 2147483647) throw failure('valid non-root service GID required')
     checkedPoint(deviceKey)
     if (typeof renewal !== 'boolean') throw failure('explicit renewal choice required')
     const directory = await trustedDirectory(dirname(this.devicesPath))
@@ -410,21 +442,25 @@ export class PhoneEnrollmentStore {
         this.active(expected)
         if (deadline === undefined || performance.now() >= deadline) throw failure('invitation expired while confirming')
         if (config.origin !== expected.origin || config.issuerPublicKey !== expected.issuer) throw failure('identity changed')
-      } else if (deviceKey !== config.deviceKey) throw failure('original device changed')
+      } else if (!remove && deviceKey !== config.deviceKey) throw failure('original device changed')
       const prior = await readBounded(this.devicesPath, 0, 16384, false, true)
-      const devices = prior === undefined ? [] : phoneDeviceAuthorities(prior, config).map(({ key, epoch, renewal }) => ({ key, epoch, renewal }))
+      const devices = prior === undefined ? [] : deviceRecords(prior, config)
       const found = devices.find(device => device.key === deviceKey)
-      const entry = { key: deviceKey, epoch: preserveEpoch && found ? found.epoch : randomBytes(32).toString('base64url'), renewal }
+      if (remove && !found) {
+        if (deviceKey === config.deviceKey) return
+        throw failure('device no longer configured')
+      }
+      const entry = { ...found, key: deviceKey, epoch: preserveEpoch && found ? found.epoch : randomBytes(32).toString('base64url'), renewal, ...metadata }
       const next = {
         version: 2, origin: config.origin, username: config.username, provider: config.provider, issuerPublicKey: config.issuerPublicKey,
-        devices: [...devices.filter(device => device.key !== deviceKey), entry],
+        devices: remove ? devices.filter(device => device.key !== deviceKey) : [...devices.filter(device => device.key !== deviceKey), entry],
       }
       const bytes = JSON.stringify(next)
-      phoneDeviceAuthorities(bytes, config)
-      await atomicWrite(this.devicesPath, bytes, directory)
+      deviceRecords(bytes, config)
+      await atomicWrite(this.devicesPath, bytes, directory, hubGid)
       if (publishConfirmation) {
         try { await publishConfirmation(entry.epoch) } catch {
-          throw failure('policy persisted but confirmation publication failed; ordinary Connect can still use the stored phone key')
+          throw new PhoneEnrollmentPartialSuccessError('policy persisted but confirmation publication failed; ordinary Connect can still use the stored phone key')
         }
       }
     } finally {
@@ -453,12 +489,19 @@ export class PhoneEnrollmentStore {
         throw failure('invalid, expired or spent confirmation')
       }
       const decision = await decide(verified.comparison)
-      if (decision.confirmed !== true || typeof decision.renewal !== 'boolean') throw failure('operator declined or invalid confirmation')
+      if (decision.confirmed !== true || typeof decision.renewal !== 'boolean') {
+        await this.publishOutcome(invite, 'declined', candidate)
+        throw new PhoneEnrollmentTerminalError('declined')
+      }
+      const name = phoneDeviceMetadataFields.name.safeParse(decision.name ?? 'iPhone')
+      if (!name.success || !name.data || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name.data)) {
+        throw failure(`invalid phone name for ${this.devicesPath}; use 1–64 printable characters and try pairing again`)
+      }
       this.active(invite)
       const confirmedAt = Date.now()
       this.checkedConfirmedAt(invite, confirmedAt)
       if (performance.now() >= deadline) throw failure('invitation expired while confirming')
-      await this.update(verified.deviceKey, decision.renewal, false, invite, async epoch => {
+      await this.update(verified.deviceKey, decision.renewal, false, invite.hubGid, invite, async epoch => {
         const directory = await groupDirectory(join(this.directory, 'confirmations'), invite.hubGid)
         try {
           const path = this.confirmationPath(invite.id)
@@ -470,12 +513,88 @@ export class PhoneEnrollmentStore {
           })
           await atomicWrite(path, JSON.stringify(record), directory, invite.hubGid)
         } finally { await directory.close() }
-      }, deadline)
+      }, deadline, false, { name: name.data, pairedAt: new Date(confirmedAt).toISOString() })
     } finally { invitation.cancel() }
   }
 
-  async allowOriginalRenewal(): Promise<void> {
+  async allowOriginalRenewal(hubGid: number): Promise<void> {
     requirePhoneEnrollmentRoot()
-    await this.update((await this.config()).deviceKey, true, true)
+    await this.update((await this.config()).deviceKey, true, true, hubGid)
+  }
+
+  private async ended(invite: PublicPhoneInvitation): Promise<'declined' | 'expired' | undefined> {
+    const bytes = await trustedRead(join(this.directory, 'outcomes', `${invite.id}.json`), 4096, true, true, invite.hubGid)
+      .catch(error => { if (missing(error)) return undefined; throw error })
+    if (bytes === undefined) return undefined
+    const outcome = terminalOutcome.parse(JSON.parse(bytes))
+    if (outcome.id !== invite.id || outcome.invitationDigest !== invitationDigest(invite) ||
+      outcome.recordedAt < invite.issued || outcome.recordedAt > Date.now()) throw failure('invalid root terminal outcome')
+    return outcome.status
+  }
+
+  private async publishOutcome(invite: PublicPhoneInvitation, status: 'declined' | 'expired', candidate?: PhonePairingProposal) {
+    requirePhoneEnrollmentRoot()
+    const recordedAt = Date.now()
+    if (recordedAt < invite.issued) throw failure('root clock rollback while publishing outcome')
+    if (await trustedRead(this.confirmationPath(invite.id), 4096, true, true, invite.hubGid) !== undefined) {
+      throw failure('invitation already confirmed')
+    }
+    const directory = await groupDirectory(join(this.directory, 'outcomes'), invite.hubGid, true)
+    try {
+      const path = join(this.directory, 'outcomes', `${invite.id}.json`)
+      if (await readBounded(path, 0, 4096, true, true, invite.hubGid) !== undefined) throw failure('invitation already ended')
+      const record = terminalOutcome.parse({
+        version: 2, id: invite.id, invitationDigest: invitationDigest(invite), status, recordedAt,
+        ...(candidate ? { proposal: phonePairingProposalDigest(candidate) } : {}),
+      })
+      await atomicWrite(path, JSON.stringify(record), directory, invite.hubGid)
+    } finally { await directory.close() }
+  }
+
+  async expire(invitation: PhonePairingInvitation): Promise<void> {
+    requirePhoneEnrollmentRoot()
+    invitation.cancel()
+    const invite = await this.inviteSnapshot(invitation.metadata.id)
+    if (invitationDigest(invite) !== invitationDigest({ ...invitation.metadata, hubUid: invite.hubUid, hubGid: invite.hubGid })) {
+      throw failure('invitation changed')
+    }
+    await this.publishOutcome(invite, 'expired')
+  }
+
+  async list() {
+    requirePhoneEnrollmentRoot()
+    const config = await this.config(), bytes = await trustedRead(this.devicesPath, 16384, false, true)
+    const devices = bytes === undefined ? [] : deviceRecords(bytes, config)
+    const result = devices.map(device => ({
+      id: phoneDeviceID(device.key), key: device.key, original: device.key === config.deviceKey, v2: true, renewal: device.renewal,
+      name: device.name ?? 'iPhone', pairedAt: device.pairedAt,
+    }))
+    if (!result.some(device => device.original)) result.push({
+      id: phoneDeviceID(config.deviceKey), key: config.deviceKey, original: true, v2: false, renewal: false,
+      name: 'iPhone', pairedAt: undefined,
+    })
+    return result.map((device, index) => ({ ...device, number: index + 1 }))
+  }
+
+  async findDevice(selector: string) {
+    requirePhoneEnrollmentRoot()
+    const devices = await this.list()
+    const fullID = devices.find(device => device.id === selector)
+    if (fullID) return fullID
+    if (selector === 'original') return devices.find(device => device.original)!
+    if (/^[1-9][0-9]{0,9}$/.test(selector)) {
+      const numbered = devices.find(device => device.number === Number(selector))
+      if (numbered) return numbered
+    }
+    const named = devices.filter(device => device.name === selector)
+    if (named.length > 1) throw failure(`more than one phone has that name in ${this.devicesPath}; run list and use a number or full ID`)
+    if (named.length === 1) return named[0]
+    throw failure(`phone not configured in ${this.devicesPath}; run list and choose a number, unique name or full ID`)
+  }
+
+  async remove(selector: string, hubGid: number): Promise<{ legacyRemains: boolean }> {
+    const device = await this.findDevice(selector)
+    await this.update(device.key, false, true, hubGid, undefined, undefined, undefined, true)
+    return { legacyRemains: device.original }
   }
 }

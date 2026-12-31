@@ -1,6 +1,12 @@
 import { createHash, ECDH } from 'node:crypto'
 import { z } from 'zod'
 
+export const phoneDeviceMetadataFields = {
+  name: z.string().trim().min(1).max(64)
+    .refine(value => Array.from(value).every(character => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127)).optional(),
+  pairedAt: z.string().datetime().optional(),
+}
+
 const policy = z.strictObject({
   version: z.literal(2),
   origin: z.string().max(128),
@@ -11,6 +17,7 @@ const policy = z.strictObject({
     key: z.string().length(87),
     epoch: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
     renewal: z.boolean().default(false),
+    ...phoneDeviceMetadataFields,
   })).max(32),
 })
 type Identity = Pick<z.infer<typeof policy>, 'origin' | 'username' | 'provider' | 'issuerPublicKey'>

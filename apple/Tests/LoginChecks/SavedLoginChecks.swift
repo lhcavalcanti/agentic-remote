@@ -1698,11 +1698,34 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
         space.beginConnection(client: fresh, profile: active.id)
         await space.refresh()
         report.expect(space.selection?.key == key, "interactive reauthorization did not restore prior phone focus")
+        func reconnect() {
+            let client = Hub(grant: grant, policy: .phone, transport: SavedFixture.self)
+            cold.remember(client, profile: active)
+            space.beginConnection(client: client, profile: active.id)
+        }
+        for interrupted in [false, true] {
+            space.pauseConnection("Expired")
+            reconnect()
+            if interrupted { space.pauseConnection("Retry interrupted") }
+            space.returnToList()
+            report.expect(space.webURL == active.origin?.url, "Back kept a challenged conversation in Open web")
+            if interrupted { reconnect() }
+            await space.refresh()
+            let launch = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: bench.launch(),
+                                    pairing: { _, _ in binding })
+            launch.space.inspector = .none
+            await launch.restore()
+            await launch.refreshConnection()
+            report.expect(launch.space.ready && launch.path.isEmpty,
+                          "Back before roster acceptance reopened the old conversation (interrupted: \(interrupted))")
+            launch.space.disconnect()
+            space.select(key)
+        }
         space.pauseConnection("Expired")
+        report.expect(space.webURL == active.origin?.link(key), "The paused conversation lost its web handoff")
         space.returnToList()
-        let fromList = Hub(grant: grant, policy: .phone, transport: SavedFixture.self)
-        cold.remember(fromList, profile: active)
-        space.beginConnection(client: fromList, profile: active.id)
+        report.expect(space.webURL == active.origin?.url, "Open web on paused Sessions still targeted the old conversation")
+        reconnect()
         await space.refresh()
         space.disconnect()
         let reopened = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: bench.launch(),

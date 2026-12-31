@@ -4,7 +4,8 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
 import type { PhoneLoginIssuer, PhoneLoginStep, PreparedDetailedPhoneGrant } from './phone-login-issuer.js'
 import type { PhoneDeviceAuthority } from './phone-login-policy.js'
-import { authenticatePhoneStart, decodePhoneStart } from './phone-login-compact.js'
+import { phoneDeviceID } from './phone-login-policy.js'
+import { authenticatePhoneStart, decodePhoneStart, maximumPhoneSequence } from './phone-login-compact.js'
 import type { PhoneGrantState } from './phone-login-ledger.js'
 
 const suite = new CipherSuite({ kem: new DhkemP256HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() })
@@ -13,7 +14,7 @@ const base = '/api/phone-login/v2'
 const random = () => randomBytes(32).toString('base64url')
 const identifier = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
 const deviceIdentifier = z.string().regex(/^[0-9a-f]{64}$/)
-const sequence = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER - 1)
+const sequence = z.number().int().min(1).max(maximumPhoneSequence)
 const query = z.strictObject({ device: deviceIdentifier, state: identifier })
 const browserRequest = z.strictObject({
   generation: identifier, sequence, issued: z.number().finite(), expires: z.number().finite(), request: identifier,
@@ -30,7 +31,7 @@ form.addEventListener('submit', function(event) {
   var button = form.querySelector('button');
   if (button.disabled) { event.preventDefault(); return; }
   button.disabled = true;
-  document.getElementById('status').textContent = 'Connecting… Checking this private tunnel may take about 15 seconds. Keep this page open.';
+  document.getElementById('status').textContent = 'Connecting\\u2026 Checking this private tunnel may take about 15 seconds. Keep this page open.';
 });
 form.requestSubmit();`
 const scriptHash = createHash('sha256').update(script).digest('base64')
@@ -78,7 +79,8 @@ export async function registerPhoneLoginV2(app: FastifyInstance, issuer?: PhoneL
   function duplicate(attempt: Attempt) {
     return [...attempts.values(), ...claims.values()].some(item =>
       item.device.binding === attempt.device.binding &&
-      (item.state === attempt.state || (attempt.sequence !== undefined && item.sequence === attempt.sequence)))
+      (item.state === attempt.state || (attempt.sequence !== undefined && item.sequence === attempt.sequence &&
+        !(attempt.renewal && item.renewal))))
   }
   function reserve(attempt: Attempt) {
     for (const [id, item] of attempts) if (!live(item)) attempts.delete(id)
@@ -101,11 +103,11 @@ export async function registerPhoneLoginV2(app: FastifyInstance, issuer?: PhoneL
     }, () => live(attempt) &&
       (attempt.claimed === true || attempts.get(key(attempt.device.id, attempt.state)) === attempt), false)
     reply.headers({
-      'referrer-policy': 'no-referrer',
+      'referrer-policy': 'same-origin',
       'content-security-policy': `default-src 'none'; script-src 'sha256-${scriptHash}'; ` +
         "base-uri 'none'; frame-ancestors 'none'; form-action 'self' agenticremote-login:",
     })
-    return reply.type('text/html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+    return reply.type('text/html; charset=utf-8').send(`<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Connecting to Agentic Remote</title></head>
 <body><main><h1>Connecting to Agentic Remote</h1>
 <p id="status" role="status">Checking this private tunnel may take about 15 seconds. Keep this page open.</p>
@@ -183,11 +185,13 @@ export async function registerPhoneLoginV2(app: FastifyInstance, issuer?: PhoneL
       const { device, state } = parsed.data
       if (request.url !== `${base}/challenge?device=${device}&state=${state}`) return refuse(reply, 400)
       const selected = await v2.device(device)
-      if (!selected) return refuse(reply, 403)
+      if (!selected) return refuse(reply, device === phoneDeviceID(issuer.deviceKey) ? 404 : 403)
       const stored = await v2.ledger.snapshot(selected.binding)
       const attempt: Attempt = {
         device: selected, state, nonce: random(), deadline: now() + 60_000, renewal: true,
         elapsedDeadline: performance.now() + 60_000,
+        ...(stored && stored.sequence < maximumPhoneSequence ?
+          { generation: stored.generation, sequence: stored.sequence + 1 } : {}),
       }
       if (!reserve(attempt)) return refuse(reply, 429)
       return { sealed: await seal(attempt, 'challenge', {
@@ -273,6 +277,11 @@ export async function registerPhoneLoginV2(app: FastifyInstance, issuer?: PhoneL
             failure = 'sign-in-needed'
             throw new Error('Phone renewal no longer permitted')
           }
+          if (!attempt.generation || attempt.sequence === undefined) {
+            failure = 'state'
+            throw new Error('Phone renewal sequence unavailable')
+          }
+          await v2.ledger.consume(attempt.device.binding, attempt.generation, attempt.sequence)
         } else if (attempt.sequence !== undefined) {
           // Attempt is already consumed in memory. This durable write must
           // finish before any token command, including across hub restarts.

@@ -271,7 +271,7 @@ private struct PairingSheet: View {
                     if working {
                         ProgressView("Checking device pairing…")
                     } else if let saved {
-                        Label("Paired on this iPhone", systemImage: "checkmark.shield").font(.headline)
+                        Label("Device key saved on this iPhone", systemImage: "key").font(.headline)
                         publicKey("iPhone public key", saved.device)
                         publicKey("Trusted issuer public key", saved.issuer)
                         Text("Choose Connect to sign in. To change the trusted issuer, forget this pairing first.")

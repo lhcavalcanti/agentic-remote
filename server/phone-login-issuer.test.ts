@@ -21,6 +21,8 @@ const fixture = vi.hoisted(() => ({
   cli: '',
   json: '',
   devices: '/etc/agentic-remote/phone-devices.v2.json',
+  defaultDevices: '/etc/agentic-remote/phone-devices.json',
+  defaultMissing: true,
   devicesJSON: '',
   stateDirectory: '',
   platform: 'linux',
@@ -39,16 +41,19 @@ vi.mock('node:os', async (load) => ({
 vi.mock('node:fs/promises', async (load) => ({
   ...await load<typeof import('node:fs/promises')>(),
   lstat: async (path: string) => {
-    const file = [fixture.config, fixture.devices, fixture.cli, '/usr/bin/systemd-creds'].includes(path)
+    if (path === fixture.defaultDevices && fixture.defaultMissing) {
+      throw Object.assign(new Error('Synthetic absent sidecar'), { code: 'ENOENT' })
+    }
+    const file = [fixture.config, fixture.devices, fixture.defaultDevices, fixture.cli, '/usr/bin/systemd-creds'].includes(path)
     const override = fixture.permissions.get(path)
     return {
-      uid: 0, mode: [fixture.config, fixture.devices].includes(path) ? 0o640 : 0o755, size: 4096, ...override,
+      uid: 0, mode: [fixture.config, fixture.devices, fixture.defaultDevices].includes(path) ? 0o640 : 0o755, size: 4096, ...override,
       isFile: () => file && !override?.link, isDirectory: () => !file && !override?.link,
     }
   },
   readFile: async (path: string) => {
     if (path === fixture.config) return fixture.json
-    if (path === fixture.devices) return fixture.devicesJSON
+    if (path === fixture.devices || path === fixture.defaultDevices) return fixture.devicesJSON
     throw new Error('Unexpected read')
   },
 }))
@@ -132,6 +137,8 @@ esac
 }
 
 beforeEach(() => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  fixture.defaultMissing = true
   fixture.platform = 'linux'
   fixture.calls.length = 0
   fixture.running = 0
@@ -145,6 +152,7 @@ beforeEach(() => {
   vi.stubEnv('DOTNET_STARTUP_HOOKS', 'not-inherited')
 })
 afterEach(async () => {
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   if (fixture.cli) await unlink(fixture.cli)
   fixture.cli = ''
@@ -543,6 +551,59 @@ describe('operator profile and host credentials', () => {
     return loadPhoneLoginIssuer()
   }
 
+  it('discovers root policy added at the default path without restarting or editing environment', async () => {
+    const config = await configure()
+    fixture.stateDirectory = await mkdtemp(resolve(tmpdir(), 'phone-default-policy-'))
+    vi.stubEnv('AGENTIC_REMOTE_DATA_DIR', fixture.stateDirectory)
+    const loaded = (await loadPhoneLoginIssuer())!
+    expect(loaded.v2).toBeDefined()
+    expect(await loaded.v2!.devices!()).toEqual([])
+    await expect(loaded.prepare(() => {}, () => true).issue(() => 'ok')).resolves.toBe(marker)
+    fixture.devicesJSON = JSON.stringify({
+      version: 2, origin, ...account, issuerPublicKey: config.issuerPublicKey,
+      devices: [{ key: deviceKey, epoch: 'a'.repeat(43), renewal: true }],
+    })
+    fixture.defaultMissing = false
+    const id = createHash('sha256').update(deviceKey).digest('hex')
+    expect((await loaded.v2!.device(id))?.renewal).toBe(true)
+    await loaded.prepare(() => {}, () => true).issue(() => 'ok')
+    fixture.defaultMissing = true
+    expect(await loaded.v2!.device(id)).toBeUndefined()
+    expect(await loaded.v2!.devices!()).toEqual([])
+  })
+
+  it('reuses QR enrollment prechecks so only token and postchecks remain after confirmation', async () => {
+    const loaded = (await configureV2())!
+    const selected = (await loaded.v2!.devices!())[0]
+    const prechecked = loaded.v2!.precheck!(() => {}, () => true, () => false)
+    await prechecked
+    expect(fixture.calls).toEqual(checks)
+    const prepared = loaded.v2!.prepare(selected, () => {}, () => true, false, prechecked)
+    const issued = await prepared.issue(() => 'ok')
+    expect(issued.token).toBe(marker)
+    expect(fixture.calls).toEqual([...checks, grant, ...checks])
+    expect(fixture.overlapped).toBe(false)
+  })
+
+  it('reports the actual pinned executable in owner-login diagnostics', async () => {
+    const loaded = (await configureV2())!
+    expect(loaded.v2!.ownerLoginCommand).toBe(`${fixture.cli} user login -d -g`)
+  })
+
+  it('disables new authority but preserves startup and legacy sign-in with malformed or unsafe sidecar', async () => {
+    await configure()
+    fixture.defaultMissing = false
+    fixture.devicesJSON = 'private malformed fixture contents'
+    const loaded = (await loadPhoneLoginIssuer())!
+    expect(await loaded.v2!.devices!()).toEqual([])
+    await expect(loaded.prepare(() => {}, () => true).issue(() => 'ok')).resolves.toBe(marker)
+    expect(console.warn).toHaveBeenCalled()
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(fixture.devicesJSON)
+    fixture.permissions.set(fixture.defaultDevices, { mode: 0o644 })
+    await expect(loadPhoneLoginIssuer()).resolves.toBeDefined()
+    expect(await loaded.v2!.devices!()).toEqual([])
+  })
+
   it('records legacy mints for the paired device without changing legacy delivery', async () => {
     const loaded = (await configureV2())!
     expect(loaded.v2).toBeDefined()
@@ -602,12 +663,13 @@ describe('operator profile and host credentials', () => {
     expect(fixture.calls).toEqual([...checks, grant, ...checks])
   })
 
-  it('rejects a hub-user-owned permission file without touching management credentials', async () => {
+  it('refuses hub-user-owned renewal authority without taking legacy sign-in down', async () => {
     await configureV2()
     fixture.credential.mockClear()
     fixture.permissions.set(fixture.devices, { uid: 1977 })
-    await expect(loadPhoneLoginIssuer()).rejects.toThrow(/^Phone login unavailable$/)
-    expect(fixture.credential).not.toHaveBeenCalled()
+    const loaded = (await loadPhoneLoginIssuer())!
+    expect(await loaded.v2!.devices!()).toEqual([])
+    await expect(loaded.prepare(() => {}, () => true).issue(() => 'ok')).resolves.toBe(marker)
   })
 
   it('stays inert by default and rejects a relative or worker-controlled configuration', async () => {

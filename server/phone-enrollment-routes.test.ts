@@ -11,7 +11,7 @@ import { phonePairingProposal, phonePairingProposalDigest } from './phone-enroll
 import { registerPhoneEnrollment } from './phone-enrollment-routes.js'
 import type { PhoneLoginIssuer } from './phone-login-issuer.js'
 
-it.each(['normal', 'last-moment', 'late'] as const)('root confirmation %s: bounded completion and durable no-replay', async mode => {
+it.each(['normal', 'last-moment', 'late', 'proposal-changed', 'epoch-changed', 'declined', 'expired'] as const)('root confirmation %s: bounded completion and durable no-replay', async mode => {
   const directory = await mkdtemp(join(tmpdir(), 'phone-enrollment-routes-'))
   const origin = 'https://fixture-4318.usw2.devtunnels.ms'
   const issuer = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
@@ -34,10 +34,14 @@ it.each(['normal', 'last-moment', 'late'] as const)('root confirmation %s: bound
   const ledger = new PhoneGrantLedger(directory)
   let confirmedAt: number | undefined, proposed = 0, minted = 0, checked = 0
   const grantDeadline = Date.now() + 86_400_000
+  let extraInvite: typeof invitation | undefined
   const store = {
-    readInvite: async () => invitation,
+    readInvite: async (id: string) => id === invitation.id ? invitation : extraInvite!,
     propose: async () => { proposed++ },
-    status: async () => confirmedAt === undefined ? { status: 'pending' as const } : { status: 'paired' as const, confirmedAt },
+    status: async () => mode === 'declined' ? { status: 'declined' as const } : mode === 'expired' ? { status: 'expired' as const } :
+      confirmedAt === undefined ? { status: 'pending' as const } : { status: 'paired' as const, confirmedAt,
+        proposal: mode === 'proposal-changed' ? 'f'.repeat(64) : phonePairingProposalDigest(proposal),
+        epoch: mode === 'epoch-changed' ? 'a'.repeat(43) : selected.epoch },
   }
   const fixture: PhoneLoginIssuer = {
     origin, issuerKey: issuer.privateKey, deviceKey, prepare: () => { throw new Error('legacy forbidden') },
@@ -75,6 +79,7 @@ it.each(['normal', 'last-moment', 'late'] as const)('root confirmation %s: bound
     const app = Fastify()
     apps.push(app)
     await registerPhoneEnrollment(app, fixture, store, () => clock)
+    expect((await app.inject({ method: 'HEAD', url: path })).statusCode).toBe(404)
     const page = await app.inject({ url: path })
     expect(page.statusCode, 'pairing entry must not be missing').toBe(200)
     expect(page.body).toContain('Confirm on your computer')
@@ -96,11 +101,36 @@ it.each(['normal', 'last-moment', 'late'] as const)('root confirmation %s: bound
     expect((await app.inject({ method: 'POST', url: '/api/phone-login/pair/prepare', headers, payload: { approval } })).statusCode).toBe(200)
     expect(proposed).toBe(1)
     expect(checked).toBe(1)
-    expect((await app.inject({ url: `/api/phone-login/pair/status?approval=${approval}` })).json().status).toBe('pending')
+    const waiting = await app.inject({ url: `/api/phone-login/pair/status?approval=${approval}` })
+    if (mode === 'declined' || mode === 'expired') {
+      expect(waiting.json().status).toBe(mode)
+      expect(minted).toBe(0)
+      const outcome = await app.inject({ method: 'POST', url: '/api/phone-login/pair/continue', headers, payload: { approval } })
+      expect(outcome.body).toContain(mode === 'declined' ? 'Declined on your computer' : 'Pairing code expired')
+      expect(minted).toBe(0)
+      return
+    }
+    expect(waiting.json().status).toBe('pending')
     expect(minted).toBe(0)
     confirmedAt = mode === 'normal' ? clock : invitation.expires + (mode === 'late' ? 1 : -100)
     if (mode !== 'normal') clock = invitation.expires + 500
-    if (mode === 'late') {
+    if (mode === 'last-moment') {
+      extraInvite = { ...invitation, id: randomBytes(32).toString('base64url'), issued: clock, expires: clock + 300_000 }
+      const next = phonePairingProposal('agenticremote-pair://invite#' +
+        Buffer.from(JSON.stringify({ ...extraInvite, secret })).toString('base64url'), deviceKey)
+      const state = randomBytes(32).toString('base64url')
+      const sender = await suite.createSenderContext({
+        senderKey: await suite.kem.importKey('jwk', device.privateKey.export({ format: 'jwk' }), false),
+        recipientPublicKey: await suite.kem.importKey('jwk', issuer.publicKey.export({ format: 'jwk' })),
+        info: new TextEncoder().encode(`AgenticRemote.phone.v2|pair-start|${origin}|${phoneDeviceID(deviceKey)}|${phoneDeviceID(issuerKey)}|${state}|${next.id}`),
+      })
+      const box = Buffer.concat([Buffer.from(sender.enc), Buffer.from(await sender.seal(new TextEncoder().encode(JSON.stringify({
+        sequence: 2, issued: clock, proposal: phonePairingProposalDigest(next),
+      }))))]).toString('base64url')
+      const nextPath = `/api/phone-login/pair/${Buffer.from(JSON.stringify(next)).toString('base64url')}/${box}/start?state=${state}`
+      expect((await app.inject({ url: nextPath })).statusCode).toBe(200)
+    }
+    if (mode === 'late' || mode === 'proposal-changed' || mode === 'epoch-changed') {
       expect((await app.inject({ url: `/api/phone-login/pair/status?approval=${approval}` })).statusCode).toBe(403)
       expect(minted).toBe(0)
       return

@@ -102,6 +102,12 @@ export class PhoneGrantLedger {
     try {
       const stat = await handle.stat()
       if (!stat.isFile() || stat.uid !== process.getuid?.() || stat.mode & 0o077 || stat.size > 128) throw failure()
+      if (process.platform === 'linux' && stat.size === 0) {
+        // Every Linux writer holds the abstract-socket guard before creating
+        // this file. Holding that guard proves an incomplete owner is stale.
+        await unlink(path)
+        return
+      }
       const owner = lockOwner.parse(JSON.parse(await handle.readFile('utf8')))
       try { process.kill(owner.pid, 0) } catch (error) {
         if ((error as NodeJS.ErrnoException)?.code !== 'ESRCH') throw failure()

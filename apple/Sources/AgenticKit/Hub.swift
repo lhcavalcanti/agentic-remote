@@ -206,6 +206,7 @@ package final class Hub {
             }
             do { try await access?.authorize(&request) }
             catch where write && error as? HubError != .stale && !(error is CancellationError) { throw HubError.response(401) }
+            let tunnelAuthorization = request.value(forHTTPHeaderField: "X-Tunnel-Authorization")
             func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
                 // Renewal can outlive the visit that authorized a read receipt.
                 guard !closed, !Task.isCancelled, canDispatch() else { throw HubError.stale }
@@ -214,7 +215,11 @@ package final class Hub {
                 // Only the roster speaks for or against a login, so a roster answer for a bearer that a newer
                 // renewal replaced is a route error and the next read decides. Any other answer stands; a denial
                 // fails only that request. Logins without a bearer compare nil to nil.
-                if request.value(forHTTPHeaderField: "Authorization") != access?.authorization {
+                var currentTunnel = request
+                currentTunnel.setValue(nil, forHTTPHeaderField: "X-Tunnel-Authorization")
+                try grant?.authorize(&currentTunnel)
+                if request.value(forHTTPHeaderField: "Authorization") != access?.authorization ||
+                    tunnelAuthorization != currentTunnel.value(forHTTPHeaderField: "X-Tunnel-Authorization") {
                     if roster { throw HubError.offline }
                     // Only a real denial: 401, 403 or Access's own redirect. Another redirect or an HTML page goes on
                     // to exchange's captive-portal rule, so a write stays "not confirmed".
@@ -576,7 +581,7 @@ package final class Hub {
             case .lane(let computer, let expected, let order):
                 struct Lane: Encodable { let expected, order: [String] }
                 guard verified.supportsGuardedReorder else { throw HubError.organizationUnavailable }
-                guard verified.manualOrder, Self.validID(computer),
+                guard verified.canReorderSessions, Self.validID(computer),
                       verified.order.order[computer] == expected, Set(expected).count == expected.count,
                       order.count == expected.count, Set(order) == Set(expected) else { throw HubError.response(409) }
                 let reply: Order = try await exchange("session-order/" + Origin.encode(computer),
@@ -609,14 +614,18 @@ package final class Hub {
             case .collapsedShows(let value):
                 guard ["attention-unread", "attention", "none"].contains(value) else { throw HubError.invalidInput }
                 fields.collapsedShows = value
-            case .move(let key, let id, let index):
-                guard verified.session(key) != nil, index == nil || verified.manualOrder else { throw HubError.response(409) }
+            case .move(let keys, let id, let index):
+                guard let key = keys.first, keys.count <= 2000, verified.session(key) != nil,
+                      index == nil || verified.canReorderSessions else { throw HubError.response(409) }
+                let source = verified.categories.first { $0.sessions.contains(key.orderID) }
+                let expected = source?.id == id ? [key] : SessionOrganization.family(key, in: verified).map(\.key)
+                guard keys == expected else { throw HubError.response(409) }
                 if let id { _ = try category(id) }
                 if let index, !(0...10_000).contains(index) { throw HubError.invalidInput }
                 path += "/move"
                 method = nil
                 body = try encoder.encode(Move(revision: revision, categoryId: id, index: index,
-                    sessions: [Reference(computerId: key.computer, sessionId: key.session)]))
+                    sessions: keys.map { Reference(computerId: $0.computer, sessionId: $0.session) }))
             }
             guard revision >= 0, revision == verified.categoryRevision else { throw HubError.response(409) }
             if body == nil, method != "DELETE" { body = try encoder.encode(fields) }

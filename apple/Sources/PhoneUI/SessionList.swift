@@ -22,7 +22,7 @@ struct SessionList<Header: View>: View {
     private var filtering: Bool {
         filter != .all || !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
-    private var dragEnabled: Bool { !runtime.space.organizationUncertain && !filtering }
+    private var dragEnabled: Bool { !runtime.space.organizationNeedsReview && !filtering }
 
     private var controls: some View {
         VStack(spacing: type.isAccessibilitySize ? 4 : 8) {
@@ -117,6 +117,10 @@ struct SessionList<Header: View>: View {
                     }
                     if let error = phone.space.actionError { Notice(text: error) }
                     if let error = runtime.space.organizationError { Notice(text: error) }
+                    if runtime.space.organizationNeedsReview {
+                        Text("Open Organize to review the latest organization.")
+                            .font(.footnote).foregroundStyle(theme.muted)
+                    }
                     if let issue = drag.issue { Notice(text: issue) }
                     if navigation.groups.isEmpty && groups.allSatisfy({ $0.rows.isEmpty }) {
                         if search.isEmpty && filter == .all {
@@ -132,7 +136,7 @@ struct SessionList<Header: View>: View {
                     }
                     ForEach(navigation.groups) { group in
                         let disabled = filtering || (runtime.space.ready
-                            ? runtime.space.busy || runtime.space.actionUncertain || runtime.space.organizationUncertain
+                            ? runtime.space.busy || runtime.space.actionUncertain || runtime.space.organizationNeedsReview
                             : !group.category.collapsed)
                         VStack(alignment: .leading, spacing: 7) {
                             Button { toggle(group) } label: {

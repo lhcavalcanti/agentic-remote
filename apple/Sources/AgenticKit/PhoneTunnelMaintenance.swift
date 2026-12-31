@@ -18,11 +18,12 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
         case "tunnel-policy": "The hub's private tunnel or port settings changed. Its owner must check them."
         case "sign-in-needed": "Sign in to resume."
         case "sign-in-incomplete": "Sign-in didn't finish. Tap to try again."
-        case "uncertain": "The last sign-in exchange could not be confirmed. Sign in again; it will not be repeated."
+        case "uncertain": "Couldn't confirm the last sign-in. Sign in again."
         case "unsupported": "This hub needs the earlier sign-in flow."
         case "busy": "The hub is connecting another phone. Try a new sign-in shortly."
         case "state": "The hub's sign-in state needs repair. Ask its owner to check the hub."
-        case "maintenance-offline": "Couldn't finish this connection check. No sign-in exchange will be repeated."
+        case "maintenance-offline": "Couldn't check the connection. It will try again by itself."
+        case "renewal-limited": "Connection renewal will try again later. Your current sign-in is still available."
         case "pairing-unavailable": "Couldn't read this iPhone's pairing. Unlock it and check its passcode. If the pairing was removed, disconnect before reviewing Device pairing."
         case "unavailable": "The hub couldn't check its Dev Tunnels sign-in. Ask its owner to check the hub."
         default: "The hub could not complete sign-in. Try a new sign-in when the connection is stable."
@@ -40,6 +41,7 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
         var epoch: String?
         var sequence: Int64
         var uncertain: Bool
+        var renewalAttempts: [Date]? = nil
     }
     private struct Sealed: Decodable { let sealed: String }
     private struct Challenge: Decodable {
@@ -92,9 +94,14 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
     }
     private func load(_ tunnel: DevTunnel, binding: Data) throws -> State? {
         guard let data = try storage.load(profile) else { return nil }
-        let state = try PropertyListDecoder().decode(State.self, from: data)
+        var state = try PropertyListDecoder().decode(State.self, from: data)
         guard state.sequence >= 0, state.sequence <= Self.maxSequence,
               try Self.validGeneration(state.generation), try Self.validGeneration(state.epoch) else { throw HubError.malformed }
+        guard (state.renewalAttempts?.count ?? 0) <= 3 else { throw HubError.malformed }
+        let now = Date.now
+        state.renewalAttempts = state.renewalAttempts?.filter {
+            $0.timeIntervalSince1970.isFinite && $0 <= now && now.timeIntervalSince($0) < 3600
+        }
         return state.origin == tunnel.origin.url.absoluteString && state.binding == binding ? state : nil
     }
     private func save(_ state: State) throws {
@@ -161,15 +168,18 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
         return value
     }
     private func received(_ data: Data, tunnel: DevTunnel,
-                          binding: Data, remember: @escaping @MainActor @Sendable () -> Bool) throws -> TunnelGrant {
+                          binding: Data, remember: @escaping @MainActor @Sendable () -> Bool,
+                          saveMetadata: Bool = true) throws -> TunnelGrant {
         let value = try JSONDecoder().decode(Grant.self, from: data)
         if let generation = value.generation, let epoch = value.epoch, let sequence = value.sequence {
             guard sequence >= 0, sequence <= Self.maxSequence,
                   try Self.validGeneration(generation), try Self.validGeneration(epoch) else { throw HubError.malformed }
-            let prior = try load(tunnel, binding: binding)
-            try save(State(origin: tunnel.origin.url.absoluteString, binding: binding, generation: generation, epoch: epoch,
-                sequence: prior?.generation == generation ? max(prior?.sequence ?? 0, sequence) : sequence,
-                uncertain: prior?.uncertain ?? true))
+            if saveMetadata {
+                let prior = try load(tunnel, binding: binding)
+                try save(State(origin: tunnel.origin.url.absoluteString, binding: binding, generation: generation, epoch: epoch,
+                    sequence: prior?.generation == generation ? max(prior?.sequence ?? 0, sequence) : sequence,
+                    uncertain: prior?.uncertain ?? true, renewalAttempts: prior?.renewalAttempts))
+            }
         }
         let token = Data(value.token.utf8)
         let pairing: TunnelGrant.PhoneAuthorization
@@ -188,8 +198,14 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
     }
     private func issue(_ data: Data) throws -> PhoneTunnelIssue {
         let value = try JSONDecoder().decode(Status.self, from: data)
-        let commands = ["/usr/local/bin/devtunnel user login -d", "/usr/local/bin/devtunnel user login -d -g"]
-        if let command = value.command, !commands.contains(command) { throw HubError.malformed }
+        if let command = value.command {
+            let suffix = command.hasSuffix(" user login -d -g") ? " user login -d -g" : " user login -d"
+            guard command.hasSuffix(suffix) else { throw HubError.malformed }
+            let executable = String(command.dropLast(suffix.count))
+            let bare = executable.range(of: #"^/[A-Za-z0-9/._-]+$"#, options: .regularExpression) != nil
+            let quoted = executable.range(of: #"^'/(?:[^'\x00-\x1f\x7f]|'\\'')*'$"#, options: .regularExpression) != nil
+            guard bare || quoted else { throw HubError.malformed }
+        }
         let known = ["busy", "state", "owner-login", "pairing-changed", "sign-in-needed", "sign-in-incomplete",
                      "executable", "tunnel-policy", "unavailable"]
         return PhoneTunnelIssue(code: value.code, command: value.command,
@@ -225,9 +241,10 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
         let state = Self.random()
         let value = try await challenge(grant, device: device, issuer: issuer, state: state, current: current)
         let prior = try load(grant.tunnel, binding: binding)
-        try save(State(origin: grant.tunnel.origin.url.absoluteString, binding: binding, generation: value.generation, epoch: value.epoch,
+        var next = State(origin: grant.tunnel.origin.url.absoluteString, binding: binding, generation: value.generation, epoch: value.epoch,
             sequence: prior?.generation == value.generation ? max(prior?.sequence ?? 0, value.sequence) : value.sequence,
-            uncertain: prior?.uncertain ?? false))
+            uncertain: prior?.uncertain ?? false, renewalAttempts: prior?.renewalAttempts)
+        try save(next)
         let proof = try seal(JSONEncoder().encode(["nonce": value.nonce]), tunnel: grant.tunnel, device: device,
             issuer: issuer, purpose: "status-proof", state: state, nonce: value.nonce)
         let body = try JSONEncoder().encode(["device": Self.digest(PhoneLoginKeys.encode(device.publicKey)), "state": state, "proof": proof])
@@ -237,6 +254,10 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
         let result = try issue(open(sealed.sealed, tunnel: grant.tunnel, device: device, issuer: issuer,
             purpose: "status", state: state, nonce: value.nonce))
         mayRenew = value.renewal
+        if result.code == "ok", value.renewal, value.generation != nil {
+            next.uncertain = false
+            try save(next)
+        }
         return result.code == "ok" ? nil : result
     }
 
@@ -244,7 +265,7 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
         _ grant: TunnelGrant, device: Key, issuer: String, current: () -> Bool,
         rememberPhone: @escaping @MainActor @Sendable () -> Bool,
         willSubmit: () -> Void = {},
-        persist: (TunnelGrant) throws -> Bool
+        persist: (TunnelGrant) async throws -> Bool
     ) async throws -> TunnelGrant where Key.PublicKey == P256.KeyAgreement.PublicKey {
         guard !closed, !exchanging, rememberPhone(), !grant.expired else { throw HubError.access }
         exchanging = true
@@ -253,14 +274,21 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
         guard case let .phone(pairing) = grant.saved, pairing.binding == binding else { throw HubError.access }
         let prior = try load(grant.tunnel, binding: binding)
         guard prior?.uncertain != true else { throw PhoneTunnelIssue(code: "uncertain", command: nil) }
+        guard (prior?.renewalAttempts?.count ?? 0) < 3 else {
+            throw PhoneTunnelIssue(code: "renewal-limited", command: nil, attempted: false)
+        }
         let state = Self.random()
         let value = try await challenge(grant, device: device, issuer: issuer, state: state, current: current)
-        guard value.renewal, let generation = value.generation else { throw PhoneTunnelIssue(code: "sign-in-needed", command: nil) }
+        guard value.renewal, let generation = value.generation, value.sequence < Self.maxSequence else {
+            throw PhoneTunnelIssue(code: "sign-in-needed", command: nil)
+        }
         var next = State(origin: grant.tunnel.origin.url.absoluteString, binding: binding, generation: generation, epoch: value.epoch,
-            sequence: prior?.generation == generation ? max(prior?.sequence ?? 0, value.sequence) : value.sequence, uncertain: true)
+            sequence: prior?.generation == generation ? max(prior?.sequence ?? 0, value.sequence + 1) : value.sequence + 1,
+            uncertain: true, renewalAttempts: (prior?.renewalAttempts ?? []) + [.now])
         let proof = try seal(JSONEncoder().encode(["nonce": value.nonce]), tunnel: grant.tunnel, device: device,
             issuer: issuer, purpose: "renew-proof", state: state, nonce: value.nonce)
         let body = try JSONEncoder().encode(["device": Self.digest(PhoneLoginKeys.encode(device.publicKey)), "state": state, "proof": proof])
+        guard !closed, current(), !Task.isCancelled, rememberPhone(), !grant.expired else { throw HubError.stale }
         try save(next)
         willSubmit()
         let (data, status) = try await call(grant, path: "/renew", body: body, current: current)
@@ -270,9 +298,12 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
         if status != 200 {
             throw try failed(result, state: &next)
         }
-        let rotated = try received(result, tunnel: grant.tunnel, binding: binding, remember: rememberPhone)
-        next = try load(grant.tunnel, binding: binding) ?? next
-        guard !closed, current(), !Task.isCancelled, try persist(rotated) else { throw HubError.offline }
+        let receipt = try JSONDecoder().decode(Grant.self, from: result)
+        guard receipt.generation == generation, receipt.epoch == value.epoch,
+              let sequence = receipt.sequence, sequence >= value.sequence + 1 else { throw HubError.malformed }
+        let rotated = try received(result, tunnel: grant.tunnel, binding: binding, remember: rememberPhone, saveMetadata: false)
+        guard !closed, current(), !Task.isCancelled, try await persist(rotated) else { throw HubError.offline }
+        next.sequence = max(next.sequence, sequence)
         next.uncertain = false
         try save(next)
         return rotated

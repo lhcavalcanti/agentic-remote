@@ -1,4 +1,5 @@
 @testable import AgenticKit
+@testable import PhoneUI
 import CryptoKit
 import Foundation
 
@@ -7,8 +8,12 @@ import Foundation
     var data: Data?
     var saves = 0
     var failClear = false
+    var failNextLoad = false
     var afterSave: (() -> Void)?
-    func load(_ id: UUID) throws -> Data? { data }
+    func load(_ id: UUID) throws -> Data? {
+        if failNextLoad { failNextLoad = false; throw Failure.clear }
+        return data
+    }
     func save(_ data: Data, id: UUID, paired: Bool) throws {
         precondition(paired)
         if failClear, let state = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
@@ -118,6 +123,18 @@ import Foundation
 }
 
 @MainActor func phoneTunnelChecks() async throws {
+    let refreshRuntime = PhoneRuntime()
+    let maintenanceWait = AsyncStream<Void>.makeStream()
+    var refreshed = false
+    refreshRuntime.maintainTunnel = {
+        precondition(refreshed, "maintenance must not block or precede normal foreground refresh")
+        var events = maintenanceWait.stream.makeAsyncIterator()
+        _ = await events.next()
+    }
+    await refreshRuntime.refreshConnection()
+    refreshed = true
+    maintenanceWait.continuation.finish()
+    try await ordinaryRenewalVisits()
     let origin = try Origin("https://fixture-4318.usw2.devtunnels.ms")
     let host = P256.KeyAgreement.PrivateKey(), device = P256.KeyAgreement.PrivateKey()
     let issuer = PhoneLoginKeys.encode(host.publicKey)
@@ -152,6 +169,316 @@ import Foundation
         preconditionFailure("a not-attempted failure must not return a grant")
     } catch let issue as PhoneTunnelIssue {
         precondition(issue.code == "busy")
+    }
+
+    final class RenewalServer: @unchecked Sendable {
+        let host = P256.KeyAgreement.PrivateKey(), device = P256.KeyAgreement.PrivateKey()
+        let generation = Data(repeating: 5, count: 32).webValue
+        let epoch = Data(repeating: 6, count: 32).webValue
+        let lock = NSLock()
+        var sequence: Int64 = 7
+        var challenges = [String: String]()
+        var renewals = [String]()
+        var lostReplies = 0
+        var submitted: (@Sendable () -> Void)?
+        var delay = false
+        var delayRoster = false
+        var rosterSubmitted: (@Sendable () -> Void)?
+        var rejectRotation = false
+        var ownerCommand: String?
+        var delayChallenge = false
+        var challengeSubmitted: (@Sendable () -> Void)?
+        var rosterStatus = 200
+
+        func reply(_ request: URLRequest, body: Data?) throws -> Data {
+            try lock.withLock {
+                let url = request.url!
+                if url.path == "/api/computers" {
+                    rosterSubmitted?()
+                    if rejectRotation, request.value(forHTTPHeaderField: "X-Tunnel-Authorization")?.contains("synthetic.renewed.") == true {
+                        throw HubError.access
+                    }
+                    return Data(#"{"computers":[]}"#.utf8)
+                }
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems ?? []
+                let fields = try body.map { try JSONSerialization.jsonObject(with: $0) as! [String: String] } ?? [:]
+                let state = query.first { $0.name == "state" }?.value ?? fields["state"]!
+                let deviceID = SHA256.hash(data: Data(PhoneLoginKeys.encode(device.publicKey).utf8)).map { String(format: "%02x", $0) }.joined()
+                let issuerID = SHA256.hash(data: Data(PhoneLoginKeys.encode(host.publicKey).utf8)).map { String(format: "%02x", $0) }.joined()
+                func info(_ purpose: String, _ nonce: String) -> Data {
+                    Data("AgenticRemote.phone.v2|\(purpose)|\(url.scheme!)://\(url.host!)|\(deviceID)|\(issuerID)|\(state)|\(nonce)".utf8)
+                }
+                var payload: [String: Any], purpose: String, nonce = ""
+                if url.path.hasSuffix("/challenge") {
+                    challengeSubmitted?()
+                    let value = Data(repeating: UInt8(challenges.count % 250 + 1), count: 32).webValue
+                    challenges[state] = value
+                    purpose = "challenge"
+                    payload = ["nonce": value, "generation": generation, "epoch": epoch, "sequence": sequence, "renewal": true]
+                } else {
+                    nonce = challenges.removeValue(forKey: state)!
+                    let proof = try Data(webValue: fields["proof"]!)
+                    var receiver = try HPKE.Recipient(privateKey: host, ciphersuite: .P256_SHA256_AES_GCM_256,
+                        info: info(url.path.hasSuffix("/status") ? "status-proof" : "renew-proof", nonce),
+                        encapsulatedKey: proof.prefix(65), authenticatedBy: device.publicKey)
+                    let decoded = try JSONSerialization.jsonObject(with: receiver.open(proof.dropFirst(65))) as! [String: String]
+                    precondition(decoded["nonce"] == nonce)
+                    if url.path.hasSuffix("/status") {
+                        purpose = "status"
+                        payload = ownerCommand.map { ["code": "owner-login", "command": $0] } ?? ["code": "ok"]
+                    } else {
+                        precondition(!renewals.contains(state), "no spent request may be replayed")
+                        renewals.append(state)
+                        sequence += 1
+                        submitted?()
+                        if lostReplies > 0 { lostReplies -= 1; throw URLError(.networkConnectionLost) }
+                        purpose = "complete"
+                        payload = ["token": "synthetic.renewed.\(sequence)", "expires": Date.now.addingTimeInterval(86400).timeIntervalSince1970 * 1000,
+                                   "generation": generation, "epoch": epoch, "sequence": sequence]
+                    }
+                }
+                var sender = try HPKE.Sender(recipientKey: device.publicKey, ciphersuite: .P256_SHA256_AES_GCM_256,
+                    info: info(purpose, nonce), authenticatedBy: host)
+                let sealed = try (sender.encapsulatedKey + sender.seal(JSONSerialization.data(withJSONObject: payload))).webValue
+                return try JSONEncoder().encode(["sealed": sealed])
+            }
+        }
+    }
+
+    final class RenewalTransport: URLProtocol, @unchecked Sendable {
+        nonisolated(unsafe) static var server: RenewalServer!
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+        override func startLoading() {
+            do {
+                var body = request.httpBody
+                if body == nil, let stream = request.httpBodyStream {
+                    stream.open()
+                    defer { stream.close() }
+                    var bytes = Data(), buffer = [UInt8](repeating: 0, count: 4096)
+                    while true {
+                        let count = stream.read(&buffer, maxLength: buffer.count)
+                        if count == 0 { break }
+                        guard count > 0 else { throw HubError.malformed }
+                        bytes.append(contentsOf: buffer.prefix(count))
+                    }
+                    body = bytes
+                }
+                let delayedRoster = (request.url!.path == "/api/computers" && Self.server.delayRoster) ||
+                    (request.url!.path.hasSuffix("/challenge") && Self.server.delayChallenge)
+                let status = request.url!.path == "/api/computers" ? Self.server.rosterStatus : 200
+                let data = try Self.server.reply(request, body: body)
+                let finish: @Sendable () -> Void = { [self] in
+                    let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
+                                                   headerFields: ["Content-Type": "application/json"])!
+                    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                    client?.urlProtocol(self, didLoad: data)
+                    client?.urlProtocolDidFinishLoading(self)
+                }
+                if delayedRoster || (request.url!.path.hasSuffix("/renew") && Self.server.delay) {
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.05, execute: finish)
+                } else { finish() }
+            } catch { client?.urlProtocol(self, didFailWithError: error) }
+        }
+    }
+
+    @MainActor func ordinaryRenewalVisits() async throws {
+        let server = RenewalServer()
+        RenewalTransport.server = server
+        defer { RenewalTransport.server = nil }
+        let origin = try Origin("https://visits-4318.usw2.devtunnels.ms")
+        let issuer = PhoneLoginKeys.encode(server.host.publicKey)
+        let binding = TunnelGrant.PhoneAuthorization.binding(device: PhoneLoginKeys.encode(server.device.publicKey), issuer: issuer)
+        let vault = TunnelStateFixture()
+        let suite = "local.synthetic.renewal-visits.\(UUID())", defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var profile = Profiles().active
+        profile.origin = origin
+        var token = Data("synthetic.initial.only".utf8), renewedAt = 0.0, previousVisit = 0.0
+        for hour in [0.0, 4, 12, 18, 23, 27, 35, 44, 51, 62, 68, 78, 90, 104] {
+            // Move persisted synthetic dates with the simulated wall clock, not real sleeps.
+            if let bytes = vault.data {
+                var state = try PropertyListSerialization.propertyList(from: bytes, format: nil) as! [String: Any]
+                if let dates = state["renewalAttempts"] as? [Date] {
+                    state["renewalAttempts"] = dates.map { $0.addingTimeInterval(-(hour - previousVisit) * 3600) }
+                    vault.data = try PropertyListSerialization.data(fromPropertyList: state, format: .binary, options: 0)
+                }
+            }
+            let now = Date.now, age = (hour - renewedAt) * 3600
+            let authorization = try TunnelGrant.PhoneAuthorization(data: token, binding: binding,
+                issuerExpires: now.addingTimeInterval(86400 - age), now: now.addingTimeInterval(-age))
+            let grant = try TunnelGrant(origin.tunnel!, data: token, pairing: authorization)
+            precondition(!grant.expired, "ordinary short visits must keep a 24-hour grant alive over several days")
+            let logins = NativeLogins(defaults: defaults, vault: TunnelStateFixture())
+            let client = Hub(grant: grant, policy: .phone, transport: RenewalTransport.self)
+            logins.remember(client, profile: profile)
+            _ = try await client.computers()
+            let runtime = PhoneTunnelRuntime(profile: profile.id, transport: RenewalTransport.self, storage: vault)
+            try runtime.attach(client)
+            server.lostReplies = hour == 12 || hour == 51 ? 1 : 0
+            server.delay = hour == 35
+            let stream = AsyncStream<Void>.makeStream()
+            server.submitted = { stream.continuation.yield(()) }
+            let task = Task {
+                await runtime.poll(profile: profile, logins: logins, device: server.device, issuer: issuer,
+                                   current: { true }, rememberPhone: { true })
+            }
+            if hour == 35 {
+                var events = stream.stream.makeAsyncIterator()
+                await events.next()
+                task.cancel()
+            }
+            await task.value
+            if case .phone(let next) = client.phoneGrant?.saved, next.data != token {
+                token = next.data
+                renewedAt = hour
+            }
+            if hour == 4 { precondition(renewedAt == hour, "renew during ordinary visits, not only the final 15 minutes") }
+            if hour == 18 || hour == 62 { precondition(renewedAt == hour, "a lost reply must recover with a fresh request") }
+            if hour == 35 { precondition(renewedAt == hour, "view cancellation must not abandon a started exchange") }
+            precondition(logins.hasLogin(profile.id) && !client.phoneGrant!.expired)
+            stream.continuation.finish()
+            server.submitted = nil
+            runtime.close()
+            client.close()
+            previousVisit = hour
+        }
+        precondition(Set(server.renewals).count == server.renewals.count && server.renewals.count >= 10)
+        let oldData = Data("synthetic.previous.accepted".utf8)
+        let oldGrant = try TunnelGrant(origin.tunnel!, data: oldData, pairing: .init(data: oldData, binding: binding,
+            issuerExpires: .now.addingTimeInterval(22 * 3600), now: .now.addingTimeInterval(-2 * 3600)))
+        let rotationVault = TunnelStateFixture()
+        let rotationLogins = NativeLogins(defaults: defaults, vault: rotationVault)
+        let rotationClient = Hub(grant: oldGrant, policy: .phone, transport: RenewalTransport.self)
+        rotationLogins.remember(rotationClient, profile: profile)
+        _ = try await rotationClient.computers()
+        let previousRecord = rotationVault.data
+        let refusedRuntime = PhoneTunnelRuntime(profile: profile.id, transport: RenewalTransport.self, storage: TunnelStateFixture())
+        try refusedRuntime.attach(rotationClient)
+        server.rejectRotation = true
+        await refusedRuntime.poll(profile: profile, logins: rotationLogins, device: server.device, issuer: issuer,
+                                  current: { true }, rememberPhone: { true })
+        guard case .phone(let kept) = rotationClient.phoneGrant?.saved, case .phone(let original) = oldGrant.saved else {
+            throw HubError.malformed
+        }
+        precondition(kept == original && rotationVault.data == previousRecord,
+                     "a refused replacement must not overwrite the accepted grant or its saved login")
+        precondition(rotationLogins.hasLogin(profile.id))
+        refusedRuntime.close()
+        server.rejectRotation = false
+        let metadataVault = TunnelStateFixture()
+        metadataVault.afterSave = {
+            if let bytes = metadataVault.data,
+               let state = try? PropertyListSerialization.propertyList(from: bytes, format: nil) as? [String: Any],
+               state["uncertain"] as? Bool == true {
+                metadataVault.failNextLoad = true
+                metadataVault.afterSave = nil
+            }
+        }
+        let metadataRuntime = PhoneTunnelRuntime(profile: profile.id, transport: RenewalTransport.self, storage: metadataVault)
+        try metadataRuntime.attach(rotationClient)
+        await metadataRuntime.poll(profile: profile, logins: rotationLogins, device: server.device, issuer: issuer,
+                                   current: { true }, rememberPhone: { true })
+        guard case .phone(let retained) = rotationClient.phoneGrant?.saved else { throw HubError.malformed }
+        precondition(retained.data != oldData, "receipt metadata failure must not discard a conclusively received grant")
+        metadataRuntime.close()
+        @MainActor final class RenewalChoice { var enabled = true }
+        let choice = RenewalChoice(), stoppedVault = TunnelStateFixture()
+        let stopped = PhoneTunnelMaintenance(profile: profile.id, transport: RenewalTransport.self, storage: stoppedVault)
+        let accepted = rotationClient.phoneGrant!
+        _ = try await stopped.inspect(accepted, device: server.device, issuer: issuer, current: { true })
+        let beforeStop = stoppedVault.data, beforeSubmissions = server.renewals.count
+        server.delayChallenge = true
+        server.challengeSubmitted = { Task { @MainActor in choice.enabled = false } }
+        do {
+            _ = try await stopped.renew(accepted, device: server.device, issuer: issuer, current: { true },
+                                       rememberPhone: { choice.enabled }) { _ in
+                preconditionFailure("Remember-off must not submit or persist a renewal")
+            }
+            preconditionFailure("Remember-off must stop the exchange")
+        } catch { precondition(error as? HubError == .stale) }
+        precondition(stoppedVault.data == beforeStop && server.renewals.count == beforeSubmissions,
+                     "turning Remember off during challenge must not leave false uncertainty or submit")
+        server.delayChallenge = false
+        server.challengeSubmitted = nil
+        stopped.close()
+        let diagnostics = PhoneTunnelMaintenance(profile: profile.id, transport: RenewalTransport.self, storage: TunnelStateFixture())
+        server.ownerCommand = "/opt/private/devtunnel-current user login -d -g"
+        let diagnostic = try await diagnostics.inspect(rotationClient.phoneGrant!, device: server.device, issuer: issuer, current: { true })
+        precondition(diagnostic?.command == server.ownerCommand, "a safe pinned executable must not be replaced by a default path")
+        server.ownerCommand = "'/opt/private/dev tunnel' user login -d"
+        let quotedDiagnostic = try await diagnostics.inspect(rotationClient.phoneGrant!, device: server.device, issuer: issuer, current: { true })
+        precondition(quotedDiagnostic?.command == server.ownerCommand, "a shell-quoted executable path must remain usable")
+        server.ownerCommand = "/opt/devtunnel;rm user login -d"
+        do {
+            _ = try await diagnostics.inspect(rotationClient.phoneGrant!, device: server.device, issuer: issuer, current: { true })
+            preconditionFailure("unsafe owner command must be refused")
+        } catch {}
+        server.ownerCommand = nil
+        diagnostics.close()
+        server.delayRoster = true
+        let replacementData = Data("synthetic.replacement".utf8)
+        let replacement = try TunnelGrant(origin.tunnel!, data: replacementData,
+            pairing: .init(data: replacementData, binding: binding, issuerExpires: .now.addingTimeInterval(86400)))
+        for status in [200, 401] {
+            let roster = AsyncStream<Void>.makeStream()
+            server.rosterStatus = status
+            server.rosterSubmitted = { roster.continuation.yield(()) }
+            let staleRead = Task { try await rotationClient.computers() }
+            var rosterEvents = roster.stream.makeAsyncIterator()
+            await rosterEvents.next()
+            let data = Data("synthetic.replacement.\(status)".utf8)
+            rotationClient.replacePhoneGrant(try TunnelGrant(origin.tunnel!, data: data,
+                pairing: .init(data: data, binding: binding, issuerExpires: .now.addingTimeInterval(86400))))
+            do {
+                _ = try await staleRead.value
+                preconditionFailure("a stale roster must not accept or refuse a newer phone grant")
+            } catch {
+                precondition(!rotationClient.acceptedPhoneGrant && rotationClient.lease?.held == true &&
+                             rotationLogins.hasLogin(profile.id))
+            }
+            roster.continuation.finish()
+        }
+        rotationClient.replacePhoneGrant(replacement)
+        server.rosterStatus = 200
+        server.rosterSubmitted = nil
+        server.delayRoster = false
+        rotationClient.close()
+        let idle = TunnelGrant.PhoneAuthorization(data: token, binding: binding, now: .now.addingTimeInterval(-25 * 3600))
+        precondition(!idle.valid(), "more than 24 hours unused after renewal really needs sign-in")
+        let cappedVault = TunnelStateFixture()
+        let current = try TunnelGrant(origin.tunnel!, data: token,
+            pairing: .init(data: token, binding: binding, issuerExpires: .now.addingTimeInterval(86400)))
+        let before = server.renewals.count
+        server.lostReplies = 4
+        for attempt in 0..<4 {
+            let helper = PhoneTunnelMaintenance(profile: profile.id, transport: RenewalTransport.self, storage: cappedVault)
+            _ = try await helper.inspect(current, device: server.device, issuer: issuer, current: { true })
+            do {
+                _ = try await helper.renew(current, device: server.device, issuer: issuer,
+                    current: { true }, rememberPhone: { true }) { _ in true }
+                preconditionFailure("synthetic lost replies must not return a grant")
+            } catch let issue as PhoneTunnelIssue {
+                precondition(attempt == 3 && issue.code == "renewal-limited")
+            } catch { precondition(attempt < 3) }
+            helper.close()
+        }
+        precondition(server.renewals.count == before + 3, "the fresh-attempt budget must survive helper relaunch")
+        var cappedState = try PropertyListSerialization.propertyList(from: cappedVault.data!, format: nil) as! [String: Any]
+        cappedState["renewalAttempts"] = Array(repeating: Date.now.addingTimeInterval(3600), count: 3)
+        cappedVault.data = try PropertyListSerialization.data(fromPropertyList: cappedState, format: .binary, options: 0)
+        let rolledClock = PhoneTunnelMaintenance(profile: profile.id, transport: RenewalTransport.self, storage: cappedVault)
+        _ = try await rolledClock.inspect(current, device: server.device, issuer: issuer, current: { true })
+        do {
+            _ = try await rolledClock.renew(current, device: server.device, issuer: issuer,
+                current: { true }, rememberPhone: { true }) { _ in true }
+            preconditionFailure("synthetic lost reply must not return a grant")
+        } catch is PhoneTunnelIssue { preconditionFailure("clock rollback must not strand the attempt budget") }
+        catch {}
+        precondition(server.renewals.count == before + 4)
+        rolledClock.close()
+        print("PASS several-day short visits, lost replies, view cancellation and network changes without replay")
     }
     let refusalState = try PropertyListSerialization.propertyList(from: refusedVault.data!, format: nil) as! [String: Any]
     precondition(refusalState["uncertain"] as? Bool == false, "only an authenticated no-mint result clears uncertainty")
@@ -364,6 +691,11 @@ private final class TunnelPipe: URLProtocol, @unchecked Sendable {
     optedOut.close()
     let settled = try runtime.settle(profile: item, logins: logins, device: device.publicKey, issuer: issuer)
     precondition(settled)
+    let eligible = try TunnelGrant(tunnel, data: original.data, pairing: .init(
+        data: original.data, binding: binding, issuerExpires: original.expires,
+        now: .now.addingTimeInterval(-2 * 3600)))
+    _ = try logins.persistPhone(eligible, client: client, profile: item)
+    _ = try await client.computers()
     savedVault.afterSave = { vault.failClear = true }
     await runtime.poll(profile: item, logins: logins, device: device, issuer: issuer,
                        current: { true }, rememberPhone: { true })

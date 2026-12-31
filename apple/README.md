@@ -365,15 +365,24 @@ the status row in Sessions, Oracle or a conversation. Tap the rest of the
 row for the last successful update and **More options** (Open web, pairing
 and the remember preference). Welcome and Settings show **Connect** before
 the first sign-in, otherwise **Sign in to resume**.
-The conversation and draft stay in place.
+The conversation and draft stay in place. Going back to Sessions while paused
+or reconnecting clears the saved conversation and its **Open web** link.
 When the hub owner separately allows renewal for this phone, a foreground
-connection can obtain the next grant without a browser, near real expiry.
+connection can obtain the next grant without a browser after the accepted
+authorization is older than one hour, within its recorded valid lifetime.
 It requires the same pairing, the remember setting and an accepted native
 roster. It does not keep iOS awake; after a long suspension, explicit
 sign-in may still be necessary. A live status warning can say that the WSL
 hub account's login needs its owner's attention without discarding the
 phone's working grant. Its details give the repair command.
 Unknown or possibly submitted exchanges are never replayed.
+A bounded continuation may finish an already-started exchange; fresh attempts
+are capped at three in a rolling hour. An already-paired phone's owner can
+update the hub, paste the populated root-tool block directly from the
+[trusted GitHub docs](https://github.com/lhcavalcanti/agentic-remote/blob/main/docs/phone-login.md), not hub-served content,
+then run `sudo agentic-remote-phone-pair allow-renewal`, without another QR or
+key copy. A pre-v2 grant may need one fresh browser sign-in to initialize the
+hub's recorded deadline. This is not a promise of provider or background availability.
 If the pairing page closes after the computer confirmed, tap Connect for a
 new sign-in; no second scan is needed. A QR whose address matches but issuer
 differs is refused without replacing the pairing: forget the old pairing
@@ -443,10 +452,11 @@ Search and filters temporarily expand matching categories. Categorized
 sessions appear once, above the remaining computer groups.
 In Sessions, forks follow their parent when both are visible in the same
 category or computer group. Otherwise the fork keeps its branch icon and
-appears on its own. This does not change the saved order in Organize.
-In Sessions the insertion line and VoiceOver moves follow the visible
-fork families. Siblings can trade places but a move cannot split a family.
-Organize continues to show and edit the underlying order.
+appears on its own. Sessions and Organize use the same fork grouping for
+dragging and VoiceOver. Siblings can trade places within a group. Moving
+any family member between categories or back to its computer moves the
+whole family in one request, including hidden forks in the source group.
+Forks already filed in another category stay there.
 While offline, tap a collapsed category to reveal its cached sessions
 temporarily, including counts-only categories. This does not save or replay
 a category change; reconnecting restores the hub's organization. Existing
@@ -465,10 +475,11 @@ same place do not save anything.
 category creation, renaming and deletion. Reordering uses dragging rather
 than visible up/down buttons; equivalent **Move up** and **Move down**
 VoiceOver actions remain available. Deleting a category leaves its sessions
-on their computers. Session dragging is disabled for non-custom sorts, and
-all dragging is disabled during search or filtering on Sessions. Category
-placement through Organize remains available with a non-custom sort. No
-filtered list is submitted as a replacement order.
+on their computers. Session dragging requires a successful settings read
+and custom sort. If settings are unavailable or another sort is active,
+**Move to category** still works without specifying a position. Searching
+or filtering disables all dragging in Sessions. No filtered list is
+submitted as a replacement order.
 
 Safe reordering under computers requires the hub to advertise
 `supportsGuardedReorder: true` on `GET /api/session-order` and support
@@ -479,9 +490,10 @@ to an unchecked lane write.
 Category writes use the existing revision-checked routes and work even when
 the session's owning computer is offline. Generic phone preference writes
 and all reader writes remain blocked.
-If another device changes the organization, review the latest list before
-editing. Failed or unconfirmed saves are shown explicitly and are never
-replayed. Use **Review latest organization** before editing again. This
+If the hub rejects a stale edit or cannot confirm a save, editing pauses on
+both screens until **Review latest organization** succeeds in Organize.
+Review reads the hub again, even if a backup restore lowered its revisions.
+It never retries the rejected edit. This
 does not acknowledge an unconfirmed answer or message. If an unconfirmed
 answer pauses editing, tap **Done**, check the request in its conversation,
 then tap **I checked the request**. This does not resend the answer.

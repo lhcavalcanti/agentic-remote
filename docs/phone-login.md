@@ -1,8 +1,45 @@
 # Native phone login on Linux / WSL
 
 This is optional and **off by default**. Enable it only on a trusted hub.
-The operator approves one phone’s public key, not its IP address or access
+The owner approves one phone’s public key, not its IP address or access
 to a network. No browser, node or other tunnel is enrolled.
+
+## Already paired? Allow renewal
+
+1. Update the WSL hub to the reviewed release containing remembered-phone
+   policy discovery. Leave the Windows tunnel host and existing `phone.json`
+   unchanged.
+2. From your normal WSL hub-owner login (the one that ran the update), paste
+   the following block **directly from [these GitHub docs](https://github.com/lhcavalcanti/agentic-remote/blob/main/docs/phone-login.md)**,
+   not a hub-served page or writable checkout. Nothing needs filling in.
+   It uses that login's default release path before `sudo`; do not start
+   from an already-root shell.
+
+```sh
+sudo /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /bin/sh -euc '
+umask 077
+d=$(mktemp -d /usr/local/bin/.phone-pair.XXXXXX)
+trap "rm -f -- \"$d/tool\" \"$d/ready\"; rmdir -- \"$d\"" EXIT
+timeout -k 2 15 dd if="$2" of="$d/tool" bs=65536 count=257 iflag=nofollow,nonblock conv=excl oflag=nofollow status=none
+[ "$(stat -c %s -- "$d/tool")" -le 16777216 ]
+printf "%s  %s\n" "$1" "$d/tool" | sha256sum -c -
+install -o root -g root -m 0755 "$d/tool" "$d/ready"
+mv -T -- "$d/ready" /usr/local/bin/agentic-remote-phone-pair
+' sh 40670dd703a8dc7f7726062193d5200195af7403ca560154d51e4ffb751f9a4a \
+"$HOME/.config/agentic-remote/releases/current/phone-pair/agentic-remote-phone-pair"
+```
+
+3. Run `sudo agentic-remote-phone-pair allow-renewal` and answer the separate
+   permission question. On its first trusted root TTY run, the tool asks for
+   which Linux user runs the hub if its saved settings are missing. It suggests
+   the user who ran `sudo`; you choose the account, and the tool verifies its
+   trusted local UID/GID before saving anything.
+
+No new QR, copied key, owner environment edit or additional hub restart is
+needed for the default policy path. An **older sign-in has no recorded hub
+deadline**: the phone may need one fresh Microsoft sign-in to initialize that
+history before browserless renewal works. No separate issuer account or new
+issuer provisioning is part of this upgrade.
 
 ## Windows tunnel host, WSL hub
 
@@ -131,6 +168,10 @@ Do not enable the service with a partial profile.
 Keep the original strict `phone.json` unchanged. A separate
 `AGENTIC_REMOTE_PHONE_DEVICES_CONFIG` file enables the newer protocol; it must
 have the same root-owned, non-worker-writable path protections as `phone.json`.
+The updated hub discovers `/etc/agentic-remote/phone-devices.json` automatically,
+including after the root tool creates it, without an extra restart. Explicit
+non-default paths still use `AGENTIC_REMOTE_PHONE_DEVICES_CONFIG`.
+The file is root:hub-group `0640`, not world-readable.
 Its identity must exactly match that original profile:
 
 ```json
@@ -141,12 +182,14 @@ Its identity must exactly match that original profile:
   "provider": "<expected provider>",
   "issuerPublicKey": "<setup public point>",
   "devices": [
-    {"key": "<approved phone public point>", "epoch": "<fresh 32-byte unpadded base64url value>", "renewal": false}
+    {"key": "<approved phone public point>", "epoch": "<fresh 32-byte unpadded base64url value>", "renewal": false, "name": "iPhone", "pairedAt": "2026-12-31T10:00:00.000Z"}
   ]
 }
 ```
 
 Only root may add a device, replace its epoch or set `renewal` to `true`.
+`name` and UTC `pairedAt` are optional display metadata; older records may omit
+both. They never change a device's permissions, binding or renewal history.
 The hub account must not be able to edit this file or its parents.
 Neither the app nor the hub's API can make those policy changes. Local code
 running as the hub user remains trusted-administrator equivalent: that user
@@ -161,45 +204,62 @@ The sidecar does not change the Windows tunnel host or copy its credentials.
 
 ## Pair by QR
 
-### One-time owner tool setup
+### Install the trusted phone command
 
-Build the standalone tool **unprivileged**, from the reviewed source:
+The normal hub build creates `phone-pair/agentic-remote-phone-pair`; release
+publication includes it at that fixed release-relative path. There is no
+separate user build, hash-review or provisioning step. Use the fully populated
+GitHub block above after updating the hub. **Do not sudo a checkout script**,
+source code or its dependencies.
 
-```sh
-TSX_DISABLE_CACHE=1 node --import tsx scripts/build-phone-pair.ts .phone-pair-artifacts
-```
+The expected SHA256 is pinned in trusted GitHub documentation independently
+of writable hub files. Never obtain the expected digest or install block from
+the hub's own pages or adjacent `.sha256` file. Trusted distribution tools copy
+at most 16 MiB plus one detection block into private staging, check the digest
+there, then atomically move a root-owned executable into place on the same
+filesystem. Only its named staging files are cleaned up. A mismatch installs
+or executes no tool code. This assumes protected root installation directories
+and trusted distribution binaries; startup still independently enforces all
+root tool, dependency and ancestor protections.
 
-Have its source, dependencies and deterministic artifact SHA256 reviewed
-independently. The worker's adjacent `.sha256` file is not approval by itself.
-In a trusted WSL **root owner terminal**, review and paste the complete inline
-[owner setup](../config/phone-pair-owner-setup.sh.example), replacing its
-expected hash and absolute artifact path. **Do not sudo that file**, source
-code or checkout dependencies. The setup uses trusted OS binaries to copy
-into root-private staging, validates the independent hash on that copy, then
-installs atomically. A mismatch installs or executes no tool code.
-
-Setup asks once for the WSL hub's local service account from the owner's
-trusted service configuration. It records only its UID in the separate
+The tool's first trusted root TTY run asks **Which Linux user runs the hub?**
+The `sudo` user is only a visible suggestion, never proof of identity or
+permission. The owner's selected account must exactly match trusted local
+account records and `getent -s files`. It records only its UID in the separate
 root-owned `/etc/agentic-remote/phone-pair-operator.json`; each invocation
 derives its GID from trusted `/etc/passwd`. Ambiguous identities fail
 explicitly. Original strict `phone.json` is untouched.
 
-The machine needs a root-owned regular `/usr/bin/node` (22.12 or newer),
-GNU `env -S`, coreutils, `timeout`, `dd` and `getent -s files`, and trusted
+The machine needs `/usr/bin/node` (22.12 or newer),
+GNU coreutils, `timeout`, `dd` and `getent -s files`, and trusted
 root-owned installation parents. The installed shebang clears Node preload
-environment. The tool checks root UID, its Node executable, physical file
+environment, retaining only `SUDO_USER` as the untrusted prompt suggestion.
+The tool checks root UID, its Node executable, physical file
 and every parent before loading its bundled dependencies; writable paths,
-aliases, symlinks and hardlinks are refused.
+aliases, symlinks and hardlinks are refused for its own tool and configuration.
+Distribution executable symlinks are allowed only when their links, targets
+and both complete directory chains remain root-owned and protected from other
+writers. Protected distribution programs may have multiple hardlinks, as stock
+Ubuntu's coreutils do. This exception never applies to the installed phone
+command, saved settings or phone permissions file. The same system checks
+apply to Node, `env`, the shell and `getent`.
+
+If Node is missing or older than 22.12, the launcher explains the requirement
+before loading dependencies. Install or upgrade `nodejs` using the trusted
+distribution/system package manager (for example, `sudo apt update` followed
+by `sudo apt install nodejs`). If that repository only supplies an older
+version, first configure an owner-approved system package source supplying
+22.12 or newer at `/usr/bin/node`. Do not use `curl | sh`, `nvm`, checkout
+dependencies or a worker-writable Node installation as root.
 
 The root tool is installed separately from the hub's worker-owned releases.
-Automatic hub updates cannot replace it. Updating it repeats the independent
-review and owner setup. Hub rollback does not uninstall this tool or erase
+Automatic hub updates cannot replace it. Updating it uses the current pinned
+GitHub block after the hub update. Hub rollback does not uninstall this tool or erase
 enrollment policy; older hubs ignore the new sidecar and lack QR routes.
-This assignment did not perform any owner setup, installation or restart.
 
 ### Pair a phone
 
-On a hub already configured for the newer protocol, the root operator runs
+On an already configured hub, its owner runs
 one command using the separately installed, self-contained root-owned
 pairing tool, in a trusted local terminal:
 
@@ -219,8 +279,9 @@ service account, not a Windows account.
 
 The iPhone user chooses **Connect → Scan pairing code**, signs in with
 Microsoft in the system browser, then compares the displayed code with the
-computer. The operator confirms pairing and separately answers whether this
-phone may renew without a browser (default no). Sessions opens only after
+computer. The owner confirms pairing, gives the phone a name (default **iPhone**), and
+separately answers whether this phone may renew without a browser (default no).
+Sessions opens only after
 that confirmation, sealed grant delivery and native roster acceptance.
 Nobody copies a public key or edits a file for this enrollment.
 
@@ -231,6 +292,8 @@ pairing request after expiry. The invitation secret stays with the operator
 and phone, never in hub-readable pending storage. The root confirmation binds
 the exact full proposal and current device epoch. The browser receives only
 public proposal/proof data and an encrypted callback, never a usable grant.
+An explicit decline or expiry publishes a root-owned terminal outcome so the
+browser can stop polling; neither outcome approves a phone.
 
 If the page closes after computer confirmation, the saved device pairing
 remains. Tap Connect for a **fresh** sign-in, without rescanning; the unclear
@@ -245,12 +308,29 @@ For the original already-paired phone, root can allow renewal without a new QR:
 sudo /usr/local/bin/agentic-remote-phone-pair allow-renewal
 ```
 
-The root terminal asks for confirmation. Removing a sidecar device stops its
-v2 grants and renewal. The original legacy device is still authorized by
-`phone.json`; disable that original issuer configuration too to revoke its
-legacy browser flow. Neither action invalidates a bearer already accepted by
-Microsoft. An old release ignores the sidecar: newly QR-enrolled devices need
-the newer hub, although already-issued grants may continue to work.
+The terminal asks a separate permission question. To manage phones:
+
+```sh
+sudo agentic-remote-phone-pair list
+sudo agentic-remote-phone-pair remove 2
+sudo agentic-remote-phone-pair remove 'Work iPhone'
+sudo agentic-remote-phone-pair remove FULL_DEVICE_ID
+# Or: sudo agentic-remote-phone-pair remove original
+```
+
+`list` shows a 1-based number, name, UTC pairing date and silent renewal on/off.
+An older record without a name displays **iPhone**, and without a recorded date
+displays **date unavailable**. Duplicate names are refused for removal; choose
+a number or full ID instead. A full ID is matched before a name.
+Removal asks for confirmation and preserves other phones.
+
+The original phone still has older two-step sign-in through `phone.json`.
+To stop that too, remove `AGENTIC_REMOTE_PHONE_LOGIN_CONFIG` from the hub service
+configuration and restart the hub; this disables sign-in for **every phone**.
+The tool warns explicitly and never rewrites the original configuration.
+Access a phone already has can last up to about a day. An older hub release
+does not understand the new permissions file: newly QR-paired phones need the
+updated hub, although access already granted may continue to work.
 
 ## What Connect does
 
@@ -296,8 +376,10 @@ expiry tries it once more. The app never deletes the saved grant by itself: Disc
 forgetting the pairing or the next approved Login replaces it.
 Relaunch, foreground return, profile selection and network recovery reuse valid
 saved authorization without opening a browser. With root-authorized renewal,
-the foreground app checks at most every five minutes and requests the next
-grant only within fifteen minutes of the current grant's real expiry.
+the foreground app can renew an accepted authorization older than one hour,
+within its recorded valid lifetime. A bounded continuation can finish an
+already-started exchange; it never replays an uncertain or spent request.
+Failed attempts may start fresh only within a cap of three in a rolling hour.
 It requires the same pairing, **Remember this iPhone**, an accepted native
 roster and a still-valid grant. It neither wakes iOS nor opens a browser
 automatically. A long suspension can therefore still require sign-in.

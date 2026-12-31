@@ -2225,6 +2225,7 @@ publish_release() {
     cp -a \
       "$REPO_ROOT/server" \
       "$REPO_ROOT/shared" \
+      "$REPO_ROOT/phone-pair" \
       "$REPO_ROOT/package.json" \
       "$REPO_ROOT/tsconfig.json" \
       "$REPO_ROOT/tsconfig.server.json" \

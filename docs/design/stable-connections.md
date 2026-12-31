@@ -70,12 +70,17 @@ These come from the providers and browsers, so the design works around them.
    a one-hour cap from original receipt, never reset by relaunch. The hub
    must also have phone login set up, and the phone must be paired to that exact
    tunnel. Valid saved grants reopen quietly. A root-opted-in paired phone
-   can renew near real expiry while foreground-connected, with the remember
+   can renew authorization older than one hour within its recorded valid
+   lifetime while foreground-connected, with the remember
    setting and an accepted roster. This does not wake iOS or silently renew an
    expired/refused grant. Explicit sign-in can finish in one system-browser
    round on an opted-in new hub, with legacy fallback on an old hub.
    Expired or refused grants need **Sign in to resume**. Relay acceptance through the full stated
    lifetime still needs a real-tunnel check.
+   Bounded continuation can finish an existing exchange, never replay an
+   uncertain/spent one. Fresh attempts are capped at three in a rolling hour.
+   A pre-v2 grant may need a fresh browser sign-in to initialize hub history
+   after root allows renewal; no new pairing key or QR is needed.
    New pairing scans the root operator's QR, uses Microsoft sign-in and
    waits for computer confirmation, with no copied public keys. The invitation
    lasts five minutes; an already-confirmed completion has a bounded extra

@@ -945,6 +945,7 @@ final class PhoneUITests: XCTestCase {
     func testForkRowsDark() throws { try checkDragSessionOrganization(forkTheme: "Graphite") }
     func testForkCategoryMove() throws { try checkDragSessionOrganization(family: "category") }
     func testForkLaneMove() throws { try checkDragSessionOrganization(family: "lane") }
+    func testForkFamilyMovesAcrossCategories() throws { try checkDragSessionOrganization(family: "transfer") }
 
     private func checkDragSessionOrganization(guarded: Bool = true, immediate: Bool = false,
                                               forkTheme: String? = nil, family: String? = nil,
@@ -972,6 +973,10 @@ final class PhoneUITests: XCTestCase {
             state.withLock {
                 $0.order = ["forge:one", "forge:spare", "forge:hidden", "forge:third", "forge:two"]
                 $0.categories = family == "lane" ? [] : [Category(id: "field", name: "Fieldwork", sessions: $0.order)]
+                if family == "transfer" {
+                    $0.categories = [Category(id: "field", name: "Fieldwork", sessions: ["forge:one", "forge:two"]),
+                                     Category(id: "later", name: "Later")]
+                }
             }
         }
         if forkTheme != nil {
@@ -1036,15 +1041,15 @@ final class PhoneUITests: XCTestCase {
                             } else { status = 400; saved.errors.append("Invalid full-lane permutation") }
                         } else if body["revision"] as? Int != saved.revision { status = 409 }
                         else if path == "/api/session-categories/move" {
-                            if let refs = body["sessions"] as? [[String: String]], refs.count == 1,
-                               refs[0]["computerId"] == "forge", let id = refs[0]["sessionId"] {
-                                let key = "forge:" + id
+                            if let refs = body["sessions"] as? [[String: String]], !refs.isEmpty,
+                               refs.allSatisfy({ $0["computerId"] == "forge" && $0["sessionId"] != nil }) {
+                                let keys = refs.map { "forge:" + $0["sessionId"]! }
                                 let category = body["categoryId"] as? String
-                                for index in saved.categories.indices { saved.categories[index].sessions.removeAll { $0 == key } }
+                                for index in saved.categories.indices { saved.categories[index].sessions.removeAll { keys.contains($0) } }
                                 if let category, let index = saved.categories.firstIndex(where: { $0.id == category }) {
                                     let at = body["index"] as? Int ?? saved.categories[index].sessions.count
                                     if (0...saved.categories[index].sessions.count).contains(at) {
-                                        saved.categories[index].sessions.insert(key, at: at)
+                                        saved.categories[index].sessions.insert(contentsOf: keys, at: at)
                                     } else { status = 400; saved.errors.append("Invalid category insertion") }
                                 } else if category != nil { status = 400; saved.errors.append("Unknown category") }
                                 saved.revision += 1
@@ -1089,6 +1094,8 @@ final class PhoneUITests: XCTestCase {
                         json = ["supportsGuardedReorder": true, "sessionOrder": ["revision": saved.orderRevision,
                             "order": ["forge": saved.order]]]
                         if !guarded { json.removeValue(forKey: "supportsGuardedReorder") }
+                    case "/api/settings":
+                        json = ["settings": ["profileId": "fixture", "revision": 1, "values": ["sessionSort": "custom"]]]
                     case let path where path.hasPrefix("/api/session-categories"): json = groups
                     case "/api/computers/forge/sessions/one": json = ["session": row("one", "Plan the route")]
                     case "/api/computers/forge/sessions/two": json = ["session": row("two", "Review trail maps")]
@@ -1130,6 +1137,24 @@ final class PhoneUITests: XCTestCase {
         let refusal = "Organization changed elsewhere. Review the latest list before editing."
         let unrelatedAction = "The hub rejected an out-of-date change. Refreshing the latest state."
         XCTAssertTrue(plan.waitForExistence(timeout: 8))
+        if family == "transfer" {
+            let keys = ["forge:one", "forge:two"]
+            drag(plan, later)
+            waitFor { state.withLock { $0.writes } == 1 }
+            XCTAssertEqual(members("later"), keys)
+            XCTAssertTrue(members("field").isEmpty)
+            app.buttons["Organize sessions"].tap()
+            let one = app.buttons["Organize Plan the route"]
+            XCTAssertTrue(one.waitForExistence(timeout: 5))
+            drag(one, app.buttons["Edit Fieldwork"], editor: true)
+            waitFor { members("field") == keys && members("later").isEmpty }
+            app.buttons["Organize Review trail maps"].tap()
+            app.buttons["Later"].firstMatch.tap()
+            waitFor { members("later") == keys && members("field").isEmpty }
+            XCTAssertEqual(state.withLock { $0.writes }, 3)
+            XCTAssertEqual(state.withLock { $0.errors }, [])
+            return
+        }
         if menuConflict {
             app.buttons["Organize sessions"].firstMatch.tap()
             let edit = app.buttons["Edit Fieldwork"].firstMatch
@@ -1147,6 +1172,12 @@ final class PhoneUITests: XCTestCase {
             XCTAssertEqual(warnings.count, 1)
             XCTAssertFalse(sheet.staticTexts[unrelatedAction].exists)
             XCTAssertTrue(capability.exists)
+            XCTAssertFalse(edit.isEnabled)
+            app.buttons["Done"].tap()
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            XCTAssertFalse(field.isEnabled, "Closing Organize must not bypass the review lock")
+            app.buttons["Organize sessions"].tap()
+            XCTAssertTrue(refresh.waitForExistence(timeout: 5))
             XCTAssertFalse(edit.isEnabled)
             refresh.tap()
             XCTAssertTrue(refresh.waitForNonExistence(timeout: 5))
@@ -1430,6 +1461,8 @@ final class PhoneUITests: XCTestCase {
                     body = #"{"sessions":[{"id":"one","title":"Plan the route",\#(row)},{"id":"two","title":"Review trail maps",\#(row)}],"answeredComputerIds":["forge"],"pairingGenerations":{"forge":"g"}}"#
                 case "/api/session-order":
                     body = #"{"supportsGuardedReorder":true,"sessionOrder":{"revision":1,"order":{"forge":["forge:one","forge:two"]}}}"#
+                case "/api/settings":
+                    body = #"{"settings":{"profileId":"fixture","revision":1,"values":{}}}"#
                 case "/api/session-categories", "/api/session-categories/field", "/api/session-categories/move":
                     body = groups
                 case "/api/computers/forge/sessions/one":

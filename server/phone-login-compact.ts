@@ -2,7 +2,7 @@ import { createHash, createHmac, createPublicKey, diffieHellman, ECDH, hkdfSync,
 
 export type PhoneStartContext = { origin: string; device: string; issuer: string; epoch: string; generation: string }
 const label = 'AgenticRemote.phone.compact-start.v1'
-const maximum = 2 ** 48 - 1
+export const maximumPhoneSequence = 2 ** 48 - 1
 const hash = (value: string) => createHash('sha256').update(value).digest()
 const invalid = () => new Error('Invalid compact phone start')
 function field(value: Buffer) {
@@ -45,7 +45,7 @@ function tag(context: PhoneStartContext, key: KeyObject, deviceSide: boolean, pr
 }
 
 export function encodePhoneStart(context: PhoneStartContext, deviceKey: KeyObject, sequence: number, issued: number) {
-  if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > maximum ||
+  if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > maximumPhoneSequence ||
     !Number.isInteger(issued) || issued < 0 || issued > 0xffffffff) throw invalid()
   const bytes = Buffer.alloc(32)
   hash(context.device).copy(bytes, 0, 0, 4)

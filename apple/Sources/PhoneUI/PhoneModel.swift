@@ -3,6 +3,28 @@ import CryptoKit
 import Foundation
 import Observation
 
+/// Presentation only: a new connection or successful snapshot ends the reveal.
+@MainActor
+package struct OfflineCategories {
+    private var epoch: UUID?
+    private var snapshot: Date?
+    private var categories = Set<String>()
+    package init() {}
+
+    package func expanded(in space: Workspace) -> Set<String> {
+        guard !space.ready, epoch == space.epoch, snapshot == space.lastRefresh else { return [] }
+        return categories
+    }
+
+    package mutating func toggle(_ id: String, in space: Workspace) {
+        guard !space.ready, space.data.categories.contains(where: { $0.id == id }) else { return }
+        categories = expanded(in: space)
+        epoch = space.epoch
+        snapshot = space.lastRefresh
+        if !categories.insert(id).inserted { categories.remove(id) }
+    }
+}
+
 package struct AttentionTracker {
     private var epoch: UUID?
     private var prior = Set<Key>()
@@ -14,6 +36,50 @@ package struct AttentionTracker {
     }
 }
 
+/// A profile owns its connection for longer than a visit to its views.
+@Observable @MainActor
+final class PhoneRuntime: Identifiable {
+    let id = UUID()
+    let space = Workspace(sample: false)
+    var problem: String?
+    var changingPairing = false
+    var checkingSessions = false
+    var search = ""
+    var filter = AgenticKit.Filter.all
+    var offline = OfflineCategories()
+    var attention = AttentionTracker()
+    var attentionBanner = false
+
+    init() { space.inspector = [.oracle, .knowledge] }
+
+    isolated deinit {
+        if space.address != nil { space.disconnect() }
+    }
+
+    func resetPresentation() {
+        search = ""
+        filter = .all
+        offline = OfflineCategories()
+        attention = AttentionTracker()
+        attentionBanner = false
+    }
+
+    func refreshConnection() async {
+        let checking = checkingSessions && !space.tunnelConnected
+        guard !space.tunnelConnected, space.lastRefresh == nil || checking else {
+            await space.refresh(checkingAccess: checking)
+            return
+        }
+        // MFA may temporarily background the app. The hub owns the initial
+        // request; resuming the poll must not start a second sign-in.
+        let epoch = space.epoch
+        await Task { [space] in
+            guard space.epoch == epoch, !space.refreshing else { return }
+            await space.refresh(checkingAccess: checking)
+        }.value
+    }
+}
+
 @Observable @MainActor
 package final class PhoneModel {
     package struct Group: Identifiable {
@@ -22,16 +88,22 @@ package final class PhoneModel {
         package var id: String { computer.id }
     }
 
-    package let space = Workspace(sample: false)
+    private(set) var current = PhoneRuntime()
+    private(set) var runtimes = [UUID: PhoneRuntime]()
+    private(set) var visit = UUID()
+    package var space: Workspace { current.space }
     package private(set) var profiles = Profiles() {
         didSet { remembersTunnel = tunnelPreferences.remembers(profiles.active.id) }
     }
     package private(set) var storageError: String?
-    private var problem: String?
-    /// "Sign in again" is derived from the refusal, so switching profiles away and back keeps it.
+    private var problem: String? {
+        get { current.problem }
+        set { current.problem = newValue }
+    }
+    /// Derive the resume prompt from the refusal so a profile switch cannot erase it.
     package var issue: String? {
         problem ?? (logins?.needsSignIn(profiles.active.id) == true && space.origin == nil ?
-            "Sign in to resume: the saved sign-in expired or was refused." : nil)
+            "Sign in to resume. Your saved sign-in is no longer valid." : nil)
     }
     package struct SafariPage: Identifiable {
         package let id = UUID()
@@ -44,8 +116,12 @@ package final class PhoneModel {
         let tunnel: DevTunnel
         fileprivate let profile: UUID
         fileprivate let epoch: UUID
+        fileprivate let visit: UUID
     }
-    private(set) var checkingSessions = false
+    private var checkingSessions: Bool {
+        get { current.checkingSessions }
+        set { current.checkingSessions = newValue }
+    }
     private var loginAttempt: UUID?
     private var browser: (any PhoneLoginBrowser)?
     var loggingIn: Bool { loginAttempt != nil }
@@ -101,6 +177,25 @@ package final class PhoneModel {
         } catch { problem = error.localizedDescription }
     }
 
+    func beginProfileRename(from owner: UUID) -> Profile? {
+        guard visit == owner, storageError == nil else { return nil }
+        // A late first roster must not navigate away from an active editor.
+        tabChosen = true
+        return profiles.active
+    }
+
+    func renameProfile(_ name: String, id: UUID, from owner: UUID) throws {
+        guard storageError == nil else { throw ProfileError.unavailable }
+        guard visit == owner, profiles.active.id == id else { throw ProfileError.stale }
+        var updated = profiles
+        var active = updated.active
+        active.name = name
+        try updated.update(active)
+        guard updated != profiles else { return }
+        try updated.save(to: store)
+        profiles = updated
+    }
+
     var usesEncryptedDrafts: Bool {
         #if os(iOS) && !targetEnvironment(simulator) && !targetEnvironment(macCatalyst)
         !space.isSample
@@ -129,9 +224,9 @@ package final class PhoneModel {
             try PhonePairing(profile: profile, origin: origin).remove()
             #endif
         }
-        space.inspector = [.oracle, .knowledge]
         do { profiles = try Profiles.load(from: store) }
         catch { storageError = error.localizedDescription }
+        runtimes[profiles.active.id] = current
         remembersTunnel = tunnelPreferences.remembers(profiles.active.id)
     }
 
@@ -140,7 +235,8 @@ package final class PhoneModel {
     package func restore() async {
         guard let logins, storageError == nil else { return }
         logins.retryStorage()
-        guard !space.isSample, space.address == nil, space.lastRefresh == nil || space.handoffOrigin != nil,
+        guard profiles.active.origin != nil, !self.current.changingPairing, !space.isSample, space.address == nil,
+              space.lastRefresh == nil || space.handoffOrigin != nil,
               safari == nil, !loggingIn, pendingChange == nil, !space.busy, restoring == nil,
               logins.hasLogin(profiles.active.id) else { return }
         // A fresh identity per restore: an earlier restore in the same epoch can't take this one's answer.
@@ -178,12 +274,15 @@ package final class PhoneModel {
     /// error says so; Disconnect can retry.
     package func changePairing(_ entry: TunnelEntry, changed: Bool,
                                _ change: @MainActor () async throws -> Void) async throws {
-        guard tunnelEntry == entry else { throw ProfileError.stale }
+        let runtime = current
+        guard tunnelEntry == entry, !runtime.changingPairing else { throw ProfileError.stale }
+        runtime.changingPairing = true
         // While the pairing changes, no restore attaches: this holds the restore slot. A new restore returns at
         // its guard, and a running one fails current().
         let hold = UUID()
         restoring = hold
         defer {
+            runtime.changingPairing = false
             if restoring == hold {
                 restoring = nil
                 reconnecting = false
@@ -204,8 +303,13 @@ package final class PhoneModel {
         return challenge
     }
 
+    var pausedTunnel: TunnelEntry? {
+        guard space.lastRefresh != nil, loginRequired?.tunnel != nil else { return nil }
+        return tunnelEntry
+    }
+
     package var deliveryWarning: String? {
-        space.deliveryCheckRequired ? space.error : nil
+        space.hasOutstandingDelivery ? space.error : nil
     }
 
     var usesSafari: Bool {
@@ -215,7 +319,7 @@ package final class PhoneModel {
     package var tunnelEntry: TunnelEntry? {
         guard storageError == nil, safari == nil, !space.isSample, space.origin == nil,
               let tunnel = profiles.active.origin?.tunnel else { return nil }
-        return TunnelEntry(tunnel: tunnel, profile: profiles.active.id, epoch: space.epoch)
+        return TunnelEntry(tunnel: tunnel, profile: profiles.active.id, epoch: space.epoch, visit: visit)
     }
 
     func openSafari() {
@@ -248,7 +352,7 @@ package final class PhoneModel {
     }
 
     package func login<Key: HPKEDiffieHellmanPrivateKey>(
-        device: Key, issuer: String, browser: any PhoneLoginBrowser
+        device: Key, issuer: String, browser: any PhoneLoginBrowser, resumeInPlace: Bool = false
     ) async where Key.PublicKey == P256.KeyAgreement.PublicKey {
         guard !loggingIn, !space.busy, pendingChange == nil, let entry = tunnelEntry else {
             problem = ProfileError.stale.localizedDescription
@@ -281,7 +385,7 @@ package final class PhoneModel {
                 browser: browser, current: current,
                 rememberPhone: { [tunnelPreferences] in tunnelPreferences.remembers(entry.profile) })
             guard current(), !Task.isCancelled else { throw HubError.stale }
-            beginNative(entry.tunnel.origin, grant: grant)
+            beginNative(entry.tunnel.origin, grant: grant, afterLogin: !resumeInPlace)
         } catch is CancellationError {
             if loginAttempt == attempt { problem = "Login cancelled. No session was opened." }
         } catch {
@@ -299,34 +403,55 @@ package final class PhoneModel {
         if profiles.active.origin != origin || space.isSample { request(.connect(origin, web: false)) }
     }
 
-    package func chooseTab(changing: Bool) {
+    package func chooseTab(changing: Bool, keepSelection: Bool = false) {
         tabChosen = true
-        if space.selection != nil || space.awaitingFocus { path = [] }
-        else if changing { space.interruptVoice() }
+        if space.awaitingFocus || (!keepSelection && space.selection != nil) { path = [] }
+        else if changing {
+            space.interruptVoice()
+            space.chatCovered = false
+            space.readerVisible = false
+        }
     }
 
     package func sessionsLoaded(first: Bool, inSettings: Bool) -> Bool {
         defer { checkingSessions = false }
-        return checkingSessions || (first && inSettings && !tabChosen)
+        return !tabChosen && (checkingSessions || (first && inSettings))
     }
 
     package func refreshConnection() async {
-        let checking = checkingSessions && !space.tunnelConnected
-        guard !space.tunnelConnected, space.lastRefresh == nil || checking else {
-            await space.refresh(checkingAccess: checking)
-            return
-        }
-        // A scene can go into the background to approve MFA. The Hub owns
-        // cancellation of the initial sign-in, not the foreground poll.
-        let epoch = space.epoch
-        await Task {
-            guard space.epoch == epoch else { return }
-            await space.refresh(checkingAccess: checking)
-        }.value
+        await current.refreshConnection()
     }
 
     package func disconnect() { request(.disconnect) }
     package func pick(_ id: UUID) { request(.pick(id)) }
+
+    func pick(_ id: UUID, from owner: UUID) {
+        guard owner == visit, id != profiles.active.id else { return }
+        pick(id)
+    }
+
+    private func switchProfile(to next: Profiles) throws {
+        guard storageError == nil else { throw ProfileError.unavailable }
+        try next.save(to: store)
+        cancelLogin()
+        safari = nil
+        pendingChange = nil
+        restoring = nil
+        reconnecting = false
+        space.interruptVoice()
+        space.conversation.stop()
+        space.readerVisible = false
+        space.oracleVisible = false
+        space.chatCovered = false
+        space.flushDrafts()
+        let runtime = runtimes[next.active.id] ?? PhoneRuntime()
+        if runtimes[next.active.id] == nil { runtimes[next.active.id] = runtime }
+        current = runtime
+        profiles = next
+        visit = UUID()
+        tabChosen = true
+    }
+
     package func forget() { request(.forget) }
     package func reconnect() {
         if let origin = loginRequired, !origin.browserOnly { connect(origin.url.absoluteString) }
@@ -344,7 +469,8 @@ package final class PhoneModel {
         let web = inSafari || origin.browserOnly
         if web && profiles.active.origin == origin && !space.isSample {
             openSafari()
-        } else if !web && origin == loginRequired && !space.busy && storageError == nil && pendingChange == nil {
+        } else if !web && profiles.active.mode == .native && origin == loginRequired &&
+                    !space.busy && storageError == nil && pendingChange == nil {
             beginNative(origin, interactive: true)
         } else {
             request(.connect(origin, web: web))
@@ -358,35 +484,21 @@ package final class PhoneModel {
     }
 
     private func request(_ change: Change, confirmed: Bool = false) {
-        cancelLogin()
-        guard !space.busy else { problem = ProfileError.busy.localizedDescription; return }
-        if !confirmed {
-            if case .clearDrafts = change { pendingChange = change; return }
-            if space.hasDrafts || space.hasUnresolvedWork { pendingChange = change; return }
-        }
-        problem = nil
         do {
             var next = profiles
             switch change {
-            case .disconnect:
-                let removed = logins?.forget(profiles.active.id) != false
-                tabChosen = false
-                restoring = nil
-                reconnecting = false
-                safari = nil
-                checkingSessions = false
-                space.disconnect()
-                if !removed { problem = NativeLogins.removeFailed }
-                return
-            case .pick(let id): try next.pick(id)
+            case .pick(let id):
+                guard id != profiles.active.id else { return }
+                try next.pick(id)
             case .forget:
                 var profile = next.active
                 try profile.setAddress("")
                 profile.mode = .native
                 try next.update(profile)
             case .connect(let origin, let web):
-                if next.active.origin?.tunnel != nil, origin.tunnel == nil {
-                    // A direct hub must never retire a paired Dev Tunnel's device key.
+                if (next.active.origin?.tunnel != nil && origin.tunnel == nil) ||
+                    (next.active.origin?.tunnel == nil && origin.tunnel != nil && logins?.saved(next.active.id) == true) {
+                    // Switching hub types must not retire the other sign-in or pairing.
                     let name = String((origin.url.host ?? "Hub").prefix(42))
                     var candidate = name
                     var index = 1
@@ -400,8 +512,36 @@ package final class PhoneModel {
                 try profile.setAddress(origin.url.absoluteString)
                 profile.mode = web ? .web : .native
                 try next.update(profile)
-            case .reconnect: break
-            case .clearDrafts:
+            case .reconnect, .disconnect, .clearDrafts: break
+            }
+            // A pick or a new profile leaves the old workspace and its writes intact.
+            if next.active.id != profiles.active.id {
+                try switchProfile(to: next)
+                if case .connect(_, let web) = change {
+                    if web { openSafari() } else { beginConnection() }
+                }
+                return
+            }
+            cancelLogin()
+            guard !space.busy else { throw ProfileError.busy }
+            if !confirmed {
+                if case .clearDrafts = change { pendingChange = change; return }
+                if space.hasDrafts || space.hasUnresolvedWork { pendingChange = change; return }
+            }
+            problem = nil
+            if case .disconnect = change {
+                let removed = logins?.forget(profiles.active.id) != false
+                tabChosen = false
+                restoring = nil
+                reconnecting = false
+                safari = nil
+                checkingSessions = false
+                current.resetPresentation()
+                space.disconnect()
+                if !removed { problem = NativeLogins.removeFailed }
+                return
+            }
+            if case .clearDrafts = change {
                 try space.forgetDrafts(profile: next.active.id)
                 return
             }
@@ -409,25 +549,23 @@ package final class PhoneModel {
             space.flushDrafts()
             if space.draftWarning != nil && !confirmed { pendingChange = change; return }
             // The login first: it costs one sign-in to get back; pairing keys don't come back.
-            if next.active.id == profiles.active.id,
-               next.active.origin != profiles.active.origin || next.active.mode != profiles.active.mode,
+            if next.active.origin != profiles.active.origin || next.active.mode != profiles.active.mode,
                logins?.forget(profiles.active.id) == false {
                 // Keep the profile, so Disconnect can retry removing its saved login.
                 problem = NativeLogins.removeFailed
                 return
             }
-            if next.active.id == profiles.active.id, let tunnel = profiles.active.origin?.tunnel,
-               next.active.origin != tunnel.origin {
+            if let tunnel = profiles.active.origin?.tunnel, next.active.origin != tunnel.origin {
                 // Delete before saving so an interrupted replacement can't resurrect an old enrollment.
                 try removePairing(profiles.active.id, tunnel.origin.url)
             }
             try next.save(to: store)
             restoring = nil
-            // Picking a saved profile is a Settings action, not a request to open Sessions.
-            tabChosen = if case .pick = change { true } else { false }
+            tabChosen = false
             reconnecting = false
             safari = nil
             checkingSessions = false
+            current.resetPresentation()
             space.disconnect()
             profiles = next
             switch change {
@@ -466,20 +604,24 @@ package final class PhoneModel {
         if interactive, let managedBrowser {
             let profile = profiles.active.id
             let epoch = space.epoch
+            let owner = visit
             client.enableLogin(current: { [weak self] in
                 guard let self else { return false }
-                return profiles.active.id == profile && space.epoch == epoch && space.origin == origin &&
+                return visit == owner && profiles.active.id == profile && space.epoch == epoch && space.origin == origin &&
                     profiles.active.origin == origin && safari == nil && pendingChange == nil
             }, open: managedBrowser)
         }
     }
 
     package func groups(_ filter: AgenticKit.Filter, _ search: String) -> [Group] {
-        let rows = Dictionary(grouping: space.filtered(filter, search), by: \.computerId)
-        return space.data.computers.compactMap { computer in
-            guard let matches = rows[computer.id] else { return nil }
-            return Group(computer: computer, rows: matches)
-        }
+        navigation(filter, search).lanes.filter { !$0.rows.isEmpty }.map { Group(computer: $0.computer, rows: $0.rows) }
+    }
+
+    package func navigation(_ filter: AgenticKit.Filter, _ search: String,
+                            offline: OfflineCategories = .init()) -> SidebarRows {
+        SidebarRows(space.data, visible: space.filtered(filter, search),
+                    filtering: filter != .all || !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                    selected: space.selection?.key, revealed: nil, expanded: offline.expanded(in: space))
     }
 
     package func today(_ filter: AgenticKit.Filter) -> [Session] {
@@ -491,6 +633,17 @@ package final class PhoneModel {
         guard space.data.session(key) != nil else { return }
         if !space.actionUncertain { space.acknowledgeAction() }
         space.select(key)
+    }
+
+    func pop(_ target: Target?, visit owner: UUID) {
+        guard visit == owner, let target, space.selection == target else { return }
+        path = []
+    }
+
+    func endReading(_ target: Target, visit owner: UUID) {
+        guard visit == owner, space.selection == nil || space.selection == target else { return }
+        space.readerVisible = false
+        space.chatCovered = false
     }
 
     package var transcriptID: Target? {

@@ -1264,6 +1264,14 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
         for _ in 0..<300 where !done() { try await Task.sleep(for: .milliseconds(10)) }
     }
 
+    let empty = try Bench()
+    empty.vault.failLoad = true
+    let welcome = PhoneModel(store: empty.defaults, transport: SavedFixture.self, logins: empty.launch())
+    welcome.connect("http://192.168.42.8:4317")
+    await welcome.restore()
+    report.expect(welcome.issue?.contains("trusted HTTPS") == true && !welcome.reconnecting,
+                  "An empty profile lost the address validation error during a vault retry")
+
     // NL:60: the focus is kept by profile, so forget() clears it with no lease loaded.
     SavedFixture.reset()
     var bench = try Bench()
@@ -1493,6 +1501,10 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     await switching.restore()
     report.expect(switching.issue?.hasPrefix("Sign in to resume") == true,
                   "switching away and back forgot the resume prompt")
+    let before = switching.profiles.active
+    switching.saveTunnel(savedTunnel)
+    report.expect(switching.profiles.active.id != refusedID && switching.profiles.items.contains(before) &&
+                  bench.vault.records[refusedID] != nil, "Adding a tunnel dropped a refused login")
 }
 
 @MainActor func savedLoginChecks() async {

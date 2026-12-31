@@ -6,6 +6,10 @@ import SwiftUI
 @main
 struct PhoneChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments[1] == "delivery-status" {
+            try await deliveryStatusChecks()
+            return
+        }
         if CommandLine.arguments[1] == "paired" {
             try await pairedLoginChecks(issuer: CommandLine.arguments[2])
             return
@@ -17,8 +21,9 @@ struct PhoneChecks {
             try await deliveryReopen(origin, accepted: mode == "archiveClear")
             return
         }
-        if mode == "success" { try await profilesAndDemo() }
         if mode == "success" {
+            try await deliveryStatusChecks()
+            try await profilesAndDemo()
             await documents()
             previewTiming()
             try await phoneSignIn()
@@ -44,8 +49,20 @@ struct PhoneChecks {
             return
         }
         guard space.ready, space.selection == nil else {
-            print("FAIL: browsing the list must not open or prefetch a conversation")
+            print("FAIL: browsing the list must not open or prefetch a conversation: \(space.error ?? "no refresh error")")
             exit(1)
+        }
+        if mode == "organizationCurrentHub" {
+            try await organizationCurrentHub(phone, client: client)
+            return
+        }
+        if mode == "organizationProjection" {
+            try organizationProjection(phone)
+            return
+        }
+        if mode == "organizationDrag" {
+            try organizationDrag(phone)
+            return
         }
         let key = Key(computer: "forge", session: "s-1")
         precondition(space.filtered(.unread, "trails").map(\.key) == [key])
@@ -57,6 +74,10 @@ struct PhoneChecks {
         phone.show(key)
         precondition(phone.transcriptID == nil)
         await space.loadSelection()
+        if mode == "organizationOffline" {
+            try await organizationOffline(phone, client: client)
+            return
+        }
         if ["interactive", "uncertain", "deniedSend", "question", "changed", "permission", "plan", "mcp", "queued",
             "terminal", "terminalRetry", "legacy", "becameBusy", "waitingRace"].contains(mode) {
             try await exerciseActions(phone, client, mode)
@@ -167,6 +188,13 @@ struct PhoneChecks {
         precondition(store.data(forKey: "profiles") == stored && PhoneModel(store: store).space.address == nil)
         phone.pick(personal)
         precondition(phone.tunnelEntry == nil)
+        phone.pick(work)
+        precondition(phone.tunnelEntry != entry, "A stale pairing sheet survived a round trip")
+        do {
+            try await phone.changePairing(entry, changed: true) { preconditionFailure("Stale pairing started") }
+            preconditionFailure("A stale pairing change was accepted")
+        } catch ProfileError.stale {}
+        phone.pick(personal)
         phone.connect(url)
         precondition(phone.tunnelEntry != entry && space.address == nil)
         phone.connect("https://other-4317.usw2.devtunnels.ms")
@@ -350,7 +378,7 @@ struct PhoneChecks {
         let store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let phone = PhoneModel(store: store)
-        let space = phone.space
+        var space = phone.space
         precondition(!space.isSample && space.address == nil && space.data.sessions.isEmpty)
         let work = phone.profiles.active.id
         let personal = phone.profiles.items.first { $0.name == "Personal" }!.id
@@ -377,8 +405,10 @@ struct PhoneChecks {
         phone.connect("https://work.example", inSafari: true)
         precondition(phone.safari?.url == space.origin?.url && space.origin != nil)
         phone.safari = nil
+        let workSpace = space
         phone.pick(personal)
-        precondition(space.address == nil && phone.profiles.active.address == nil)
+        space = phone.space
+        precondition(space !== workSpace && space.address == nil && phone.profiles.active.address == nil)
         phone.connect("https://personal.example/", inSafari: true)
         precondition(phone.safari?.url.absoluteString == "https://personal.example" && space.origin == nil)
         phone.safari = nil
@@ -424,16 +454,30 @@ struct PhoneChecks {
         await space.submit(target)
         precondition(space.detail?.messages.last?.content == "Demo only" && phone.browserURL == nil)
         space.edit("Keep this draft", for: target)
+        let visit = phone.visit
+        phone.current.filter = .needs
+        phone.current.search = "map"
+        phone.current.attentionBanner = true
         phone.pick(work)
-        precondition(space.isSample && phone.profiles.active.id == personal && space.draft(target) == "Keep this draft")
-        phone.cancelChange()
+        precondition(phone.space === workSpace && phone.profiles.active.id == work && !phone.confirmingChange)
+        precondition(phone.current.filter == .all && phone.current.search.isEmpty && !phone.current.attentionBanner)
+        phone.pick(personal)
+        precondition(phone.space === space && phone.path == [target] && space.draft(target) == "Keep this draft")
+        precondition(phone.current.filter == .needs && phone.current.search == "map" && phone.current.attentionBanner)
+        space.readerVisible = true
+        space.chatCovered = true
+        phone.pop(target, visit: visit)
+        phone.endReading(target, visit: visit)
+        precondition(space.readerVisible && space.chatCovered && space.selection == target)
+        phone.endReading(target, visit: phone.visit)
+        precondition(!space.readerVisible && !space.chatCovered)
         space.edit("", for: target)
         phone.path = []
         precondition(space.detail == nil && space.selection == nil && !scope.current(space))
         phone.show(row.key)
         phone.pick(work)
-        precondition(phone.path.isEmpty && !space.isSample && space.detail == nil && !scope.current(space))
-        precondition(phone.browserURL?.host == "work.example" && space.address == nil)
+        precondition(phone.path.isEmpty && !phone.space.isSample && phone.space.detail == nil && !scope.current(phone.space))
+        precondition(phone.browserURL?.host == "work.example" && phone.space.origin?.url.host == "work.example")
         let restored = PhoneModel(store: store)
         precondition(restored.space.address == nil && restored.browserURL?.host == "work.example")
         restored.reconnect()
@@ -464,13 +508,21 @@ struct PhoneChecks {
         precondition(removed.isEmpty)
         switching.saveTunnel(replacement)
         precondition(removed == [savedTunnel.url] && switching.browserURL?.absoluteString == replacement)
+        let tunnelSpace = switching.space
+        tunnelSpace.edit("Keep on the tunnel", for: tunnelSpace.oracleTarget)
         switching.connect("https://ordinary.example")
+        precondition(!switching.confirmingChange, "Creating a separate profile warned about discarding the tunnel draft")
         guard removed == [savedTunnel.url], switching.profiles.active.id != personal,
               switching.profiles.items.first(where: { $0.id == personal })?.address?.absoluteString == replacement,
               switching.space.origin?.url.host == "ordinary.example" else {
             print("FAIL adding a direct hub removed the existing tunnel pairing")
             exit(1)
         }
+        switching.pick(personal)
+        precondition(switching.space === tunnelSpace && tunnelSpace.draft(tunnelSpace.oracleTarget) == "Keep on the tunnel")
+        switching.forget()
+        precondition(switching.confirmingChange && removed == [savedTunnel.url], "Forget bypassed draft confirmation")
+        switching.cancelChange()
         restored.forget()
         precondition(restored.browserURL == nil && restored.safari == nil)
         store.set(Data([0]), forKey: "profiles")

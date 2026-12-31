@@ -30,8 +30,8 @@ describe('SessionReferenceGrants', () => {
       expect(await grants.open(file)).toEqual({ ownerId: 'session-a', target, asks: left + 1 })
       expect(await grants.spend(file)).toBe(left)
     }
-    for (const use of [grants.open(file), grants.spend(file)]) {
-      await expect(use).rejects.toMatchObject({
+    for (const use of [() => grants.open(file), () => grants.spend(file)]) {
+      await expect(use()).rejects.toMatchObject({
         statusCode: 429,
         message: 'This mention has been used up. Ask the user to mention Course Platform again with @.',
       })

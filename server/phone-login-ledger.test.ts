@@ -1,4 +1,6 @@
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -10,6 +12,55 @@ beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'phone-grant-l
 afterEach(async () => { await rm(directory, { recursive: true, force: true }) })
 
 describe('restrictive phone grant ledger', () => {
+  it.runIf(process.platform === 'darwin')('records while an unrelated listener occupies the old fixture guard port', async () => {
+    const metadata = await stat(directory, { bigint: true })
+    const identity = createHash('sha256').update(`${metadata.dev}:${metadata.ino}:${binding}`).digest('hex')
+    const port = 32768 + parseInt(identity.slice(0, 8), 16) % 28232
+    const blocker = createServer(socket => socket.destroy())
+    await new Promise<void>((resolve, reject) => {
+      blocker.once('error', error => (error as NodeJS.ErrnoException).code === 'EADDRINUSE' ? resolve() : reject(error))
+      blocker.once('listening', resolve)
+      blocker.listen({ host: '127.0.0.1', port, exclusive: true })
+    })
+    try {
+      const expires = Date.now() + 60_000
+      const ledger = new PhoneGrantLedger(directory)
+      await expect(ledger.record(binding, expires)).resolves.toMatchObject({ deadline: expires, sequence: 0 })
+      expect((await ledger.snapshot(binding))?.deadline).toBe(expires)
+    } finally {
+      if (blocker.listening) await new Promise<void>((resolve, reject) => blocker.close(error => error ? reject(error) : resolve()))
+    }
+  })
+
+  it.runIf(process.platform === 'darwin')('waits for a contending recovery guard before recovering a dead owner', async () => {
+    const metadata = await stat(directory, { bigint: true })
+    const identity = createHash('sha256').update(`${metadata.dev}:${metadata.ino}:${binding}`).digest('hex')
+    const blocker = createServer(socket => socket.destroy())
+    await new Promise<void>((resolve, reject) => {
+      blocker.once('error', reject)
+      blocker.once('listening', resolve)
+      blocker.listen({ host: '127.0.0.1', port: 32768 + parseInt(identity.slice(0, 8), 16) % 28232, exclusive: true })
+    })
+    await writeFile(join(directory, `${binding}.lock`), JSON.stringify({ version: 2, pid: 2147483647 }), { mode: 0o600 })
+    const released = new Promise<void>((resolve, reject) => {
+      setTimeout(() => blocker.close(error => error ? reject(error) : resolve()), 100)
+    })
+    try {
+      const ledger = new PhoneGrantLedger(directory)
+      await expect(ledger.assertReady(binding)).resolves.toBeUndefined()
+      expect(await ledger.snapshot(binding)).toBeUndefined()
+    } finally {
+      await released
+    }
+  })
+
+  it.runIf(process.platform === 'linux')('serializes independent writers rather than refusing a busy kernel guard', async () => {
+    const first = new PhoneGrantLedger(directory), second = new PhoneGrantLedger(directory)
+    const entries = await Promise.all([first.record(binding, undefined), second.record(binding, undefined)])
+    expect(entries[0]).toEqual(entries[1])
+    expect(await first.snapshot(binding)).toEqual(entries[1])
+  })
+
   it('keeps a provider deadline and spent sequence through a hub restart', async () => {
     const ledger = new PhoneGrantLedger(directory)
     const entry = await ledger.record(binding, Date.now() + 60_000)

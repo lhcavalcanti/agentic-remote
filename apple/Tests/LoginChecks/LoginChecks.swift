@@ -3,10 +3,27 @@ import Foundation
 import LoginKit
 import HubWeb
 import PhoneUI
+import CryptoKit
 
 @main
 struct LoginChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.contains("--phone-pair-request") {
+            try await phoneEnrollmentRequests()
+            return
+        }
+        if CommandLine.arguments.contains("--phone-pair") {
+            let device = P256.KeyAgreement.PrivateKey()
+            while let qr = readLine() {
+                do {
+                    let proposal = try PhoneEnrollment(qr: qr).proposal(device: device.publicKey)
+                    FileHandle.standardOutput.write(try JSONEncoder().encode(proposal) + Data([10]))
+                } catch let failure as PhoneEnrollment.Failure {
+                    FileHandle.standardOutput.write(try JSONEncoder().encode(["error": failure.rawValue]) + Data([10]))
+                }
+            }
+            return
+        }
         if CommandLine.arguments.contains("--phone-v2-pipe") {
             try await phoneTunnelPipe(origin: CommandLine.arguments[2], issuer: CommandLine.arguments[3])
             return

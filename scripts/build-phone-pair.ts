@@ -1,0 +1,82 @@
+import { createHash } from 'node:crypto'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { isBuiltin } from 'node:module'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { build } from 'vite'
+
+type BundleItem = { type: string; imports?: string[]; dynamicImports?: string[]; code?: string; source?: unknown }
+export function verifyPhonePairBundle(items: BundleItem[]): string {
+  if (items.length !== 1 || items[0].type !== 'chunk') throw new Error('Phone pair build must have exactly one chunk and no assets')
+  const chunk = items[0]
+  if (chunk.imports?.some(specifier => !isBuiltin(specifier)) || chunk.dynamicImports?.length) {
+    throw new Error('Phone pair build has external third-party imports or dynamic chunks')
+  }
+  const code = chunk.code ?? ''
+  for (const match of code.matchAll(/\brequire\s*\(\s*["']([^"']+)["']/g)) {
+    if (!isBuiltin(match[1])) throw new Error('Unbundled third-party require in phone pair build')
+  }
+  if (/\brequire\s*\(\s*[^"'()\s]/.test(code)) throw new Error('Unverifiable dynamic require in phone pair build')
+  return code.replace(/\r\n/g, '\n')
+}
+async function bundled(entry: string, rootBootstrap = false) {
+  const result = await build({
+    configFile: false, envFile: false, publicDir: false,
+    root: resolve(dirname(fileURLToPath(import.meta.url)), '..'),
+    logLevel: 'silent', ssr: { noExternal: true },
+    define: { __PHONE_PAIR_PACKAGED_ROOT_ENTRY__: String(rootBootstrap) },
+    build: {
+      ssr: entry, write: false, minify: false, target: 'node22', sourcemap: false,
+      rolldownOptions: {
+        external: specifier => isBuiltin(specifier),
+        output: { format: 'es', inlineDynamicImports: true, entryFileNames: 'bundle.mjs' },
+      },
+    },
+  })
+  if (Array.isArray(result) || !('output' in result)) throw new Error('Unexpected phone pair bundler result')
+  let code = verifyPhonePairBundle(result.output)
+  // Rolldown's CJS interop normally anchors createRequire to import.meta.url.
+  // A data URL is not a file. Replace that generated fallback with a builtin-
+  // only require: it must never resolve third-party code from the host disk.
+  if (code.includes('createRequire(import.meta.url)')) {
+    const declaration = 'import { createRequire } from "node:module";'
+    if (!code.includes(declaration) || code.split('createRequire(import.meta.url)').length !== 2) {
+      throw new Error('Unexpected generated require bootstrap; refuse an unverifiable artifact')
+    }
+    code = code.replace(declaration, 'import { createRequire, isBuiltin as __phonePairIsBuiltin } from "node:module";')
+    code = code.replace('createRequire(import.meta.url)', `((id) => {
+      if (!__phonePairIsBuiltin(id)) throw new Error("External dependency loading forbidden");
+      return createRequire("file:///agentic-remote-builtin-only.js")(id);
+    })`)
+  }
+  return code
+}
+export async function buildPhonePairArtifact(outputDirectory = resolve('.phone-pair-artifacts')) {
+  if (process.getuid?.() === 0) throw new Error('Build as an unprivileged worker; root must never execute checkout build tooling')
+  const output = resolve(outputDirectory)
+  const fromWorkspace = relative(process.cwd(), output)
+  if (fromWorkspace.startsWith('..') || isAbsolute(fromWorkspace)) throw new Error('Build output must stay inside this workspace')
+  const sourceRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const command = await bundled(join(sourceRoot, 'server', 'phone-enrollment-command.ts'))
+  const entry = await bundled(join(sourceRoot, 'server', 'phone-enrollment-root-entry.ts'), true)
+  // Do NOT inline a dynamic command import into the bootstrap: bundlers can
+  // eagerly initialize inlined dependencies. The data URL creates a real
+  // post-guard module initialization boundary instead.
+  const encoded = Buffer.from(command).toString('base64')
+  const bytes = Buffer.from(
+    '#!/usr/bin/env -S -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /usr/bin/node\n' +
+    `const phonePairPayload = "${encoded}";\n` + entry,
+  )
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  await mkdir(output, { recursive: true, mode: 0o700 })
+  const path = join(output, 'agentic-remote-phone-pair')
+  await writeFile(path, bytes, { mode: 0o600 })
+  await writeFile(`${path}.sha256`, `${sha256}  agentic-remote-phone-pair\n`, { mode: 0o600 })
+  return { path, sha256, bytes: bytes.length }
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  if (process.argv.length > 3) throw new Error('Usage: build-phone-pair.ts [workspace-output-directory]')
+  buildPhonePairArtifact(process.argv[2]).then(result => {
+    process.stdout.write(`${result.sha256}  ${result.path}\n`)
+  }).catch(() => { process.stderr.write('Self-contained phone pair build failed; no install performed.\n'); process.exitCode = 1 })
+}

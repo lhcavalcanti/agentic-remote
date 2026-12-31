@@ -31,12 +31,12 @@ extension PhoneModel {
     var tunnelNoticeTitle: String {
         if loggingIn { return "Signing in…" }
         if issue?.hasPrefix("Sign-in didn't finish.") == true { return "Sign-in didn't finish" }
+        if space.origin == nil { return "Sign-in expired" }
         switch current.tunnel?.issue?.code {
         case "owner-login": return "Hub sign-in needs attention"
         case "pairing-changed", "pairing-unavailable": return "Pairing needs attention"
         default: break
         }
-        if space.origin == nil { return "Sign-in expired" }
         return current.tunnel?.issue?.code == "maintenance-offline" ? "Connection check pending" : "Connection needs attention"
     }
 }

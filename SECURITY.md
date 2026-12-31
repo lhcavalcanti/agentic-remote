@@ -43,6 +43,32 @@ Expiry is a hint, not proof: only the private relay accepts the bearer. A lost
 device may retain an already-issued grant for its remaining provider lifetime,
 even after issuer pairing removal. No background keepalive extends authorization.
 
+Browserless phone renewal requires a separate root-owned device policy,
+explicit per-device permission, a still-valid accepted grant and the phone's
+remember setting. Neither the app nor the hub's API can add a phone or allow
+renewal; those policy changes require root on the hub computer. Local code
+running as the hub user remains trusted-administrator equivalent: that user
+holds the official CLI login and can mint `connect` grants outside these API
+checks, as before. A separately protected issuer account and broker would be
+additional hardening, not a boundary provided by this release.
+The original strict issuer profile is unchanged for rollback.
+Device proofs and sealed replies bind the exact origin, issuer and phone;
+grant attempts spend a durable sequence before minting. GET requests never
+mint or advance that ledger, and unknown outcomes never replay. The official
+CLI's owner, tunnel, port, ACL and pinned executable checks remain before and
+after every grant. This is not delegated OAuth refresh or an extension of
+Microsoft's authorization lifetime.
+
+QR enrollment requires full-transcript HMAC authentication and explicit
+confirmation in a trusted root terminal. Use the separately installed,
+self-contained root-owned pairing tool, not a worker-writable release or its
+dependencies. The invitation secret
+is never put in the hub's pending store; root's confirmation binds the exact
+proposal, issuer and current device epoch. A device-authenticated proof and a
+durably consumed sequence gate the completion POST. A five-minute invitation
+cannot admit new requests during its bounded post-confirmation completion.
+Native pending state is device-only and does not contain the QR secret.
+
 ## Microphone
 
 A browser that would ask for the microphone again keeps it open after a

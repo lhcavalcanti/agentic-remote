@@ -126,9 +126,135 @@ Do not enable the service with a partial profile.
    computers and sessions, then try the approved phone and an unapproved
    device. Production rollout requires separate authorization.
 
-## What Login does
+## Optional remembered-phone authorization
 
-The phone starts a system browser session at `/api/phone-login/start`
+Keep the original strict `phone.json` unchanged. A separate
+`AGENTIC_REMOTE_PHONE_DEVICES_CONFIG` file enables the newer protocol; it must
+have the same root-owned, non-worker-writable path protections as `phone.json`.
+Its identity must exactly match that original profile:
+
+```json
+{
+  "version": 2,
+  "origin": "https://ID-PORT.CLUSTER.devtunnels.ms",
+  "username": "<expected username>",
+  "provider": "<expected provider>",
+  "issuerPublicKey": "<setup public point>",
+  "devices": [
+    {"key": "<approved phone public point>", "epoch": "<fresh 32-byte unpadded base64url value>", "renewal": false}
+  ]
+}
+```
+
+Only root may add a device, replace its epoch or set `renewal` to `true`.
+The hub account must not be able to edit this file or its parents.
+Neither the app nor the hub's API can make those policy changes. Local code
+running as the hub user remains trusted-administrator equivalent: that user
+holds the official CLI login and can mint `connect` grants outside these API
+checks. A separately protected issuer account and broker are possible later
+hardening, not a boundary supplied here.
+Renewal is off until explicitly allowed for that phone. Removing its entry
+stops new v2 grants, not grants already accepted by Microsoft. The original phone
+can still use the legacy protocol when omitted from this optional policy.
+An old phone with a new hub and a new phone with an old hub retain that flow.
+The sidecar does not change the Windows tunnel host or copy its credentials.
+
+## Pair by QR
+
+### One-time owner tool setup
+
+Build the standalone tool **unprivileged**, from the reviewed source:
+
+```sh
+TSX_DISABLE_CACHE=1 node --import tsx scripts/build-phone-pair.ts .phone-pair-artifacts
+```
+
+Have its source, dependencies and deterministic artifact SHA256 reviewed
+independently. The worker's adjacent `.sha256` file is not approval by itself.
+In a trusted WSL **root owner terminal**, review and paste the complete inline
+[owner setup](../config/phone-pair-owner-setup.sh.example), replacing its
+expected hash and absolute artifact path. **Do not sudo that file**, source
+code or checkout dependencies. The setup uses trusted OS binaries to copy
+into root-private staging, validates the independent hash on that copy, then
+installs atomically. A mismatch installs or executes no tool code.
+
+Setup asks once for the WSL hub's local service account from the owner's
+trusted service configuration. It records only its UID in the separate
+root-owned `/etc/agentic-remote/phone-pair-operator.json`; each invocation
+derives its GID from trusted `/etc/passwd`. Ambiguous identities fail
+explicitly. Original strict `phone.json` is untouched.
+
+The machine needs a root-owned regular `/usr/bin/node` (22.12 or newer),
+GNU `env -S`, coreutils, `timeout`, `dd` and `getent -s files`, and trusted
+root-owned installation parents. The installed shebang clears Node preload
+environment. The tool checks root UID, its Node executable, physical file
+and every parent before loading its bundled dependencies; writable paths,
+aliases, symlinks and hardlinks are refused.
+
+The root tool is installed separately from the hub's worker-owned releases.
+Automatic hub updates cannot replace it. Updating it repeats the independent
+review and owner setup. Hub rollback does not uninstall this tool or erase
+enrollment policy; older hubs ignore the new sidecar and lack QR routes.
+This assignment did not perform any owner setup, installation or restart.
+
+### Pair a phone
+
+On a hub already configured for the newer protocol, the root operator runs
+one command using the separately installed, self-contained root-owned
+pairing tool, in a trusted local terminal:
+
+```sh
+sudo /usr/local/bin/agentic-remote-phone-pair
+```
+
+Never run source code or its dependencies as root from a worker-writable
+checkout. The original issuer
+profile and sidecar must already match the service configuration. This command
+does not provision the issuer credential, sign in to Microsoft, restart the
+service or authorize a rollout. For non-default paths, pass `--config`,
+`--devices` and `--run-directory`; the last must equal the service's
+`AGENTIC_REMOTE_PHONE_PAIRING_DIRECTORY` (default
+`/run/agentic-remote/phone-enrollment`). The hub identity is the non-root WSL
+service account, not a Windows account.
+
+The iPhone user chooses **Connect → Scan pairing code**, signs in with
+Microsoft in the system browser, then compares the displayed code with the
+computer. The operator confirms pairing and separately answers whether this
+phone may renew without a browser (default no). Sessions opens only after
+that confirmation, sealed grant delivery and native roster acceptance.
+Nobody copies a public key or edits a file for this enrollment.
+
+The invitation admits requests for five minutes. Read-only CLI checks run
+while the computer's owner confirms. A confirmation inside those five minutes
+allows at most another two minutes for completion; it does not admit a new
+pairing request after expiry. The invitation secret stays with the operator
+and phone, never in hub-readable pending storage. The root confirmation binds
+the exact full proposal and current device epoch. The browser receives only
+public proposal/proof data and an encrypted callback, never a usable grant.
+
+If the page closes after computer confirmation, the saved device pairing
+remains. Tap Connect for a **fresh** sign-in, without rescanning; the unclear
+attempt is not replayed. A code for the same address with a different issuer
+is refused: forget the old pairing first, then scan again. Denied camera
+access has an explicit Settings instruction; manual public-key pairing stays
+under a secondary disclosure for older hubs.
+
+For the original already-paired phone, root can allow renewal without a new QR:
+
+```sh
+sudo /usr/local/bin/agentic-remote-phone-pair allow-renewal
+```
+
+The root terminal asks for confirmation. Removing a sidecar device stops its
+v2 grants and renewal. The original legacy device is still authorized by
+`phone.json`; disable that original issuer configuration too to revoke its
+legacy browser flow. Neither action invalidates a bearer already accepted by
+Microsoft. An old release ignores the sidecar: newly QR-enrolled devices need
+the newer hub, although already-issued grants may continue to work.
+
+## What Connect does
+
+The legacy flow starts a system browser session at `/api/phone-login/start`
 on the exact private origin. Microsoft handles the browser sign-in. The
 hub returns an encrypted challenge to the native app. A second system
 session sends the phone's proof in an initial `X-Agentic-Phone-Proof`
@@ -145,7 +271,7 @@ device-only Keychain item. It is bound to the profile, exact origin, device
 public key and trusted issuer key. The app sends it only to that tunnel's
 native API and event stream. **Open web**
 does not perform this exchange. On an old hub, a missing header or an
-expired attempt, close the browser and start a fresh Login after correcting
+expired attempt, close the browser and start a fresh Connect after correcting
 the setup. Do not enable request/response header or body tracing.
 
 The hub checks account, tunnel, port, ACLs and executable before and after
@@ -155,7 +281,8 @@ must contain a well-formed token and no field the hub does not recognize. Its
 optional scope must be `connect` only. Current Dev Tunnel CLIs, such as
 1.0.2214, also report the tunnel (as `tunneldId`) and a port list. When present, these must
 name the configured tunnel and contain no port other than the configured one.
-The `lifeTime` and `expiration` fields are accepted and never logged.
+The `lifeTime` and `expiration` fields are validated and never logged. When
+available, their deadline bounds renewal; unknown expiry never enables it.
 
 The phone reuses a grant until its finite token expiry, or stops on clock
 rollback before receipt. **Remember this iPhone** defaults on per profile;
@@ -168,12 +295,37 @@ A tunnel refusal stops it for the rest of that run; a later launch before
 expiry tries it once more. The app never deletes the saved grant by itself: Disconnect,
 forgetting the pairing or the next approved Login replaces it.
 Relaunch, foreground return, profile selection and network recovery reuse valid
-saved authorization without opening a browser. A new grant still requires
-the normal browser and confirmation flow. Tap **Sign in** in the expired
+saved authorization without opening a browser. With root-authorized renewal,
+the foreground app checks at most every five minutes and requests the next
+grant only within fifteen minutes of the current grant's real expiry.
+It requires the same pairing, **Remember this iPhone**, an accepted native
+roster and a still-valid grant. It neither wakes iOS nor opens a browser
+automatically. A long suspension can therefore still require sign-in.
+Tap **Sign in** in the expired
 sign-in row in Sessions, Oracle or the paused conversation. Tap the rest of
 the row for connection details and **More options** (Open web, device pairing
-and the remember preference). Welcome and Settings show **Sign in to resume**.
+and the remember preference). Welcome and Settings show **Connect** before
+the first sign-in, otherwise **Sign in to resume**.
 The existing draft and uncertain-delivery checks remain.
+
+On a root-opted-in current hub, Connect can use one system browser round and
+a self-submitting page, without a Continue tap. Its short-lived device proof
+uses the unchanged `/start?state=` entry; an old hub returns the legacy
+challenge instead. A GET never issues a grant or advances the ledger.
+Before a mint POST, the phone durably marks the attempt uncertain and the hub
+durably spends its sequence. An unclear or spent exchange is never replayed,
+even after restart. A conclusively received rotation is retained until the
+saved login and native roster both accept it; persistence failures do not
+cause a second mint.
+
+The compact status row can warn that the **WSL hub account's** Dev Tunnels
+login has lapsed while the phone's current grant still works. Its detail
+sheet gives the owner `/usr/local/bin/devtunnel user login -d` (add `-g` for
+GitHub). The service never performs interactive login. A changed pairing,
+trusted executable or tunnel policy has a distinct owner-action message.
+Network failure is not treated as revocation. These exchanges are not a
+Microsoft native OAuth refresh API: the configured hub asks the official CLI
+for a new owner-only `connect` grant under the same pre/post checks.
 
 Each CLI call starts a .NET process, about 1.4 seconds on a WSL hub, so the
 read-only pre-checks begin as soon as the phone's proof verifies and run
@@ -186,7 +338,8 @@ approval is running. The page allows only its own hash-pinned script: on submit 
 disables the button and shows **Connecting…**, so a second tap cannot cancel
 the first request. Without the script the form still submits once. Keep the
 page open; a closed request never delivers a grant and the approval stays
-spent, so start a fresh Login.
+spent, so start a fresh Connect. The one-round page explains the same
+roughly fifteen-second checking delay rather than presenting an unexplained wait.
 
 ## Tracing a failed approval
 

@@ -345,11 +345,16 @@ Use a trusted HTTPS hub. Choose **Save and connect** for direct native API
 access. On ordinary HTTPS hubs, closing Safari checks the original endpoint
 once for native access without transferring cookies.
 
-For a private Microsoft Dev Tunnel, **Save tunnel**, then use **More options → Device pairing**
-with the [Linux or WSL hub operator](../docs/phone-login.md). This one-time
-step exchanges only public keys. It requires a passcode-protected iPhone and
+For a private Microsoft Dev Tunnel, **Save tunnel**, choose **Connect**, then
+**Scan pairing code** from the [Linux or WSL hub operator](../docs/phone-login.md).
+Sign in with Microsoft, compare the code and confirm on the computer.
+The operator separately decides whether to allow renewal without a browser.
+Manual public-key pairing remains in **More options → Device pairing** for
+older hubs. Pairing requires a passcode-protected iPhone and
 an explicitly enabled hub. **Connect** uses the system browser for Microsoft
-sign-in, then asks you to confirm the paired phone. The app checks the
+sign-in. A root-opted-in current hub can finish in one browser round without
+a Continue tap; an older hub retains its challenge and confirmation flow.
+The app checks the
 encrypted response and opens **Sessions** after the native roster loads.
 The approved grant is reused until its token expiry or tunnel refusal.
 **Remember this iPhone** defaults on per profile; turn it off to limit reuse
@@ -358,10 +363,22 @@ keeps the one-hour fallback. Launching or waking the app and network recovery
 reuse valid authorization quietly. When sign-in expires, tap **Sign in** in
 the status row in Sessions, Oracle or a conversation. Tap the rest of the
 row for the last successful update and **More options** (Open web, pairing
-and the remember preference). Welcome and Settings show **Sign in to resume**.
+and the remember preference). Welcome and Settings show **Connect** before
+the first sign-in, otherwise **Sign in to resume**.
 The conversation and draft stay in place.
-System sign-in and operator approval are
-still required for a new grant. **Disconnect** removes the saved grant but
+When the hub owner separately allows renewal for this phone, a foreground
+connection can obtain the next grant without a browser, near real expiry.
+It requires the same pairing, the remember setting and an accepted native
+roster. It does not keep iOS awake; after a long suspension, explicit
+sign-in may still be necessary. A live status warning can say that the WSL
+hub account's login needs its owner's attention without discarding the
+phone's working grant. Its details give the repair command.
+Unknown or possibly submitted exchanges are never replayed.
+If the pairing page closes after the computer confirmed, tap Connect for a
+new sign-in; no second scan is needed. A QR whose address matches but issuer
+differs is refused without replacing the pairing: forget the old pairing
+first. Camera denial gives a Settings instruction, not a silent fallback.
+**Disconnect** removes the saved grant but
 keeps pairing. **Open web** stays in Safari and never signs
 the native client in. A missing, older or disabled issuer cannot authorize a
 phone. Close the browser and check pairing rather than entering a token.

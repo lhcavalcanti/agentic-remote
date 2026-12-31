@@ -1,7 +1,7 @@
 {
   "name": "agentic-remote",
   "private": true,
-  "version": "3.26.0",
+  "version": "3.27.0",
   "packageManager": "pnpm@10.34.5",
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -51,6 +51,7 @@
     "mermaid": "^12.4.1",
     "onnxruntime-web": "1.31.1",
     "pdfjs-dist": "^6.5.438",
+    "qrcode": "1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
@@ -73,6 +74,7 @@
     "@types/hast": "^3.0.5",
     "@types/mdast": "^4.0.4",
     "@types/node": "^26.6.12",
+    "@types/qrcode": "1.5.6",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/web-push": "^3.6.4",

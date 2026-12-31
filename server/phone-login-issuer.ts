@@ -35,7 +35,9 @@ export type PhoneLoginV2Issuer = {
   device: (id: string) => Promise<PhoneDeviceAuthority | undefined>
   devices?: () => Promise<PhoneDeviceAuthority[]>
   ledger: PhoneGrantLedger
-  prepare: (device: PhoneDeviceAuthority, trace: PhoneLoginTrace, pending: () => boolean, renewal: boolean) => PreparedDetailedPhoneGrant
+  prepare: (device: PhoneDeviceAuthority, trace: PhoneLoginTrace, pending: () => boolean, renewal: boolean,
+    prechecked?: Promise<void>) => PreparedDetailedPhoneGrant
+  precheck?: (trace: PhoneLoginTrace, pending: () => boolean, claimed: () => boolean) => Promise<void>
   inspect: (device: PhoneDeviceAuthority) => Promise<'ok' | 'owner-login' | 'unavailable'>
   ownerLoginCommand: string
 }
@@ -494,7 +496,7 @@ export async function loadPhoneLoginIssuer(): Promise<PhoneLoginIssuer | undefin
       return phoneDeviceAuthority(await readProfile(devicesPath), profile, id)
     }
     const prepare = (trace: PhoneLoginTrace, pending: () => boolean,
-      selected?: PhoneDeviceAuthority, renewal = false): PreparedDetailedPhoneGrant => {
+      selected?: PhoneDeviceAuthority, renewal = false, enrollmentPrechecked?: Promise<void>): PreparedDetailedPhoneGrant => {
       let used = false
       let mintAttempted = false
       let approved = selected
@@ -522,7 +524,8 @@ export async function loadPhoneLoginIssuer(): Promise<PhoneLoginIssuer | undefin
       }
       const prechecked = guarded(async () => {
         await step(trace, 'profile', check)
-        await precheckPhoneGrant(profile, trace, pending, () => used)
+        if (enrollmentPrechecked) await enrollmentPrechecked
+        else await precheckPhoneGrant(profile, trace, pending, () => used)
       })
       prechecked.catch(() => {})
       return {
@@ -563,7 +566,11 @@ export async function loadPhoneLoginIssuer(): Promise<PhoneLoginIssuer | undefin
           await unchanged()
           requireValid(devicesPath)
           return phoneDeviceAuthorities(await readProfile(devicesPath), profile)
-        }, ledger, prepare: (selected, trace, pending, renewal) => prepare(trace, pending, selected, renewal),
+        }, ledger, prepare: (selected, trace, pending, renewal, prechecked) => prepare(trace, pending, selected, renewal, prechecked),
+        precheck: (trace, pending, claimed) => guarded(async () => {
+          await step(trace, 'profile', unchanged)
+          await precheckPhoneGrant(profile, trace, pending, claimed)
+        }),
         ownerLoginCommand: `/usr/local/bin/devtunnel user login -d${profile.provider.toLowerCase() === 'github' ? ' -g' : ''}`,
         inspect: async (selected: PhoneDeviceAuthority) => {
           let failed: PhoneLoginStep | undefined

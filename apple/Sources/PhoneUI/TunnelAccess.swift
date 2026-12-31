@@ -13,6 +13,7 @@ struct TunnelAccess: View {
     @PhoneState private var issue: String?
     @PhoneState private var details = false
     @PhoneState private var openWeb = false
+    @PhoneState private var enrollment: PhoneEnrollmentLaunch?
     @Theme private var theme
 
     var body: some View {
@@ -33,8 +34,18 @@ struct TunnelAccess: View {
                 .disabled(reading || phone.space.busy || phone.confirmingChange)
             }
         }
-        .sheet(isPresented: $showingPairing) {
-            PairingSheet(phone: phone, entry: entry, pairing: pairing)
+        .sheet(isPresented: $showingPairing, onDismiss: {
+            guard let next = enrollment else { return }
+            enrollment = nil
+            Task {
+                do { try await next.signIn(phone: phone, entry: entry, anchor: anchor) }
+                catch { if phone.tunnelEntry == entry { issue = error.localizedDescription } }
+            }
+        }) {
+            PairingSheet(phone: phone, entry: entry, pairing: pairing) { next in
+                enrollment = next
+                showingPairing = false
+            }
         }
         .onChange(of: phone.tunnelEntry) {
             showingPairing = false
@@ -155,10 +166,14 @@ private struct TunnelOptions: View {
     let openWeb: () -> Void
     @PhoneState private var expanded = false
     @PhoneState private var showingPairing = false
+    @PhoneState private var enrollment: PhoneEnrollmentLaunch?
+    @PhoneState private var anchor = LoginAnchor.Reference()
+    @PhoneState private var issue: String?
     @Theme private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let issue { Notice(text: issue) }
             Button { expanded.toggle() } label: {
                 HStack {
                     Text("More options")
@@ -175,8 +190,19 @@ private struct TunnelOptions: View {
                 Button { showingPairing = true } label: {
                     Label("Device pairing", systemImage: "key").frame(minHeight: 44)
                 }
-                .sheet(isPresented: $showingPairing) {
-                    PairingSheet(phone: phone, entry: entry, pairing: pairing)
+                .background(LoginAnchor(reference: anchor))
+                .sheet(isPresented: $showingPairing, onDismiss: {
+                    guard let next = enrollment else { return }
+                    enrollment = nil
+                    Task {
+                        do { try await next.signIn(phone: phone, entry: entry, anchor: anchor) }
+                        catch { if phone.tunnelEntry == entry { issue = error.localizedDescription } }
+                    }
+                }) {
+                    PairingSheet(phone: phone, entry: entry, pairing: pairing) { next in
+                        enrollment = next
+                        showingPairing = false
+                    }
                 }
                 RememberTunnel(phone: phone, visit: phone.visit)
             }
@@ -216,6 +242,7 @@ private struct PairingSheet: View {
     let phone: PhoneModel
     let entry: PhoneModel.TunnelEntry
     let pairing: PhonePairing
+    let ready: (PhoneEnrollmentLaunch) -> Void
     @PhoneState private var saved: PublicKeys?
     @PhoneState private var pending: PhonePairing.DeviceKey?
     @PhoneState private var issuer = ""
@@ -225,6 +252,8 @@ private struct PairingSheet: View {
     @PhoneState private var issue: String?
     @PhoneState private var discarding = false
     @PhoneState private var forgetting = false
+    @PhoneState private var scanning = false
+    @PhoneState private var scanned: String?
     @Environment(\.dismiss) private var dismiss
     @Theme private var theme
 
@@ -246,6 +275,7 @@ private struct PairingSheet: View {
                         publicKey("iPhone public key", saved.device)
                         publicKey("Trusted issuer public key", saved.issuer)
                         Text("Choose Connect to sign in. To change the trusted issuer, forget this pairing first.")
+                        Button("Scan another pairing code") { scanning = true }.frame(minHeight: 44)
                     } else if !unreadable {
                         enrollment
                     }
@@ -286,6 +316,13 @@ private struct PairingSheet: View {
             catch { unreadable = true; issue = error.localizedDescription }
         }
         .onDisappear { pending = nil }
+        .sheet(isPresented: $scanning, onDismiss: {
+            guard let code = scanned else { return }
+            scanned = nil
+            scan(code)
+        }) {
+            PhoneQRCodeScanner { code in scanned = code; scanning = false }
+        }
     }
 
     private func publicKey(_ label: String, _ text: String) -> some View {
@@ -297,6 +334,15 @@ private struct PairingSheet: View {
     }
 
     @ViewBuilder private var enrollment: some View {
+        Button { scanning = true } label: {
+            ActionLabel(title: "Scan pairing code", symbol: "qrcode.viewfinder", primary: true)
+        }
+        Text("Ask the hub owner to show a pairing code on that computer. Scan it, sign in, then confirm the matching code on the computer.")
+            .font(.callout).foregroundStyle(theme.muted)
+        DisclosureGroup("Pair with public keys") { manualEnrollment }
+    }
+
+    @ViewBuilder private var manualEnrollment: some View {
         Text("Pair this iPhone before your first login. Exchange only public keys directly with your trusted Linux operator, outside the tunnel.")
         if let pending {
             let device = PhoneLoginKeys.encode(pending.publicKey)
@@ -326,6 +372,28 @@ private struct PairingSheet: View {
 
     private func generate() {
         perform { pending = try await PhonePairing.makeDeviceKey() }
+    }
+
+    private func scan(_ code: String) {
+        perform {
+            let invitation = try PhoneEnrollment(qr: code)
+            guard invitation.origin.url == pairing.origin else { throw PhoneEnrollmentSession.Failure.pairingChanged }
+            let existing = try await pairing.load()
+            guard current else { throw ProfileError.stale }
+            if let existing, existing.issuer != invitation.issuer { throw PhoneEnrollmentSession.Failure.issuerChanged }
+            let keys: PhonePairing.Keys
+            if let existing { keys = existing }
+            else {
+                keys = PhonePairing.Keys(device: try await PhonePairing.makeDeviceKey(), issuer: invitation.issuer)
+                guard current else { throw ProfileError.stale }
+                try await phone.changePairing(entry, changed: true) { try await pairing.save(keys) }
+            }
+            guard current else { throw ProfileError.stale }
+            saved = PublicKeys(keys)
+            pending = nil
+            ready(PhoneEnrollmentLaunch(invitation: invitation, keys: keys))
+            dismiss()
+        }
     }
 
     private func save(_ device: PhonePairing.DeviceKey) {

@@ -1,0 +1,140 @@
+import Fastify from 'fastify'
+import { Aes256Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from '@hpke/core'
+import { generateKeyPairSync, randomBytes } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import { PhoneGrantLedger } from './phone-login-ledger.js'
+import { phoneDeviceAuthorities, phoneDeviceID } from './phone-login-policy.js'
+import { phonePairingProposal, phonePairingProposalDigest } from './phone-enrollment.js'
+import { registerPhoneEnrollment } from './phone-enrollment-routes.js'
+import type { PhoneLoginIssuer } from './phone-login-issuer.js'
+
+it.each(['normal', 'last-moment', 'late'] as const)('root confirmation %s: bounded completion and durable no-replay', async mode => {
+  const directory = await mkdtemp(join(tmpdir(), 'phone-enrollment-routes-'))
+  const origin = 'https://fixture-4318.usw2.devtunnels.ms'
+  const issuer = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const device = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const point = (key: typeof issuer.publicKey) => {
+    const { x, y } = key.export({ format: 'jwk' })
+    return Buffer.concat([Buffer.from([4]), Buffer.from(x!, 'base64url'), Buffer.from(y!, 'base64url')]).toString('base64url')
+  }
+  const issuerKey = point(issuer.publicKey), deviceKey = point(device.publicKey)
+  let clock = Date.now()
+  const invitation = { version: 2 as const, id: randomBytes(32).toString('base64url'), origin, issuer: issuerKey,
+    issued: clock, expires: clock + 300_000 }
+  const secret = randomBytes(32).toString('base64url')
+  const proposal = phonePairingProposal('agenticremote-pair://invite#' +
+    Buffer.from(JSON.stringify({ ...invitation, secret })).toString('base64url'), deviceKey)
+  const selected = phoneDeviceAuthorities(JSON.stringify({
+    version: 2, origin, username: 'fixture', provider: 'github', issuerPublicKey: issuerKey,
+    devices: [{ key: deviceKey, epoch: randomBytes(32).toString('base64url'), renewal: false }],
+  }), { origin, username: 'fixture', provider: 'github', issuerPublicKey: issuerKey })[0]
+  const ledger = new PhoneGrantLedger(directory)
+  let confirmedAt: number | undefined, proposed = 0, minted = 0, checked = 0
+  const grantDeadline = Date.now() + 86_400_000
+  const store = {
+    readInvite: async () => invitation,
+    propose: async () => { proposed++ },
+    status: async () => confirmedAt === undefined ? { status: 'pending' as const } : { status: 'paired' as const, confirmedAt },
+  }
+  const fixture: PhoneLoginIssuer = {
+    origin, issuerKey: issuer.privateKey, deviceKey, prepare: () => { throw new Error('legacy forbidden') },
+    v2: {
+      ledger, device: async id => confirmedAt !== undefined && id === selected.id ? selected : undefined,
+      ownerLoginCommand: '/usr/local/bin/devtunnel user login -d', inspect: async () => 'ok',
+      prepare: (_authority, _trace, _pending, _renewal) => ({
+        issue: async current => {
+          expect(await current()).toBe('ok')
+          expect((await ledger.snapshot(selected.binding))?.sequence).toBe(1)
+          minted++
+          await ledger.record(selected.binding, grantDeadline)
+          return { token: 'synthetic-connect-grant', expires: grantDeadline }
+        },
+      }),
+    },
+  }
+  // Read-only enrollment checks run while the operator considers confirmation.
+  Object.assign(fixture.v2!, { precheck: async () => { checked++ } })
+  const suite = new CipherSuite({ kem: new DhkemP256HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() })
+  const state = randomBytes(32).toString('base64url')
+  const info = (purpose: string) => new TextEncoder().encode(
+    `AgenticRemote.phone.v2|${purpose}|${origin}|${phoneDeviceID(deviceKey)}|${phoneDeviceID(issuerKey)}|${state}|${invitation.id}`)
+  const sender = await suite.createSenderContext({
+    senderKey: await suite.kem.importKey('jwk', device.privateKey.export({ format: 'jwk' }), false),
+    recipientPublicKey: await suite.kem.importKey('jwk', issuer.publicKey.export({ format: 'jwk' })),
+    info: info('pair-start'),
+  })
+  const proof = Buffer.concat([Buffer.from(sender.enc), Buffer.from(await sender.seal(new TextEncoder().encode(JSON.stringify({
+    sequence: 1, issued: Date.now(), proposal: phonePairingProposalDigest(proposal),
+  }))))]).toString('base64url')
+  const path = `/api/phone-login/pair/${Buffer.from(JSON.stringify(proposal)).toString('base64url')}/${proof}/start?state=${state}`
+  const apps: ReturnType<typeof Fastify>[] = []
+  async function start() {
+    const app = Fastify()
+    apps.push(app)
+    await registerPhoneEnrollment(app, fixture, store, () => clock)
+    const page = await app.inject({ url: path })
+    expect(page.statusCode, 'pairing entry must not be missing').toBe(200)
+    expect(page.body).toContain('Confirm on your computer')
+    expect(page.body).not.toContain(secret)
+    const approval = /name="approval" value="([A-Za-z0-9_-]{43})"/.exec(page.body)![1]
+    return { app, approval }
+  }
+  try {
+    const { app, approval } = await start()
+    expect(await ledger.snapshot(selected.binding)).toBeUndefined()
+    const headers = { origin }
+    expect((await app.inject({ url: path + '&extra=1' })).statusCode).toBe(400)
+    const substituted = { ...proposal, comparison: 'AAAA-BBBB-CCCC' }
+    const forgedPath = `/api/phone-login/pair/${Buffer.from(JSON.stringify(substituted)).toString('base64url')}/${proof}/start?state=${state}`
+    expect((await app.inject({ url: forgedPath })).statusCode).toBe(403)
+    expect((await app.inject({ method: 'POST', url: '/api/phone-login/pair/prepare',
+      headers: { origin: 'https://another.example.com' }, payload: { approval } })).statusCode).toBe(403)
+    expect((await app.inject({ method: 'POST', url: '/api/phone-login/pair/finish', headers, payload: { approval } })).statusCode).toBe(403)
+    expect((await app.inject({ method: 'POST', url: '/api/phone-login/pair/prepare', headers, payload: { approval } })).statusCode).toBe(200)
+    expect(proposed).toBe(1)
+    expect(checked).toBe(1)
+    expect((await app.inject({ url: `/api/phone-login/pair/status?approval=${approval}` })).json().status).toBe('pending')
+    expect(minted).toBe(0)
+    confirmedAt = mode === 'normal' ? clock : invitation.expires + (mode === 'late' ? 1 : -100)
+    if (mode !== 'normal') clock = invitation.expires + 500
+    if (mode === 'late') {
+      expect((await app.inject({ url: `/api/phone-login/pair/status?approval=${approval}` })).statusCode).toBe(403)
+      expect(minted).toBe(0)
+      return
+    }
+    expect((await app.inject({ url: `/api/phone-login/pair/status?approval=${approval}` })).json().status).toBe('paired')
+    const result = await app.inject({ method: 'POST', url: '/api/phone-login/pair/finish', headers, payload: { approval } })
+    expect(result.statusCode).toBe(302)
+    const callback = new URL(result.headers.location!)
+    expect(callback.hostname + callback.pathname).toBe('phone/v2-complete')
+    const box = Buffer.from(callback.hash.slice(1), 'base64url')
+    const receiver = await suite.createRecipientContext({
+      recipientKey: await suite.kem.importKey('jwk', device.privateKey.export({ format: 'jwk' }), false),
+      senderPublicKey: await suite.kem.importKey('jwk', issuer.publicKey.export({ format: 'jwk' })),
+      enc: box.subarray(0, 65), info: info('complete'),
+    })
+    const received = JSON.parse(Buffer.from(await receiver.open(box.subarray(65))).toString())
+    expect(received).toMatchObject({ token: 'synthetic-connect-grant', sequence: 1, epoch: selected.epoch })
+    expect(minted).toBe(1)
+    expect((await app.inject({ method: 'POST', url: '/api/phone-login/pair/finish', headers, payload: { approval } })).statusCode).toBe(403)
+    if (mode === 'last-moment') {
+      expect((await app.inject({ url: path })).statusCode).toBe(403)
+      expect(minted).toBe(1)
+      return
+    }
+    await app.close()
+    const restarted = await start()
+    await restarted.app.inject({ method: 'POST', url: '/api/phone-login/pair/prepare', headers, payload: { approval: restarted.approval } })
+    await restarted.app.inject({ url: `/api/phone-login/pair/status?approval=${restarted.approval}` })
+    const replay = await restarted.app.inject({ method: 'POST', url: '/api/phone-login/pair/finish', headers, payload: { approval: restarted.approval } })
+    expect(replay.headers.location).toContain('phone/v2-failure#')
+    expect(minted).toBe(1)
+    expect((await ledger.snapshot(selected.binding))?.deadline, 'a refused replay must preserve the working grant renewal deadline').toBe(grantDeadline)
+  } finally {
+    await Promise.all(apps.map(app => app.close()))
+    await rm(directory, { recursive: true, force: true })
+  }
+})

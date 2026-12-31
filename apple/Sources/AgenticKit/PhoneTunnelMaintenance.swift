@@ -180,6 +180,12 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
         }
         return try TunnelGrant(tunnel, data: token, pairing: pairing, rememberPhone: remember)
     }
+    package func receivedEnrollment(_ data: Data, tunnel: DevTunnel, device: String, issuer: String,
+                                     failure: Bool, remember: @escaping @MainActor @Sendable () -> Bool) throws -> TunnelGrant {
+        if failure { throw try issue(data) }
+        return try received(data, tunnel: tunnel,
+            binding: TunnelGrant.PhoneAuthorization.binding(device: device, issuer: issuer), remember: remember)
+    }
     private func issue(_ data: Data) throws -> PhoneTunnelIssue {
         let value = try JSONDecoder().decode(Status.self, from: data)
         let commands = ["/usr/local/bin/devtunnel user login -d", "/usr/local/bin/devtunnel user login -d -g"]
@@ -237,6 +243,7 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
     package func renew<Key: HPKEDiffieHellmanPrivateKey>(
         _ grant: TunnelGrant, device: Key, issuer: String, current: () -> Bool,
         rememberPhone: @escaping @MainActor @Sendable () -> Bool,
+        willSubmit: () -> Void = {},
         persist: (TunnelGrant) throws -> Bool
     ) async throws -> TunnelGrant where Key.PublicKey == P256.KeyAgreement.PublicKey {
         guard !closed, !exchanging, rememberPhone(), !grant.expired else { throw HubError.access }
@@ -255,6 +262,7 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
             issuer: issuer, purpose: "renew-proof", state: state, nonce: value.nonce)
         let body = try JSONEncoder().encode(["device": Self.digest(PhoneLoginKeys.encode(device.publicKey)), "state": state, "proof": proof])
         try save(next)
+        willSubmit()
         let (data, status) = try await call(grant, path: "/renew", body: body, current: current)
         let sealed = try JSONDecoder().decode(Sealed.self, from: data)
         let result = try open(sealed.sealed, tunnel: grant.tunnel, device: device, issuer: issuer,
@@ -272,7 +280,7 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
 
     package func authorize<Key: HPKEDiffieHellmanPrivateKey>(
         _ tunnel: DevTunnel, device: Key, issuer: String, browser: any PhoneLoginBrowser, current: () -> Bool,
-        rememberPhone: @escaping @MainActor @Sendable () -> Bool = { true }
+        rememberPhone: @escaping @MainActor @Sendable () -> Bool = { true }, sequenceFloor: Int64 = 0
     ) async throws -> TunnelGrant where Key.PublicKey == P256.KeyAgreement.PublicKey {
         guard !closed, !exchanging, current(), !Task.isCancelled else { throw HubError.stale }
         exchanging = true
@@ -281,6 +289,8 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
         let binding = TunnelGrant.PhoneAuthorization.binding(device: deviceKey, issuer: issuer)
         var stored = try load(tunnel, binding: binding) ??
             State(origin: tunnel.origin.url.absoluteString, binding: binding, generation: nil, epoch: nil, sequence: 0, uncertain: false)
+        guard sequenceFloor >= 0, sequenceFloor <= Self.maxSequence else { throw HubError.malformed }
+        stored.sequence = max(stored.sequence, sequenceFloor)
         guard stored.sequence < Self.maxSequence else { throw HubError.access }
         stored.sequence += 1
         stored.uncertain = true

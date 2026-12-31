@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
 import { mkdir, open, rename, unlink, type FileHandle } from 'node:fs/promises'
 import { createServer } from 'node:net'
+import { setTimeout as delay } from 'node:timers/promises'
 import { isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 
@@ -14,7 +15,7 @@ const record = z.strictObject({
   deadline: z.number().finite().positive().optional(),
 })
 export type PhoneGrantState = z.infer<typeof record>
-const failure = () => new Error('Phone grant state unavailable')
+const failure = (cause?: unknown) => new Error('Phone grant state unavailable', { cause })
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT'
 const lockOwner = z.strictObject({ version: z.literal(2), pid: z.number().int().positive().max(2147483647) })
 async function removeTemporary(path: string) {
@@ -70,23 +71,30 @@ export class PhoneGrantLedger {
       try { return await this.read(binding) } finally { await directory.close() }
     } catch (error) {
       if (missing(error)) return undefined
-      throw failure()
+      throw failure(error)
     }
   }
 
   private async guard(directory: FileHandle, binding: string) {
     const stat = await directory.stat({ bigint: true })
     const identity = createHash('sha256').update(`${stat.dev}:${stat.ino}:${binding}`).digest('hex')
-    const server = createServer(socket => socket.destroy())
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject)
-      server.once('listening', () => { server.removeListener('error', reject); resolve() })
-      // Linux abstract sockets release atomically on process death. The
-      // portable kernel-owned port is only needed by macOS test fixtures.
-      if (process.platform === 'linux') server.listen({ path: `\0agenticremote.phone.v2.${identity}` })
-      else server.listen({ host: '127.0.0.1', port: 32768 + parseInt(identity.slice(0, 8), 16) % 28232, exclusive: true })
-    })
-    return () => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    const deadline = performance.now() + 5_000
+    for (;;) {
+      const server = createServer(socket => socket.destroy())
+      try {
+        await new Promise<void>((resolve, reject) => {
+          server.once('error', reject)
+          server.once('listening', () => { server.removeListener('error', reject); resolve() })
+          // Linux abstract sockets release atomically on process death.
+          if (process.platform === 'linux') server.listen({ path: `\0agenticremote.phone.v2.${identity}` })
+          else server.listen({ host: '127.0.0.1', port: 32768 + parseInt(identity.slice(0, 8), 16) % 28232, exclusive: true })
+        })
+        return () => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== 'EADDRINUSE' || performance.now() >= deadline) throw error
+        await delay(10)
+      }
+    }
   }
 
   private async recoverLock(path: string) {
@@ -115,14 +123,23 @@ export class PhoneGrantLedger {
       const lockPath = join(this.directory, `${binding}.lock`)
       let lock: FileHandle | undefined
       let release: (() => Promise<void>) | undefined
+      const acquire = () => open(lockPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
       try {
-        release = await this.guard(directory, binding)
+        // Mac fixtures need the port only for stale-owner recovery; ordinary
+        // exclusive file creation must not collide with unrelated TCP users.
+        if (process.platform === 'linux') release = await this.guard(directory, binding)
         try {
-          lock = await open(lockPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
+          lock = await acquire()
         } catch (error) {
           if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST') throw error
-          await this.recoverLock(lockPath)
-          lock = await open(lockPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
+          release ??= await this.guard(directory, binding)
+          try {
+            lock = await acquire()
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST') throw error
+            await this.recoverLock(lockPath)
+            lock = await acquire()
+          }
         }
         await lock.writeFile(JSON.stringify({ version: 2, pid: process.pid }))
         await lock.sync()
@@ -137,7 +154,7 @@ export class PhoneGrantLedger {
           try { await release?.() } finally { await directory.close() }
         }
       }
-    }).catch(() => { throw failure() })
+    }).catch(error => { throw failure(error) })
     this.queue = operation.then(() => {}, () => {})
     return operation
   }
@@ -184,6 +201,12 @@ export class PhoneGrantLedger {
       sequence: prior?.sequence ?? 0,
       ...(deadline === undefined ? {} : { deadline }),
     }))
+  }
+
+  ensure(binding: string): Promise<PhoneGrantState> {
+    return this.update(binding, prior => prior ?? {
+      version: 2, binding, generation: randomBytes(32).toString('base64url'), sequence: 0,
+    })
   }
 
   consume(binding: string, generation: string, sequence: number): Promise<PhoneGrantState> {

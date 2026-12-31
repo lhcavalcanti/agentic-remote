@@ -114,6 +114,7 @@ describe('versioned private phone exchange', () => {
     let enrolled = false
     let renewals = 0
     let browserRounds = 0
+    let challengeReads = 0
     try {
       for await (const line of createInterface({ input: child.stdout })) {
         if (!enrolled) {
@@ -161,6 +162,10 @@ describe('versioned private phone exchange', () => {
           expect(request.headers?.['X-Tunnel-Authorization']).toBe('tunnel synthetic.fixture.only')
           expect(request.headers?.Origin).toBe(origin)
           expect(request.headers?.Cookie).toBeUndefined()
+          if (url.pathname === `${base}/challenge` && ++challengeReads === 4) {
+            child.stdin.write(JSON.stringify({ status: 503, body: 'Synthetic pre-submit outage' }) + '\n')
+            continue
+          }
           if (url.pathname === `${base}/renew`) renewals += 1
           const result = await app.inject({
             method: request.method as 'GET' | 'POST', url: url.pathname + url.search,

@@ -366,6 +366,10 @@ private final class TunnelPipe: URLProtocol, @unchecked Sendable {
     precondition(settled)
     savedVault.afterSave = { vault.failClear = true }
     await runtime.poll(profile: item, logins: logins, device: device, issuer: issuer,
+                       current: { true }, rememberPhone: { true })
+    precondition(runtime.issue?.code == "maintenance-offline" && !client.phoneGrant!.expired)
+    try runtime.attach(client)
+    await runtime.poll(profile: item, logins: logins, device: device, issuer: issuer,
                              current: { true }, rememberPhone: { true })
     guard let rotated = client.phoneGrant, case .phone(let before) = authorized.saved,
           case .phone(let after) = rotated.saved else { throw HubError.malformed }

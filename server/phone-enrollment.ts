@@ -1,4 +1,4 @@
-import { createHmac, ECDH, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, ECDH, randomBytes, timingSafeEqual } from 'node:crypto'
 import { platform } from 'node:os'
 import { z } from 'zod'
 
@@ -14,9 +14,19 @@ const proposal = z.strictObject({
   version: z.literal(2), id: identifier, origin, issuer: point, deviceKey: point, mac: identifier,
   comparison: z.string().regex(/^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/),
 })
+export const phonePairingProposalSchema = proposal
 export type PhonePairingProposal = z.infer<typeof proposal>
 type PublicInvitation = Omit<z.infer<typeof invitation>, 'secret'>
 const prefix = 'agenticremote-pair://invite#'
+
+// Public wire digest shared with the native client; invitation timestamps are
+// bound separately and never added to the seven-field proposal wire shape.
+export function phonePairingProposalDigest(value: PhonePairingProposal): string {
+  const candidate = proposal.parse(value)
+  return createHash('sha256').update(JSON.stringify([
+    candidate.version, candidate.id, candidate.origin, candidate.issuer, candidate.deviceKey, candidate.mac, candidate.comparison,
+  ])).digest('hex')
+}
 
 function root() {
   if (platform() !== 'linux' || process.getuid?.() !== 0) throw failure()
@@ -96,7 +106,9 @@ export class PhonePairingInvitation {
 
   get metadata(): PublicInvitation { return { ...this.#invite } }
 
-  confirm(value: unknown, operatorComparison: string, renewal = false, now = Date.now()) {
+  // Single-use transcript authentication, not operator consent. The root
+  // command displays this computed comparison and then asks explicit yes/no.
+  confirm(value: unknown, renewal = false, now = Date.now()) {
     root()
     if (this.#spent) throw failure()
     this.#spent = true
@@ -111,8 +123,8 @@ export class PhonePairingInvitation {
       if (mac.length !== 32 || mac.toString('base64url') !== candidate.mac ||
         !timingSafeEqual(mac, authenticate(this.#secret, 'proposal', content))) throw failure()
       const expected = comparison(this.#secret, content)
-      if (candidate.comparison !== expected || operatorComparison !== expected) throw failure()
-      return { deviceKey: candidate.deviceKey, renewal }
+      if (candidate.comparison !== expected) throw failure()
+      return { deviceKey: candidate.deviceKey, renewal, comparison: expected }
     } catch {
       throw failure()
     } finally {

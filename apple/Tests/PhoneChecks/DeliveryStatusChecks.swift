@@ -380,7 +380,12 @@ private final class DeliveryStatusFixture: URLProtocol, @unchecked Sendable {
     await outage()
     expect(phone.deliveryWarning == nil && space.origin != nil, "Read-only outage falsely reported delivery uncertainty")
     await resume()
+    phone.current.tunnel = PhoneTunnelRuntime(profile: phone.profiles.active.id)
+    phone.current.tunnel?.cannotReadPairing()
+    expect(phone.issue?.contains("pairing") == true, "A live tunnel warning was hidden")
     await outage(401)
+    expect(phone.issue == nil && phone.tunnelNoticeTitle == "Sign-in expired",
+           "An old tunnel warning obscured the refused connection's resume prompt")
     expect(phone.deliveryWarning == nil && space.origin == nil, "Read-only access refusal falsely reported delivery uncertainty")
     space.disconnect()
     if !failures.isEmpty {

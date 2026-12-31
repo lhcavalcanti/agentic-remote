@@ -14,6 +14,8 @@ private final class DeliveryStatusFixture: URLProtocol, @unchecked Sendable {
         var writes = [String]()
         var holdWrite = false
         var holdCategories = false
+        var categoryConflict = false
+        var categoryPosts = 0
         var categoryRevision = 1
         var lane = ["forge:one", "forge:two"]
         var orderRevision = 1
@@ -59,6 +61,10 @@ private final class DeliveryStatusFixture: URLProtocol, @unchecked Sendable {
             return reply(#"{"supportsGuardedReorder":true,"sessionOrder":{"revision":\#(saved.orderRevision),"order":{"forge":\#(order)}}}"#)
         }
         if url.path == "/api/session-categories" {
+            if request.httpMethod == "POST" {
+                Self.state.withLock { $0.categoryPosts += 1 }
+                if value.categoryConflict { return reply("{}", status: 409) }
+            }
             let revision = Self.state.withLock { state in
                 if request.httpMethod == "POST" { state.categoryRevision += 1 }
                 return state.categoryRevision
@@ -188,6 +194,43 @@ private final class DeliveryStatusFixture: URLProtocol, @unchecked Sendable {
     expect(firstMove && secondMove && space.data.order.order["forge"] == lane,
            "An overlapping poll rolled back the verified lane order")
 
+    DeliveryStatusFixture.state.withLock { $0.categoryConflict = true }
+    let conflict = await space.organize(.create("Conflict"), epoch: space.epoch, revision: 3)
+    DeliveryStatusFixture.state.withLock { $0.categoryConflict = false }
+    let attempted = await space.organize(.create("Too soon"), epoch: space.epoch, revision: 3)
+    expect(!conflict && !attempted && space.organizationError == Workspace.organizationConflictMessage &&
+           DeliveryStatusFixture.state.withLock { $0.categoryPosts } == 3,
+           "A second edit bypassed review after 409")
+    DeliveryStatusFixture.state.withLock {
+        $0.categoryRevision = 1
+        $0.orderRevision = 1
+        $0.lane = reversed
+        $0.readStatus = 503
+    }
+    let failedReview = await space.reviewOrganization(epoch: space.epoch)
+    expect(!failedReview && space.organizationError != nil, "A failed review unlocked the editor")
+    DeliveryStatusFixture.state.withLock { $0.readStatus = 200; $0.holdCategories = true }
+    let stalePoll = Task { await space.refresh(automatic: true) }
+    for _ in 0..<300 where DeliveryStatusFixture.state.withLock({ $0.release == nil }) {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let review = Task { await space.reviewOrganization(epoch: space.epoch) }
+    await Task.yield()
+    let releaseReview = DeliveryStatusFixture.state.withLock { state in
+        defer { state.holdCategories = false; state.release = nil }
+        state.categoryRevision = 2
+        return state.release
+    }
+    precondition(releaseReview != nil)
+    releaseReview?()
+    await stalePoll.value
+    let reviewedBackup = await review.value
+    expect(reviewedBackup && space.organizationError == nil && space.data.categoryRevision == 2 &&
+           space.data.order.revision == 1 && space.data.order.order["forge"] == reversed,
+           "Review failed to apply the restored hub's lower category and lane revisions")
+    let afterReview = await space.organize(.create("After review"), epoch: space.epoch, revision: 2)
+    expect(afterReview && space.data.categoryRevision == 3, "Review left organization stuck on 409")
+
     await reset()
     let work = phone.profiles.active.id
     let personal = phone.profiles.items[1].id
@@ -287,7 +330,7 @@ private final class DeliveryStatusFixture: URLProtocol, @unchecked Sendable {
     precondition(space.actionUncertain && space.origin == nil)
     await resume()
     let reviewed = await space.reviewOrganization(epoch: space.epoch)
-    expect(reviewed && !space.organizationUncertain, "The organization review must actually succeed")
+    expect(reviewed && !space.organizationNeedsReview, "The organization review must actually succeed")
     expect(space.actionUncertain, "Reviewing organization acknowledged a pending answer")
     expect(DeliveryStatusFixture.state.withLock { $0.writes.count } == 1, "Order review replayed an answer")
     await outage()

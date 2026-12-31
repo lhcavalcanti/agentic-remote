@@ -426,10 +426,11 @@ Search and filters temporarily expand matching categories. Categorized
 sessions appear once, above the remaining computer groups.
 In Sessions, forks follow their parent when both are visible in the same
 category or computer group. Otherwise the fork keeps its branch icon and
-appears on its own. This does not change the saved order in Organize.
-In Sessions the insertion line and VoiceOver moves follow the visible
-fork families. Siblings can trade places but a move cannot split a family.
-Organize continues to show and edit the underlying order.
+appears on its own. Sessions and Organize use the same fork grouping for
+dragging and VoiceOver. Siblings can trade places within a group. Moving
+any family member between categories or back to its computer moves the
+whole family in one request, including hidden forks in the source group.
+Forks already filed in another category stay there.
 While offline, tap a collapsed category to reveal its cached sessions
 temporarily, including counts-only categories. This does not save or replay
 a category change; reconnecting restores the hub's organization. Existing
@@ -462,9 +463,10 @@ to an unchecked lane write.
 Category writes use the existing revision-checked routes and work even when
 the session's owning computer is offline. Generic phone preference writes
 and all reader writes remain blocked.
-If another device changes the organization, review the latest list before
-editing. Failed or unconfirmed saves are shown explicitly and are never
-replayed. Use **Review latest organization** before editing again. This
+If the hub rejects a stale edit or cannot confirm a save, editing pauses on
+both screens until **Review latest organization** succeeds in Organize.
+Review reads the hub again, even if a backup restore lowered its revisions.
+It never retries the rejected edit. This
 does not acknowledge an unconfirmed answer or message. If an unconfirmed
 answer pauses editing, tap **Done**, check the request in its conversation,
 then tap **I checked the request**. This does not resend the answer.

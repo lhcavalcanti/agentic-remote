@@ -67,11 +67,11 @@ package struct SessionForkRow: Identifiable {
         return rows[(index + 1)...].first { $0.depth <= rows[index].depth }?.id
     }
 
-    /// Translate a visible gap into a single stored move. A parent and its visible
-    /// descendants move together on screen; only its root changes saved slots.
-    package static func placement(moving row: Session, over target: Key, after lower: Bool,
-                                  order: [String], rows: [String: Session], lane: Bool) -> Placement? {
-        let key = row.key
+    /// Within a section only the root's position changes. Across sections
+    /// preview the same complete family that the hub will insert atomically.
+    static func placement(moving key: Key, over target: Key, after lower: Bool,
+                                  order: [String], rows: [String: Session], lane: Bool,
+                                  incoming: [Session]) -> Placement? {
         let stored = Set(order)
         // A roster update can precede the lane snapshot. Never plan against a
         // smaller family than the user sees or submit an incomplete lane.
@@ -80,13 +80,21 @@ package struct SessionForkRow: Identifiable {
         let source = order.firstIndex(of: key.orderID)
         guard !lane || source != nil else { return nil }
         let members = order.compactMap { rows[$0] }
-        let before = display(source == nil ? members + [row] : members)
-        guard let start = before.firstIndex(where: { $0.id == key }),
+        let joining = incoming.filter { rows[$0.key.orderID] != nil }
+        let before = display(source == nil ? members + joining : members)
+        guard let start = before.firstIndex(where: { $0.id == (joining.first?.key ?? key) }),
               let hover = before.firstIndex(where: { $0.id == target }) else { return nil }
         func end(_ index: Int) -> Int {
             before[(index + 1)...].firstIndex { $0.depth <= before[index].depth } ?? before.count
         }
-        let stop = end(start)
+        var stop = end(start)
+        if source == nil {
+            // Hidden ancestors can leave several visible roots. Each root may
+            // also pick up children already filed in the destination.
+            let arriving = Set(joining.map(\.key))
+            while stop < before.count, arriving.contains(before[stop].id) { stop = end(stop) }
+            guard !arriving.isEmpty, arriving.isSubset(of: before[start..<stop].map(\.id)) else { return nil }
+        }
         guard !(start..<stop).contains(hover) else { return nil }
         let after = source == nil ? lower : hover > start
         var peer = hover
@@ -97,14 +105,12 @@ package struct SessionForkRow: Identifiable {
         if !sibling { peer = hover }
         let marker = after && sibling ? end(peer) - 1 : peer
         let gap = marker + (after ? 1 : 0)
-        var expected = before.map(\.id)
-        let family = Array(expected[start..<stop])
-        expected.removeSubrange(start..<stop)
-        expected.insert(contentsOf: family, at: gap > start ? gap - family.count : gap)
-        guard source == nil || expected != before.map(\.id) else { return nil }
+        guard gap <= start || gap >= stop else { return nil }
+        let insertion = gap > start ? gap - (stop - start) : gap
+        guard source == nil || insertion != start else { return nil }
 
         var next = order
-        var block = [key.orderID]
+        var block = incoming.map(\.key.orderID)
         if let source {
             var limit = source + 1
             if lane {
@@ -120,9 +126,16 @@ package struct SessionForkRow: Identifiable {
             if lane { while index < next.count && rows[next[index]] == nil { index += 1 } }
         }
         next.insert(contentsOf: block, at: index)
-        // A cross-section move can introduce previously absent parentage.
-        // Refuse an edit that the destination cannot actually display at the marker.
-        guard display(next.compactMap { $0 == key.orderID ? row : rows[$0] }).map(\.id) == expected else { return nil }
+        // Rejoining children may change sibling order inside the block, but
+        // its visible bounds and all unrelated rows must match the marker.
+        var projected = display(next.compactMap { rows[$0] }).map(\.id)
+        guard projected.count == before.count else { return nil }
+        let placed = insertion..<(insertion + stop - start)
+        if source != nil, !projected[placed].elementsEqual(before[start..<stop].map(\.id)) { return nil }
+        projected.removeSubrange(placed)
+        var remaining = before.map(\.id)
+        remaining.removeSubrange(start..<stop)
+        guard projected == remaining else { return nil }
         return Placement(marker: before[marker].id, after: after, order: next, index: index)
     }
 }

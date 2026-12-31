@@ -597,14 +597,18 @@ package final class Hub {
             case .collapsedShows(let value):
                 guard ["attention-unread", "attention", "none"].contains(value) else { throw HubError.invalidInput }
                 fields.collapsedShows = value
-            case .move(let key, let id, let index):
-                guard verified.session(key) != nil, index == nil || verified.manualOrder else { throw HubError.response(409) }
+            case .move(let keys, let id, let index):
+                guard let key = keys.first, keys.count <= 2000, verified.session(key) != nil,
+                      index == nil || verified.manualOrder else { throw HubError.response(409) }
+                let source = verified.categories.first { $0.sessions.contains(key.orderID) }
+                let expected = source?.id == id ? [key] : SessionOrganization.family(key, in: verified).map(\.key)
+                guard keys == expected else { throw HubError.response(409) }
                 if let id { _ = try category(id) }
                 if let index, !(0...10_000).contains(index) { throw HubError.invalidInput }
                 path += "/move"
                 method = nil
                 body = try encoder.encode(Move(revision: revision, categoryId: id, index: index,
-                    sessions: [Reference(computerId: key.computer, sessionId: key.session)]))
+                    sessions: keys.map { Reference(computerId: $0.computer, sessionId: $0.session) }))
             }
             guard revision >= 0, revision == verified.categoryRevision else { throw HubError.response(409) }
             if body == nil, method != "DELETE" { body = try encoder.encode(fields) }

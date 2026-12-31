@@ -61,7 +61,8 @@ package final class Workspace {
     package private(set) var actionUncertain = false
     package static let organizationConflictMessage = "Organization changed elsewhere. Review the latest list before editing."
     package private(set) var organizationError: String?
-    package private(set) var organizationUncertain = false
+    package private(set) var organizationNeedsReview = false
+    package private(set) var reviewingOrganization = false
     @ObservationIgnored private var organizing = false
     package var inspector: InspectorScope = .all
     package private(set) var lastRefresh: Date?
@@ -290,7 +291,8 @@ package final class Workspace {
         acting = false
         organizing = false
         organizationError = nil
-        organizationUncertain = false
+        organizationNeedsReview = false
+        reviewingOrganization = false
         acknowledgeAction()
         createError = nil
         endRefresh()
@@ -841,16 +843,24 @@ package final class Workspace {
     }
 
     private func markOrganizationUncertain() {
-        organizationUncertain = true
+        organizationNeedsReview = true
         organizationError = "Organization change not confirmed. Review the latest organization before editing again."
     }
 
     package func reviewOrganization(epoch: UUID) async -> Bool {
-        guard self.epoch == epoch, !busy else { return false }
-        await refresh()
-        guard self.epoch == epoch, ready, !busy, data.categoryRevision >= 0 else { return false }
+        guard self.epoch == epoch, let hub, !busy, !reviewingOrganization else { return false }
+        reviewingOrganization = true
+        defer { if self.epoch == epoch { reviewingOrganization = false } }
+        // Joining an older poll loses resync. Start a new authoritative read
+        // after it drains: a restored hub can legitimately have lower revisions.
+        while refreshing {
+            await withCheckedContinuation { waiting.append($0) }
+            guard self.hub === hub, !busy, !Task.isCancelled else { return false }
+        }
+        await refresh(resync: true)
+        guard self.hub === hub, ready, !busy, !Task.isCancelled, data.categoryRevision >= 0 else { return false }
         organizationError = nil
-        organizationUncertain = false
+        organizationNeedsReview = false
         return true
     }
 
@@ -858,7 +868,7 @@ package final class Workspace {
     package func action<Value: Sendable>(_ owner: Target?, organization: Bool = false,
                                          operation: (Hub) async throws -> Value) async -> Value? {
         guard let hub, ready, !acting, !actionUncertain,
-              !organization || !organizationUncertain,
+              !organization || (!organizationNeedsReview && !reviewingOrganization),
               owner == nil || owner == selection || owner == oracleTarget else { return nil }
         let start = epoch
         acting = true
@@ -875,8 +885,8 @@ package final class Workspace {
                 switch error as? HubError {
                 case .uncertain: markOrganizationUncertain()
                 case .response(409):
+                    organizationNeedsReview = true
                     organizationError = Self.organizationConflictMessage
-                    await refresh()
                 default: organizationError = error.localizedDescription
                 }
                 return nil

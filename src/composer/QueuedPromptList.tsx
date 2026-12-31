@@ -43,7 +43,7 @@ function SortableQueuedPrompt({
   const retainedTitle = retained ? 'Reopen this session to change its queue' : undefined
   return (
     <div
-      className={`queued-prompt${editing ? ' queued-prompt--editing' : ''}${
+      className={`queued-prompt${editing ? ' queued-prompt--editing' : ''}${from ? ' queued-prompt--from' : ''}${
         isDragging ? ' sortable-dragging' : ''
       }`}
       ref={setNodeRef}
@@ -66,8 +66,12 @@ function SortableQueuedPrompt({
             Steer ·{' '}
           </strong>
         )}
-        {from && <strong>From {from.title} ·{' '}</strong>}
-        {from?.text ?? prompt.content}
+        {from ? (
+          <>
+            <strong className="queued-prompt__from">From <bdi>{from.title}</bdi></strong>{' '}
+            <span className="queued-prompt__words">{from.text}</span>
+          </>
+        ) : prompt.content}
       </span>
       {/* Another session's words stay as it wrote them. */}
       {!from && (

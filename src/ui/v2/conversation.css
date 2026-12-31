@@ -67,6 +67,12 @@
   justify-self: start;
 }
 
+@media (pointer: coarse) {
+  :root[data-ui="v2"] .timeline .message--user:has(.message__from) > .message__metadata {
+    margin-bottom: var(--space-2);
+  }
+}
+
 :root[data-ui="v2"] .timeline .conversation-byline {
   display: inline-flex;
   flex-wrap: wrap;

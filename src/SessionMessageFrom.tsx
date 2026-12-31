@@ -6,11 +6,11 @@ import { SessionReferencesContext } from './ui/v2/conversation-attachments'
 export function SessionMessageFrom({ from }: { from: SessionReferenceTarget & { title: string } }) {
   const references = useContext(SessionReferencesContext)
   const session = references?.find(from)
-  if (!session || !references) return <span className="message__from">From {from.title}</span>
+  if (!session || !references) return <span className="message__from">From <bdi>{from.title}</bdi></span>
   return (
     <button className="message__from" onClick={() => references.open(session)}
       title={`Open ${session.title} on ${session.computerName}`} type="button">
-      From {session.title}
+      From <bdi>{session.title}</bdi>
     </button>
   )
 }

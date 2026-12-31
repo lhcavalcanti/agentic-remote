@@ -4492,11 +4492,21 @@ button.message__from {
   text-transform: inherit;
 }
 
+.message__label .message__from {
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+/* Only upward: a tap on the text under it is for the text. */
 @media (pointer: coarse) {
   button.message__from::after {
     position: absolute;
-    inset: -14px -8px;
+    inset: -14px 0 0 -8px;
     content: "";
+  }
+
+  .message__metadata:has(.message__from) {
+    margin-bottom: 8px;
   }
 }
 
@@ -5407,6 +5417,18 @@ button.message__from {
 
 .queued-prompt:last-child {
   border-bottom: 0;
+}
+
+/* Another session's message can't be edited; its Remove stays in line. */
+.queued-prompt--from > .icon-button--danger {
+  grid-column: -2;
+}
+
+.queued-prompt__from {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Waiting for its session, in the order it will be sent; there is nothing
@@ -7691,6 +7713,11 @@ button.message__from {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.composer-attachment__details .composer-attachment__reason {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .composer-attachment__details strong {

@@ -7159,15 +7159,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     announce: announceCategory,
     onChoose: referToSession,
   })
-  const selectSessionRef = useRef(selectSession)
-  selectSessionRef.current = selectSession
+  const openReferredSessionRef = useRef<(session: ManagedSession) => void>(undefined)
+  openReferredSessionRef.current = (session) => {
+    selectSession(session)
+    settleForkFocus(sessionKey(session))
+  }
   const sessionReferences = useMemo(
     () => ({
       // Another hub, or this one before a new pairing, can know the computer by another ID.
       find: ({ computerId, sessionId }: SessionReferenceTarget) => sessions.find((session) =>
         session.id === sessionId && (session.computerId === computerId ||
           computers.some(({ id, nodeId }) => id === session.computerId && nodeId === computerId))),
-      open: (session: ManagedSession) => selectSessionRef.current(session),
+      open: (session: ManagedSession) => openReferredSessionRef.current?.(session),
     }),
     [computers, sessions],
   )

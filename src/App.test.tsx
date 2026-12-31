@@ -23261,7 +23261,7 @@ describe('App', () => {
       expect(screen.getByText('Bye.').closest('article')).toHaveTextContent('From Old work')
       expect(screen.queryByRole('button', { name: 'From Old work' })).toBeNull()
       const queued = screen.getByText('And port 4318.', { exact: false }).closest<HTMLElement>('.queued-prompt')!
-      expect(queued).toHaveTextContent(/^From Course · And port 4318\.$/)
+      expect(queued).toHaveTextContent(/^From Course And port 4318\.$/)
       // The user can remove it, but not put words into that session's mouth.
       expect(within(queued).queryByRole('button', { name: /^Edit/ })).toBeNull()
       expect(within(queued).getByRole('button', { name: /^Remove/ })).toBeEnabled()
@@ -23273,6 +23273,8 @@ describe('App', () => {
 
       await user.click(within(message).getByRole('button', { name: 'From Course Platform' }))
       await waitFor(() => expect(vi.mocked(getSession).mock.lastCall?.slice(0, 2)).toEqual(['computer-2-again', 'course']))
+      // Its button went with the conversation it was in.
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveFocus())
     })
 
     it('writes the chosen name where the @ was and attaches its file, while the reader types on', async () => {
@@ -23299,7 +23301,7 @@ describe('App', () => {
       await act(async () => finish({ file: stored, summaryOnly: 'development cannot reach worker-node.' }))
       await user.keyboard('ged?')
       expect(box).toHaveValue(`Ask @Course Platform what changed?\n\n${line}`)
-      expect(row).toHaveTextContent('Attached · 3 KiB · Summary only. development cannot reach worker-node.')
+      expect(row).toHaveTextContent(/Attached · 3 KiB ?Summary only\. development cannot reach worker-node\.$/)
 
       await user.keyboard('{Enter}')
       await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())

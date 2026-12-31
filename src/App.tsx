@@ -14659,7 +14659,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const ownerKey = sessionKey(selected)
     const reference = { computerId: target.computerId, sessionId: target.id }
     // One file serves every mention of the session in this draft.
-    if (attachesReference(composerDraftsRef.current[ownerKey]?.text ?? '', reference)) return
+    // The hub names the file by the computer's own ID.
+    const nodeId = computersRef.current.find(({ id }) => id === reference.computerId)?.nodeId ?? reference.computerId
+    if (attachesReference(composerDraftsRef.current[ownerKey]?.text ?? '', { ...reference, computerId: nodeId })) return
     const unfinished = composerAttachmentsRef.current[ownerKey]?.find((attachment) =>
       attachment.status !== 'attached' && attachment.reference?.computerId === target.computerId &&
       attachment.reference.sessionId === target.id)

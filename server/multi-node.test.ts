@@ -2383,10 +2383,33 @@ describe('multi-node hub', () => {
         })
       }
 
-      const cannot = (await refer([nodeId, 'remote-session'], [hubId, 'local-session'])).json()
+      // Paired again it has another ID here, but the file names it by its own, which no pairing changes.
+      const file = (await refer([hubId, 'local-session'], [nodeId, 'remote-session'])).json().file.path as string
+      expect((await hub.app.inject({ method: 'DELETE', url: `/api/computers/${nodeId}` })).statusCode).toBeLessThan(300)
+      const again = await hub.app.inject({ method: 'POST', url: '/api/computers', payload: {
+        baseUrl: `http://127.0.0.1:${ports.get(nodeId)}`, token: remote.identity.token, name: 'worker-node',
+      } })
+      expect(again.statusCode, again.body).toBe(201)
+      const { id: newId } = again.json().computer as { id: string }
+      expect(newId).not.toBe(nodeId)
+      await waitForOnline(hub.app, newId)
+      expect(path.basename((await refer([hubId, 'local-session'], [newId, 'remote-session'])).json().file.path))
+        .toContain(`session_${nodeId}_remote-session.md`)
+      expect(await use('ask', [hubId, 'local-session'], file)).toEqual({ status: 200, text: 'Remote answer' })
+
+      const cannot = (await refer([newId, 'remote-session'], [hubId, 'local-session'])).json()
       expect(cannot.summaryOnly).toBe(`${remote.identity.info.name} cannot reach ${hub.identity.info.name}.`)
       expect(await readFile(cannot.file.path, 'utf8')).not.toContain('agentic-remote ask')
       expect(await use('ask', [nodeId, 'remote-session'], cannot.file.path)).toMatchObject({ status: 404 })
+
+      await remote.app.close()
+      await vi.waitFor(() => expect(hub.manager!.listComputers().find(({ id }) => id === newId)?.online).toBe(false),
+        { timeout: 10_000 })
+      for (const command of ['ask', 'tell'] as const) {
+        expect(await use(command, [hubId, 'local-session'], file)).toEqual({
+          status: 503, error: 'worker-node is offline. Reconnect it and try again.',
+        })
+      }
     })
 
     it('stores only a summary on a node that keeps no permissions', async () => {

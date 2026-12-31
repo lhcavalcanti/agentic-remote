@@ -47,7 +47,7 @@ import { NodeIdentityStore } from './node-identity.js'
 import { registerNodeRoutes } from './node-routes.js'
 import { SessionReferenceGrants } from './session-reference-grants.js'
 import { registerSessionReferenceRoutes } from './session-reference-routes.js'
-import { SessionReferences } from './session-references.js'
+import { referableComputer, SessionReferences } from './session-references.js'
 import { registerResponseCompression } from './response-compression.js'
 import { registerStaticFiles } from './static-files.js'
 import { resolveDataDirectory } from './paths.js'
@@ -592,9 +592,11 @@ export async function buildApp(
   ])
   const references = new SessionReferences(service, referenceGrants, {
     route: (id) => manager ? manager.routeTo(id) : id === identity.info.id ? id : undefined,
-    read: async (computerId, sessionId) => manager
-      ? manager.readSession(computerId, sessionId, { window: 1 })
-      : service.getSession(sessionId, { window: 1 }),
+    read: async (computerId, sessionId) => {
+      if (!manager) return service.getSession(sessionId, { window: 1 })
+      referableComputer(manager.listComputers(), computerId)
+      return manager.readSession(computerId, sessionId, { window: 1 })
+    },
     ask: async (computerId, sessionId, question) => {
       if (manager) return manager.askSession(computerId, sessionId, question)
       if (service.askSession) return service.askSession(sessionId, question)

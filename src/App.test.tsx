@@ -23461,7 +23461,11 @@ describe('App', () => {
         .toHaveTextContent('Summary only. development cannot reach worker-node.')
     })
 
-    it('attaches one file for a session named twice in a draft, also after a reload', async () => {
+    it.each([false, true])('attaches one file for a session named twice in a draft, also after a reload (computer paired again: %s)', async (again) => {
+      if (again) {
+        vi.mocked(listComputers).mockResolvedValue([computer, { ...secondComputer, id: 'computer-2-again', nodeId: secondComputer.id }])
+        vi.mocked(listSessions).mockResolvedValue([own, second, { ...course, computerId: 'computer-2-again' }])
+      }
       const user = userEvent.setup()
       const page = render(<App />)
       await screen.findAllByText('Course Platform')

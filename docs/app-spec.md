@@ -3329,7 +3329,8 @@ computer. See [the design](design/speech-to-text-models.md).
   its latest prompts and replies, oldest first, each cut at 2,000 characters,
   the newest kept, without tool output or reasoning. Others' text MUST be quoted
   so that none of it passes for the file's own. For a Copilot session on the
-  same computer it names the full log, to be searched and not read whole.
+  same computer it names the full log, to be searched and not read whole. Its
+  name holds the computer's own ID, which a new pairing doesn't change.
 - **Asking and telling.** The file MUST also say how its reader can ask that
   session, when it can: `agentic-remote ask <the file> 'question'`, with the
   command's full path. It is answered as a side question (§ Side questions):

@@ -2,10 +2,10 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SessionDetail } from '../shared/contracts.js'
+import type { ComputerSummary, SessionDetail } from '../shared/contracts.js'
 import { sessionMessage, type StoreSessionReferenceInput } from '../shared/session-references.js'
 import { SESSION_REFERENCE_RECORD } from './session-reference.js'
-import { SessionReferences } from './session-references.js'
+import { referableComputer, SessionReferences } from './session-references.js'
 
 describe('SessionReferences', () => {
   const text = `# Another session, for reference\n\n${SESSION_REFERENCE_RECORD}\n\n- Title: \`Course Platform\`\n\n> ${SESSION_REFERENCE_RECORD}\n`
@@ -67,6 +67,16 @@ describe('SessionReferences', () => {
     expect(said).toContain("write an apostrophe inside them as '\\''.")
     expect(said.split(SESSION_REFERENCE_RECORD)[0]).toContain('## Use it')
     expect(said.endsWith(text.slice(text.indexOf(SESSION_REFERENCE_RECORD)))).toBe(true)
+    expect(grant).toHaveBeenCalledExactlyOnceWith(file, target)
+  })
+
+  it('names the file by its whole path, also when the data folder is a relative one', async () => {
+    uploadFile.mockImplementationOnce(async (_sessionId, name, data: Buffer) => {
+      await writeFile(file, data)
+      return { name, path: path.relative(process.cwd(), file), size: data.length }
+    })
+    await references.store('asker', input)
+    expect(await stored()).toContain(` ask '${file.replace("'", "'\\''")}' `)
     expect(grant).toHaveBeenCalledExactlyOnceWith(file, target)
   })
 
@@ -221,5 +231,22 @@ describe('SessionReferences', () => {
       send.mockRejectedValue(failure)
       await expect(tell()).rejects.toMatchObject({ statusCode, message })
     })
+  })
+})
+
+describe('referableComputer', () => {
+  const computer = (change: Partial<ComputerSummary>): ComputerSummary =>
+    ({ id: 'studio', name: 'Studio', isLocal: false, online: true, version: '3.27.0', ...change })
+  it.each([
+    [computer({}), undefined],
+    [computer({ isLocal: true, version: undefined }), undefined],
+    [computer({ online: false }), { statusCode: 503, message: 'Studio is offline. Reconnect it and try again.' }],
+    [computer({ version: '1.15.0' }), { statusCode: 409, message: 'Update Studio to refer to its sessions.' }],
+    [computer({ version: undefined }), { statusCode: 409, message: 'Update Studio to refer to its sessions.' }],
+    [computer({ id: 'other' }), { statusCode: 404, message: 'Computer not found' }],
+  ])('gives a computer whose sessions can be read without opening them: %o', (found, refusal) => {
+    const get = () => referableComputer([found], 'studio')
+    if (refusal) expect(get).toThrow(expect.objectContaining(refusal))
+    else expect(get()).toBe(found)
   })
 })

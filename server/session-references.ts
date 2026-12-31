@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import type { ManagedSession, SessionDetail, SessionFileUpload, SideQuestionAnswer } from '../shared/contracts.js'
+import type { ComputerSummary, ManagedSession, SessionDetail, SessionFileUpload, SideQuestionAnswer } from '../shared/contracts.js'
+import { versionReadsPassively } from '../shared/passive-reads.js'
 import { sessionMessage } from '../shared/session-references.js'
 import type { SessionReferenceTarget, StoredSessionReference, StoreSessionReferenceInput } from '../shared/session-references.js'
 import { deliveryUncertaintyFromError } from '../shared/submission-error.js'
@@ -54,6 +55,24 @@ function withNotes(text: string, notes: (string | false | undefined)[]): string 
 
 const shellWord = (word: string) => /^[\w./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`
 
+const refused = (statusCode: number, message: string) => Object.assign(new Error(message), { statusCode })
+
+export function onlineComputer(computers: readonly ComputerSummary[], id: string): ComputerSummary {
+  const computer = computers.find((entry) => entry.id === id)
+  if (!computer) throw refused(404, 'Computer not found')
+  if (!computer.online) throw refused(503, `${computer.name} is offline. Reconnect it and try again.`)
+  return computer
+}
+
+/** A computer whose sessions can be read for another one without opening them. */
+export function referableComputer(computers: readonly ComputerSummary[], id: string): ComputerSummary {
+  const computer = onlineComputer(computers, id)
+  if (!computer.isLocal && !versionReadsPassively(computer.version)) {
+    throw refused(409, `Update ${computer.name} to refer to its sessions.`)
+  }
+  return computer
+}
+
 async function installedCommand(): Promise<string | undefined> {
   const link = path.join(homedir(), '.local', 'bin', 'agentic-remote')
   return await stat(link).then((entry) => entry.isFile(), () => false) ? link : undefined
@@ -83,7 +102,9 @@ export class SessionReferences implements SessionReferenceActions {
       : this.sessions.route(target.computerId) === undefined ? `${this.computerName()} cannot reach ${target.computerName}.`
         : command === undefined ? `The agentic-remote command is not installed on ${this.computerName()}.`
           : undefined
-    const file = await this.uploads.uploadFile(sessionId, name, Buffer.from(text))
+    const stored = await this.uploads.uploadFile(sessionId, name, Buffer.from(text))
+    // The commands run in the session's folder, not in this service's.
+    const file = { ...stored, path: path.resolve(stored.path) }
     if (summaryOnly || command === undefined) return { file, summaryOnly }
     // The commands name the file, which has its path only now.
     const [program, mention] = [command, file.path].map(shellWord)

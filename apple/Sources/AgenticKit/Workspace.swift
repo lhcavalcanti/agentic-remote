@@ -48,6 +48,9 @@ package final class Workspace {
     package private(set) var background: Background?
     package private(set) var error: String?
     package private(set) var deliveryCheckRequired = false
+    package var hasOutstandingDelivery: Bool {
+        busy || !uncertain.isEmpty || creationBlocked || actionUncertain
+    }
     package private(set) var detailError: String?
     package private(set) var knowledgeError: String?
     package private(set) var backgroundError: String?
@@ -56,6 +59,10 @@ package final class Workspace {
     package private(set) var actionError: String?
     package private(set) var acting = false
     package private(set) var actionUncertain = false
+    package static let organizationConflictMessage = "Organization changed elsewhere. Review the latest list before editing."
+    package private(set) var organizationError: String?
+    package private(set) var organizationUncertain = false
+    @ObservationIgnored private var organizing = false
     package var inspector: InspectorScope = .all
     package private(set) var lastRefresh: Date?
     package private(set) var refreshing = false
@@ -66,6 +73,7 @@ package final class Workspace {
     package let conversation = OracleConversation()
     private var challengedOrigin: Origin?
     private var challengedKey: Key?
+    @ObservationIgnored private weak var pausedPhoneLease: LoginLease?
     private var connectionProfile: UUID?
     private var pausedDesktopAddress: URL?
     private var hub: Hub?
@@ -238,6 +246,7 @@ package final class Workspace {
 
     package func disconnect() {
         awaitingFocus = false
+        pausedPhoneLease = nil
         discardSideThreads()
         voice?.interrupt()
         conversation.reset()
@@ -279,6 +288,9 @@ package final class Workspace {
         deliveryCheckRequired = false
         oracleError = nil
         acting = false
+        organizing = false
+        organizationError = nil
+        organizationUncertain = false
         acknowledgeAction()
         createError = nil
         endRefresh()
@@ -348,6 +360,7 @@ package final class Workspace {
         // targets and delivery checks still belong to the current workspace epoch.
         if client.policy == .phone, hub == nil, let origin = client.origin,
            challengedOrigin == origin, connectionProfile == identity {
+            pausedPhoneLease = nil
             challengedOrigin = nil
             challengedKey = nil
             hub = client
@@ -364,7 +377,7 @@ package final class Workspace {
         }
         hub = client
         connectionProfile = identity
-        awaitingFocus = restoreFocus && client.restoring && client.lease?.hasFocus == true
+        awaitingFocus = restoreFocus && (client.restoring || client.reopeningFocus) && client.lease?.hasFocus == true
         self.archive = archive
         do {
             for entry in try archive?.load() ?? [] {
@@ -568,14 +581,16 @@ package final class Workspace {
                 creationBlocked = true
                 createError = "Check the session list before starting another session."
             }
-            if acting {
+            if organizing {
+                markOrganizationUncertain()
+            } else if acting {
                 actionUncertain = true
                 actionError = "Check the hub before repeating your last response."
             }
             flushDrafts()
             pauseConnection(refusal.managedFailure ? refusal.localizedDescription :
                             origin?.tunnel == nil ? "This hub refused native access." :
-                            "Native access expired or was refused. Choose Login to reconnect this iPhone.")
+                            "Your sign-in expired. Sign in again to get updates.")
             return true
         }
         if refusal.managedFailure {
@@ -588,7 +603,7 @@ package final class Workspace {
         }
         let endpoint = origin
         let target = selection?.key
-        let unknown = busy || !uncertain.isEmpty || creationBlocked || actionUncertain
+        let unknown = hasOutstandingDelivery
         disconnect()
         deliveryCheckRequired = unknown
         challengedOrigin = endpoint
@@ -620,6 +635,8 @@ package final class Workspace {
         cancelVoice()
         challengedOrigin = challenge ? origin : nil
         challengedKey = challenge ? selection?.key : nil
+        // Back still clears this login's focus while its transport is gone.
+        pausedPhoneLease = hub?.policy == .phone ? hub?.lease : nil
         endHandoff()
         hub?.close()
         hub = nil
@@ -628,7 +645,7 @@ package final class Workspace {
         resetReading()
         refreshAgain = false
         endRefresh()
-        deliveryCheckRequired = busy || !uncertain.isEmpty || creationBlocked || actionUncertain
+        deliveryCheckRequired = hasOutstandingDelivery
         error = reason + (deliveryCheckRequired
                            ? " Check delivery before repeating outstanding requests." : "")
     }
@@ -674,7 +691,7 @@ package final class Workspace {
                         profile == connectionProfile && address == hub.address && pairing == data.generation(key.computer) ? key : nil
                     }
                     resumeFocus = nil
-                    if hub.restoring {
+                    if hub.restoring || hub.reopeningFocus {
                         if let key = hub.lease?.selected(eligible, in: data) { select(key) }
                     } else if hub.policy == .desktop {
                         let first = eligible.first { $0.key == prior } ?? eligible.first { $0.key == snapshot.lastOpened } ??
@@ -771,7 +788,7 @@ package final class Workspace {
 
     package func returnToList() {
         awaitingFocus = false
-        hub?.lease?.select(nil)
+        (hub?.lease ?? pausedPhoneLease)?.select(nil)
         selection = nil
         clearDetail()
     }
@@ -823,20 +840,47 @@ package final class Workspace {
         actionUncertain = false
     }
 
+    private func markOrganizationUncertain() {
+        organizationUncertain = true
+        organizationError = "Organization change not confirmed. Review the latest organization before editing again."
+    }
+
+    package func reviewOrganization(epoch: UUID) async -> Bool {
+        guard self.epoch == epoch, !busy else { return false }
+        await refresh()
+        guard self.epoch == epoch, ready, !busy, data.categoryRevision >= 0 else { return false }
+        organizationError = nil
+        organizationUncertain = false
+        return true
+    }
+
     @discardableResult
-    package func action<Value: Sendable>(_ owner: Target?, operation: (Hub) async throws -> Value) async -> Value? {
+    package func action<Value: Sendable>(_ owner: Target?, organization: Bool = false,
+                                         operation: (Hub) async throws -> Value) async -> Value? {
         guard let hub, ready, !acting, !actionUncertain,
+              !organization || !organizationUncertain,
               owner == nil || owner == selection || owner == oracleTarget else { return nil }
         let start = epoch
         acting = true
-        actionError = nil
-        defer { if start == epoch { acting = false } }
+        organizing = organization
+        if organization { organizationError = nil } else { actionError = nil }
+        defer { if start == epoch { acting = false; organizing = false } }
         do {
             let result = try await operation(hub)
             guard self.hub === hub, owner == nil || owner == selection || owner == oracleTarget else { return nil }
             return result
         } catch {
             guard self.hub === hub, !reportAccess(error) else { return nil }
+            if organization {
+                switch error as? HubError {
+                case .uncertain: markOrganizationUncertain()
+                case .response(409):
+                    organizationError = Self.organizationConflictMessage
+                    await refresh()
+                default: organizationError = error.localizedDescription
+                }
+                return nil
+            }
             actionError = error.localizedDescription
             actionUncertain = error as? HubError == .uncertain
             if error as? HubError == .response(409) {

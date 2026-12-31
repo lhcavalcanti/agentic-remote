@@ -3,6 +3,7 @@ import SwiftUI
 
 struct NewPhoneSession: View {
     let phone: PhoneModel
+    let visit: UUID
     let opened: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var type
@@ -136,9 +137,11 @@ struct NewPhoneSession: View {
         guard let machine, !busy else { return }
         loading = true
         issue = nil
-        Task {
+        Task { [space] in
             defer { loading = false }
+            guard phone.visit == visit else { return }
             let result = await space.directories(machine, path: path)
+            guard phone.visit == visit else { return }
             guard space.launchTarget(machine) == owner, let result else {
                 issue = space.actionError ?? "This folder is unavailable."
                 return
@@ -153,10 +156,10 @@ struct NewPhoneSession: View {
         let epoch = space.epoch
         let selectedProvider = provider, selectedPath = path
         issue = nil
-        Task {
-            guard ready, space.launchTarget(machine) == owner, self.owner == owner else { return }
+        Task { [space] in
+            guard phone.visit == visit, ready, space.launchTarget(machine) == owner, self.owner == owner else { return }
             let success = await space.create(machine, cwd: selectedPath, provider: selectedProvider, in: epoch)
-            guard epoch == space.epoch else { return }
+            guard phone.visit == visit, epoch == space.epoch else { return }
             if success { opened() }
             else { issue = space.createError ?? "Check the current computer and folder before starting." }
         }

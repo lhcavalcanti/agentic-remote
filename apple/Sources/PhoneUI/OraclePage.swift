@@ -3,6 +3,7 @@ import SwiftUI
 
 struct OraclePage: View {
     let phone: PhoneModel
+    let visit: UUID
     let typing: Bool
     let open: (Key) -> Void
     @Environment(\.dynamicTypeSize) private var type
@@ -82,10 +83,12 @@ struct OraclePage: View {
               .refreshable { await space.refresh() }
               .modifier(FollowLatest(scroll: scroll, destination: oracle?.messages.last?.id ?? "latest"))
             }
-            if oracle?.available == true { PhoneComposer(space: space, target: space.oracleTarget) }
+            if oracle?.available == true {
+                PhoneComposer(space: space, target: space.oracleTarget, current: { phone.visit == visit })
+            }
         }
-        .onAppear { space.oracleVisible = true }
-        .onDisappear { space.oracleVisible = false }
+        .onAppear { if phone.visit == visit { space.oracleVisible = true } }
+        .onDisappear { if phone.visit == visit { space.oracleVisible = false } }
         .sheet(isPresented: $today, onDismiss: {
             if let pending { open(pending); self.pending = nil }
         }) {

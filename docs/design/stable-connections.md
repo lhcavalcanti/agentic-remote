@@ -62,13 +62,16 @@ These come from the providers and browsers, so the design works around them.
 2. **A Dev Tunnels sign-in on the hub lasts "several days"**
    ([CLI reference](https://learn.microsoft.com/azure/developer/dev-tunnels/cli-commands)).
    Someone then has to sign in again.
-3. **An iPhone's Dev Tunnels approval is short.** Microsoft's token lasts 24
+3. **An iPhone's Dev Tunnels approval has a provider deadline.** Microsoft's token lasts 24
    hours
    ([security](https://learn.microsoft.com/azure/developer/dev-tunnels/security)),
-   and with #985 the app reuses a saved approval for at most one hour. The hub
+   and the app reuses a saved approval until its finite token expiry or refusal.
+   The per-profile **Remember this iPhone** opt-out and unreadable expiry keep
+   a one-hour cap from original receipt, never reset by relaunch. The hub
    must also have phone login set up, and the phone must be paired to that exact
-   tunnel. On iPhone it is a backup you approve when needed, not one that is
-   always ready.
+   tunnel. Valid saved grants reopen quietly; expired or refused grants need
+   an explicit **Sign in to resume**. Relay acceptance through the full stated
+   lifetime still needs a real-tunnel check.
 4. **Dev Tunnels is a preview** without a service guarantee, with 5 GB of
    traffic a month and 16 MB per upload.
 5. **Cloudflare Access answers before the tunnel does.** Asking for the public

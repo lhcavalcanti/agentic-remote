@@ -2,15 +2,21 @@ import AgenticKit
 import Foundation
 import LoginKit
 import HubWeb
+import PhoneUI
 
 @main
 struct LoginChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.contains("--phone-lifetime") {
+            try phoneLifetime()
+            return
+        }
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--cold" {
             try await coldLaunch(CommandLine.arguments[2])
             return
         }
         await savedLoginChecks()
+        try phoneLifetime()
         try await managedChecks()
         let origin = try Origin("https://test-work-4317.usw2.devtunnels.ms/")
         guard let tunnel = origin.tunnel else { throw HubError.invalidOrigin }
@@ -27,6 +33,70 @@ struct LoginChecks {
                 try PortCheck.verify(data, tunnel: tunnel)
                 preconditionFailure("response accepted for another tunnel")
             } catch LoginIssue.ports {}
+        }
+
+        @MainActor func phoneLifetime() throws {
+            let now = Date(timeIntervalSince1970: 1_800_000_000)
+            let binding = Data(repeating: 7, count: 32)
+            func token(_ payload: String) -> Data {
+                let text = Data(payload.utf8).base64EncodedString()
+                    .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+                    .replacingOccurrences(of: "=", with: "")
+                return Data("synthetic.\(text).fixture".utf8)
+            }
+            let full = TunnelGrant.PhoneAuthorization(
+                data: token(#"{"exp":1800086400}"#), binding: binding, now: now)
+            precondition(full.valid(at: now.addingTimeInterval(3601)), "phone grant must survive one hour until actual expiry")
+            precondition(full.valid(at: now.addingTimeInterval(86_399)))
+            precondition(!full.valid(at: now.addingTimeInterval(86_400)))
+            precondition(!full.valid(at: now.addingTimeInterval(-1)))
+            precondition(full.valid(at: now.addingTimeInterval(3599), remember: false))
+            precondition(!full.valid(at: now.addingTimeInterval(3600), remember: false))
+            let legacyJSON: [String: Any] = [
+                "data": token(#"{"exp":1800086400}"#).base64EncodedString(),
+                "binding": binding.base64EncodedString(),
+                "issued": now.timeIntervalSinceReferenceDate,
+                "expires": now.addingTimeInterval(3600).timeIntervalSinceReferenceDate
+            ]
+            let legacy = try JSONDecoder().decode(TunnelGrant.PhoneAuthorization.self,
+                from: JSONSerialization.data(withJSONObject: legacyJSON))
+            precondition(legacy.valid(at: now.addingTimeInterval(3601)), "legacy record must recover actual expiry")
+            precondition(!legacy.valid(at: now.addingTimeInterval(86_400)), "restoring must not reset original issuance")
+            for payload in ["{}", #"{"exp":"tomorrow"}"#, #"{"exp":1e999}"#, "not json"] {
+                let fallback = TunnelGrant.PhoneAuthorization(data: token(payload), binding: binding, now: now)
+                precondition(fallback.valid(at: now.addingTimeInterval(3599)))
+                precondition(!fallback.valid(at: now.addingTimeInterval(3600)))
+            }
+            let earlier = TunnelGrant.PhoneAuthorization(data: token(#"{"exp":1800000060}"#), binding: binding, now: now)
+            precondition(earlier.valid(at: now.addingTimeInterval(59)))
+            precondition(!earlier.valid(at: now.addingTimeInterval(60)))
+            let excessive = TunnelGrant.PhoneAuthorization(data: token(#"{"exp":1800691200}"#), binding: binding, now: now)
+            precondition(!excessive.valid(at: now.addingTimeInterval(3600)))
+            let suite = "local.agenticremote.lifetime.\(UUID())"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let preferences = PhoneTunnelPreferences(defaults)
+            let profile = UUID(), other = UUID()
+            precondition(preferences.remembers(profile))
+            preferences.remember(false, profile: profile)
+            precondition(!PhoneTunnelPreferences(defaults).remembers(profile) && preferences.remembers(other))
+            preferences.remember(true, profile: profile)
+            let origin = try Origin("https://test-work-4317.usw2.devtunnels.ms")
+            let fresh = Date.now
+            let actualToken = token(#"{"exp":\#(Int(fresh.addingTimeInterval(3600).timeIntervalSince1970))}"#)
+            let pairing = TunnelGrant.PhoneAuthorization(data: actualToken, binding: binding, now: fresh.addingTimeInterval(-7200))
+            let grant = try TunnelGrant(origin.tunnel!, data: actualToken, pairing: pairing,
+                rememberPhone: { preferences.remembers(profile) })
+            var call = URLRequest(url: origin.url.appending(path: "api/computers"))
+            try grant.authorize(&call)
+            var events = URLRequest(url: URL(string: "wss://test-work-4317.usw2.devtunnels.ms/api/events?patches=1&window=1&tasks=changes&keepalive=1")!)
+            try grant.authorizeEvents(&events)
+            preferences.remember(false, profile: profile)
+            do { try grant.authorize(&call); preconditionFailure("active HTTP ignored remember-off") } catch HubError.access {}
+            do { try grant.authorizeEvents(&events); preconditionFailure("active events ignored remember-off") } catch HubError.access {}
+            preferences.remember(true, profile: profile)
+            try grant.authorize(&call)
+            print("PASS actual phone grant expiry and one-hour unreadable fallback")
         }
         // Unreadable CLI output is no answer about the tunnel: not .ports, which refuses a saved login.
         // An answer with no ports names no other port either.

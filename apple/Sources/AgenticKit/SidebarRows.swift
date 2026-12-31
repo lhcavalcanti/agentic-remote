@@ -4,6 +4,7 @@ package struct SidebarRows {
     package struct Group: Identifiable {
         package let category: Category
         package let members, shown: [Session]
+        package var display: [SessionForkRow] { SessionForkRow.display(shown) }
         package let collapsed: Bool
         package let attention, unread: Int
         package var id: String { category.id }
@@ -12,6 +13,7 @@ package struct SidebarRows {
     package struct Lane: Identifiable {
         package let computer: Computer
         package let rows: [Session]
+        package var display: [SessionForkRow] { SessionForkRow.display(rows) }
         package var id: String { computer.id }
     }
 
@@ -20,7 +22,8 @@ package struct SidebarRows {
     package let numbered: [Session]
     package let noMatches: Bool
 
-    package init(_ data: Snapshot, visible: [Session], filtering: Bool, selected: Key?, revealed: Key?) {
+    package init(_ data: Snapshot, visible: [Session], filtering: Bool, selected: Key?, revealed: Key?,
+                 expanded: Set<String> = []) {
         noMatches = visible.isEmpty && !data.sessions.isEmpty
         let byKey = Dictionary(visible.map { ($0.key.orderID, $0) }, uniquingKeysWith: { first, _ in first })
         let grouped = Set(data.categories.flatMap(\.sessions))
@@ -29,7 +32,7 @@ package struct SidebarRows {
             let members = data.manualOrder ? category.sessions.compactMap { byKey[$0] } :
                 visible.filter { keys.contains($0.key.orderID) }
             guard !filtering || !members.isEmpty else { return nil }
-            let collapsed = category.collapsed && !filtering
+            let collapsed = category.collapsed && !filtering && !expanded.contains(category.id)
             let attention = members.filter(\.needsYou)
             let unread = members.filter { data.unread.contains($0.key.orderID) }
             let priority = attention + (data.collapsedShows == "attention" ? [] : unread.filter { !$0.needsYou })

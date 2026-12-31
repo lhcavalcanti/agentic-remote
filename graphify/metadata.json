@@ -595,6 +595,7 @@
     "server/session-store-serialization.test.ts",
     "server/session-store.test.ts",
     "server/session-store.ts",
+    "server/session-title.ts",
     "server/session-unread-tracker.test.ts",
     "server/session-unread-tracker.ts",
     "server/settings-profile-routes.test.ts",
@@ -1082,9 +1083,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 367,
+  "communities": 349,
   "community_algorithm": "louvain-seed-42",
-  "edges": 48452,
+  "edges": 48461,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -2010,7 +2011,7 @@
     "server/push-routes.test.ts": "9c0977776fb4b58370e8b79c6624841044f8eb367feff900c5184ab73a6e1a34",
     "server/push-routes.ts": "bc906d0efd0cfddd0140af584df32e710cf077a72ddf7629541f5ffc30d7c654",
     "server/queued-dispatch.test.ts": "a42bdb3375b18873ac921bd67fc8a833c6f603c22dce712dd37374358e92dd5a",
-    "server/queued-dispatch.ts": "19d3e59998da4b1e39e623ceb15cdc74add291a91284eef233b432ac2cd3c543",
+    "server/queued-dispatch.ts": "2a62958f214b312eff8087b04542f68790b8b3386f09624e2ca751d47434c5f9",
     "server/queued-prompt-input.ts": "6959f66a5d3ecae5d7944e886a741d7586db52ec1a0443cda7649a1c51d71f0c",
     "server/queued-provider-dispatch.test.ts": "221ada249ac87e638af61a265586d0887ae9858f148d006f29748c43f9b0cbe9",
     "server/queued-sdk-prompt.test.ts": "ec6e50b35a7809a8f34d21d7c22f62c7965a979aac1f9b043708c99c09b776c0",
@@ -2096,8 +2097,9 @@
     "server/session-store-durability.test.ts": "98c102fdc1cf166869c510cd4bf1ed96f5692926d48e9dda56cff90c58e325e6",
     "server/session-store-providers.test.ts": "d586e249511444096485a6da3c8dabbc535b03d9d19c219f700ebf72acdc528e",
     "server/session-store-serialization.test.ts": "71282d420e93f3c58082becfd38e0f5b7698f303412db76eb9c65a2b5853016c",
-    "server/session-store.test.ts": "c443b60c54941d26c33d5f255a3340a68f24d2210e7b0ebda1831535e622f1c6",
-    "server/session-store.ts": "4af9534589ab42a8a28d4cf6a00c309b4c0ad88fd4338d3590b112958e01e805",
+    "server/session-store.test.ts": "488d245f7cc2d673cd050e9cf523ffc539054b4562d643d2659abc28bc5da20c",
+    "server/session-store.ts": "bdb13971b3b4e9f693fdc1ce0f950e4a6c5b6befe64f6ba6d9d09cb457bff775",
+    "server/session-title.ts": "f6308a65979544d19dbd5489c19cfe5554a37b47e782d30cea4e2e61c2880d90",
     "server/session-unread-tracker.test.ts": "cc894db2105329abb7a20d782454def4608cd19ac0eaf1d92d517bb8929ef9ca",
     "server/session-unread-tracker.ts": "e126fbb9d5bb6d23ab98a62a2848ec0586bcf64797f1350488285e11312d03b7",
     "server/settings-profile-routes.test.ts": "cda0def4b6ada81398420ff233f2a01874fa97d948adf14b13ab1a6f77f22a72",
@@ -2609,7 +2611,7 @@
     "vite.config.ts": "58e72972023ecd22047a6b1602050a277b5f6f898b8923e179f447c84c416070"
   },
   "mode": "local-ast-only",
-  "nodes": 16481,
+  "nodes": 16483,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -3051,13 +3053,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "6d9d7155dc2befce6603dfc8da6292c7b58717af7b5793a26489dc83fa3da5e6",
-    "communities.json": "a76276df64ed61c72134408fe44bb6966db6f9b02085ec1aff1687183d2a7d20",
-    "graph.html": "9ac25d8a2202d380186285cf662d3e42720e078eac8b0d8cc032d0b95e1da833",
-    "graph.json": "4903258a3c40409b4ebd8bc1814ede0b121f5ebeee29024010fcb89e37427f71"
+    "GRAPH_REPORT.md": "c491451869ed5d16aed0a3238c1cd9fc76569a203ee0fe4c34c09474fc65671c",
+    "communities.json": "5668a297f20e2abaa5c4240bd2c556ef84d00579e0dc243120154ffc2bf0b423",
+    "graph.html": "5f61ef333ca56320871467df5863c25156d16e2163c228864673c9dd6d457b6c",
+    "graph.json": "cda761dc79d220ed957574978644e42ad03a089c1cfe6d43194041c3cc9c88aa"
   },
   "schema_version": 1,
-  "source_commit": "530cfda40ae2379e36fd7f6e26b9765bc86f7a43",
-  "source_fingerprint": "265a8f1b1bd1028856e37b33f19e59309d81c128ce96d319d121a464d9023c6d",
-  "working_tree_changes": []
+  "source_commit": "602bbd46db1b8ee6802a4a33c70023360dc88c10",
+  "source_fingerprint": "54b1151898dd1c343fe1f19df2eb5faefe50a56d1af715a6e28af1b11926496a",
+  "working_tree_changes": [
+    "server/queued-dispatch.ts",
+    "server/session-store.test.ts",
+    "server/session-store.ts",
+    "server/session-title.ts"
+  ]
 }

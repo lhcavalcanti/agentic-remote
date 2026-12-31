@@ -5,7 +5,7 @@ package enum CategoryChange: Sendable {
 }
 
 extension Hub {
-    struct Groups: Decodable {
+    struct Groups: Decodable, Sendable {
         let revision: Int
         let categories: [Category]
         var collapsedShows: String?

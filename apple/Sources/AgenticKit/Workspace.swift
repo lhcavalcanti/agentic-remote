@@ -48,6 +48,9 @@ package final class Workspace {
     package private(set) var background: Background?
     package private(set) var error: String?
     package private(set) var deliveryCheckRequired = false
+    package var hasOutstandingDelivery: Bool {
+        busy || !uncertain.isEmpty || creationBlocked || actionUncertain
+    }
     package private(set) var detailError: String?
     package private(set) var knowledgeError: String?
     package private(set) var backgroundError: String?
@@ -56,6 +59,10 @@ package final class Workspace {
     package private(set) var actionError: String?
     package private(set) var acting = false
     package private(set) var actionUncertain = false
+    package static let organizationConflictMessage = "Organization changed elsewhere. Review the latest list before editing."
+    package private(set) var organizationError: String?
+    package private(set) var organizationUncertain = false
+    @ObservationIgnored private var organizing = false
     package var inspector: InspectorScope = .all
     package private(set) var lastRefresh: Date?
     package private(set) var refreshing = false
@@ -279,6 +286,9 @@ package final class Workspace {
         deliveryCheckRequired = false
         oracleError = nil
         acting = false
+        organizing = false
+        organizationError = nil
+        organizationUncertain = false
         acknowledgeAction()
         createError = nil
         endRefresh()
@@ -568,7 +578,9 @@ package final class Workspace {
                 creationBlocked = true
                 createError = "Check the session list before starting another session."
             }
-            if acting {
+            if organizing {
+                markOrganizationUncertain()
+            } else if acting {
                 actionUncertain = true
                 actionError = "Check the hub before repeating your last response."
             }
@@ -588,7 +600,7 @@ package final class Workspace {
         }
         let endpoint = origin
         let target = selection?.key
-        let unknown = busy || !uncertain.isEmpty || creationBlocked || actionUncertain
+        let unknown = hasOutstandingDelivery
         disconnect()
         deliveryCheckRequired = unknown
         challengedOrigin = endpoint
@@ -628,7 +640,7 @@ package final class Workspace {
         resetReading()
         refreshAgain = false
         endRefresh()
-        deliveryCheckRequired = busy || !uncertain.isEmpty || creationBlocked || actionUncertain
+        deliveryCheckRequired = hasOutstandingDelivery
         error = reason + (deliveryCheckRequired
                            ? " Check delivery before repeating outstanding requests." : "")
     }
@@ -823,20 +835,47 @@ package final class Workspace {
         actionUncertain = false
     }
 
+    private func markOrganizationUncertain() {
+        organizationUncertain = true
+        organizationError = "Organization change not confirmed. Review the latest organization before editing again."
+    }
+
+    package func reviewOrganization(epoch: UUID) async -> Bool {
+        guard self.epoch == epoch, !busy else { return false }
+        await refresh()
+        guard self.epoch == epoch, ready, !busy, data.categoryRevision >= 0 else { return false }
+        organizationError = nil
+        organizationUncertain = false
+        return true
+    }
+
     @discardableResult
-    package func action<Value: Sendable>(_ owner: Target?, operation: (Hub) async throws -> Value) async -> Value? {
+    package func action<Value: Sendable>(_ owner: Target?, organization: Bool = false,
+                                         operation: (Hub) async throws -> Value) async -> Value? {
         guard let hub, ready, !acting, !actionUncertain,
+              !organization || !organizationUncertain,
               owner == nil || owner == selection || owner == oracleTarget else { return nil }
         let start = epoch
         acting = true
-        actionError = nil
-        defer { if start == epoch { acting = false } }
+        organizing = organization
+        if organization { organizationError = nil } else { actionError = nil }
+        defer { if start == epoch { acting = false; organizing = false } }
         do {
             let result = try await operation(hub)
             guard self.hub === hub, owner == nil || owner == selection || owner == oracleTarget else { return nil }
             return result
         } catch {
             guard self.hub === hub, !reportAccess(error) else { return nil }
+            if organization {
+                switch error as? HubError {
+                case .uncertain: markOrganizationUncertain()
+                case .response(409):
+                    organizationError = Self.organizationConflictMessage
+                    await refresh()
+                default: organizationError = error.localizedDescription
+                }
+                return nil
+            }
             actionError = error.localizedDescription
             actionUncertain = error as? HubError == .uncertain
             if error as? HubError == .response(409) {

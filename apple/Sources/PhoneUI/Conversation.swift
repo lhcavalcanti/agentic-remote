@@ -3,6 +3,7 @@ import SwiftUI
 
 struct Conversation: View {
     let phone: PhoneModel
+    let visit: UUID
     let target: Target
     let dock: PhoneDock
     @PhoneState private var files = false
@@ -12,22 +13,34 @@ struct Conversation: View {
 
     var body: some View {
         let space = phone.space
-        if space.selection == target, let key = target.key, let row = space.data.session(key) {
+        if phone.visit == visit, space.selection == target, let key = target.key, let row = space.data.session(key) {
             VStack(spacing: 0) {
                 if type.isAccessibilitySize {
                     VStack(spacing: 2) {
-                        SourceTag(phone: phone)
+                        SourceTag(phone: phone, switchable: true)
                         if !space.data.current(key.computer) {
                             Text("Computer offline").font(.caption.weight(.semibold)).foregroundStyle(theme.amber)
                         }
-                    }.padding(.bottom, 4)
+                    }.padding(.horizontal, 16).padding(.bottom, 4)
                 } else {
-                    HStack(spacing: 7) {
+                    let metadata = HStack(spacing: 7) {
                         Circle().fill(row.needsYou ? theme.amber : row.status == "running" ? theme.blue : theme.accent)
                             .frame(width: 7, height: 7).accessibilityLabel(row.status)
-                        Text("\(row.computerName) · \(row.engine)").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
-                        Spacer()
-                        SourceTag(phone: phone)
+                        Text("\(row.computerName) · \(row.engine)").font(.caption.weight(.semibold))
+                            .foregroundStyle(theme.muted).lineLimit(1).truncationMode(.middle)
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        if phone.profiles.items.count <= 2 {
+                            HStack {
+                                metadata.fixedSize()
+                                Spacer(minLength: 4)
+                                SourceTag(phone: phone, switchable: true).fixedSize()
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            metadata
+                            SourceTag(phone: phone, switchable: true)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
                     }.padding(.horizontal, 16).padding(.bottom, 6)
                     if !space.data.current(key.computer) {
                         Notice(text: "This computer is not responding. The session may be out of date.")
@@ -80,7 +93,7 @@ struct Conversation: View {
                                     DisclosureGroup(item.summary) {
                                         if let parent = item.parent { Turn(message: parent, assistant: session.engine) }
                                         ForEach(item.calls) { Turn(message: $0, assistant: session.engine) }
-                                    }.modifier(Panel())
+                                    }.disclosureGroupStyle(ActivityDisclosure())
                                 }
                             }
                             let queued = max(session.queuedCount ?? 0, session.queuedPrompts?.count ?? 0)
@@ -95,7 +108,8 @@ struct Conversation: View {
                                 }.modifier(Panel())
                             }
                             if let question = session.phoneQuestion {
-                                PhoneQuestion(space: space, target: target, prompt: question, issue: replyIssue) { issue in
+                                PhoneQuestion(space: space, target: target, prompt: question, issue: replyIssue,
+                                              current: { phone.visit == visit }) { issue in
                                     rejectedReply = (question, issue)
                                 }.id(question)
                             } else if session.needsYou {
@@ -118,6 +132,18 @@ struct Conversation: View {
                         if space.detailError != nil || space.detail?.needsYou == true {
                             BrowserLink(phone: phone, title: "Open session in Safari")
                         }
+                        if !space.ready, space.error != nil || space.detailError != nil,
+                           space.detail?.key != key, !space.draft(target).isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Label(space.blocked(target) ? "Unconfirmed send" : "Draft on this iPhone",
+                                      systemImage: "pencil").font(.subheadline.bold()).foregroundStyle(theme.amber)
+                                Text(space.blocked(target)
+                                     ? "Read-only until the hub is available. Delivery is not confirmed. Reconnect and check before sending again."
+                                     : "Read-only until the hub is available. Your draft is still saved on this iPhone.")
+                                    .font(.footnote).foregroundStyle(theme.muted)
+                                Text(verbatim: space.draft(target)).font(.callout).textSelection(.enabled)
+                            }.modifier(Panel())
+                        }
                         Color.clear.frame(height: 1).id("latest")
                     }
                     .padding(16)
@@ -129,7 +155,7 @@ struct Conversation: View {
                   .modifier(FollowLatest(scroll: scroll))
                 }
                 if space.detail?.key == key {
-                    PhoneComposer(space: space, target: target).id(target)
+                    PhoneComposer(space: space, target: target, current: { phone.visit == visit }).id(target)
                 }
             }
             .background(theme.page.ignoresSafeArea())
@@ -146,16 +172,19 @@ struct Conversation: View {
                 }
             }
             .task(id: target) {
-                guard space.selection == target, !space.isSample else { return }
+                guard !Task.isCancelled, phone.visit == visit, space.selection == target, !space.isSample,
+                      space.detail?.key != key else { return }
                 if !space.ready { await space.refresh() }
                 else { await space.loadSelection() }
             }
-            .onAppear { space.readerVisible = true }
-            .onDisappear {
-                if space.selection == nil || space.selection == target { space.readerVisible = false }
-                space.chatCovered = false
+            .onAppear {
+                guard phone.visit == visit, space.selection == target else { return }
+                space.chatCovered = files
+                space.readerVisible = true
             }
+            .onDisappear { phone.endReading(target, visit: visit) }
             .onChange(of: files) {
+                guard phone.visit == visit, space.selection == target else { return }
                 space.chatCovered = files
                 if files { space.interruptVoice() }
             }
@@ -166,6 +195,37 @@ struct Conversation: View {
                     dock
                 }
                 .background(theme.page).presentationDragIndicator(.visible)
+            }
+        }
+    }
+}
+
+private struct ActivityDisclosure: DisclosureGroupStyle {
+    @Environment(\.dynamicTypeSize) private var type
+    @Theme private var theme
+
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                configuration.isExpanded.toggle()
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.forward")
+                        .font(.caption2.weight(.semibold)).frame(minWidth: 12)
+                        .accessibilityHidden(true)
+                    configuration.label.font(.footnote.weight(.medium))
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(type.isAccessibilitySize ? nil : 1).truncationMode(.middle)
+                }
+                .foregroundStyle(theme.muted)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(configuration.isExpanded ? Text("Expanded") : Text("Collapsed"))
+            if configuration.isExpanded {
+                VStack(alignment: .leading, spacing: 12) { configuration.content }
+                    .padding(.leading, type.isAccessibilitySize ? 0 : 18)
             }
         }
     }

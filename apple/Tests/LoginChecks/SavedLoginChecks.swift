@@ -1492,6 +1492,10 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     await switching.restore()
     report.expect(switching.issue?.hasPrefix("Sign in again") == true,
                   "PM:119: switching away and back forgot “Sign in again”")
+    let before = switching.profiles.active
+    switching.saveTunnel(savedTunnel)
+    report.expect(switching.profiles.active.id != refusedID && switching.profiles.items.contains(before) &&
+                  bench.vault.records[refusedID] != nil, "Adding a tunnel dropped a refused login")
 }
 
 @MainActor func savedLoginChecks() async {

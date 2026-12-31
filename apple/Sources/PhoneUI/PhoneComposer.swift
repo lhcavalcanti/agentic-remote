@@ -15,6 +15,7 @@ extension Session {
 struct PhoneComposer: View {
     let space: Workspace
     let target: Target
+    let current: () -> Bool
     @Theme private var theme
     #if os(iOS)
     @PhoneState private var input = ComposerInput()
@@ -32,18 +33,23 @@ struct PhoneComposer: View {
     var body: some View {
         let voice = space.voice?.target == target ? space.voice : nil
         let draft = Binding(get: { [space, target] in voice?.displayText ?? space.draft(target) }, set: { [space, target] text in
-            guard voice == nil && space.voice?.target != target && !space.blocked(target) else { return }
+            guard current(), voice == nil && space.voice?.target != target && !space.blocked(target) else { return }
             space.edit(text, for: target)
         })
         VStack(alignment: .leading, spacing: 6) {
             if let problem = space.draftWarning ?? space.failure(target) { Notice(text: problem) }
             if space.blocked(target) {
-                Button("Resolve delivery…") { deliveryCheck = true }
+                Button("Resolve delivery…") {
+                    // A read-only text selection can still own first responder.
+                    // Resign before the dialog can turn editing back on.
+                    endEditing()
+                    deliveryCheck = true
+                }
                     .foregroundStyle(theme.amber).frame(minHeight: 44)
                     .confirmationDialog("Check the session and its queue before deciding.", isPresented: $deliveryCheck,
                                         titleVisibility: .visible) {
-                        Button("Already received · Clear draft") { space.resolveDelivery(target, accepted: true) }
-                        Button("Not received · Keep draft") { space.resolveDelivery(target, accepted: false) }
+                        Button("Already received · Clear draft") { if current() { space.resolveDelivery(target, accepted: true) } }
+                        Button("Not received · Keep draft") { if current() { space.resolveDelivery(target, accepted: false) } }
                         Button("Cancel", role: .cancel) {}
                     }
             }
@@ -116,7 +122,7 @@ struct PhoneComposer: View {
                     }
                     Button {
                         endEditing()
-                        Task { await space.submit(target) }
+                        Task { if current() { await space.submit(target) } }
                     } label: {
                         Group {
                             if space.sending(target) { ProgressView() }
@@ -145,7 +151,7 @@ struct PhoneComposer: View {
         }
         #endif
         .onDisappear {
-            if space.voice?.target == target { space.interruptVoice() }
+            if current(), space.voice?.target == target { space.interruptVoice() }
         }
     }
 
@@ -257,6 +263,7 @@ struct PhoneQuestion: View {
     let target: Target
     let prompt: Prompt
     let issue: String?
+    let current: () -> Bool
     let rejected: (String) -> Void
     @PhoneState private var selected = [String]()
     @PhoneState private var text = ""
@@ -296,8 +303,8 @@ struct PhoneQuestion: View {
             Button {
                 let decision = answer
                 Task {
-                    guard valid else { return }
-                    if !(await space.respond(decision, to: prompt, in: target)), let issue = space.actionError {
+                    guard current(), valid else { return }
+                    if !(await space.respond(decision, to: prompt, in: target)), current(), let issue = space.actionError {
                         rejected(issue)
                     }
                 }

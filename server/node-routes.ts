@@ -1,5 +1,8 @@
 import { timingSafeEqual } from 'node:crypto'
 import { SKILL_SETTINGS_CAPABILITY } from '../shared/skill-settings.js'
+import { parseSessionReferenceFilename, SESSION_REFERENCE_LIMIT, SESSION_REFERENCES_VERSION } from '../shared/session-references.js'
+import type { StoreSessionReferenceInput } from '../shared/session-references.js'
+import type { SessionReferences } from './session-references.js'
 import type { SkillSettingsService } from './skill-settings.js'
 import { registerSkillSettingsRoutes } from './skill-settings-routes.js'
 import { Readable } from 'node:stream'
@@ -72,6 +75,18 @@ export const AUDIO_TYPE_HEADER = 'x-agentic-audio-type'
 const sessionListingQuerySchema = z.object({
   includeArchived: z.enum(['0', '1']).optional(),
 }).strict()
+
+const storeReferenceSchema = z.object({
+  name: z.string().refine((name) => parseSessionReferenceFilename(name) !== undefined, 'Not the name of a reference'),
+  text: z.string().min(1).max(4 * SESSION_REFERENCE_LIMIT),
+  target: z.object({
+    computerId: z.string().min(1).max(200),
+    sessionId: z.string().min(1).max(200),
+    computerName: z.string().max(200),
+    title: z.string().max(1_000),
+    provider: z.enum(['copilot', 'claude']),
+  }),
+}) satisfies z.ZodType<StoreSessionReferenceInput>
 
 const sideQuestionSchema = z.object({
   question: z.string().trim().min(1).max(SIDE_QUESTION_MAX_LENGTH),
@@ -335,6 +350,7 @@ export async function registerNodeRoutes(
   skillSettings?: SkillSettingsService,
   dictation?: LiveDictationHost,
   transcriptionModels?: ManagedTranscriptionModels,
+  references?: Pick<SessionReferences, 'store'>,
 ): Promise<void> {
   await app.register(
     async (node) => {
@@ -362,6 +378,7 @@ export async function registerNodeRoutes(
         hostTelemetry: { version: HOST_TELEMETRY_CAPABILITY_VERSION, enabled: hostTelemetry !== undefined },
         scheduleWorktrees: { version: SCHEDULE_WORKTREE_VERSION, enabled: scheduleWorktrees?.enabled === true },
         ...(skillSettings ? { skillSettings: { version: SKILL_SETTINGS_CAPABILITY } } : {}),
+        ...(references ? { sessionReferences: { version: SESSION_REFERENCES_VERSION } } : {}),
       }))
 
       node.post('/schedule-worktrees', async (request, reply) => {
@@ -1040,6 +1057,11 @@ export async function registerNodeRoutes(
           return reply.code(202).send({ ok: true })
         },
       )
+
+      if (references) {
+        node.post<{ Params: { sessionId: string } }>('/sessions/:sessionId/references', async (request, reply) =>
+          reply.code(201).send(await references.store(request.params.sessionId, storeReferenceSchema.parse(request.body))))
+      }
 
       node.post<{ Params: { sessionId: string } }>(
         '/sessions/:sessionId/ask',

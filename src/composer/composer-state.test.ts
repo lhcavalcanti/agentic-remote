@@ -17,6 +17,7 @@ import {
 import type { CollapsedPaste, ComposerDraft, ComposerDrafts } from './composer-state'
 import type { AgentProviderCapability, ChatMessage } from '../../shared/contracts'
 import type { PromptAcceptanceReceipt } from '../../shared/launch-identity'
+import { sessionMessage } from '../../shared/session-references'
 
 const key = 'computer-1:original'
 const replacementKey = 'computer-1:replacement'
@@ -49,6 +50,11 @@ describe('sent message filtering', () => {
   const turn = (id: string, content: string, overrides: Partial<ChatMessage> = {}): ChatMessage => ({
     id, content, role: 'user', deliveryConfirmed: true,
     createdAt: `2026-11-${id.padStart(2, '0')}T12:00:00Z`, ...overrides,
+  })
+  it('omits what another session left, which the user did not write', () => {
+    const mine = turn('1', 'Which port?')
+    const left = turn('2', sessionMessage({ computerId: 'studio', sessionId: 'deploy', title: 'Deploy' }, 'Port 4317.'))
+    expect(filterSentMessages([mine, left])).toEqual([mine])
   })
   it('omits generated recovery/control turns but keeps real prompts before and after recovery', () => {
     const before = turn('1', 'Original user goal', { deliveryConfirmed: undefined })

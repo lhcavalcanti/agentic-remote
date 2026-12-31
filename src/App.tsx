@@ -85,6 +85,7 @@ import { readScheduleLink } from './notifications/schedule-link'
 import { HostMonitorView } from './host-monitor/HostMonitorView'
 import { SchedulerView } from './scheduler/SchedulerView'
 import { usePreviewFeature } from './preview-features'
+import { SessionMessageFrom } from './SessionMessageFrom'
 import { ConversationByline, ConversationResponding } from './ui/v2/components/ConversationByline'
 import { ConversationAttachmentParagraph } from './ui/v2/components/ConversationAttachment'
 import { remarkConversationAttachmentLines, SessionReferencesContext } from './ui/v2/conversation-attachments'
@@ -304,6 +305,7 @@ import type {
   WorkspaceListing,
   WorkspaceSearchResult,
 } from '../shared/contracts'
+import { parseSessionMessage, type SessionReferenceTarget } from '../shared/session-references'
 import {
   hasActiveBackgroundTasks,
   hasForegroundTurn,
@@ -1180,13 +1182,14 @@ function readComposerAttachments(
             typeof attachment.reference.computerId === 'string' &&
             typeof attachment.reference.sessionId === 'string'
           )
-        ),
+        ) &&
+        (attachment.summaryOnly === undefined || typeof attachment.summaryOnly === 'string'),
       ))) {
       return {}
     }
     return Object.fromEntries(
       Object.entries(parsed as Record<string, Array<Pick<
-        ComposerAttachment, 'id' | 'name' | 'size' | 'migratedFrom' | 'promptText' | 'reference'
+        ComposerAttachment, 'id' | 'name' | 'size' | 'migratedFrom' | 'promptText' | 'reference' | 'summaryOnly'
       >>>).flatMap(([ownerKey, attachments]) => {
         const draft = drafts[ownerKey]
         const restored = attachments
@@ -2003,12 +2006,14 @@ const TranscriptMessage = memo(function TranscriptMessage({
   uiV2: boolean
 }) {
   const compactPrompt = uiV2 && message.role === 'user'
-  const body = message.content ? (
+  const from = message.role === 'user' ? parseSessionMessage(message.content) : undefined
+  const content = from?.text ?? message.content
+  const body = content ? (
     <ReactMarkdown
       components={compactPrompt ? conversationPromptMarkdownComponents : mermaidComponents}
       remarkPlugins={compactPrompt ? conversationPromptMarkdownPlugins : [remarkGfm, remarkSafeBreaks]}
     >
-      {message.content}
+      {content}
     </ReactMarkdown>
   ) : uiV2 ? null : (
     <span className="typing-indicator">
@@ -2021,11 +2026,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
     <article className={`message message--${message.role}`} key={message.id}>
       <div className={compactPrompt ? 'message__metadata message__metadata--compact' : 'message__metadata'}>
         {uiV2 ? (
-          <ConversationByline role={message.role} provider={provider} />
+          <ConversationByline from={from} role={message.role} provider={provider} />
         ) : (
           <span className="message__label">
             {message.role === 'user'
-              ? 'You'
+              ? from ? <SessionMessageFrom from={from} /> : 'You'
               : message.role === 'notice'
                 ? 'Command'
                 : 'Agent'}
@@ -2035,7 +2040,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
         {uiV2 && message.role === 'assistant' && message.streaming ? <ConversationResponding /> : null}
       </div>
       {message.role === 'user' ? (
-        <SentMessageContent className="message__content" content={message.content} compact={compactPrompt}>
+        <SentMessageContent className="message__content" content={content} compact={compactPrompt}>
           {body}
         </SentMessageContent>
       ) : (
@@ -2051,14 +2056,17 @@ const TranscriptMessage = memo(function TranscriptMessage({
  * is mid-response, Copilot holds it as pending and logs it only when the turn
  * reaches it, so it is shown here, sent, until the transcript has it.
  */
-const PendingEchoMessage = memo(function PendingEchoMessage({ content, uiV2 }: { content: string; uiV2: boolean }) {
+const PendingEchoMessage = memo(function PendingEchoMessage({ content: sent, uiV2 }: { content: string; uiV2: boolean }) {
+  const from = parseSessionMessage(sent)
+  const content = from?.text ?? sent
   return (
     <article
-      aria-label="Your message was sent to the terminal and is waiting for the agent"
+      aria-label={`${from ? 'The' : 'Your'} message was sent to the terminal and is waiting for the agent`}
       className="message message--user message--pending"
     >
       <div className={uiV2 ? 'message__metadata message__metadata--compact' : 'message__metadata'}>
-        {uiV2 ? <ConversationByline role="user" /> : <span className="message__label">You</span>}
+        {uiV2 ? <ConversationByline from={from} role="user" />
+          : <span className="message__label">{from ? <SessionMessageFrom from={from} /> : 'You'}</span>}
         <span
           className="message__pending"
           title="Sent to the terminal. Copilot takes it in when the current step finishes."
@@ -7169,11 +7177,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     announce: announceCategory,
     onChoose: referToSession,
   })
-  const selectSessionRef = useRef(selectSession)
-  selectSessionRef.current = selectSession
+  const openReferredSessionRef = useRef<(session: ManagedSession) => void>(undefined)
+  openReferredSessionRef.current = (session) => {
+    selectSession(session)
+    settleForkFocus(sessionKey(session))
+  }
   const sessionReferences = useMemo(
-    () => ({ sessions, open: (session: ManagedSession) => selectSessionRef.current(session) }),
-    [sessions],
+    () => ({
+      // Another hub, or this one before a new pairing, can know the computer by another ID.
+      find: ({ computerId, sessionId }: SessionReferenceTarget) => sessions.find((session) =>
+        session.id === sessionId && (session.computerId === computerId ||
+          computers.some(({ id, nodeId }) => id === session.computerId && nodeId === computerId))),
+      open: (session: ManagedSession) => openReferredSessionRef.current?.(session),
+    }),
+    [computers, sessions],
   )
   const commandQuery = composer.startsWith('/')
     ? composer.slice(1).split(/\s/, 1)[0].toLowerCase()
@@ -10744,7 +10761,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return false
     }
     const userTurns = selected.messages
-      .filter((message) => message.role === 'user' && !message.appGenerated && message.content.trim())
+      .filter((message) => message.role === 'user' && !message.appGenerated && message.content.trim() &&
+        !parseSessionMessage(message.content))
     const messages = userTurns.map((message) => message.content)
     if (messages.length === 0) {
       return false
@@ -10961,13 +10979,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             .filter((attachment) =>
               composerDraftContainsAttachment(draft, attachment, attachments),
             )
-            .map(({ id, name, size, migratedFrom, promptText, reference }) => ({
+            .map(({ id, name, size, migratedFrom, promptText, reference, summaryOnly }) => ({
               id,
               name,
               size,
               ...(migratedFrom ? { migratedFrom } : {}),
               ...(promptText ? { promptText } : {}),
               ...(reference ? { reference } : {}),
+              ...(summaryOnly ? { summaryOnly } : {}),
             }))
           return durable.length > 0 ? [[ownerKey, durable]] : []
         }),
@@ -14352,9 +14371,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       retryable: undefined,
     })
     try {
-      const uploaded = reference
+      const { file: uploaded, summaryOnly } = reference
         ? await createSessionReference(attachment.computerId, attachment.sessionId, reference)
-        : await uploadSessionFile(attachment.computerId, attachment.sessionId, file!)
+        : { file: await uploadSessionFile(attachment.computerId, attachment.sessionId, file!) }
       // The reader types on while the hub writes a reference's file.
       if (reference) await compositionOver(composerRef.current)
       const promptText = `Attached file: \`${uploaded.path}\``
@@ -14380,7 +14399,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       updateAttachment(liveAttachment.ownerKey, attachment.id, {
         status: 'attached',
         promptText,
-        ...(reference ? { size: uploaded.size } : {}),
+        ...(reference ? { size: uploaded.size, summaryOnly } : {}),
       })
       if (
         !reference &&
@@ -14668,7 +14687,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const ownerKey = sessionKey(selected)
     const reference = { computerId: target.computerId, sessionId: target.id }
     // One file serves every mention of the session in this draft.
-    if (attachesReference(composerDraftsRef.current[ownerKey]?.text ?? '', reference)) return
+    // The hub names the file by the computer's own ID.
+    const nodeId = computersRef.current.find(({ id }) => id === reference.computerId)?.nodeId ?? reference.computerId
+    if (attachesReference(composerDraftsRef.current[ownerKey]?.text ?? '', { ...reference, computerId: nodeId })) return
     const unfinished = composerAttachmentsRef.current[ownerKey]?.find((attachment) =>
       attachment.status !== 'attached' && attachment.reference?.computerId === target.computerId &&
       attachment.reference.sessionId === target.id)

@@ -33,6 +33,8 @@ export function AttachmentStrip({
               {/* The hub writes a reference's file, so its size is known only then. */}
               {attachment.reference && !attachment.size ? null : ` · ${attachmentSize(attachment.size)}`}
             </small>
+            {attachment.summaryOnly
+              ? <small className="composer-attachment__reason">Summary only. {attachment.summaryOnly}</small> : null}
           </span>
           {attachment.status === 'failed' && attachment.retryable ? (
             <button

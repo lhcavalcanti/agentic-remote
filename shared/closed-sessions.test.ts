@@ -5,6 +5,7 @@ import {
   closedSessionExpiresAt,
   isClosedSessionContext,
 } from './closed-sessions.js'
+import { sessionMessage } from './session-references.js'
 
 function message(role: ChatMessage['role'], content: string, index: number): ChatMessage {
   return { id: `m${index}`, role, content, createdAt: `2026-11-01T00:00:0${index}.000Z` }
@@ -21,6 +22,8 @@ describe('closed session context', () => {
         message('assistant', 'Working on it', 2),
         message('user', 'Third prompt', 3),
         message('user', `Fourth ${'x'.repeat(300)}`, 4),
+        // Another session's words are not the user's.
+        message('user', sessionMessage({ computerId: 'studio', sessionId: 'deploy', title: 'Deploy' }, 'Port 4317.'), 5),
       ],
     })
 

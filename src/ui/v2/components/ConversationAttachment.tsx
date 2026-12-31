@@ -17,8 +17,7 @@ function AttachmentChip({ path }: { path: string }) {
   const reveal = useContext(RevealSentMessageContext)
   const references = useContext(SessionReferencesContext)
   const target = parseSessionReferenceFilename(name)
-  const session = target && references?.sessions.find((listed) =>
-    listed.computerId === target.computerId && listed.id === target.sessionId)
+  const session = target && references?.find(target)
 
   async function copy({ currentTarget }: MouseEvent<HTMLButtonElement>) {
     const copied = await copyText(path)

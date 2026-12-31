@@ -1,5 +1,6 @@
 import type { HubEvent, ManagedSession, SessionStatus } from '../shared/contracts.js'
 import { scheduleProposalSummary, type ScheduleProposal } from '../shared/schedule-proposals.js'
+import { parseSessionMessage } from '../shared/session-references.js'
 import {
   registryKey,
   applySessionReplacement,
@@ -40,7 +41,8 @@ export interface JournalRecorderOptions {
 
 /** What a session was started to do: its first prompt, shortened. */
 export function sessionTask(session: Pick<ManagedSession, 'messages'>): string | undefined {
-  const first = session.messages?.find((message) => message.role === 'user')?.content.trim()
+  const first = session.messages?.find((message) =>
+    message.role === 'user' && !parseSessionMessage(message.content))?.content.trim()
   if (!first) return undefined
   return first.length > TASK_LIMIT ? `${first.slice(0, TASK_LIMIT)}…` : first
 }

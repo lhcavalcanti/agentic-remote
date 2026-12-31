@@ -43,6 +43,7 @@ final class PhoneRuntime: Identifiable {
     let space = Workspace(sample: false)
     var problem: String?
     var changingPairing = false
+    var retryRetention = false
     var checkingSessions = false
     var search = ""
     var filter = AgenticKit.Filter.all
@@ -57,6 +58,7 @@ final class PhoneRuntime: Identifiable {
     }
 
     func resetPresentation() {
+        retryRetention = false
         search = ""
         filter = .all
         offline = OfflineCategories()
@@ -134,7 +136,10 @@ package final class PhoneModel {
     package func rememberTunnel(_ value: Bool) {
         tunnelPreferences.remember(value, profile: profiles.active.id)
         remembersTunnel = value
-        if value { logins?.resumePhoneRetention(profiles.active.id) }
+        if !value { current.retryRetention = false }
+        else if logins?.resumePhoneRetention(profiles.active.id) == true {
+            current.retryRetention = loginRequired?.tunnel != nil
+        }
     }
     private let logins: NativeLogins?
     private let pairing: NativeLogins.Pairing
@@ -236,7 +241,7 @@ package final class PhoneModel {
         guard let logins, storageError == nil else { return }
         logins.retryStorage()
         guard profiles.active.origin != nil, !self.current.changingPairing, !space.isSample, space.address == nil,
-              space.lastRefresh == nil || space.handoffOrigin != nil,
+              (space.lastRefresh == nil && space.handoffOrigin == nil) || self.current.retryRetention,
               safari == nil, !loggingIn, pendingChange == nil, !space.busy, restoring == nil,
               logins.hasLogin(profiles.active.id) else { return }
         // A fresh identity per restore: an earlier restore in the same epoch can't take this one's answer.
@@ -590,6 +595,7 @@ package final class PhoneModel {
 
     private func beginNative(_ origin: Origin, grant: TunnelGrant? = nil, afterLogin: Bool = true,
                              interactive: Bool = false, restored: Hub? = nil) {
+        current.retryRetention = false
         restoring = nil
         reconnecting = false
         problem = nil

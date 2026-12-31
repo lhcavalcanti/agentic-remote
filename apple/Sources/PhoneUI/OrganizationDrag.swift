@@ -102,25 +102,35 @@ final class OrganizationDrag {
         lift = nil; hover = nil; indicator = nil
     }
 
+    private func matches(_ capture: OrganizationCapture, visible: Set<String>, space: Workspace) -> Bool {
+        guard capture.matches(space.data, epoch: space.epoch) else { return false }
+        // Organize includes hidden rows. Sessions can gain or lose visible
+        // rows on an attention or unread update without a category edit.
+        guard projected else { return true }
+        let rows = SidebarRows(space.data, visible: space.filtered(.all, ""), filtering: false,
+                               selected: space.selection?.key, revealed: nil)
+        return rows.displayedIDs == visible
+    }
+
     func finish(space: Workspace, saved: @escaping @MainActor () -> Void) {
         let payload = lift
         let edit = hover?.edit
         cancel()
         guard let payload else { return }
-        guard payload.capture.matches(space.data, epoch: space.epoch),
+        guard matches(payload.capture, visible: payload.visible, space: space),
               space.ready, !space.busy, !space.actionUncertain else {
             issue = "Organization changed or the hub is unavailable. Refresh and try again."
             return
         }
         guard let edit else { return }
-        save(edit, capture: payload.capture, space: space, saved: saved)
+        save(edit, capture: payload.capture, visible: payload.visible, space: space, saved: saved)
     }
 
-    func save(_ edit: OrganizationEdit, capture: OrganizationCapture, space: Workspace,
+    func save(_ edit: OrganizationEdit, capture: OrganizationCapture, visible: Set<String>, space: Workspace,
               saved: @escaping @MainActor () -> Void) {
         issue = nil
         Task {
-            guard capture.matches(space.data, epoch: space.epoch),
+            guard matches(capture, visible: visible, space: space),
                   space.ready, !space.busy, !space.actionUncertain else {
                 if capture.epoch == space.epoch {
                     issue = "Organization changed. Review the latest list before moving it."
@@ -286,7 +296,7 @@ extension View {
 private struct OrganizationAnchorModifier: ViewModifier {
     let anchor: OrganizationAnchor
     let drag: OrganizationDrag
-    @State private var owner = UUID()
+    @PhoneState private var owner = UUID()
 
     func body(content: Content) -> some View {
         content
@@ -316,11 +326,11 @@ private struct OrganizationActions: ViewModifier {
         content.accessibilityActions {
             if let move = edit(-1) {
                 Button("Move up") { drag.save(move, capture: OrganizationCapture(snapshot, epoch: space.epoch),
-                                             space: space, saved: saved) }
+                                             visible: visible, space: space, saved: saved) }
             }
             if let move = edit(1) {
                 Button("Move down") { drag.save(move, capture: OrganizationCapture(snapshot, epoch: space.epoch),
-                                               space: space, saved: saved) }
+                                               visible: visible, space: space, saved: saved) }
             }
         }
     }

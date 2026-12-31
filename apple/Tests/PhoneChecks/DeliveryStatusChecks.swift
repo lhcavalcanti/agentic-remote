@@ -13,6 +13,10 @@ private final class DeliveryStatusFixture: URLProtocol, @unchecked Sendable {
         var deliveries = [String: String]()
         var writes = [String]()
         var holdWrite = false
+        var holdCategories = false
+        var categoryRevision = 1
+        var lane = ["forge:one", "forge:two"]
+        var orderRevision = 1
         var release: (@Sendable () -> Void)?
     }
     static let state = Mutex(State())
@@ -41,6 +45,30 @@ private final class DeliveryStatusFixture: URLProtocol, @unchecked Sendable {
         precondition(request.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel synthetic.fixture.only")
         precondition(request.value(forHTTPHeaderField: "Cookie") == nil)
         let value = Self.state.withLock { $0 }
+        if url.path == "/api/session-order" || url.path == "/api/session-order/forge" {
+            if request.httpMethod == "PATCH" {
+                let change = try! JSONDecoder().decode([String: [String]].self, from: body)
+                Self.state.withLock {
+                    precondition(change["expected"] == $0.lane)
+                    $0.lane = change["order"]!
+                    $0.orderRevision += 1
+                }
+            }
+            let saved = Self.state.withLock { $0 }
+            let order = String(decoding: try! JSONEncoder().encode(saved.lane), as: UTF8.self)
+            return reply(#"{"supportsGuardedReorder":true,"sessionOrder":{"revision":\#(saved.orderRevision),"order":{"forge":\#(order)}}}"#)
+        }
+        if url.path == "/api/session-categories" {
+            let revision = Self.state.withLock { state in
+                if request.httpMethod == "POST" { state.categoryRevision += 1 }
+                return state.categoryRevision
+            }
+            let json = #"{"sessionCategories":{"revision":\#(revision),"categories":[]}}"#
+            if request.httpMethod == "GET" && value.holdCategories {
+                Self.state.withLock { $0.release = { self.reply(json) } }
+            } else { reply(json) }
+            return
+        }
         if request.httpMethod != "GET" {
             let fields = try! JSONSerialization.jsonObject(with: body) as! [String: Any]
             Self.state.withLock {
@@ -72,9 +100,7 @@ private final class DeliveryStatusFixture: URLProtocol, @unchecked Sendable {
         case "/api/sessions":
             reply(#"{"sessions":[\#(row("one")),\#(row("two"))],"answeredComputerIds":["forge"],"pairingGenerations":{"forge":"g"}}"#,
                   status: value.readStatus)
-        case "/api/session-order": reply(#"{"sessionOrder":{"revision":1,"order":{}}}"#)
         case "/api/settings": reply(#"{"settings":{"profileId":"fixture","revision":1,"values":{}}}"#)
-        case "/api/session-categories": reply(#"{"sessionCategories":{"revision":1,"categories":[]}}"#)
         case "/api/last-opened-session": reply(#"{"lastOpened":null}"#)
         case "/api/computers/forge/sessions/one": reply(#"{"session":\#(row("one"))}"#)
         case "/api/computers/forge/sessions/two": reply(#"{"session":\#(row("two"))}"#)
@@ -137,6 +163,30 @@ private final class DeliveryStatusFixture: URLProtocol, @unchecked Sendable {
         DeliveryStatusFixture.state.withLock { $0.readStatus = 200 }
         await connect()
     }
+
+    await reset()
+    DeliveryStatusFixture.state.withLock { $0.holdCategories = true }
+    let poll = Task { await space.refresh(automatic: true) }
+    for _ in 0..<300 where DeliveryStatusFixture.state.withLock({ $0.release == nil }) {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let finishPoll = DeliveryStatusFixture.state.withLock { state in
+        defer { state.holdCategories = false; state.release = nil }
+        return state.release
+    }
+    precondition(finishPoll != nil)
+    let lane = [one.orderID, two.orderID]
+    let reversed = Array(lane.reversed())
+    let firstMove = await space.organize(.lane("forge", expected: lane, order: reversed), epoch: space.epoch, revision: 1)
+    let firstSave = await space.organize(.create("First"), epoch: space.epoch, revision: 1)
+    finishPoll?()
+    await poll.value
+    let secondSave = await space.organize(.create("Second"), epoch: space.epoch, revision: 2)
+    expect(firstSave && secondSave && space.data.categoryRevision == 3,
+           "An overlapping poll rolled back the verified category revision")
+    let secondMove = await space.organize(.lane("forge", expected: reversed, order: lane), epoch: space.epoch, revision: 3)
+    expect(firstMove && secondMove && space.data.order.order["forge"] == lane,
+           "An overlapping poll rolled back the verified lane order")
 
     await reset()
     let work = phone.profiles.active.id

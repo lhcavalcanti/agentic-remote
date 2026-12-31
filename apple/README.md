@@ -126,10 +126,10 @@ Saved logins follow five rules, each with its reason:
    any route but the roster, and a write's 401, fail that request alone and
    never ask for sign-in; the hub stays open. A write whose authorization
    fails before it is sent fails with 401 too. A tunnel roster's 401 for a
-   grant the roster already accepted in this run means the grant expired,
-   not a refusal: the workspace is paused and needs one **Connect** or
-   **Login**; the automatic restore (launch, return, the 15 s loop) only
-   goes into an idle workspace. With a login the
+   grant the roster already accepted can be recovered on Mac by requesting
+   a fresh CLI grant. On iPhone, the app stops retrying that grant for this
+   run. Turning **Remember this iPhone** back on can resume a locally capped
+   grant, not an expired or refused one. With a login the
    app holds, a redirect or HTML page that isn't Access's own is a captive
    portal (hotel Wi-Fi): offline at any time, on any route. Polling goes
    on, nothing is paused or cleared, and a write that gets one stays "not
@@ -421,6 +421,7 @@ inserting a path or asking about the file.
 **Sessions → Organize** edits the same hub-owned categories and custom order
 as web v2, separately for each connected profile's hub. Category headers
 expand or collapse with the hub's shared collapsed-display preference.
+Tap **N more** to expand a category; Counts only shows the total just once.
 Search and filters temporarily expand matching categories. Categorized
 sessions appear once, above the remaining computer groups.
 In Sessions, forks follow their parent when both are visible in the same

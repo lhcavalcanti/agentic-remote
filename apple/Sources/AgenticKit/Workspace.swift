@@ -73,6 +73,7 @@ package final class Workspace {
     package let conversation = OracleConversation()
     private var challengedOrigin: Origin?
     private var challengedKey: Key?
+    @ObservationIgnored private weak var pausedPhoneLease: LoginLease?
     private var connectionProfile: UUID?
     private var pausedDesktopAddress: URL?
     private var hub: Hub?
@@ -245,6 +246,7 @@ package final class Workspace {
 
     package func disconnect() {
         awaitingFocus = false
+        pausedPhoneLease = nil
         discardSideThreads()
         voice?.interrupt()
         conversation.reset()
@@ -358,6 +360,7 @@ package final class Workspace {
         // targets and delivery checks still belong to the current workspace epoch.
         if client.policy == .phone, hub == nil, let origin = client.origin,
            challengedOrigin == origin, connectionProfile == identity {
+            pausedPhoneLease = nil
             challengedOrigin = nil
             challengedKey = nil
             hub = client
@@ -632,6 +635,8 @@ package final class Workspace {
         cancelVoice()
         challengedOrigin = challenge ? origin : nil
         challengedKey = challenge ? selection?.key : nil
+        // Back still clears this login's focus while its transport is gone.
+        pausedPhoneLease = hub?.policy == .phone ? hub?.lease : nil
         endHandoff()
         hub?.close()
         hub = nil
@@ -783,7 +788,7 @@ package final class Workspace {
 
     package func returnToList() {
         awaitingFocus = false
-        hub?.lease?.select(nil)
+        (hub?.lease ?? pausedPhoneLease)?.select(nil)
         selection = nil
         clearDetail()
     }

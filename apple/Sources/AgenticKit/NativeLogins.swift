@@ -123,8 +123,8 @@ private struct LoginRecord: Codable {
     fileprivate var refused = Set<UUID>()
     fileprivate var retentionPaused = Set<UUID>()
 
-    package func resumePhoneRetention(_ profile: UUID) {
-        retentionPaused.remove(profile)
+    package func resumePhoneRetention(_ profile: UUID) -> Bool {
+        retentionPaused.remove(profile) != nil
     }
     /// Unsaved tokens by lease. The warning is derived from them, so no order of saves can lose or overwrite it.
     fileprivate var unsaved = [UUID: NativeAuthorization]()
@@ -216,7 +216,7 @@ private struct LoginRecord: Codable {
     package func remember(_ client: Hub, profile: Profile) {
         guard client.lease == nil, !client.signedIn, let scope = LoginScope(profile),
               scope.origin == client.origin else { return }
-        let prior = client.authenticatedTunnel ? leases[scope.profile] : nil
+        let prior = client.policy == .phone && client.authenticatedTunnel ? leases[scope.profile] : nil
         let identity = prior.flatMap { $0.scope == scope ? $0.id : nil }
         client.lease = LoginLease(owner: self, scope: scope, id: identity ?? UUID(), verified: false)
         client.reopeningFocus = identity != nil

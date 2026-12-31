@@ -36,7 +36,7 @@ package enum PhoneLoginKeys {
 @MainActor package enum PhoneLogin {
     package static func authorize<Key: HPKEDiffieHellmanPrivateKey>(
         _ tunnel: DevTunnel, device: Key, issuer: String, browser: any PhoneLoginBrowser,
-        current: () -> Bool
+        current: () -> Bool, rememberPhone: @escaping @MainActor @Sendable () -> Bool = { true }
     ) async throws -> TunnelGrant where Key.PublicKey == P256.KeyAgreement.PublicKey {
         let host = try PhoneLoginKeys.decode(issuer)
         let origin = tunnel.origin.url.absoluteString
@@ -67,6 +67,6 @@ package enum PhoneLoginKeys {
         let proof = try sender.encapsulatedKey + sender.seal(Data("connect".utf8))
         let result = try await exchange("confirm", proof: proof.webValue, purpose: "complete", nonce: nonce)
         let binding = TunnelGrant.PhoneAuthorization.binding(device: PhoneLoginKeys.encode(device.publicKey), issuer: issuer)
-        return try TunnelGrant(tunnel, data: result, pairing: .init(data: result, binding: binding))
+        return try TunnelGrant(tunnel, data: result, pairing: .init(data: result, binding: binding), rememberPhone: rememberPhone)
     }
 }

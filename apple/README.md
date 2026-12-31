@@ -351,8 +351,13 @@ step exchanges only public keys. It requires a passcode-protected iPhone and
 an explicitly enabled hub. **Login** uses the system browser for Microsoft
 sign-in, then asks you to confirm the paired phone. The app checks the
 encrypted response and opens **Sessions** after the native roster loads.
-The approved grant can be reused on this paired phone for at most one hour,
-subject to provider expiry or refusal. **Login** and operator approval are
+The approved grant is reused until its token expiry or tunnel refusal.
+**Remember this iPhone** defaults on per profile; turn it off to limit reuse
+to one hour after the original sign-in. An unreadable or implausible expiry
+keeps the one-hour fallback. Launching or waking the app and network recovery
+reuse valid authorization quietly. **Sign in to resume** keeps a paused
+conversation and draft; **More options** holds Open web and pairing.
+System sign-in and operator approval are
 still required for a new grant. **Disconnect** removes the saved grant but
 keeps pairing. **Open web** stays in Safari and never signs
 the native client in. A missing, older or disabled issuer cannot authorize a

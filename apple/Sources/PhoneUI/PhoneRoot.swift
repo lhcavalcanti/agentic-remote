@@ -109,6 +109,10 @@ public struct PhoneRoot: View {
                 requestBanner
             }
             if let warning = phone.loginWarning { Notice(text: warning) }
+            if page != .settings, space.selection == nil, space.lastRefresh != nil,
+               phone.loginRequired?.tunnel != nil {
+                SavedTunnel(phone: phone, settings: false)
+            }
             if page != .settings, space.lastRefresh != nil, space.error != nil,
                !(type.isAccessibilitySize && page == .oracle) {
                 connectionStatus()
@@ -241,6 +245,9 @@ public struct PhoneRoot: View {
             .navigationDestination(for: Target.self) { target in
                 VStack(spacing: 0) {
                     if attentionBanner { requestBanner.padding(.horizontal, 16) }
+                    if phone.loginRequired?.tunnel != nil {
+                        SavedTunnel(phone: phone, settings: false).padding(.horizontal, 16)
+                    }
                     Conversation(phone: phone, visit: visit, target: target, dock: dock)
                 }.background(theme.page.ignoresSafeArea()).id(target)
             }
@@ -601,6 +608,8 @@ private struct SavedTunnel: View {
         } else {
             BrowserLink(phone: phone, title: "Open web")
             if settings, phone.space.tunnelConnected {
+                Toggle("Remember this iPhone", isOn: Binding(
+                    get: { phone.remembersTunnel }, set: phone.rememberTunnel))
                 Text("Disconnect to manage this iPhone’s pairing.").font(.footnote)
             }
         }

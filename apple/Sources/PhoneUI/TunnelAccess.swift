@@ -11,23 +11,29 @@ struct TunnelAccess: View {
     @PhoneState private var reading = false
     @PhoneState private var showingPairing = false
     @PhoneState private var issue: String?
+    @PhoneState private var moreOptions = false
     @Theme private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let issue { Notice(text: issue) }
             Button(action: login) {
-                ActionLabel(title: "Login", symbol: "person.badge.key", primary: true)
+                ActionLabel(title: phone.tunnelSignInTitle, symbol: "person.badge.key", primary: true)
             }
             .background(LoginAnchor(reference: anchor))
-            BrowserLink(phone: phone, title: "Open web")
-            if settings {
+            DisclosureGroup("More options", isExpanded: $moreOptions) {
+                BrowserLink(phone: phone, title: "Open web")
                 Button { showingPairing = true } label: {
                     Label("Device pairing", systemImage: "key").frame(minHeight: 44)
                 }
+                Toggle("Remember this iPhone", isOn: Binding(
+                    get: { phone.remembersTunnel }, set: { value in
+                        guard entry == phone.tunnelEntry else { return }
+                        phone.rememberTunnel(value)
+                    }))
+                Text("Reuse this sign-in until it expires or is refused. Turn off to limit reuse to one hour after sign-in.")
+                    .font(.footnote).foregroundStyle(theme.muted)
             }
-            Text("Login uses Microsoft sign-in, then confirms this iPhone in a second browser step. Open web stays in Safari.")
-                .font(.footnote).foregroundStyle(theme.muted)
         }
         .disabled(reading || phone.space.busy || phone.confirmingChange)
         .sheet(isPresented: $showingPairing) {

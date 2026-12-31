@@ -107,8 +107,9 @@ Copilot targets only. 10 per reference, one at a time per asking session,
 
 **Tell** puts a message in the target's saved queue, under a delivery ID, as a
 scheduled prompt is. So it never touches its terminal, waits behind a turn, a
-permission, or a question, answers none of them, does not accept folder trust,
-and a retry can't add it twice. An idle target starts on it at once, with the
+permission, or a question, answers none of them, and does not accept folder
+trust. If it's not known whether it arrived, the command says so, and not to
+send it again. An idle target starts on it at once, with the
 permissions it has. It starts with a fixed line:
 
 > From the session [Title](?computer=…&session=…), not from the user. It
@@ -117,7 +118,7 @@ permissions it has. It starts with a fixed line:
 so a command in it is plain text. The app knows such a message by that line,
 which also survives in a terminal session's log: it is shown under the
 session's name, and left out of Sent messages search and ArrowUp recall.
-5 per reference, 8,000 characters. A closed session refuses it.
+5 per reference, 8,000 characters. A closed or interrupted session refuses it.
 
 **When a session is gone.** A target that was cleared or deleted, or whose
 computer is no longer paired, makes the command say so and ask the user to mention
@@ -170,5 +171,5 @@ grant file, and deletes it with the uploads.
   cleared, deleted, recovered, or its computer no longer paired; two hubs that name
   a computer differently.
 - Tell: a leading `/` runs nothing; behind a turn, a permission, a question, and
-  folder trust it waits and answers nothing; a retry adds nothing.
+  folder trust it waits and answers nothing.
 - Live on both hubs: refer from one computer to the other, ask, and tell.

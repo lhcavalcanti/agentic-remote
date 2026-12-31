@@ -1,4 +1,5 @@
 import type { ManagedSession } from '../shared/contracts.js'
+import { parseSessionMessage } from '../shared/session-references.js'
 
 /**
  * A queue waiting behind a message that failed or may not have arrived
@@ -99,7 +100,7 @@ function leadingGraphemes(text: string, limit: number): string[] {
 export function queueHoldQuote(session: HeldSession): string | undefined {
   const content = queueHold(session) && session.failedPrompt?.content
   if (!content) return undefined
-  const words = content.replace(attachmentLine, ' ').replace(pasteLabel, ' ').replace(/\s+/g, ' ').trim()
+  const words = (parseSessionMessage(content)?.text ?? content).replace(attachmentLine, ' ').replace(pasteLabel, ' ').replace(/\s+/g, ' ').trim()
   if (!words) return undefined
   const characters = leadingGraphemes(words, quoteLength + 1)
   if (characters.length <= quoteLength) return words

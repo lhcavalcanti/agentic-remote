@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readFile, realpath } from 'node:fs/promises'
@@ -598,6 +599,18 @@ export async function buildApp(
       if (manager) return manager.askSession(computerId, sessionId, question)
       if (service.askSession) return service.askSession(sessionId, question)
       throw Object.assign(new Error('Side questions are not available on this computer.'), { statusCode: 501 })
+    },
+    send: (computerId, sessionId, content) => {
+      // Accepted under an ID, a message waits in the saved queue whatever the session is doing. It never touches a terminal.
+      const deliveryId = `reference:${randomUUID()}`
+      return manager ? manager.sendMessage(computerId, sessionId, { content, enqueue: true, deliveryId })
+        : service.sendMessage(sessionId, content, true, undefined, false, deliveryId)
+    },
+    self: (ownerId) => {
+      // A recovery keeps the uploads under the ID the session had before.
+      const session = service.getSession(ownerId, { window: 1 }) ??
+        service.listSessions().find(({ replacedSessionIds }) => replacedSessionIds?.includes(ownerId))
+      return { computerId: identity.info.id, sessionId: session?.id ?? ownerId, title: session?.title ?? 'Another session' }
     },
   }, () => identity.info.name, app.log, options.referenceCommand)
   registerSessionReferenceRoutes(app, references)

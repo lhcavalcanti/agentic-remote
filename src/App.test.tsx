@@ -31,6 +31,7 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
 } from '../shared/contracts'
+import { sessionMessage } from '../shared/session-references'
 import App from './App'
 import { openName } from './address-origin'
 import { defaultHubFeatureFlags } from '../shared/feature-flags'
@@ -23172,6 +23173,38 @@ describe('App', () => {
       await screen.findAllByText('Course Platform')
       return screen.getByLabelText<HTMLTextAreaElement>('Message')
     }
+
+    it.each([false, true])('shows a message another session left as from that session, which opens it (v2: %s)', async (uiV2) => {
+      if (uiV2) seedHubSettings({ previewFeatures: { uiV2: true } })
+      const left = (sessionId: string, title: string, text: string) =>
+        sessionMessage({ computerId: secondComputer.id, sessionId, title }, text)
+      const prompt = (id: string, content: string) => ({ id, role: 'user' as const, content, createdAt: `2026-07-22T00:00:0${id}.000Z` })
+      const told: ManagedSession = {
+        ...own, queuedCount: 1, status: 'running',
+        queuedPrompts: [{ id: 'queued', content: left('course', 'Course', 'And port 4318.'), createdAt: '2026-07-22T00:00:05.000Z' }],
+        messages: [prompt('1', 'Hello agent'), prompt('2', left('course', 'Course', 'Port 4317 is taken.')), prompt('3', left('gone', 'Old work', 'Bye.'))],
+      }
+      vi.mocked(listSessions).mockResolvedValue([told, second, course])
+      vi.mocked(getSession).mockResolvedValue(told)
+      const user = userEvent.setup()
+      const box = await openBox()
+
+      const message = screen.getByText('Port 4317 is taken.').closest('article')!
+      expect(message).not.toHaveTextContent(/You|approves nothing/)
+      // By its title now, and by the one it had once it is not listed.
+      expect(within(message).getByRole('button', { name: 'From Course Platform' })).toBeVisible()
+      expect(screen.getByText('Bye.').closest('article')).toHaveTextContent('From Old work')
+      expect(screen.queryByRole('button', { name: 'From Old work' })).toBeNull()
+      expect(screen.getByText('And port 4318.', { exact: false }).closest('.queued-prompt')).toHaveTextContent(/^From Course · And port 4318\.$/)
+
+      // It is not something the user wrote, so it is not offered as that.
+      await user.click(box)
+      await user.keyboard('{ArrowUp}')
+      expect(box).toHaveValue('Hello agent')
+
+      await user.click(within(message).getByRole('button', { name: 'From Course Platform' }))
+      await waitFor(() => expect(vi.mocked(getSession).mock.lastCall?.slice(0, 2)).toEqual([secondComputer.id, 'course']))
+    })
 
     it('writes the chosen name where the @ was and attaches its file, while the reader types on', async () => {
       let finish!: (reference: { file: typeof stored; summaryOnly?: string }) => void

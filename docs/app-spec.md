@@ -3326,27 +3326,43 @@ computer. See [the design](design/speech-to-text-models.md).
   the newest kept, without tool output or reasoning. Others' text MUST be quoted
   so that none of it passes for the file's own. For a Copilot session on the
   same computer it names the full log, to be searched and not read whole.
-- **Asking.** The file MUST also say how its reader can ask that session, when
-  it can: `agentic-remote ask <the file> 'question'`, with the command's full
-  path. It is answered as a side question (§ Side questions): from the finished
-  turns, without interrupting the session or adding to its conversation, with
-  what the session is in the middle of added. 4,000 characters, 10 questions
-  for each reference, and one at a time for each session that asks.
+- **Asking and telling.** The file MUST also say how its reader can ask that
+  session, when it can: `agentic-remote ask <the file> 'question'`, with the
+  command's full path. It is answered as a side question (§ Side questions):
+  from the finished turns, without interrupting the session or adding to its
+  conversation, with what the session is in the middle of added. 4,000
+  characters, 10 questions for each reference, and one at a time for each
+  session that asks.
+  - `agentic-remote tell <the file> 'message'` MUST put the message in that
+    session's saved queue under a delivery identity. So it waits behind a turn,
+    a permission, a question, and folder trust, answers none of them, and is
+    never typed over a draft. An idle session starts on it at once. 8,000
+    characters, 5 messages for each reference. A closed or interrupted session
+    refuses it.
+  - The message MUST start with a line that says which session it is from, with
+    a link to it, that it is not from the user, and that it approves nothing. So
+    a command in it is text. The app shows a prompt with that line under that session's name, which
+    opens it while it is listed, and MUST leave it out of Sent messages and
+    ArrowUp recall.
+  - A mention works one way: the session it is about gets no means to answer. A
+    failure that leaves it unknown whether a message arrived MUST say so, and
+    not to send it again.
   - The file is the permission. The computer of the session it was made in MUST
     keep the target and what is left beside it, private, and store each use
     before it asks. It MUST accept only such a file in its own uploads.
-  - The session can be asked only if it is Copilot's and that computer reaches
+  - The session can be asked or told only if it is Copilot's and that computer reaches
     it: its own sessions, or on a hub those of its paired computers. Otherwise,
     and on a node that keeps no permissions, the file is only a summary and the
     attachment MUST say **Summary only** with the reason.
   - A target that was cleared or deleted, or whose computer is no longer paired,
     MUST NOT be followed to another conversation: the answer asks for a new
-    mention, as it does once the questions are used up.
-  - `POST /agent/references/ask` serves the command on hubs and nodes. It is
-    outside the Host allowlist of `/api/`, and MUST refuse a request with an
-    `Origin`, `Sec-Fetch-Site`, or forwarding header, or from another address
-    than it was sent to. It guards against mistakes and runaway use, not against
-    a program of the same user, which can call the hub as it is.
+    mention, as it does once the questions or messages are used up.
+  - `POST /agent/references/ask` and `/tell` serve the commands on hubs and
+    nodes. They are outside the Host allowlist of `/api/`, and MUST refuse a
+    request with an `Origin`, `Sec-Fetch-Site`, or forwarding header, or from
+    another address than it was sent to. All of this guards against mistakes and
+    runaway use, not against a program of the same user, which can call the hub
+    as it is.
 - In v2, the chip of such a file in a prompt MUST show the session's current
   title and open the session while it is listed, and otherwise copy the path.
 

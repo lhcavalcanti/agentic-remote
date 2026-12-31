@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-describe('agentic-remote ask', () => {
+describe('agentic-remote ask and tell', () => {
   let home: string
   let server: Server
   let respond: (request: IncomingMessage, response: ServerResponse) => void
@@ -54,6 +54,14 @@ describe('agentic-remote ask', () => {
     }])
   })
 
+  it('leaves a message, with its lines and its quotes', async () => {
+    respond = json(200, { text: 'It has your message.' })
+    expect(await run('tell', '/uploads/a/mention.md', 'It\'s "done".\n\nUse `$PORT`.')).toMatchObject({ code: 0, stdout: 'It has your message.\n' })
+    expect(received).toEqual([{
+      url: '/agent/references/tell', body: { file: '/uploads/a/mention.md', text: 'It\'s "done".\n\nUse `$PORT`.' },
+    }])
+  })
+
   it.each([
     ['why it was refused', json(429, { error: 'This mention has been used up.' }), 'This mention has been used up.'],
     ['that an older service answered with its page', (_request: IncomingMessage, response: ServerResponse) => {
@@ -72,6 +80,9 @@ describe('agentic-remote ask', () => {
       .toBe('agentic-remote: Agentic Remote is not running on this computer. Tell the user.\n')
     expect(await run('ask', '/uploads/a/mention.md')).toMatchObject({
       code: 1, stderr: "agentic-remote: usage: agentic-remote ask FILE 'QUESTION'\n",
+    })
+    expect(await run('tell', '/uploads/a/mention.md')).toMatchObject({
+      code: 1, stderr: "agentic-remote: usage: agentic-remote tell FILE 'MESSAGE'\n",
     })
   })
 })

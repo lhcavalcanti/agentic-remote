@@ -4471,6 +4471,35 @@ button {
   text-transform: uppercase;
 }
 
+/* The session that left a prompt, in the place of "You". */
+.message__from {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+button.message__from {
+  position: relative;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-transform: inherit;
+}
+
+@media (pointer: coarse) {
+  button.message__from::after {
+    position: absolute;
+    inset: -14px -8px;
+    content: "";
+  }
+}
+
 .message__timestamp {
   flex: 0 0 auto;
   color: var(--muted);

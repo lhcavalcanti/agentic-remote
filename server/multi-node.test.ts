@@ -34,6 +34,7 @@ import type {
   SideQuestionAnswer,
   SideQuestionExchange,
 } from '../shared/contracts.js'
+import { parseSessionMessage } from '../shared/session-references.js'
 import { SessionPatchReceiver } from '../src/session-patches.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import type { SessionEvent } from '@github/copilot-sdk'
@@ -2309,7 +2310,12 @@ describe('multi-node hub', () => {
       expect(localService.lastUpload).toBeUndefined()
     })
 
-    it('lets a session ask one mentioned to it, wherever its computer can reach, and says where it cannot', async () => {
+    it('lets a session ask and tell one mentioned to it, wherever its computer can reach, and says where it cannot', async () => {
+      const { providers } = FakeSessionService.prototype
+      vi.spyOn(FakeSessionService.prototype, 'providers').mockImplementation(function (this: FakeSessionService) {
+        return providers.call(this).map((provider) => ({ ...provider, supportsLaunchIdentity: true }))
+      })
+      onTestFinished(() => { vi.restoreAllMocks() })
       const { hub, remote, hubDirectory, nodeDirectory, hubId, nodeId, localService, remoteService, refer } = await pairedHub()
       const ports = new Map<string, number>()
       for (const [id, { app }, dataDirectory, service] of [
@@ -2330,8 +2336,18 @@ describe('multi-node hub', () => {
       const remoteAsk = vi.fn(async () => ({ answer: 'Remote answer' }))
       Object.assign(localService, { askSession: localAsk })
       Object.assign(remoteService, { askSession: remoteAsk })
-      const ask = async (from: [string, string], file: string) => {
-        const response = await fetch(`http://127.0.0.1:${ports.get(from[0])}/agent/references/ask`, {
+      const queue = (service: FakeSessionService) => vi.fn(async (sessionId: string, content: string, enqueue?: boolean,
+        acknowledgesFailure?: string, replaceTerminalDraft?: boolean, deliveryId?: string) => {
+        expect([enqueue, Boolean(acknowledgesFailure), Boolean(replaceTerminalDraft)]).toEqual([true, false, false])
+        expect(content).toMatch(/^From the session /)
+        const receipt = { deliveryId, sessionId, acceptedAt: '2026-12-31T00:00:00.000Z', state: 'queued', promptId: 'prompt' }
+        return { ...service.getSession(sessionId)!, promptReceipts: [receipt] }
+      })
+      const [localQueue, remoteQueue] = [queue(localService), queue(remoteService)]
+      Object.assign(localService, { sendMessage: localQueue })
+      Object.assign(remoteService, { sendMessage: remoteQueue })
+      const use = async (command: 'ask' | 'tell', from: [string, string], file: string) => {
+        const response = await fetch(`http://127.0.0.1:${ports.get(from[0])}/agent/references/${command}`, {
           method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ file, text: 'Is it done?' }),
         })
         return { status: response.status, ...await response.json() as object }
@@ -2348,14 +2364,24 @@ describe('multi-node hub', () => {
         expect(stored.json()).not.toHaveProperty('summaryOnly')
         const file = stored.json().file.path as string
         expect(await readFile(file, 'utf8')).toContain("/opt/agentic-remote ask <the path of this file> 'your question'")
-        expect(await ask(from, file)).toEqual({ status: 200, text })
+        expect(await use('ask', from, file)).toEqual({ status: 200, text })
         expect(asked).toHaveBeenCalledExactlyOnceWith(to[1], 'Is it done?', ...(asked.mock.calls[0]!.slice(2)))
+
+        const queued = to[0] === hubId ? localQueue : remoteQueue
+        queued.mockClear()
+        expect(await use('tell', from, file)).toMatchObject({ status: 200, text: expect.stringContaining('has your message') })
+        expect(queued).toHaveBeenCalledOnce()
+        const [sessionId, content] = queued.mock.calls[0]!
+        expect(sessionId).toBe(to[1])
+        expect(parseSessionMessage(content)).toEqual({
+          computerId: from[0], sessionId: from[1], title: from[0] === hubId ? 'Local' : 'Remote', text: 'Is it done?',
+        })
       }
 
       const cannot = (await refer([nodeId, 'remote-session'], [hubId, 'local-session'])).json()
       expect(cannot.summaryOnly).toBe(`${remote.identity.info.name} cannot reach ${hub.identity.info.name}.`)
       expect(await readFile(cannot.file.path, 'utf8')).not.toContain('agentic-remote ask')
-      expect(await ask([nodeId, 'remote-session'], cannot.file.path)).toMatchObject({ status: 404 })
+      expect(await use('ask', [nodeId, 'remote-session'], cannot.file.path)).toMatchObject({ status: 404 })
     })
 
     it('stores only a summary on a node that keeps no permissions', async () => {

@@ -10,19 +10,21 @@ describe('session reference routes', () => {
   let app: FastifyInstance
   let port: number
   const ask = vi.fn()
+  const tell = vi.fn()
 
   beforeEach(async () => {
     ask.mockReset().mockResolvedValue('Port 4317.')
+    tell.mockReset().mockResolvedValue('It has your message.')
     app = Fastify()
-    registerSessionReferenceRoutes(app, { ask })
+    registerSessionReferenceRoutes(app, { ask, tell })
     await app.listen({ host: '0.0.0.0', port: 0 })
     port = (app.server.address() as AddressInfo).port
   })
 
   afterEach(() => app.close())
 
-  async function post(body: unknown, headers: Record<string, string> = {}, host = '127.0.0.1') {
-    const response = await fetch(`http://${host}:${port}/agent/references/ask`, {
+  async function post(body: unknown, headers: Record<string, string> = {}, host = '127.0.0.1', use = 'ask') {
+    const response = await fetch(`http://${host}:${port}/agent/references/${use}`, {
       method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
     })
     return { status: response.status, body: await response.json() as { text?: string; error?: string } }
@@ -31,6 +33,17 @@ describe('session reference routes', () => {
   it('answers a question about the mentioned session', async () => {
     expect(await post({ file, text: '  Which port does it use? ' })).toEqual({ status: 200, body: { text: 'Port 4317.' } })
     expect(ask).toHaveBeenCalledExactlyOnceWith(file, 'Which port does it use?')
+  })
+
+  it('takes a message for the mentioned session', async () => {
+    expect(await post({ file, text: ' Port 4317 is taken.\n' }, {}, undefined, 'tell'))
+      .toEqual({ status: 200, body: { text: 'It has your message.' } })
+    expect(tell).toHaveBeenCalledExactlyOnceWith(file, 'Port 4317 is taken.')
+    expect(await post({ file, text: 'a'.repeat(8_001) }, {}, undefined, 'tell')).toEqual({
+      status: 400, body: { error: 'Say what to tell it, in at most 8,000 characters.' },
+    })
+    expect((await post({ file, text: 'Hello' }, { origin: 'https://agentic.example' }, undefined, 'tell')).status).toBe(403)
+    expect(tell).toHaveBeenCalledOnce()
   })
 
   it.each([

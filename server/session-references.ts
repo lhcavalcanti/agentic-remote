@@ -2,8 +2,10 @@ import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import type { ManagedSession, SessionDetail, SessionFileUpload, SideQuestionAnswer } from '../shared/contracts.js'
-import type { StoredSessionReference, StoreSessionReferenceInput } from '../shared/session-references.js'
-import { REFERENCE_ASKS, SessionReferenceError, type SessionReferenceGrants } from './session-reference-grants.js'
+import { sessionMessage } from '../shared/session-references.js'
+import type { SessionReferenceTarget, StoredSessionReference, StoreSessionReferenceInput } from '../shared/session-references.js'
+import { deliveryUncertaintyFromError } from '../shared/submission-error.js'
+import { REFERENCE_LIMITS, SessionReferenceError, type ReferenceUse, type SessionReferenceGrants } from './session-reference-grants.js'
 import { SESSION_REFERENCE_RECORD } from './session-reference.js'
 import type { SessionReferenceActions } from './session-reference-routes.js'
 
@@ -13,9 +15,13 @@ export interface ReachableSessions {
   route(identity: string): string | undefined
   read(computerId: string, sessionId: string): Promise<ManagedSession | SessionDetail | undefined>
   ask(computerId: string, sessionId: string, question: string): Promise<SideQuestionAnswer>
+  /** Puts a message in its queue, to be read once it is free. It answers nothing the session waits on. */
+  send(computerId: string, sessionId: string, content: string): Promise<unknown>
+  /** The session on this computer whose uploads those are, by this computer's identity. */
+  self(ownerId: string): SessionReferenceTarget & { title: string }
 }
 
-/** From this many questions left, an answer says so. */
+/** From this many uses left, an answer says so. */
 const FEW_LEFT = 3
 
 const statusOf = (error: unknown) => (error as { statusCode?: unknown } | undefined)?.statusCode
@@ -36,6 +42,15 @@ function stateNote(title: string, session: ManagedSession | SessionDetail, conte
   return session.status === 'error' || session.interruption ? `${title} did not finish its last turn.` : undefined
 }
 
+function leftNote(left: number, what: string): string | undefined {
+  return left < FEW_LEFT ? `${left === 1 ? `1 ${what}` : `${left || 'no'} ${what}s`} left for this mention.` : undefined
+}
+
+function withNotes(text: string, notes: (string | false | undefined)[]): string {
+  const said = notes.filter(Boolean)
+  return [text, ...(said.length ? [''] : []), ...said.map((note) => `Note: ${note}`)].join('\n')
+}
+
 async function installedCommand(): Promise<string | undefined> {
   const link = path.join(homedir(), '.local', 'bin', 'agentic-remote')
   return await stat(link).then((entry) => entry.isFile(), () => false) ? link : undefined
@@ -46,7 +61,8 @@ async function installedCommand(): Promise<string | undefined> {
  * in: their files, with the permission to use them, and what they are used for.
  */
 export class SessionReferences implements SessionReferenceActions {
-  private readonly asking = new Set<string>()
+  /** The sessions using a mention now. */
+  private readonly using = new Set<string>()
 
   constructor(
     private readonly uploads: { uploadFile(sessionId: string, name: string, data: Buffer): Promise<SessionFileUpload> },
@@ -57,20 +73,24 @@ export class SessionReferences implements SessionReferenceActions {
     private readonly command: () => Promise<string | undefined> = installedCommand,
   ) {}
 
-  /** Keeps the file with the session it is for, and says there how to ask the target, when that session can. */
+  /** Keeps the file with the session it is for, and says there how to use the target, when that session can. */
   async store(sessionId: string, { name, text, target }: StoreSessionReferenceInput): Promise<StoredSessionReference> {
     const command = await this.command()
-    const summaryOnly = target.provider !== 'copilot' ? 'Only Copilot sessions can be asked.'
+    const summaryOnly = target.provider !== 'copilot' ? 'Only Copilot sessions can be asked or told anything.'
       : this.sessions.route(target.computerId) === undefined ? `${this.computerName()} cannot reach ${target.computerName}.`
         : command === undefined ? `The agentic-remote command is not installed on ${this.computerName()}.`
           : undefined
-    const howTo = `## Ask it
+    const howTo = `## Use it
 
-If the user's request needs something about this session that is not below, ask it:
+If the user's request needs something about this session that is not below, ask it. It answers from its history and is not interrupted. An answer can take over two minutes, so allow the command four. You can ask ${REFERENCE_LIMITS.asks} questions, one at a time:
 
     ${command} ask <the path of this file> 'your question'
 
-Keep the single quotes, and write an apostrophe in the question as '\\''. It answers from its history and is not interrupted. An answer can take over two minutes, so allow the command four. You can ask ${REFERENCE_ASKS} questions, one at a time.
+If the user wants you to tell this session something, or to have it do something, leave it a message. It reads the message once it is free, as from you and not from the user, and can start working on it. You can leave ${REFERENCE_LIMITS.tells} messages:
+
+    ${command} tell <the path of this file> 'your message'
+
+Keep the single quotes, and write an apostrophe inside them as '\\''.
 
 ## Its record
 
@@ -83,17 +103,54 @@ Keep the single quotes, and write an apostrophe in the question as '\\''. It ans
       await this.grants.grant(file.path, { computerId, sessionId: targetId, title })
       return { file }
     } catch (error) {
-      this.log.error({ err: error }, 'A mentioned session cannot be asked, since the permission could not be stored')
-      return { file, summaryOnly: 'The permission to ask it could not be stored.' }
+      this.log.error({ err: error }, 'A mentioned session cannot be used, since the permission could not be stored')
+      return { file, summaryOnly: 'The permission to use it could not be stored.' }
     }
   }
 
-  async ask(file: string, question: string): Promise<string> {
-    const { ownerId, target: { computerId: identity, sessionId, title } } = await this.grants.open(file)
-    if (this.asking.has(ownerId)) {
-      throw new SessionReferenceError('Your last question is still being answered. Wait for it, then ask again.', 409)
+  ask(file: string, question: string): Promise<string> {
+    return this.use(file, 'asks', async ({ computerId, session, title, spend }) => {
+      const left = await spend()
+      const { answer, contextTrimmed } = await this.sessions.ask(computerId, session.id, question)
+      return withNotes(answer, [
+        contextTrimmed && `${title} is too long to read whole, so this comes from its latest messages.`,
+        stateNote(title, session, contextTrimmed),
+        leftNote(left, 'question'),
+      ])
+    }, (title) => `${title} could not answer. Try again later, or read its summary.`)
+  }
+
+  tell(file: string, message: string): Promise<string> {
+    return this.use(file, 'tells', async ({ ownerId, computerId, session, title, spend }) => {
+      const stopped = session.closedAt || session.archivedAt ? 'closed' : session.interruption ? 'interrupted' : undefined
+      if (stopped) {
+        throw new SessionReferenceError(`${title} is ${stopped}. Nothing was sent. Ask the user to reopen it first.`, 409)
+      }
+      const from = this.sessions.self(ownerId)
+      const left = await spend()
+      await this.sessions.send(computerId, session.id, sessionMessage(from, message))
+      return withNotes(
+        `${title} has your message in its queue, and reads it once it is free. Nothing comes back here by itself.`,
+        [leftNote(left, 'message')])
+    }, (title) => `${title} may or may not have your message. Do not send it again: ask the user to look there.`)
+  }
+
+  /** Uses a mention for the session that holds it, one use at a time. `failed` is what is said of a failure only a log explains. */
+  private async use(
+    file: string,
+    use: ReferenceUse,
+    run: (reached: {
+      ownerId: string; computerId: string; session: ManagedSession | SessionDetail; title: string
+      /** Takes the use, once nothing is left that could refuse it. */
+      spend: () => Promise<number>
+    }) => Promise<string>,
+    failed: (title: string) => string,
+  ): Promise<string> {
+    const { ownerId, target: { computerId: identity, sessionId, title } } = await this.grants.open(file, use)
+    if (this.using.has(ownerId)) {
+      throw new SessionReferenceError('Your last question is still being answered. Wait for it, then try again.', 409)
     }
-    this.asking.add(ownerId)
+    this.using.add(ownerId)
     try {
       const computerId = this.sessions.route(identity)
       const session = computerId === undefined ? undefined
@@ -106,22 +163,17 @@ Keep the single quotes, and write an apostrophe in the question as '\\''. It ans
           `${title} is not there any more: it was cleared or deleted, or its computer is no longer paired. ` +
           'Ask the user to mention the session again with @.', 404)
       }
-      const left = await this.grants.spend(file)
-      const { answer, contextTrimmed } = await this.sessions.ask(computerId, sessionId, question)
-      const notes = [
-        contextTrimmed && `${title} is too long to read whole, so this comes from its latest messages.`,
-        stateNote(title, session, contextTrimmed),
-        left < FEW_LEFT && `${left === 1 ? '1 question' : `${left || 'no'} questions`} left for this mention.`,
-      ].filter((note) => typeof note === 'string')
-      return [answer, ...(notes.length ? [''] : []), ...notes.map((note) => `Note: ${note}`)].join('\n')
+      return await run({ ownerId, computerId, session, title, spend: () => this.grants.spend(file, use) })
     } catch (error) {
       if (error instanceof SessionReferenceError) throw error
       const status = statusOf(error)
-      if (isForTheUser(status) && error instanceof Error) throw new SessionReferenceError(error.message, status)
-      this.log.error({ err: error }, 'A mentioned session could not answer')
-      throw new SessionReferenceError(`${title} could not answer. Try again later, or read its summary.`, 502)
+      if (isForTheUser(status) && error instanceof Error && deliveryUncertaintyFromError(error) !== true) {
+        throw new SessionReferenceError(error.message, status)
+      }
+      this.log.error({ err: error }, 'A mentioned session could not be used')
+      throw new SessionReferenceError(failed(title), 502)
     } finally {
-      this.asking.delete(ownerId)
+      this.using.delete(ownerId)
     }
   }
 }

@@ -3,6 +3,8 @@ import { lstat, readFile, realpath, rename, rm, writeFile } from 'node:fs/promis
 import path from 'node:path'
 import { parseSessionReferenceFilename } from '../shared/session-references.js'
 
+export type ReferenceUse = 'asks' | 'tells'
+
 export interface ReferenceTarget {
   /** The computer's own identity, which every hub knows it by; its routing ID can differ between hubs. */
   computerId: string
@@ -16,9 +18,11 @@ interface StoredGrant {
   target: ReferenceTarget
   /** How many questions are left. */
   asks: number
+  /** How many messages are left. A mention from before they existed has none. */
+  tells?: number
 }
 
-export const REFERENCE_ASKS = 10
+export const REFERENCE_LIMITS: Readonly<Record<ReferenceUse, number>> = { asks: 10, tells: 5 }
 
 export class SessionReferenceError extends Error {
   constructor(message: string, readonly statusCode: number) {
@@ -41,28 +45,34 @@ export class SessionReferenceGrants {
   constructor(private readonly uploads: readonly string[]) {}
 
   async grant(file: string, target: ReferenceTarget): Promise<void> {
-    await this.save(file, { version: 1, target, asks: REFERENCE_ASKS })
+    await this.save(file, { version: 1, target, ...REFERENCE_LIMITS })
   }
 
-  /** Whose mention it is, and of what, while it has questions left. */
-  async open(file: string): Promise<{ ownerId: string; target: ReferenceTarget; asks: number }> {
-    const ownerId = await this.owner(file)
-    const { target, asks } = await this.read(file)
-    if (asks < 1) {
-      throw new SessionReferenceError(
-        `This mention has been used up. Ask the user to mention ${target.title} again with @.`, 429)
-    }
-    return { ownerId, target, asks }
+  /** Whose mention it is, and of what, while it can still be used so. */
+  async open(file: string, use: ReferenceUse): Promise<{ ownerId: string; target: ReferenceTarget }> {
+    const { ownerId, grant: { target } } = await this.usable(file, use)
+    return { ownerId, target }
   }
 
   /**
-   * Takes one question, stored as used before this resolves, and says how many
-   * are left. Its caller lets a session take one at a time.
+   * Takes one use, stored before this resolves, and says how many are left.
+   * Its caller lets a session take one at a time.
    */
-  async spend(file: string): Promise<number> {
-    const { target, asks } = await this.open(file)
-    await this.save(file, { version: 1, target, asks: asks - 1 })
-    return asks - 1
+  async spend(file: string, use: ReferenceUse): Promise<number> {
+    const { grant, left } = await this.usable(file, use)
+    await this.save(file, { ...grant, [use]: left - 1 })
+    return left - 1
+  }
+
+  private async usable(file: string, use: ReferenceUse): Promise<{ ownerId: string; grant: StoredGrant; left: number }> {
+    const ownerId = await this.owner(file)
+    const grant = await this.read(file)
+    const left = grant[use] ?? 0
+    if (left < 1) {
+      throw new SessionReferenceError(
+        `This mention has been used up. Ask the user to mention ${grant.target.title} again with @.`, 429)
+    }
+    return { ownerId, grant, left }
   }
 
   /** The session whose uploads hold the file, which must be a mention stored there and nothing else. */
@@ -85,9 +95,9 @@ export class SessionReferenceGrants {
   private async read(file: string): Promise<StoredGrant> {
     try {
       const grant = JSON.parse(await readFile(grantPath(file), 'utf8')) as StoredGrant
-      const { target, asks } = grant
+      const { target, asks, tells = 0 } = grant
       if (grant.version !== 1 || ![target.computerId, target.sessionId, target.title].every((value) => typeof value === 'string') ||
-          !Number.isInteger(asks)) throw notMentioned()
+          ![asks, tells].every(Number.isInteger)) throw notMentioned()
       return grant
     } catch {
       throw notMentioned()

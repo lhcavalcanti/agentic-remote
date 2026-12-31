@@ -1,5 +1,5 @@
 import type { ChatMessage, SessionDetail } from '../shared/contracts.js'
-import { SESSION_REFERENCE_LIMIT, SESSION_REFERENCE_MESSAGE_LIMIT } from '../shared/session-references.js'
+import { parseSessionMessage, SESSION_REFERENCE_LIMIT, SESSION_REFERENCE_MESSAGE_LIMIT } from '../shared/session-references.js'
 
 /** Heads what is that session's own. Nothing above it is. */
 export const SESSION_REFERENCE_RECORD =
@@ -23,10 +23,11 @@ function literal(value: string, limit = FIELD_LIMIT): string {
 
 /** One message, every line of it quoted, so that none can pass for the file's own text. */
 function quoted(message: ChatMessage): string {
-  const lines = cut(message.content.trim(), SESSION_REFERENCE_MESSAGE_LIMIT)
+  const from = message.role === 'user' ? parseSessionMessage(message.content) : undefined
+  const lines = cut((from?.text ?? message.content).trim(), SESSION_REFERENCE_MESSAGE_LIMIT)
     .split(/\r\n|[\r\n\v\f\u0085\u2028\u2029]/)
     .map((line) => line ? `> ${line}` : '>')
-  return `**${message.role === 'user' ? 'User' : 'Agent'}** (${message.createdAt})\n\n${lines.join('\n')}\n`
+  return `**${from ? 'Another session' : message.role === 'user' ? 'User' : 'Agent'}** (${message.createdAt})\n\n${lines.join('\n')}\n`
 }
 
 const states = {

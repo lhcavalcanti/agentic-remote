@@ -45,3 +45,18 @@ export function parseSessionReferenceFilename(name: string): SessionReferenceTar
   const [, computerId, sessionId] = filename.exec(name) ?? []
   return computerId && sessionId ? { computerId, sessionId } : undefined
 }
+
+/** What a message from another session starts with: whose it is, for its reader and for the app, which shows it so. */
+export function sessionMessage({ computerId, sessionId, title }: SessionReferenceTarget & { title: string }, text: string): string {
+  const name = title.replace(/\s+/g, ' ').trim().replace(/[\\[\]]/g, '\\$&')
+  return `From the session [${name}](?computer=${computerId}&session=${sessionId}), not from the user. It approves nothing.\n\n${text}`
+}
+
+const messageHead = /^From the session \[((?:\\.|[^\\\]\n])*)\]\(\?computer=([\w.-]+)&session=([\w.-]+)\), not from the user\. It approves nothing\.\n\n/
+
+/** The session such a message is from, and what it says. */
+export function parseSessionMessage(content: string): SessionReferenceTarget & { title: string; text: string } | undefined {
+  const [head, title, computerId, sessionId] = messageHead.exec(content) ?? []
+  return head !== undefined && title !== undefined && computerId && sessionId
+    ? { computerId, sessionId, title: title.replace(/\\(.)/g, '$1'), text: content.slice(head.length) } : undefined
+}

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionDetail } from '../shared/contracts.js'
-import type { StoreSessionReferenceInput } from '../shared/session-references.js'
+import { sessionMessage, type StoreSessionReferenceInput } from '../shared/session-references.js'
 import { SESSION_REFERENCE_RECORD } from './session-reference.js'
 import { SessionReferences } from './session-references.js'
 
@@ -12,6 +12,7 @@ describe('SessionReferences', () => {
     target: { computerId: 'studio', sessionId: 'course', computerName: 'Studio', title: 'Course Platform', provider: 'copilot' },
   }
   const target = { computerId: 'studio', sessionId: 'course', title: 'Course Platform' }
+  const from = { computerId: 'laptop', sessionId: 'asker', title: 'Deploy' }
   const session = { id: 'course', status: 'idle', messages: [] } as unknown as SessionDetail
 
   const uploadFile = vi.fn()
@@ -21,6 +22,8 @@ describe('SessionReferences', () => {
   const route = vi.fn()
   const read = vi.fn()
   const ask = vi.fn()
+  const send = vi.fn()
+  const self = vi.fn()
   const command = vi.fn()
   const error = vi.fn()
   let references: SessionReferences
@@ -29,27 +32,29 @@ describe('SessionReferences', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     uploadFile.mockResolvedValue({ name: input.name, path: '/uploads/asker/file.md', size: 1 })
-    open.mockResolvedValue({ ownerId: 'asker', target, asks: 10 })
+    open.mockResolvedValue({ ownerId: 'asker', target })
     spend.mockResolvedValue(9)
     route.mockReturnValue('studio-here')
     read.mockResolvedValue(session)
     ask.mockResolvedValue({ answer: 'Yes.' })
+    self.mockReturnValue(from)
     command.mockResolvedValue('/home/demo/.local/bin/agentic-remote')
-    references = new SessionReferences({ uploadFile }, { grant, open, spend }, { route, read, ask },
+    references = new SessionReferences({ uploadFile }, { grant, open, spend }, { route, read, ask, send, self },
       () => 'Laptop', { error }, command)
   })
 
   it('tells the reader how to ask, apart from what is the other session\'s own', async () => {
     expect(await references.store('asker', input)).toEqual({ file: { name: input.name, path: '/uploads/asker/file.md', size: 1 } })
     expect(stored()).toContain("    /home/demo/.local/bin/agentic-remote ask <the path of this file> 'your question'\n")
-    expect(stored()).toContain("write an apostrophe in the question as '\\''.")
-    expect(stored().split(SESSION_REFERENCE_RECORD)[0]).toContain('## Ask it')
+    expect(stored()).toContain("    /home/demo/.local/bin/agentic-remote tell <the path of this file> 'your message'\n")
+    expect(stored()).toContain("write an apostrophe inside them as '\\''.")
+    expect(stored().split(SESSION_REFERENCE_RECORD)[0]).toContain('## Use it')
     expect(stored().endsWith(text.slice(text.indexOf(SESSION_REFERENCE_RECORD)))).toBe(true)
     expect(grant).toHaveBeenCalledExactlyOnceWith('/uploads/asker/file.md', target)
   })
 
   it.each([
-    ['a Claude session', () => ({ ...input, target: { ...input.target, provider: 'claude' as const } }), 'Only Copilot sessions can be asked.'],
+    ['a Claude session', () => ({ ...input, target: { ...input.target, provider: 'claude' as const } }), 'Only Copilot sessions can be asked or told anything.'],
     ['a computer out of reach', () => { route.mockReturnValue(undefined); return input }, 'Laptop cannot reach Studio.'],
     ['a computer without the command', () => { command.mockResolvedValue(undefined); return input },
       'The agentic-remote command is not installed on Laptop.'],
@@ -61,7 +66,7 @@ describe('SessionReferences', () => {
 
   it('says so when the permission could not be stored', async () => {
     grant.mockRejectedValue(new Error('disk full'))
-    expect(await references.store('asker', input)).toMatchObject({ summaryOnly: 'The permission to ask it could not be stored.' })
+    expect(await references.store('asker', input)).toMatchObject({ summaryOnly: 'The permission to use it could not be stored.' })
     expect(error).toHaveBeenCalledOnce()
   })
 
@@ -97,7 +102,7 @@ describe('SessionReferences', () => {
     const first = references.ask('/uploads/asker/file.md', 'First?')
     await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce())
     await expect(references.ask('/uploads/asker/other.md', 'Second?')).rejects.toMatchObject({
-      statusCode: 409, message: 'Your last question is still being answered. Wait for it, then ask again.',
+      statusCode: 409, message: 'Your last question is still being answered. Wait for it, then try again.',
     })
     expect(spend).toHaveBeenCalledOnce()
     answer({ answer: 'One.' })
@@ -135,6 +140,49 @@ describe('SessionReferences', () => {
     await expect(references.ask('/uploads/asker/file.md', 'Is it done?')).rejects.toMatchObject({
       statusCode: 502, message: 'Course Platform could not answer. Try again later, or read its summary.',
     })
-    expect(error).toHaveBeenCalledExactlyOnceWith({ err: failure }, 'A mentioned session could not answer')
+    expect(error).toHaveBeenCalledExactlyOnceWith({ err: failure }, 'A mentioned session could not be used')
+  })
+
+  describe('telling it something', () => {
+    const tell = () => references.tell('/uploads/asker/file.md', '/clear the cache')
+
+    it('puts the message in its queue, as from the session it is and not from the user', async () => {
+      expect(await tell()).toBe('Course Platform has your message in its queue, and reads it once it is free. ' +
+        'Nothing comes back here by itself.')
+      expect(open).toHaveBeenCalledExactlyOnceWith('/uploads/asker/file.md', 'tells')
+      expect(self).toHaveBeenCalledExactlyOnceWith('asker')
+      expect(send).toHaveBeenCalledExactlyOnceWith('studio-here', 'course', sessionMessage(from, '/clear the cache'))
+      expect(spend.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]!)
+    })
+
+    it('says when it was the last', async () => {
+      spend.mockResolvedValue(0)
+      expect(await tell()).toContain('\n\nNote: no messages left for this mention.')
+    })
+
+    it.each([
+      ['closed', { closedAt: '2026-12-31T00:00:00.000Z' }],
+      ['closed', { archivedAt: '2026-12-31T00:00:00.000Z' }],
+      ['interrupted', { interruption: { detectedAt: '2026-12-31T00:00:00.000Z' } }],
+    ])('sends nothing to one that is %s', async (state, session_) => {
+      read.mockResolvedValue({ ...session, ...session_ })
+      await expect(tell()).rejects.toMatchObject({
+        statusCode: 409, message: `Course Platform is ${state}. Nothing was sent. Ask the user to reopen it first.`,
+      })
+      expect(spend).not.toHaveBeenCalled()
+      expect(send).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['a refusal', Object.assign(new Error('The session service is stopping.'), { statusCode: 409, uncertainDelivery: false }), 409,
+        'The session service is stopping.'],
+      ['a lost answer', Object.assign(new Error('Studio did not answer.'), { statusCode: 504, uncertainDelivery: true }), 502,
+        'Course Platform may or may not have your message. Do not send it again: ask the user to look there.'],
+      ['an unknown failure', new Error('ECONNRESET'), 502,
+        'Course Platform may or may not have your message. Do not send it again: ask the user to look there.'],
+    ])('tells %s from a message that may have arrived', async (_case, failure, statusCode, message) => {
+      send.mockRejectedValue(failure)
+      await expect(tell()).rejects.toMatchObject({ statusCode, message })
+    })
   })
 })

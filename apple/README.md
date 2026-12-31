@@ -53,9 +53,9 @@ Discovery alone cannot confirm the redirect allowlist or user entitlement.
 ### Reopening native Sessions
 
 Connect once after upgrading from a build that kept sign-in only in memory.
-After a successful native roster load, reopening the app or selecting that
-profile reconnects to its exact HTTPS origin without opening a browser.
-Computers and Sessions are fetched again, not cached. A previous selection
+After a successful native roster load, reopening the app reconnects to
+the selected profile's exact HTTPS origin without opening a browser.
+Computers and Sessions are fetched again on launch. A previous selection
 is restored passively only when the hub confirms the same computer pairing
 and open session. If that computer answers later, the app can still restore
 the selection unless you already navigated elsewhere. No notification is
@@ -126,10 +126,10 @@ Saved logins follow five rules, each with its reason:
    any route but the roster, and a write's 401, fail that request alone and
    never ask for sign-in; the hub stays open. A write whose authorization
    fails before it is sent fails with 401 too. A tunnel roster's 401 for a
-   grant the roster already accepted in this run means the grant expired,
-   not a refusal: the workspace is paused and needs one **Connect** or
-   **Login**; the automatic restore (launch, return, the 15 s loop) only
-   goes into an idle workspace. With a login the
+   grant the roster already accepted can be recovered on Mac by requesting
+   a fresh CLI grant. On iPhone, the app stops retrying that grant for this
+   run. Turning **Remember this iPhone** back on can resume a locally capped
+   grant, not an expired or refused one. With a login the
    app holds, a redirect or HTML page that isn't Access's own is a captive
    portal (hotel Wi-Fi): offline at any time, on any route. Polling goes
    on, nothing is paused or cleared, and a write that gets one stays "not
@@ -345,14 +345,23 @@ Use a trusted HTTPS hub. Choose **Save and connect** for direct native API
 access. On ordinary HTTPS hubs, closing Safari checks the original endpoint
 once for native access without transferring cookies.
 
-For a private Microsoft Dev Tunnel, **Save tunnel**, then use **Device pairing**
+For a private Microsoft Dev Tunnel, **Save tunnel**, then use **More options → Device pairing**
 with the [Linux or WSL hub operator](../docs/phone-login.md). This one-time
 step exchanges only public keys. It requires a passcode-protected iPhone and
-an explicitly enabled hub. **Login** uses the system browser for Microsoft
+an explicitly enabled hub. **Connect** uses the system browser for Microsoft
 sign-in, then asks you to confirm the paired phone. The app checks the
 encrypted response and opens **Sessions** after the native roster loads.
-The approved grant can be reused on this paired phone for at most one hour,
-subject to provider expiry or refusal. **Login** and operator approval are
+The approved grant is reused until its token expiry or tunnel refusal.
+**Remember this iPhone** defaults on per profile; turn it off to limit reuse
+to one hour after the original sign-in. An unreadable or implausible expiry
+keeps the one-hour fallback. Launching or waking the app and network recovery
+reuse valid authorization quietly. When sign-in expires, tap **Sign in** in
+the status row in Sessions, Oracle or a conversation. Tap the rest of the
+row for the last successful update and **More options** (Open web, pairing
+and the remember preference). Welcome and Settings show **Sign in to resume**.
+The conversation and draft stay in place. Going back to Sessions while paused
+or reconnecting clears the saved conversation and its **Open web** link.
+System sign-in and operator approval are
 still required for a new grant. **Disconnect** removes the saved grant but
 keeps pairing. **Open web** stays in Safari and never signs
 the native client in. A missing, older or disabled issuer cannot authorize a
@@ -389,6 +398,17 @@ reach in a conversation or Knowledge. It hides while typing. **Sessions**
 returns to the list without sending the draft. **+** opens the creation
 sheet; **Start session** creates a session without sending a message.
 
+Tap a profile name above **Sessions** or a conversation to switch directly.
+Each connected profile keeps updating while the app is in the foreground.
+Its conversation or filtered list returns with its own draft, without waiting
+for another roster or marking a session read. Live updates pause in the
+background. In **Settings → Hub profile**, **Edit name** changes only the
+local label, not the hub address or saved sign-in.
+
+When updates pause, tap the connection notice for the last successful
+update and failure details. Check delivery before repeating a request.
+Tap a command summary to expand or collapse its output.
+
 The native phone client supports passive session reading,
 interactive session creation, messages, ordinary questions, Oracle Ask,
 file and Knowledge previews and on-device dictation. It does not grant
@@ -398,6 +418,70 @@ or replace a terminal draft.
 Markdown previews load supported relative images only from the current
 workspace or Knowledge folder. If a refresh fails, retry it before
 inserting a path or asking about the file.
+
+**Sessions → Organize** edits the same hub-owned categories and custom order
+as web v2, separately for each connected profile's hub. Category headers
+expand or collapse with the hub's shared collapsed-display preference.
+Tap **N more** to expand a category; Counts only shows the total just once.
+Search and filters temporarily expand matching categories. Categorized
+sessions appear once, above the remaining computer groups.
+In Sessions, forks follow their parent when both are visible in the same
+category or computer group. Otherwise the fork keeps its branch icon and
+appears on its own. Sessions and Organize use the same fork grouping for
+dragging and VoiceOver. Siblings can trade places within a group. Moving
+any family member between categories or back to its computer moves the
+whole family in one request, including hidden forks in the source group.
+Forks already filed in another category stay there.
+While offline, tap a collapsed category to reveal its cached sessions
+temporarily, including counts-only categories. This does not save or replay
+a category change; reconnecting restores the hub's organization. Existing
+search, filter and hidden-session rules still apply. If the conversation
+cannot be loaded, its saved draft or unconfirmed send remains readable
+without enabling editing or sending.
+Press and hold a session row or category header, then drag it on either
+**Sessions** or **Organize**. A lifted card and insertion marker show the
+destination; hold near an edge to scroll a long list. The trailing menu
+buttons retain their normal tap-and-hold behavior. Drop sessions into
+empty or collapsed categories, among their rows, or back onto their own
+computer. Returning to a computer keeps the session's saved slot there;
+it never moves between computers. Hovering, cancelling and dropping in the
+same place do not save anything.
+**Organize** includes hidden sessions and retains **Move to category**,
+category creation, renaming and deletion. Reordering uses dragging rather
+than visible up/down buttons; equivalent **Move up** and **Move down**
+VoiceOver actions remain available. Deleting a category leaves its sessions
+on their computers. Session dragging requires a successful settings read
+and custom sort. If settings are unavailable or another sort is active,
+**Move to category** still works without specifying a position. Searching
+or filtering disables all dragging in Sessions. No filtered list is
+submitted as a replacement order.
+
+Safe reordering under computers requires the hub to advertise
+`supportsGuardedReorder: true` on `GET /api/session-order` and support
+`PATCH /api/session-order/:computerId` with the expected order checked inside
+the serialized commit. Hubs without this capability still show server order
+and support the category edits they offer, but the phone never falls back
+to an unchecked lane write.
+Category writes use the existing revision-checked routes and work even when
+the session's owning computer is offline. Generic phone preference writes
+and all reader writes remain blocked.
+If the hub rejects a stale edit or cannot confirm a save, editing pauses on
+both screens until **Review latest organization** succeeds in Organize.
+Review reads the hub again, even if a backup restore lowered its revisions.
+It never retries the rejected edit. This
+does not acknowledge an unconfirmed answer or message. If an unconfirmed
+answer pauses editing, tap **Done**, check the request in its conversation,
+then tap **I checked the request**. This does not resend the answer.
+
+The hub in this source base does not advertise guarded lane reordering.
+Category edits and fork display do not require that separate hub change.
+
+`PhoneUITests/testSharedSessionOrganization` exercises the native list, search,
+collapse, dragging and offline draft recovery. `testDragSessionOrganization`
+checks real long-press drags on both surfaces, exact saved category/lane order,
+collapsed targets, concurrent refusal, relaunch and long-list edge scrolling.
+Both use synthetic loopback fixtures and keep simulator screenshots/recordings;
+neither contacts a live hub.
 
 ## Build inputs
 

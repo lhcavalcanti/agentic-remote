@@ -149,8 +149,18 @@ struct Notice: View {
 
 struct SourceTag: View {
     let phone: PhoneModel
+    var switchable = false
     @Theme private var theme
+
     var body: some View {
+        if switchable && !phone.space.isSample && phone.storageError == nil && phone.profiles.items.count > 1 {
+            PhoneProfiles(phone: phone, visit: phone.visit)
+        } else {
+            badge
+        }
+    }
+
+    private var badge: some View {
         #if DEBUG && targetEnvironment(simulator)
         let fixture = phone.space.isSample
         let name = fixture ? "Offline demo" : phone.profiles.active.name
@@ -161,13 +171,77 @@ struct SourceTag: View {
         let icon = "lock.shield"
         let tint = theme.accent
         #endif
-        HStack(spacing: 6) {
+        return HStack(spacing: 6) {
             Image(systemName: icon).font(.system(size: 15)).accessibilityHidden(true)
-            Text(name)
+            Text(verbatim: name)
         }
             .font(.caption.weight(.semibold)).foregroundStyle(tint)
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(tint.opacity(0.1), in: Capsule())
+    }
+}
+
+struct PhoneProfiles: View {
+    let phone: PhoneModel
+    let visit: UUID
+    var settings = false
+    @Theme private var theme
+    private var scrollable: Bool { phone.profiles.items.count > 2 }
+    private var maximumWidth: CGFloat? {
+        if scrollable { return 180 }
+        return settings ? .infinity : nil
+    }
+
+    var body: some View {
+        Group {
+            if !scrollable {
+                buttons
+            } else {
+                ScrollViewReader { reader in
+                    ScrollView(.horizontal) { buttons }
+                        .scrollIndicators(.hidden)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onChange(of: phone.profiles.active.id, initial: true) { _, id in
+                            reader.scrollTo(id, anchor: .center)
+                        }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Profiles")
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 2) {
+            ForEach(phone.profiles.items.enumerated(), id: \.element.id) { index, profile in
+                let selected = profile.id == phone.profiles.active.id
+                Button { phone.pick(profile.id, from: visit) } label: {
+                    HStack(spacing: 4) {
+                        if selected {
+                            Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).accessibilityHidden(true)
+                        }
+                        Text(verbatim: profile.name).lineLimit(1).truncationMode(.middle)
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .frame(minWidth: 44, maxWidth: maximumWidth, minHeight: 34)
+                    .foregroundStyle(selected ? theme.page : theme.ink)
+                    .background(selected ? theme.accent : Color.clear, in: Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel(settings ? Text(verbatim: profile.name) : Text("Profile: \(profile.name)"))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityHint(selected ? "Current profile" : "Switch profile")
+                .accessibilityIdentifier(settings ? "settings-profile-\(index)" : "session-profile-\(index)")
+                #if os(iOS)
+                .accessibilityShowsLargeContentViewer { Text(verbatim: profile.name) }
+                #endif
+                .id(profile.id)
+            }
+        }
+        .padding(.horizontal, 4)
+        .background { Capsule().fill(theme.raised).padding(.vertical, 2) }
     }
 }
 

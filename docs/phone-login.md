@@ -157,14 +157,23 @@ optional scope must be `connect` only. Current Dev Tunnel CLIs, such as
 name the configured tunnel and contain no port other than the configured one.
 The `lifeTime` and `expiration` fields are accepted and never logged.
 
-The phone stops reusing a grant at the earlier of a supplied expiry and one
-hour after receipt, or on clock rollback before receipt. A tunnel refusal
-stops it for the rest of that run; a later launch within that window tries
-it once more. The app never deletes the saved grant by itself: Disconnect,
+The phone reuses a grant until its finite token expiry, or stops on clock
+rollback before receipt. **Remember this iPhone** defaults on per profile;
+turning it off limits reuse to one hour after the original receipt, never
+after the toggle or relaunch. Opaque, unreadable or implausible expiry
+(more than seven days after receipt) keeps the one-hour fallback. Microsoft
+still decides whether the grant is accepted; reading `exp` does not authenticate
+it. Existing saved records recover only the token's deadline, not a new receipt time.
+A tunnel refusal stops it for the rest of that run; a later launch before
+expiry tries it once more. The app never deletes the saved grant by itself: Disconnect,
 forgetting the pairing or the next approved Login replaces it.
-An opaque grant has no client-verifiable deadline: the tunnel still decides
-whether it is valid. Relaunch never invokes the issuer. A new grant requires
-the normal browser and confirmation flow.
+Relaunch, foreground return, profile selection and network recovery reuse valid
+saved authorization without opening a browser. A new grant still requires
+the normal browser and confirmation flow. Tap **Sign in** in the expired
+sign-in row in Sessions, Oracle or the paused conversation. Tap the rest of
+the row for connection details and **More options** (Open web, device pairing
+and the remember preference). Welcome and Settings show **Sign in to resume**.
+The existing draft and uncertain-delivery checks remain.
 
 Each CLI call starts a .NET process, about 1.4 seconds on a WSL hub, so the
 read-only pre-checks begin as soon as the phone's proof verifies and run

@@ -121,6 +121,7 @@ import AgenticKit
 }
 
 @MainActor private func sidebarChecks(_ space: Workspace) async throws {
+    try forkChecks(space.data)
     let rows = space.data.sessions
     let keys = rows.map(\.key)
     let handles = [4, 5, 1, 2, 3].map { keys[$0].orderID }
@@ -150,4 +151,62 @@ import AgenticKit
     await space.showHidden(true)
     try check(space.filtered(.working, "").contains { $0.key == keys[2] }, "show hidden lost a running session")
     space.useSample()
+}
+
+private func forkChecks(_ original: Snapshot) throws {
+    var snapshot = original
+    let host = snapshot.computers[0].id
+    func session(_ id: String, _ parent: String? = nil, computer: String? = nil) throws -> Session {
+        var fields: [String: Any] = ["computerId": computer ?? host, "computerName": "Lab", "id": id,
+                                     "title": id, "cwd": "/notes", "status": "idle", "updatedAt": "now", "messages": []]
+        if let parent { fields["forkedFrom"] = ["sessionId": parent, "title": "Old title"] }
+        return try JSONDecoder().decode(Session.self, from: JSONSerialization.data(withJSONObject: fields))
+    }
+    let rows = try [session("renamed", "parent"), session("parent", computer: "other"),
+                    session("sibling", "parent"), session("grand", "renamed"), session("parent"),
+                    session("separate", "parent"), session("lane-child", "lane"), session("lane")]
+    let category = try JSONSerialization.data(withJSONObject: [
+        "id": "lab", "name": "Lab", "collapsed": true, "sessions": rows.prefix(5).map(\.key.orderID)
+    ])
+    snapshot.categories = [try JSONDecoder().decode(AgenticKit.Category.self, from: category)]
+    snapshot.settings = nil
+    snapshot.sessions = rows
+    snapshot.unread = [rows[0].key.orderID]
+    func list(_ visible: [Session], filtering: Bool = true) -> SidebarRows {
+        SidebarRows(snapshot, visible: visible, filtering: filtering, selected: nil, revealed: nil)
+    }
+    let all = list(rows)
+    try check((all.groups.flatMap(\.display) + all.lanes.flatMap(\.display)).map(\.id) == [1,4,0,3,2,5,7,6].map { rows[$0].key },
+              "wrong section-local parent-first fork display order")
+    try check(all.numbered.map(\.key) == rows.map(\.key), "phone-only overlay changed the companion Mac shortcuts")
+    try check(all.groups[0].members.map(\.key) == rows.prefix(5).map(\.key) && all.groups[0].unread == 1,
+              "display grouping rewrote membership or counts")
+    try check(list(rows.filter { $0.key != rows[4].key }).groups.first?.display.first?.id == rows[0].key,
+              "filtered parent was resurrected or resolved on another computer")
+    try check(all.groups[0].display.map(\.depth) == [0, 0, 1, 2, 1] &&
+              all.groups[0].display[3].parentTitle == "renamed" && all.lanes[0].display[0].parentTitle == nil,
+              "resolved parent outside the displayed group or used a stale title")
+    let collapsed = list(rows, filtering: false).groups[0]
+    try check(collapsed.display.map(\.id) == [rows[0].key] && collapsed.display.first?.parentTitle == nil,
+              "unread fork exposed its collapsed parent")
+    let broken = try [session("leaf", "a"), session("a", "b"), session("b", "a"),
+                      session("self", "self"), session("bad", "../outside")]
+    let repaired = SessionForkRow.display(broken)
+    try check(repaired.map(\.session.id) == ["a", "leaf", "b", "self", "bad"] &&
+              repaired.map(\.depth) == [0, 1, 0, 0, 0], "cycle dropped rows or detached a valid child")
+    let deep = try (0..<4096).reversed().map { try session("r\($0)", $0 == 0 ? nil : "r\($0 - 1)") }
+    let tree = SessionForkRow.display(deep)
+    try check(tree.count == deep.count && tree.last?.depth == 4095 && tree.last?.indent == 2,
+              "deep fork traversal lost rows or grew indentation without bound")
+    let lane = try [session("base"), session("peer"), session("child", "base")]
+    snapshot.categories = []
+    snapshot.sessions = lane
+    snapshot.categoryRevision = 1
+    snapshot.order.order[host] = lane.map(\.key.orderID)
+    snapshot.supportsGuardedReorder = true
+    let display = SessionForkRow.display(lane)
+    let visible = Set(lane.map(\.key.orderID))
+    try check(SessionOrganization.step(.session(lane[1].key), by: 1, in: snapshot, visible: visible, display: display) == nil &&
+              SessionOrganization.step(.session(lane[2].key), by: -1, in: snapshot, visible: visible, display: display) == nil,
+              "VoiceOver offered a move past the displayed end or onto a parent")
 }

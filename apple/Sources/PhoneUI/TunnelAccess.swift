@@ -6,34 +6,116 @@ struct TunnelAccess: View {
     let phone: PhoneModel
     let entry: PhoneModel.TunnelEntry
     let pairing: PhonePairing
-    let settings: Bool
+    let compact: Bool
     @PhoneState private var anchor = LoginAnchor.Reference()
     @PhoneState private var reading = false
     @PhoneState private var showingPairing = false
     @PhoneState private var issue: String?
+    @PhoneState private var details = false
+    @PhoneState private var openWeb = false
     @Theme private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let issue { Notice(text: issue) }
-            Button(action: login) {
-                ActionLabel(title: "Login", symbol: "person.badge.key", primary: true)
-            }
-            .background(LoginAnchor(reference: anchor))
-            BrowserLink(phone: phone, title: "Open web")
-            if settings {
-                Button { showingPairing = true } label: {
-                    Label("Device pairing", systemImage: "key").frame(minHeight: 44)
+        Group {
+            if compact, let updated = phone.space.lastRefresh {
+                resumeRow(updated)
+                    .sheet(isPresented: $details, onDismiss: {
+                        guard openWeb else { return }
+                        openWeb = false
+                        if phone.tunnelEntry == entry { phone.openSafari() }
+                    }) { connectionDetails(updated) }
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let issue { Notice(text: issue) }
+                    signIn
+                    TunnelOptions(phone: phone, entry: entry, pairing: pairing, openWeb: phone.openSafari)
                 }
+                .disabled(reading || phone.space.busy || phone.confirmingChange)
             }
-            Text("Login uses Microsoft sign-in, then confirms this iPhone in a second browser step. Open web stays in Safari.")
-                .font(.footnote).foregroundStyle(theme.muted)
         }
-        .disabled(reading || phone.space.busy || phone.confirmingChange)
         .sheet(isPresented: $showingPairing) {
             PairingSheet(phone: phone, entry: entry, pairing: pairing)
         }
-        .onChange(of: phone.tunnelEntry) { showingPairing = false }
+        .onChange(of: phone.tunnelEntry) {
+            showingPairing = false
+            details = false
+        }
+    }
+
+    private var signIn: some View {
+        Button(action: login) {
+            if compact {
+                Text("Sign in").font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
+                    .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
+            } else {
+                ActionLabel(title: phone.tunnelSignInTitle, symbol: "person.badge.key", primary: true)
+            }
+        }
+        .background(LoginAnchor(reference: anchor))
+        .disabled(reading || phone.space.busy || phone.confirmingChange)
+    }
+
+    private func resumeRow(_ updated: Date) -> some View {
+        let time = updated.formatted(date: Calendar.current.isDateInToday(updated) ? .omitted : .abbreviated,
+                                     time: .shortened)
+        let delivery = phone.deliveryWarning != nil
+        let title = phone.loggingIn ? "Signing in…" : "Sign-in expired"
+        return HStack(spacing: 0) {
+            Button { details = true } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: delivery ? "exclamationmark.triangle.fill" : "person.badge.clock")
+                        .foregroundStyle(theme.amber)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            Text(title).fontWeight(.semibold).fixedSize()
+                            Spacer(minLength: 0)
+                            Text("As of \(time)").fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title).fontWeight(.semibold)
+                            Text("As of \(time)")
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                }
+                .font(.caption).foregroundStyle(theme.muted)
+                .padding(.horizontal, 10).frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("connection-status")
+            .accessibilityLabel(delivery ? "\(title). Check delivery." : title)
+            .accessibilityValue("As of \(time)")
+            .accessibilityHint("Shows connection details and more options")
+            Rectangle().fill(theme.line).frame(width: 1, height: 18)
+            if phone.loggingIn {
+                Button("Cancel", action: phone.cancelLogin).padding(.horizontal, 10).frame(minHeight: 44)
+            } else {
+                signIn.fixedSize(horizontal: true, vertical: false)
+            }
+        }
+        .background(theme.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func connectionDetails(_ updated: Date) -> some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let error = phone.space.error { Notice(text: error) }
+                    if let issue = issue ?? phone.current.problem { Notice(text: issue) }
+                    Text("Showing saved content. It may be out of date.")
+                    Text("Last successful update: " + updated.formatted(date: .abbreviated, time: .standard))
+                        .font(.footnote).foregroundStyle(theme.muted)
+                    TunnelOptions(phone: phone, entry: entry, pairing: pairing) {
+                        openWeb = true
+                        details = false
+                    }
+                    .disabled(reading || phone.loggingIn || phone.space.busy || phone.confirmingChange)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+            }
+            .background(theme.page).foregroundStyle(theme.ink)
+            .navigationTitle("Connection details").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { details = false } }
+        }
+        .tint(theme.accent)
     }
 
     private func login() {
@@ -48,9 +130,68 @@ struct TunnelAccess: View {
                 guard let keys else { showingPairing = true; return }
                 guard let window = anchor.view?.window, window.isKeyWindow else { throw PhoneSystemBrowser.Unavailable() }
                 let browser = PhoneSystemBrowser(anchor: window, origin: pairing.origin)
-                await phone.login(device: keys.device, issuer: keys.issuer, browser: browser)
-            } catch { issue = error.localizedDescription }
+                await phone.login(device: keys.device, issuer: keys.issuer, browser: browser, resumeInPlace: compact)
+                if compact, phone.tunnelEntry == entry, phone.current.problem != nil { details = true }
+            } catch {
+                guard phone.tunnelEntry == entry else { return }
+                issue = error.localizedDescription
+                if compact { details = true }
+            }
         }
+    }
+}
+
+private struct TunnelOptions: View {
+    let phone: PhoneModel
+    let entry: PhoneModel.TunnelEntry
+    let pairing: PhonePairing
+    let openWeb: () -> Void
+    @PhoneState private var expanded = false
+    @PhoneState private var showingPairing = false
+    @Theme private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { expanded.toggle() } label: {
+                HStack {
+                    Text("More options")
+                    Spacer()
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down").accessibilityHidden(true)
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .foregroundStyle(theme.accent)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            if expanded {
+                Button { if entry == phone.tunnelEntry { openWeb() } } label: {
+                    ActionLabel(title: "Open web", symbol: "safari")
+                }
+                Button { showingPairing = true } label: {
+                    Label("Device pairing", systemImage: "key").frame(minHeight: 44)
+                }
+                .sheet(isPresented: $showingPairing) {
+                    PairingSheet(phone: phone, entry: entry, pairing: pairing)
+                }
+                RememberTunnel(phone: phone, visit: phone.visit)
+            }
+        }
+    }
+}
+
+struct RememberTunnel: View {
+    let phone: PhoneModel
+    let visit: UUID
+    @Theme private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("Remember this iPhone", isOn: Binding(
+                get: { phone.remembersTunnel },
+                set: { if phone.visit == visit { phone.rememberTunnel($0) } }
+            ))
+            Text("Reuse this sign-in until it expires. Turn off to limit reuse to one hour after sign-in.")
+                .font(.footnote).foregroundStyle(theme.muted)
+                .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(.trailing, 4)
     }
 }
 
@@ -97,7 +238,7 @@ private struct PairingSheet: View {
                         Label("Paired on this iPhone", systemImage: "checkmark.shield").font(.headline)
                         publicKey("iPhone public key", saved.device)
                         publicKey("Trusted issuer public key", saved.issuer)
-                        Text("Choose Login to connect. To change the trusted issuer, forget this pairing first.")
+                        Text("Choose Connect to sign in. To change the trusted issuer, forget this pairing first.")
                     } else if !unreadable {
                         enrollment
                     }

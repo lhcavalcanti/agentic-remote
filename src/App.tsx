@@ -14345,7 +14345,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       })
       return
     }
-    setUploadingFile(true)
+    // Only its own draft waits for a reference (awaitsFile), and only while it names it.
+    if (file) setUploadingFile(true)
     updateAttachment(attachment.ownerKey, attachment.id, {
       status: 'uploading',
       error: undefined,
@@ -14401,9 +14402,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         reportError(message)
       }
     } finally {
-      setUploadingFile(false)
-      if (audioInputRef.current) {
-        audioInputRef.current.value = ''
+      if (file) {
+        setUploadingFile(false)
+        if (audioInputRef.current) {
+          audioInputRef.current.value = ''
+        }
       }
     }
   }
@@ -14673,6 +14676,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       attachment.status !== 'attached' && attachment.reference?.computerId === target.computerId &&
       attachment.reference.sessionId === target.id)
     if (unfinished) {
+      // The session may have a new name since, which is the one in the draft now.
+      updateAttachment(ownerKey, unfinished.id, { name })
       if (unfinished.status === 'failed') void retryAttachment(unfinished)
       return
     }
@@ -14690,10 +14695,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ...current,
       [ownerKey]: [...(current[ownerKey] || []), attachment],
     }))
-    void queueAttachmentWork(async () => {
-      const current = currentAttachment(attachment.id)
-      if (current) await uploadFile(current)
-    })
+    void uploadFile(attachment)
   }
 
   function retryAttachment(attachment: ComposerAttachment): Promise<void> {
@@ -14702,12 +14704,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const asked = currentAttachment(attachment.id)
     if (asked?.status !== 'failed') return Promise.resolve()
     updateAttachment(asked.ownerKey, asked.id, { status: 'uploading', error: undefined, retryable: undefined })
-    return queueAttachmentWork(async () => {
+    const retry = async () => {
       const live = currentAttachment(attachment.id)
       if (!live) return
       if (live.file || live.reference) setError(undefined)
       await uploadFile(live)
-    })
+    }
+    return asked.reference ? retry() : queueAttachmentWork(retry)
   }
 
   function audioFileChanged(event: ChangeEvent<HTMLInputElement>) {
@@ -18367,7 +18370,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             queuedEditUnconfirmed={queuedEditUnconfirmed}
             composer={composerShown}
             expandedComposer={terminalDraftExpandedContent}
-            uploadingFile={uploadingFile}
+            uploadingFile={uploadingFile || selectedAttachments.some(({ status }) => status === 'uploading')}
             transcribing={transcribing}
             // A held queue's line says its copy in the box may not have
             // arrived; while the keyboard hides the line, this note does, for

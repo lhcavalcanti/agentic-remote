@@ -27,8 +27,8 @@ export function useSessionMentions({ sessions, ownerKey, text, available, announ
   announce: (message: string) => void
   onChoose: (session: ManagedSession, start: number, end: number) => void
 }): SessionMentions {
-  // The choices are kept as they were when their `@` was last typed at, so
-  // activity elsewhere cannot move one from under a finger or the arrow keys.
+  // The choices keep their places while the menu is open, so activity
+  // elsewhere cannot move one from under a finger or the arrow keys.
   const [open, setOpen] = useState<SessionMention & { owner: string; keys: string[]; active: string }>()
   // The `@` last typed at: whether its menu was put away, or announced.
   const latest = useRef<{ owner: string; start: number; done?: boolean; said?: boolean } | undefined>(undefined)
@@ -53,7 +53,8 @@ export function useSessionMentions({ sessions, ownerKey, text, available, announ
     // Typed text ends at the caret, so an `@` right before it is a new one, also in the old one's place.
     if (mention?.query === '' && inputType.startsWith('insert')) latest.current = undefined
     if (latest.current && box.value[latest.current.start] !== '@') latest.current = undefined
-    const keys = mention && ownerKey ? matchingSessions(sessions, mention.query, ownerKey).map(sessionKey) : []
+    const before = shown && shown.start === mention?.start ? shown.keys : []
+    const keys = mention && ownerKey ? matchingSessions(sessions, mention.query, ownerKey, before).map(sessionKey) : []
     if (!mention || !ownerKey || !keys.length) return setOpen(undefined)
     if (latest.current?.start !== mention.start) latest.current = { owner: ownerKey, start: mention.start }
     if (latest.current.done) return setOpen(undefined)

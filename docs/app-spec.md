@@ -3297,8 +3297,8 @@ computer. See [the design](design/speech-to-text-models.md).
 - The menu MUST open only while typing, never for pasted or dropped text or as
   the caret passes an `@`, and
   MUST NOT open while asking aside, dictating, or recording, or for a session
-  still starting. Its choices MUST keep their places while it is open, and it
-  MUST NOT come back when the reader returns to a draft.
+  still starting. Its choices MUST keep their places while it is open, with new
+  ones after them, and it MUST NOT come back when the reader returns to a draft.
 - Up and Down move, Enter or Tab chooses, on phones too, and Escape puts the
   menu away until the next `@`. Without a menu, and while an input method
   composes, every key MUST keep its usual effect.
@@ -3315,13 +3315,15 @@ computer. See [the design](design/speech-to-text-models.md).
   file. The caret MUST stay where it is, focus MUST stay where the reader has
   taken it, and a word an input method is composing MUST be let finish, for at
   most five seconds. Until then the message MUST be neither sent, held, nor
-  saved back into the queue.
+  saved back into the queue. Other drafts and uploads MUST NOT wait for it.
 - An attachment without its file MUST be dropped once the draft no longer
   mentions its session, whatever changed the draft, and a file that comes later
   is not added. A mention is `@Title` with no letter, combining mark, or digit
   right before or after it, in any script. Where titles start alike, `@Plan B`
   mentions "Plan B" alone if that one has an attachment in the draft too, and
-  otherwise also "Plan".
+  otherwise also "Plan". Only attachments shown above the message box count, not
+  a line without one, as in a queued message being rewritten. Where that leaves
+  "Plan" attached as well, its attachment shows it, and **Remove** takes it away.
 - A reference that failed, or that a reload interrupted, MUST stay available
   for retry while the draft names it, after a reload too.
 - `POST /api/computers/:computerId/sessions/:sessionId/references` with the

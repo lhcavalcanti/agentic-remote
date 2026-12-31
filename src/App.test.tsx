@@ -23638,6 +23638,10 @@ describe('App', () => {
       const box = await openBox()
       const send = () => screen.getByRole('button', { name: 'Send message' })
       await user.type(box, 'Ask @cou{Enter}')
+      expect(send()).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Attach file or audio recording' })).toBeEnabled()
+      // Its line would land behind dictated words.
+      expect(screen.getByRole('button', { name: 'Start microphone recording' })).toBeDisabled()
       fireEvent.change(screen.getByLabelText('File attachment'), {
         target: { files: [new File(['1'], 'one.md'), new File(['2'], 'two.md')] },
       })
@@ -23654,6 +23658,24 @@ describe('App', () => {
       await user.click(screen.getByRole('button', { name: /^Project chat,/ }))
       await waitFor(() => expect(box).toHaveValue(`${files}\n\n${line}`))
       expect(send()).toBeEnabled()
+    })
+
+    it('stops offering a session whose new name does not match', async () => {
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, '@c')
+      await user.keyboard('{ArrowDown}')
+      expect(active(box)).toContain('Second chat')
+      publish({ type: 'session.upserted', session: { ...second, title: 'Billing' } })
+      expect(choices()).toEqual(['Course Platformworker-nodeWorking'])
+      expect(active(box)).toContain('Course Platform')
+      publish({ type: 'session.upserted', session: { ...course, title: 'Lessons' } })
+      expect(menu()).toBeNull()
+      publish({ type: 'session.upserted', session: course })
+      expect(menu()).toBeNull()
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+      expect(createSessionReference).not.toHaveBeenCalled()
     })
 
     it('keeps a failed reference under the name its session has when it is chosen again', async () => {

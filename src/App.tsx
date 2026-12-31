@@ -18371,6 +18371,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             composer={composerShown}
             expandedComposer={terminalDraftExpandedContent}
             uploadingFile={uploadingFile || selectedAttachments.some(({ status }) => status === 'uploading')}
+            onlyReferencePending={!uploadingFile}
             transcribing={transcribing}
             // A held queue's line says its copy in the box may not have
             // arrived; while the keyboard hides the line, this note does, for

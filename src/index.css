@@ -7476,6 +7476,12 @@ button {
   overflow-y: auto;
 }
 
+/* A short window puts the menu behind the conversation's header. Level with it,
+   the menu shows, yet Knowledge stays above; Session actions opens over both. */
+.conversation:not(:has(.session-actions__panel)) > .composer-area:has(.command-menu) {
+  z-index: 6;
+}
+
 .command-menu__item {
   display: grid;
   width: 100%;
@@ -7505,7 +7511,12 @@ button {
 }
 
 .command-menu__item strong {
+  display: -webkit-box;
+  overflow: hidden;
   font-size: 12px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .command-menu__item small,

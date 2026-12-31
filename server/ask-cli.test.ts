@@ -71,7 +71,7 @@ describe('agentic-remote ask', () => {
     expect((await run('ask', '/uploads/a/mention.md', 'Hello?')).stderr)
       .toBe('agentic-remote: Agentic Remote is not running on this computer. Tell the user.\n')
     expect(await run('ask', '/uploads/a/mention.md')).toMatchObject({
-      code: 1, stderr: 'agentic-remote: usage: agentic-remote ask FILE "QUESTION"\n',
+      code: 1, stderr: "agentic-remote: usage: agentic-remote ask FILE 'QUESTION'\n",
     })
   })
 })

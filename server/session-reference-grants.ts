@@ -3,8 +3,6 @@ import { lstat, readFile, realpath, rename, rm, writeFile } from 'node:fs/promis
 import path from 'node:path'
 import { parseSessionReferenceFilename } from '../shared/session-references.js'
 
-export type ReferenceUse = 'ask' | 'tell'
-
 export interface ReferenceTarget {
   /** The computer's own identity, which every hub knows it by; its routing ID can differ between hubs. */
   computerId: string
@@ -16,10 +14,11 @@ export interface ReferenceTarget {
 interface StoredGrant {
   version: 1
   target: ReferenceTarget
-  left: Record<ReferenceUse, number>
+  /** How many questions are left. */
+  asks: number
 }
 
-export const REFERENCE_LIMITS: Readonly<Record<ReferenceUse, number>> = { ask: 10, tell: 5 }
+export const REFERENCE_ASKS = 10
 
 export class SessionReferenceError extends Error {
   constructor(message: string, readonly statusCode: number) {
@@ -38,39 +37,36 @@ const notMentioned = () => new SessionReferenceError(
  * beside it, so it goes when they go.
  */
 export class SessionReferenceGrants {
-  private readonly spending = new Map<string, Promise<unknown>>()
-
   /** `uploads` are the folders that hold each session's own, one for each provider. */
   constructor(private readonly uploads: readonly string[]) {}
 
   async grant(file: string, target: ReferenceTarget): Promise<void> {
-    await this.save(file, { version: 1, target, left: { ...REFERENCE_LIMITS } })
+    await this.save(file, { version: 1, target, asks: REFERENCE_ASKS })
   }
 
-  /** Takes one use. It is stored as used before this resolves. */
-  async spend(file: string, use: ReferenceUse): Promise<{ ownerId: string; target: ReferenceTarget; left: number }> {
+  /** Whose mention it is, and of what, while it has questions left. */
+  async open(file: string): Promise<{ ownerId: string; target: ReferenceTarget; asks: number }> {
     const ownerId = await this.owner(file)
-    const before = this.spending.get(file) ?? Promise.resolve()
-    const spent = before.catch(() => undefined).then(async () => {
-      const grant = await this.read(file)
-      if (grant.left[use] < 1) {
-        throw new SessionReferenceError(
-          `This mention has been used up. Ask the user to mention ${grant.target.title} again with @.`, 429)
-      }
-      grant.left[use] -= 1
-      await this.save(file, grant)
-      return { ownerId, target: grant.target, left: grant.left[use] }
-    })
-    this.spending.set(file, spent)
-    try {
-      return await spent
-    } finally {
-      if (this.spending.get(file) === spent) this.spending.delete(file)
+    const { target, asks } = await this.read(file)
+    if (asks < 1) {
+      throw new SessionReferenceError(
+        `This mention has been used up. Ask the user to mention ${target.title} again with @.`, 429)
     }
+    return { ownerId, target, asks }
+  }
+
+  /**
+   * Takes one question, stored as used before this resolves, and says how many
+   * are left. Its caller lets a session take one at a time.
+   */
+  async spend(file: string): Promise<number> {
+    const { target, asks } = await this.open(file)
+    await this.save(file, { version: 1, target, asks: asks - 1 })
+    return asks - 1
   }
 
   /** The session whose uploads hold the file, which must be a mention stored there and nothing else. */
-  async owner(file: string): Promise<string> {
+  private async owner(file: string): Promise<string> {
     const folder = path.dirname(file)
     if (!path.isAbsolute(file) || path.normalize(file) !== file || !parseSessionReferenceFilename(path.basename(file))) {
       throw notMentioned()
@@ -89,9 +85,9 @@ export class SessionReferenceGrants {
   private async read(file: string): Promise<StoredGrant> {
     try {
       const grant = JSON.parse(await readFile(grantPath(file), 'utf8')) as StoredGrant
-      const { target, left } = grant
+      const { target, asks } = grant
       if (grant.version !== 1 || ![target.computerId, target.sessionId, target.title].every((value) => typeof value === 'string') ||
-          ![left.ask, left.tell].every(Number.isInteger)) throw notMentioned()
+          !Number.isInteger(asks)) throw notMentioned()
       return grant
     } catch {
       throw notMentioned()

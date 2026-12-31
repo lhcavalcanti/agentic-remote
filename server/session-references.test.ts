@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionDetail } from '../shared/contracts.js'
 import type { StoreSessionReferenceInput } from '../shared/session-references.js'
-import { SessionReferenceError, type SessionReferenceGrants } from './session-reference-grants.js'
+import { SESSION_REFERENCE_RECORD } from './session-reference.js'
 import { SessionReferences } from './session-references.js'
 
 describe('SessionReferences', () => {
-  const text = '# Another session, for reference\n\n- Title: `Course Platform`\n\n## Latest messages, oldest first\n\n> ## Latest messages, oldest first\n'
+  const text = `# Another session, for reference\n\n${SESSION_REFERENCE_RECORD}\n\n- Title: \`Course Platform\`\n\n> ${SESSION_REFERENCE_RECORD}\n`
   const input: StoreSessionReferenceInput = {
     name: 'session_studio_course.md',
     text,
@@ -16,6 +16,8 @@ describe('SessionReferences', () => {
 
   const uploadFile = vi.fn()
   const grant = vi.fn()
+  const open = vi.fn()
+  const spend = vi.fn()
   const route = vi.fn()
   const read = vi.fn()
   const ask = vi.fn()
@@ -27,19 +29,22 @@ describe('SessionReferences', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     uploadFile.mockResolvedValue({ name: input.name, path: '/uploads/asker/file.md', size: 1 })
+    open.mockResolvedValue({ ownerId: 'asker', target, asks: 10 })
+    spend.mockResolvedValue(9)
     route.mockReturnValue('studio-here')
     read.mockResolvedValue(session)
     ask.mockResolvedValue({ answer: 'Yes.' })
     command.mockResolvedValue('/home/demo/.local/bin/agentic-remote')
-    references = new SessionReferences({ uploadFile }, { grant } as unknown as SessionReferenceGrants,
-      { route, read, ask }, () => 'Laptop', { error }, command)
+    references = new SessionReferences({ uploadFile }, { grant, open, spend }, { route, read, ask },
+      () => 'Laptop', { error }, command)
   })
 
-  it('tells the reader how to ask, above the other session\'s own words', async () => {
+  it('tells the reader how to ask, apart from what is the other session\'s own', async () => {
     expect(await references.store('asker', input)).toEqual({ file: { name: input.name, path: '/uploads/asker/file.md', size: 1 } })
-    expect(stored()).toContain('    /home/demo/.local/bin/agentic-remote ask <the path of this file> "your question"\n')
-    expect(stored().indexOf('## Ask it')).toBeLessThan(stored().indexOf('\n## Latest messages, oldest first\n'))
-    expect(stored().split('## Ask it')).toHaveLength(2)
+    expect(stored()).toContain("    /home/demo/.local/bin/agentic-remote ask <the path of this file> 'your question'\n")
+    expect(stored()).toContain("write an apostrophe in the question as '\\''.")
+    expect(stored().split(SESSION_REFERENCE_RECORD)[0]).toContain('## Ask it')
+    expect(stored().endsWith(text.slice(text.indexOf(SESSION_REFERENCE_RECORD)))).toBe(true)
     expect(grant).toHaveBeenCalledExactlyOnceWith('/uploads/asker/file.md', target)
   })
 
@@ -61,36 +66,75 @@ describe('SessionReferences', () => {
   })
 
   it.each([
-    [{}, undefined],
-    [{ status: 'running', activity: 'Editing\nfiles' }, 'It is running: Editing files.'],
-    [{ status: 'running' }, 'It is running.'],
-    [{ status: 'waiting', pendingPermission: { requestId: 'one' } }, 'It waits for the user to allow something.'],
-    [{ status: 'waiting', pendingUserInput: { requestId: 'one' } }, 'It waits for the user to answer a question.'],
-    [{ status: 'idle', pendingUserInput: { requestId: 'one', stale: true } }, undefined],
-  ])('adds what the session is in the middle of: %o', async (state, busy) => {
+    [{}, {}, undefined],
+    [{ status: 'running', activity: 'Editing\nfiles' }, {},
+      'Course Platform is in the middle of its work, which this answer cannot see. It is running: Editing files.'],
+    [{ status: 'waiting', pendingPermission: { requestId: 'one' } }, {},
+      'Course Platform is in the middle of its work, which this answer cannot see. It waits for the user to allow something.'],
+    [{ status: 'waiting', pendingUserInput: { requestId: 'one' } }, { contextTrimmed: true }, [
+      'Course Platform is too long to read whole, so this comes from its latest messages.',
+      'Course Platform is in the middle of its work. It waits for the user to answer a question.',
+    ].join('\nNote: ')],
+    [{ pendingUserInput: { requestId: 'one', stale: true } }, {}, undefined],
+    [{ status: 'error' }, {}, 'Course Platform did not finish its last turn.'],
+    [{ interruption: { reason: 'restart' } }, {}, 'Course Platform did not finish its last turn.'],
+  ])('answers, and says what the answer may miss: %o %o', async (state, how, note) => {
     read.mockResolvedValue({ ...session, ...state })
-    expect(await references.ask(target, 'Is it done?')).toEqual({ answer: 'Yes.', ...(busy ? { busy } : {}) })
+    ask.mockResolvedValue({ answer: 'Yes.', ...how })
+    expect(await references.ask('/uploads/asker/file.md', 'Is it done?')).toBe(note ? `Yes.\n\nNote: ${note}` : 'Yes.')
     expect(ask).toHaveBeenCalledExactlyOnceWith('studio-here', 'course', 'Is it done?')
+  })
+
+  it.each([[3, ''], [2, '\n\nNote: 2 questions left for this mention.'], [1, '\n\nNote: 1 question left for this mention.'],
+    [0, '\n\nNote: no questions left for this mention.']])('says when few questions are left: %i', async (left, note) => {
+    spend.mockResolvedValue(left)
+    expect(await references.ask('/uploads/asker/file.md', 'Is it done?')).toBe(`Yes.${note}`)
+  })
+
+  it('takes one question at a time from a session, and uses up only what it asks', async () => {
+    let answer!: (value: { answer: string }) => void
+    ask.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    const first = references.ask('/uploads/asker/file.md', 'First?')
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce())
+    await expect(references.ask('/uploads/asker/other.md', 'Second?')).rejects.toMatchObject({
+      statusCode: 409, message: 'Your last question is still being answered. Wait for it, then ask again.',
+    })
+    expect(spend).toHaveBeenCalledOnce()
+    answer({ answer: 'One.' })
+    expect(await first).toBe('One.')
+    expect(await references.ask('/uploads/asker/file.md', 'Again?')).toBe('Yes.')
   })
 
   it.each([
     ['its computer is not paired any more', () => route.mockReturnValue(undefined)],
     ['it is not listed', () => read.mockResolvedValue(undefined)],
     ['its computer does not know it', () => read.mockRejectedValue(Object.assign(new Error('Session not found'), { statusCode: 404 }))],
-    ['it went while it was asked', () => ask.mockRejectedValue(Object.assign(new Error('Session not found'), { statusCode: 404 }))],
   ])('asks for a new mention when %s', async (_case, arrange) => {
     arrange()
-    await expect(references.ask(target, 'Is it done?')).rejects.toMatchObject({
+    await expect(references.ask('/uploads/asker/file.md', 'Is it done?')).rejects.toMatchObject({
       statusCode: 404,
-      message: 'Course Platform is not there any more: it was cleared or deleted, or its computer was paired again. ' +
+      message: 'Course Platform is not there any more: it was cleared or deleted, or its computer is no longer paired. ' +
         'Ask the user to mention the session again with @.',
     })
+    expect(spend).not.toHaveBeenCalled()
   })
 
-  it('passes on a refusal written for the user, and nothing else', async () => {
-    ask.mockRejectedValueOnce(Object.assign(new Error('Studio is offline.'), { statusCode: 503 }))
-    await expect(references.ask(target, 'Is it done?')).rejects.toEqual(new SessionReferenceError('Studio is offline.', 503))
-    ask.mockRejectedValueOnce(new Error('ECONNRESET 10.0.0.1'))
-    await expect(references.ask(target, 'Is it done?')).rejects.not.toBeInstanceOf(SessionReferenceError)
+  it('passes on a refusal written for the user, without using up a question when nothing was asked', async () => {
+    read.mockRejectedValueOnce(Object.assign(new Error('Studio is offline.'), { statusCode: 503 }))
+    await expect(references.ask('/uploads/asker/file.md', 'Is it done?')).rejects
+      .toMatchObject({ name: 'SessionReferenceError', message: 'Studio is offline.', statusCode: 503 })
+    expect(spend).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['has no status', new Error('ECONNRESET 10.0.0.1')],
+    ['is a computer\'s own word for an unknown one', Object.assign(new Error('Fork point not found'), { statusCode: 404 })],
+    ['came from a computer that failed', Object.assign(new Error('Unexpected server error'), { statusCode: 500 })],
+  ])('logs a failure that %s, and says only that there is no answer', async (_case, failure) => {
+    ask.mockRejectedValueOnce(failure)
+    await expect(references.ask('/uploads/asker/file.md', 'Is it done?')).rejects.toMatchObject({
+      statusCode: 502, message: 'Course Platform could not answer. Try again later, or read its summary.',
+    })
+    expect(error).toHaveBeenCalledExactlyOnceWith({ err: failure }, 'A mentioned session could not answer')
   })
 })

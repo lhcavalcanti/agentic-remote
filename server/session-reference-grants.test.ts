@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from '
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { REFERENCE_LIMITS, SessionReferenceGrants } from './session-reference-grants.js'
+import { REFERENCE_ASKS, SessionReferenceGrants } from './session-reference-grants.js'
 
 describe('SessionReferenceGrants', () => {
   const target = { computerId: 'computer-b', sessionId: 'session-b', title: 'Course Platform' }
@@ -23,23 +23,19 @@ describe('SessionReferenceGrants', () => {
 
   afterEach(() => rm(root, { recursive: true, force: true }))
 
-  it('lets the session that owns the file use its target until the budget is gone, also after a restart', async () => {
+  it('lets the session that owns the file ask until its questions are used up, also after a restart', async () => {
     await grants.grant(file, target)
-    for (let left = REFERENCE_LIMITS.tell - 1; left >= 0; left -= 1) {
+    for (let left = REFERENCE_ASKS - 1; left >= 0; left -= 1) {
       grants = new SessionReferenceGrants([path.join(root, 'none'), uploads])
-      expect(await grants.spend(file, 'tell')).toEqual({ ownerId: 'session-a', target, left })
+      expect(await grants.open(file)).toEqual({ ownerId: 'session-a', target, asks: left + 1 })
+      expect(await grants.spend(file)).toBe(left)
     }
-    await expect(grants.spend(file, 'tell')).rejects.toMatchObject({
-      statusCode: 429,
-      message: 'This mention has been used up. Ask the user to mention Course Platform again with @.',
-    })
-    expect(await grants.spend(file, 'ask')).toMatchObject({ left: REFERENCE_LIMITS.ask - 1 })
-  })
-
-  it('counts every use when many come at once', async () => {
-    await grants.grant(file, target)
-    const results = await Promise.allSettled(Array.from({ length: REFERENCE_LIMITS.ask + 3 }, () => grants.spend(file, 'ask')))
-    expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(REFERENCE_LIMITS.ask)
+    for (const use of [grants.open(file), grants.spend(file)]) {
+      await expect(use).rejects.toMatchObject({
+        statusCode: 429,
+        message: 'This mention has been used up. Ask the user to mention Course Platform again with @.',
+      })
+    }
   })
 
   it('keeps the grant private, and gone once the uploads are', async () => {
@@ -48,7 +44,7 @@ describe('SessionReferenceGrants', () => {
     expect((await stat(stored)).mode & 0o777).toBe(0o600)
     expect(JSON.parse(await readFile(stored, 'utf8'))).toMatchObject({ target })
     await rm(path.join(uploads, 'session-a'), { recursive: true })
-    await expect(grants.spend(file, 'ask')).rejects.toMatchObject({ statusCode: 404 })
+    await expect(grants.spend(file)).rejects.toMatchObject({ statusCode: 404 })
   })
 
   it.each([
@@ -70,7 +66,7 @@ describe('SessionReferenceGrants', () => {
     ['a relative path', async () => name],
     ['another upload', async () => path.join(uploads, 'session-a', 'notes.md')],
   ])('refuses %s', async (_case, make) => {
-    await expect(grants.spend(await make(), 'ask')).rejects.toMatchObject({
+    await expect(grants.open(await make())).rejects.toMatchObject({
       statusCode: 404,
       message: 'This is not a session the user mentioned here. Ask the user to mention it with @.',
     })
@@ -79,6 +75,6 @@ describe('SessionReferenceGrants', () => {
   it('refuses a grant that cannot be read rather than starting its budget over', async () => {
     await grants.grant(file, target)
     await writeFile(file.replace(/\.md$/, '.grant.json'), '{"version":1')
-    await expect(grants.spend(file, 'ask')).rejects.toMatchObject({ statusCode: 404 })
+    await expect(grants.spend(file)).rejects.toMatchObject({ statusCode: 404 })
   })
 })

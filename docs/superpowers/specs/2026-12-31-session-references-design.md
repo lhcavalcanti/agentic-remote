@@ -76,8 +76,8 @@ copies the path, as for any file. UI v1 shows the line as it does today.
 The file also says how to use the session, when its reader can:
 
 ```text
-<path>/agentic-remote ask  <this file> "question"
-<path>/agentic-remote tell <this file> "message"
+<path>/agentic-remote ask  <this file> 'question'
+<path>/agentic-remote tell <this file> 'message'
 ```
 
 A command works alike in a terminal session, an SDK session, and Claude, needs
@@ -120,7 +120,7 @@ session's name, and left out of Sent messages search and ArrowUp recall.
 5 per reference, 8,000 characters. A closed session refuses it.
 
 **When a session is gone.** A target that was cleared or deleted, or whose
-computer was paired again, makes the command say so and ask the user to mention
+computer is no longer paired, makes the command say so and ask the user to mention
 the session again. It never follows to a new conversation by itself.
 
 **No loops.** A reference works one way and has a fixed budget, saved before
@@ -167,7 +167,7 @@ grant file, and deletes it with the uploads.
   node.
 - Grants: a path outside the uploads, a used up grant, one used twice at once;
   `Origin`, a forwarding header, and another address refused; either session
-  cleared, deleted, recovered, or its computer paired again; two hubs that name
+  cleared, deleted, recovered, or its computer no longer paired; two hubs that name
   a computer differently.
 - Tell: a leading `/` runs nothing; behind a turn, a permission, a question, and
   folder trust it waits and answers nothing; a retry adds nothing.

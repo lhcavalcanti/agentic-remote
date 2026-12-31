@@ -3327,7 +3327,7 @@ computer. See [the design](design/speech-to-text-models.md).
   so that none of it passes for the file's own. For a Copilot session on the
   same computer it names the full log, to be searched and not read whole.
 - **Asking.** The file MUST also say how its reader can ask that session, when
-  it can: `agentic-remote ask <the file> "question"`, with the command's full
+  it can: `agentic-remote ask <the file> 'question'`, with the command's full
   path. It is answered as a side question (§ Side questions): from the finished
   turns, without interrupting the session or adding to its conversation, with
   what the session is in the middle of added. 4,000 characters, 10 questions
@@ -3339,7 +3339,7 @@ computer. See [the design](design/speech-to-text-models.md).
     it: its own sessions, or on a hub those of its paired computers. Otherwise,
     and on a node that keeps no permissions, the file is only a summary and the
     attachment MUST say **Summary only** with the reason.
-  - A target that was cleared or deleted, or whose computer was paired again,
+  - A target that was cleared or deleted, or whose computer is no longer paired,
     MUST NOT be followed to another conversation: the answer asks for a new
     mention, as it does once the questions are used up.
   - `POST /agent/references/ask` serves the command on hubs and nodes. It is

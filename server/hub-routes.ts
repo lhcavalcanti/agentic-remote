@@ -861,9 +861,6 @@ export async function registerHubRoutes(
       const session = await manager.readSession(target.computerId, target.sessionId, { window: TRANSCRIPT_WINDOW_LIMIT })
       const text = renderSessionReference({ session, computerName: computer.name, sameComputer, madeAt: new Date() })
       const name = sessionReferenceFilename(target.computerId, target.sessionId)
-      if (!references) {
-        return reply.code(201).send({ file: await manager.uploadFile(computerId, sessionId, name, Buffer.from(text)) })
-      }
       return reply.code(201).send(await manager.storeSessionReference(computerId, sessionId, {
         name,
         text,
@@ -874,7 +871,7 @@ export async function registerHubRoutes(
           title: session.title.replace(/\s+/g, ' ').trim().slice(0, 200),
           provider: session.provider ?? 'copilot',
         },
-      }, references))
+      }, references!))
     },
   )
 

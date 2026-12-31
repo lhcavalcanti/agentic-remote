@@ -1,39 +1,25 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
-import { networkInterfaces, tmpdir } from 'node:os'
-import path from 'node:path'
+import { networkInterfaces } from 'node:os'
 import Fastify, { type FastifyInstance } from 'fastify'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SessionReferenceError, SessionReferenceGrants } from './session-reference-grants.js'
+import { SessionReferenceError } from './session-reference-grants.js'
 import { registerSessionReferenceRoutes } from './session-reference-routes.js'
 
 describe('session reference routes', () => {
-  const target = { computerId: 'computer-b', sessionId: 'session-b', title: 'Course Platform' }
-  let root: string
-  let file: string
+  const file = '/uploads/session-a/mention.md'
   let app: FastifyInstance
   let port: number
   const ask = vi.fn()
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), 'reference-routes-'))
-    const uploads = path.join(root, 'uploads')
-    file = path.join(uploads, 'session-a', '0b54a8c1-3a35-4a0e-9d7e-0f5c6a5d1a11-session_computer-b_session-b.md')
-    await mkdir(path.dirname(file), { recursive: true })
-    await writeFile(file, '# Course Platform\n')
-    const grants = new SessionReferenceGrants([path.join(root, 'none'), uploads])
-    await grants.grant(file, target)
-    ask.mockReset().mockResolvedValue({ answer: 'Port 4317.' })
+    ask.mockReset().mockResolvedValue('Port 4317.')
     app = Fastify()
-    registerSessionReferenceRoutes(app, grants, { ask })
+    registerSessionReferenceRoutes(app, { ask })
     await app.listen({ host: '0.0.0.0', port: 0 })
     port = (app.server.address() as AddressInfo).port
   })
 
-  afterEach(async () => {
-    await app.close()
-    await rm(root, { recursive: true, force: true })
-  })
+  afterEach(() => app.close())
 
   async function post(body: unknown, headers: Record<string, string> = {}, host = '127.0.0.1') {
     const response = await fetch(`http://${host}:${port}/agent/references/ask`, {
@@ -44,20 +30,7 @@ describe('session reference routes', () => {
 
   it('answers a question about the mentioned session', async () => {
     expect(await post({ file, text: '  Which port does it use? ' })).toEqual({ status: 200, body: { text: 'Port 4317.' } })
-    expect(ask).toHaveBeenCalledExactlyOnceWith(target, 'Which port does it use?')
-  })
-
-  it('says when the answer may be behind, incomplete, or among the last', async () => {
-    ask.mockResolvedValue({ answer: 'Not yet.', contextTrimmed: true, busy: 'It is running: Editing files.' })
-    let text = ''
-    for (let use = 0; use < 8; use += 1) text = (await post({ file, text: 'Is it done?' })).body.text!
-    expect(text).toBe([
-      'Not yet.',
-      '',
-      'Note: Course Platform is too long to read whole, so this comes from its latest messages.',
-      'Note: Course Platform is in the middle of its work, which this answer cannot see. It is running: Editing files.',
-      'Note: 2 questions left for this mention.',
-    ].join('\n'))
+    expect(ask).toHaveBeenCalledExactlyOnceWith(file, 'Which port does it use?')
   })
 
   it.each([
@@ -71,28 +44,16 @@ describe('session reference routes', () => {
     expect(ask).not.toHaveBeenCalled()
   })
 
-  it('takes a request to any of this computer\'s own addresses, and none from another', async () => {
+  it('takes a request to any of this computer\'s own addresses, its name\'s as well, and none from another', async () => {
     const own = Object.values(networkInterfaces()).flat().find((entry) => entry && entry.family === 'IPv4' && !entry.internal)
     if (own) expect((await post({ file, text: 'Hello?' }, {}, own.address)).status).toBe(200)
+    // Debian's address for the computer's own name, which is reached from 127.0.0.1.
+    if (process.platform === 'linux') expect((await post({ file, text: 'Hello?' }, {}, '127.0.1.1')).status).toBe(200)
     // Nothing here can come from elsewhere, so the injected socket stands in for it.
     const response = await app.inject({
       method: 'POST', url: '/agent/references/ask', remoteAddress: '203.0.113.7', payload: { file, text: 'Hello?' },
     })
     expect(response.statusCode).toBe(403)
-  })
-
-  it('answers one question at a time for a session, without using up the one it refuses', async () => {
-    let answer!: (value: { answer: string }) => void
-    ask.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
-    const first = post({ file, text: 'First?' })
-    await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce())
-    expect(await post({ file, text: 'Second?' })).toEqual({
-      status: 409, body: { error: 'Your last question is still being answered. Wait for it, then ask again.' },
-    })
-    answer({ answer: 'One.' })
-    expect((await first).body).toEqual({ text: 'One.' })
-    for (let use = 0; use < 9; use += 1) expect((await post({ file, text: 'Again?' })).status).toBe(200)
-    expect((await post({ file, text: 'Again?' })).status).toBe(429)
   })
 
   it.each([
@@ -104,12 +65,8 @@ describe('session reference routes', () => {
     expect(await post(body)).toEqual({ status: 400, body: { error } })
   })
 
-  it('passes on why the session could not answer, and hides what only a log should hold', async () => {
+  it('says why the session could not answer', async () => {
     ask.mockRejectedValueOnce(new SessionReferenceError('Course Platform was cleared.', 404))
     expect(await post({ file, text: 'Hello?' })).toEqual({ status: 404, body: { error: 'Course Platform was cleared.' } })
-    ask.mockRejectedValueOnce(new Error('ENOENT /home/someone/.agentic-remote/state.json'))
-    expect(await post({ file, text: 'Hello?' })).toEqual({
-      status: 502, body: { error: 'Course Platform could not answer. Try again later, or read its summary.' },
-    })
   })
 })

@@ -50,7 +50,7 @@ Commands:
   voice-install [--accept-research-only] <profile>
       Explicitly download, verify, and atomically activate a local voice or
       transcription profile.
-  ask FILE "QUESTION"
+  ask FILE 'QUESTION'
       For a session, not for people: ask a session that was mentioned to it
       with @. FILE is the one that came with the mention.
   uninstall
@@ -2536,7 +2536,7 @@ uninstall_service() {
 
 # Puts a question to a session mentioned in the one this runs in. The service decides whether it may.
 ask_session() {
-  (($# == 2)) || die 'usage: agentic-remote ask FILE "QUESTION"'
+  (($# == 2)) || die "usage: agentic-remote ask FILE 'QUESTION'"
   require_command node
   HOST="$(config_value HOST)" PORT="$(config_value PORT)" node - "$@" <<'NODE'
 const [file, text] = process.argv.slice(2)

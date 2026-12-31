@@ -600,7 +600,7 @@ export async function buildApp(
       throw Object.assign(new Error('Side questions are not available on this computer.'), { statusCode: 501 })
     },
   }, () => identity.info.name, app.log, options.referenceCommand)
-  registerSessionReferenceRoutes(app, referenceGrants, references)
+  registerSessionReferenceRoutes(app, references)
   await registerNodeRoutes(
     app,
     service,

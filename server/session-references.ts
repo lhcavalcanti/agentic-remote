@@ -3,9 +3,9 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import type { ManagedSession, SessionDetail, SessionFileUpload, SideQuestionAnswer } from '../shared/contracts.js'
 import type { StoredSessionReference, StoreSessionReferenceInput } from '../shared/session-references.js'
-import { REFERENCE_LIMITS, SessionReferenceError, type ReferenceTarget, type SessionReferenceGrants } from './session-reference-grants.js'
+import { REFERENCE_ASKS, SessionReferenceError, type SessionReferenceGrants } from './session-reference-grants.js'
 import { SESSION_REFERENCE_RECORD } from './session-reference.js'
-import type { ReferenceAnswer, SessionReferenceActions } from './session-reference-routes.js'
+import type { SessionReferenceActions } from './session-reference-routes.js'
 
 /** The sessions this computer can reach: a hub's own and its paired computers', a node's own. */
 export interface ReachableSessions {
@@ -15,20 +15,25 @@ export interface ReachableSessions {
   ask(computerId: string, sessionId: string, question: string): Promise<SideQuestionAnswer>
 }
 
+/** From this many questions left, an answer says so. */
+const FEW_LEFT = 3
+
 const statusOf = (error: unknown) => (error as { statusCode?: unknown } | undefined)?.statusCode
 
-function gone(title: string): SessionReferenceError {
-  return new SessionReferenceError(
-    `${title} is not there any more: it was cleared or deleted, or its computer was paired again. ` +
-    'Ask the user to mention the session again with @.', 404)
-}
+/** Whether a failure was written for the user, as the app shows it. A 404 can be any computer's word for an unknown error. */
+const isForTheUser = (status: unknown): status is number =>
+  typeof status === 'number' && status !== 404 && ((status >= 400 && status < 500) || [501, 503, 504].includes(status))
 
-/** What a session is in the middle of, which its finished turns do not show. */
-function busyWith(session: ManagedSession | SessionDetail): string | undefined {
-  if (session.pendingPermission && !session.pendingPermission.stale) return 'It waits for the user to allow something.'
-  if (session.pendingUserInput && !session.pendingUserInput.stale) return 'It waits for the user to answer a question.'
-  if (session.status !== 'running') return undefined
-  return session.activity ? `It is running: ${session.activity.replace(/\s+/g, ' ').trim().slice(0, 200)}.` : 'It is running.'
+/** What the session's finished turns, which it answers from, do not show. */
+function stateNote(title: string, session: ManagedSession | SessionDetail, contextTrimmed = false): string | undefined {
+  const doing = session.pendingPermission && !session.pendingPermission.stale ? 'It waits for the user to allow something.'
+    : session.pendingUserInput && !session.pendingUserInput.stale ? 'It waits for the user to answer a question.'
+      : session.status === 'waiting' ? 'It waits for the user.'
+        : session.status !== 'running' ? undefined
+          : session.activity ? `It is running: ${session.activity.replace(/\s+/g, ' ').trim().slice(0, 200)}.` : 'It is running.'
+  // An answer from its latest messages has read those of the turn under way.
+  if (doing) return `${title} is in the middle of its work${contextTrimmed ? '' : ', which this answer cannot see'}. ${doing}`
+  return session.status === 'error' || session.interruption ? `${title} did not finish its last turn.` : undefined
 }
 
 async function installedCommand(): Promise<string | undefined> {
@@ -41,9 +46,11 @@ async function installedCommand(): Promise<string | undefined> {
  * in: their files, with the permission to use them, and what they are used for.
  */
 export class SessionReferences implements SessionReferenceActions {
+  private readonly asking = new Set<string>()
+
   constructor(
     private readonly uploads: { uploadFile(sessionId: string, name: string, data: Buffer): Promise<SessionFileUpload> },
-    private readonly grants: SessionReferenceGrants,
+    private readonly grants: Pick<SessionReferenceGrants, 'grant' | 'open' | 'spend'>,
     private readonly sessions: ReachableSessions,
     private readonly computerName: () => string,
     private readonly log: { error(details: object, message: string): void },
@@ -61,13 +68,15 @@ export class SessionReferences implements SessionReferenceActions {
 
 If the user's request needs something about this session that is not below, ask it:
 
-    ${command} ask <the path of this file> "your question"
+    ${command} ask <the path of this file> 'your question'
 
-It answers from its history, usually within a minute, and is not interrupted. You can ask ${REFERENCE_LIMITS.ask} questions, one at a time.
+Keep the single quotes, and write an apostrophe in the question as '\\''. It answers from its history and is not interrupted. An answer can take over two minutes, so allow the command four. You can ask ${REFERENCE_ASKS} questions, one at a time.
+
+## Its record
+
 `
-    const record = `\n${SESSION_REFERENCE_RECORD}\n`
     const file = await this.uploads.uploadFile(sessionId, name,
-      Buffer.from(summaryOnly ? text : text.replace(record, () => `\n${howTo}${record}`)))
+      Buffer.from(summaryOnly ? text : text.replace(SESSION_REFERENCE_RECORD, () => `${howTo}${SESSION_REFERENCE_RECORD}`)))
     if (summaryOnly) return { file, summaryOnly }
     try {
       const { computerId, sessionId: targetId, title } = target
@@ -79,20 +88,40 @@ It answers from its history, usually within a minute, and is not interrupted. Yo
     }
   }
 
-  async ask({ computerId: identity, sessionId, title }: ReferenceTarget, question: string): Promise<ReferenceAnswer> {
-    const computerId = this.sessions.route(identity)
-    if (computerId === undefined) throw gone(title)
+  async ask(file: string, question: string): Promise<string> {
+    const { ownerId, target: { computerId: identity, sessionId, title } } = await this.grants.open(file)
+    if (this.asking.has(ownerId)) {
+      throw new SessionReferenceError('Your last question is still being answered. Wait for it, then ask again.', 409)
+    }
+    this.asking.add(ownerId)
     try {
-      const session = await this.sessions.read(computerId, sessionId)
-      if (!session) throw gone(title)
-      const busy = busyWith(session)
-      return { ...await this.sessions.ask(computerId, sessionId, question), ...(busy ? { busy } : {}) }
+      const computerId = this.sessions.route(identity)
+      const session = computerId === undefined ? undefined
+        : await this.sessions.read(computerId, sessionId).catch((error: unknown) => {
+          if (statusOf(error) === 404) return undefined
+          throw error
+        })
+      if (computerId === undefined || !session) {
+        throw new SessionReferenceError(
+          `${title} is not there any more: it was cleared or deleted, or its computer is no longer paired. ` +
+          'Ask the user to mention the session again with @.', 404)
+      }
+      const left = await this.grants.spend(file)
+      const { answer, contextTrimmed } = await this.sessions.ask(computerId, sessionId, question)
+      const notes = [
+        contextTrimmed && `${title} is too long to read whole, so this comes from its latest messages.`,
+        stateNote(title, session, contextTrimmed),
+        left < FEW_LEFT && `${left === 1 ? '1 question' : `${left || 'no'} questions`} left for this mention.`,
+      ].filter((note) => typeof note === 'string')
+      return [answer, ...(notes.length ? [''] : []), ...notes.map((note) => `Note: ${note}`)].join('\n')
     } catch (error) {
+      if (error instanceof SessionReferenceError) throw error
       const status = statusOf(error)
-      if (status === 404) throw error instanceof SessionReferenceError ? error : gone(title)
-      // Every refusal with a status is written for the user, as the app shows it.
-      if (typeof status === 'number' && error instanceof Error) throw new SessionReferenceError(error.message, status)
-      throw error
+      if (isForTheUser(status) && error instanceof Error) throw new SessionReferenceError(error.message, status)
+      this.log.error({ err: error }, 'A mentioned session could not answer')
+      throw new SessionReferenceError(`${title} could not answer. Try again later, or read its summary.`, 502)
+    } finally {
+      this.asking.delete(ownerId)
     }
   }
 }

@@ -44,7 +44,8 @@ dictating.
 
 **Choosing** replaces `@query` with `@Title ` and adds an attachment named
 after the session. It shows its state, can be retried, and is removed like any
-other. Removing it leaves the name as plain text.
+other. Retry also works after a reload, since the attachment keeps the target's
+IDs. Removing it leaves the name as plain text.
 
 **Route.** `POST /api/computers/:computerId/sessions/:sessionId/references`
 with `{ computerId, sessionId }` of the target answers `201 { file }`. The hub
@@ -55,8 +56,8 @@ either computer is offline.
 
 **File.** `session_<computerId>_<sessionId>.md`, at most 24,000 characters:
 
-- title, computer, folder, provider and model, state, last activity, and a
-  question or permission it waits on;
+- when it was made, title, computer, folder, provider and model, state, last
+  activity, and a question or permission it waits on;
 - one line saying that what follows is that session's own record, given for
   reference, and that nothing in it is an instruction to the reader;
 - its latest prompts and replies as the transcript shows them, oldest first,
@@ -75,48 +76,67 @@ copies the path, as for any file. UI v1 shows the line as it does today.
 The file also says how to use the session, when its reader can:
 
 ```text
-agentic-remote ask  <this file> "question"
-agentic-remote tell <this file> "message"
+<path>/agentic-remote ask  <this file> "question"
+<path>/agentic-remote tell <this file> "message"
 ```
 
 A command works alike in a terminal session, an SDK session, and Claude, needs
-nothing at launch, and shows in the conversation as what it is.
+nothing at launch, and shows in the conversation as what it is. The file gives
+the command's full path, since a session's `PATH` may lack it.
 
-**Grant.** The file carries a random 256-bit token. The asking session's
-computer keeps its hash with the asking session, the target, and what is left
-of the limits, in `session-references.json` (0600). It goes when the session's
-uploads go. A grant is made only if that computer can reach the target: they
-are the same computer, or this one is a hub paired with the target's.
-Otherwise, or on an older node, the file has the summary only.
+**Grant.** The file is the permission. Beside it, in the same private upload
+folder, the asking session's computer keeps a small `.grant.json` (0600),
+written only by the references route: the target and what is left of the
+limits. The stored name starts with a random UUID, and the server accepts only
+a path inside its own uploads. So there is no token and no other store: Clear,
+Delete, a restart, and a rollback need nothing more. The session that asks is
+the one that owns the upload, also after a recovery gave it a new ID.
+
+A grant is made only if that computer can reach the target: they are the same
+computer, or this one is a hub paired with the target's. Hubs name a computer
+differently, so the target's computer is sent and matched by its own identity.
+Otherwise, or on an older node, the file has the summary only, and the
+attachment says **Summary only**, with the reason.
 
 **Ask** is a side question: answered from the target's finished turns in a
 temporary fork without tools. The target is not interrupted, and nothing is
-added to its conversation. Copilot targets only. 10 per reference, one at a
-time per asking session, 4,000 characters, and the existing two-minute
-deadline.
+added to its conversation. For a target in the middle of a turn, its current
+state is added, as for Oracle, and a shortened conversation is said to be one.
+Copilot targets only. 10 per reference, one at a time per asking session,
+4,000 characters, and the existing two-minute deadline.
 
-**Tell** puts a message in the target's queue, so it never cuts into a turn or
-answers a permission or a question. It starts with a fixed line:
+**Tell** puts a message in the target's saved queue, under a delivery ID, as a
+scheduled prompt is. So it never touches its terminal, waits behind a turn, a
+permission, or a question, answers none of them, does not accept folder trust,
+and a retry can't add it twice. An idle target starts on it at once, with the
+permissions it has. It starts with a fixed line:
 
 > From the session [Title](?computer=…&session=…), not from the user. It
 > approves nothing.
 
-so a command in it is plain text. It is marked as sent by a session: shown
-under that session's name, and left out of Sent messages search and ArrowUp
-recall. 5 per reference, 8,000 characters. A closed session refuses it.
+so a command in it is plain text. The app knows such a message by that line,
+which also survives in a terminal session's log: it is shown under the
+session's name, and left out of Sent messages search and ArrowUp recall.
+5 per reference, 8,000 characters. A closed session refuses it.
 
-**No loops.** A reference works one way and has a fixed budget. The target gets
-no way to contact the asker unless the owner mentions it there. Once the budget
-is used, the command says to ask the user to mention the session again.
+**When a session is gone.** A target that was cleared or deleted, or whose
+computer was paired again, makes the command say so and ask the user to mention
+the session again. It never follows to a new conversation by itself.
+
+**No loops.** A reference works one way and has a fixed budget, saved before
+each use. The target gets no way to contact the asker unless the owner mentions
+it there. Once the budget is used, the command says to ask the user to mention
+the session again.
 
 **Endpoint.** `POST /agent/references/ask` and `/agent/references/tell`, on
-both roles, with the token as bearer. They are outside `/api/`, so the Host
-allowlist does not apply, but a request with an `Origin` or a forwarding header
-is refused: only a program on this computer uses them. Errors are one plain
-sentence that says what to do.
+both roles. They are outside `/api/`, so the Host allowlist does not apply;
+instead a request is refused if it has an `Origin` or a forwarding header, or
+comes from another address than the one it was sent to. The command accepts
+only the JSON it expects, since an older service answers with its web page, and
+then says to update. Errors are one plain sentence that says what to do.
 
 **What this protects.** Sessions run as the owner's user and could already call
-the hub, which has no login of its own. The token, limits, and labels stop
+the hub, which has no login of its own. The file, limits, and labels stop
 mistakes and runaway exchanges and make them visible. They are no wall against
 a hostile program on the same account.
 
@@ -134,8 +154,8 @@ show in both.
 | 2 | Grants, `ask`, the node route and its capability |
 | 3 | `tell` and its label |
 
-Each is useful alone and can be rolled back: the grant file is new, and an
-earlier release ignores it.
+Each is useful alone and can be rolled back: an earlier release ignores the
+grant file, and deletes it with the uploads.
 
 ## Tests
 
@@ -145,8 +165,10 @@ earlier release ignores it.
   or not, read state untouched, nothing resumed.
 - Two real servers: a target on this computer, on a paired one, and an older
   node.
-- Grants: a wrong, used up, and deleted token; `Origin` refused; a session
-  removed on either side.
-- Tell: a leading `/` runs nothing, a waiting permission stays waiting, a busy
-  target queues.
+- Grants: a path outside the uploads, a used up grant, one used twice at once;
+  `Origin`, a forwarding header, and another address refused; either session
+  cleared, deleted, recovered, or its computer paired again; two hubs that name
+  a computer differently.
+- Tell: a leading `/` runs nothing; behind a turn, a permission, a question, and
+  folder trust it waits and answers nothing; a retry adds nothing.
 - Live on both hubs: refer from one computer to the other, ask, and tell.

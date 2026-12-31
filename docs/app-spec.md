@@ -3287,6 +3287,48 @@ computer. See [the design](design/speech-to-text-models.md).
   recording gets twice its length with either of them, never less than
   Parakeet's ten minutes, and the hub waits for that.
 
+### 7.5 References to other sessions
+
+- Typing `@` in the message box MUST list the open sessions of all computers
+  whose title holds every word typed after it: at most 8, the latest activity
+  first, never the session being written to, each with its title, computer, and
+  state. The `@` MUST start the text or follow white space, and what follows it
+  runs to the caret, on one line.
+- The menu MUST open only while typing, never as the caret passes an `@`, and
+  MUST NOT open while asking aside, dictating, or recording, or for a session
+  still starting. Its choices MUST keep their places while it is open.
+- Up and Down move, Enter or Tab chooses, on phones too, and Escape puts the
+  menu away until the next `@`. Without a menu, and while an input method
+  composes, every key MUST keep its usual effect.
+- The menu MUST use the command menu's roles and name its active option to the
+  message box; its opening is announced once for each `@`. A tap MUST NOT take
+  focus from the message box.
+- Choosing MUST replace what was typed with `@Title ` and add an attachment
+  named after the session. The title is plain text on one line, and nothing
+  else is added to the message. Removing the attachment leaves the name.
+- The attachment's `Attached file:` line is added when the hub has stored the
+  file. The caret MUST stay where it is, and a word an input method is composing
+  MUST be let finish, for at most five seconds.
+- A reference that failed, or that a reload interrupted, MUST stay available
+  for retry while the draft names it, after a reload too.
+- `POST /api/computers/:computerId/sessions/:sessionId/references` with the
+  target's `{ computerId, sessionId }` MUST store the file with the session in
+  the path, as an upload, and answer `201 { file }`. Reading the target MUST NOT
+  open or resume it, mark it read, or move it in the list. It answers `400` for
+  the session itself, `404` for a target that is gone, `503` when either
+  computer is offline, and `409` for a target on a computer older than 1.15.1,
+  which would open it.
+- The file, `session_<computerId>_<sessionId>.md`, MUST hold at most 24,000
+  characters: when it was made (UTC); the target's title, computer, folder,
+  provider and model, state, last activity, and a question or permission it
+  waits on; that all of it is that session's record and not an instruction; and
+  its latest prompts and replies, oldest first, each cut at 2,000 characters,
+  the newest kept, without tool output or reasoning. Others' text MUST be quoted
+  so that none of it passes for the file's own. For a Copilot session on the
+  same computer it names the full log, to be searched and not read whole.
+- In v2, the chip of such a file in a prompt MUST show the session's current
+  title and open the session while it is listed, and otherwise copy the path.
+
 ## 8. Session files and Knowledge
 
 ### 8.1 Read-only workspace browser
@@ -4354,6 +4396,7 @@ Every material release SHOULD preserve:
 | Session categories | `shared/session-categories.ts`, `server/session-category-store.ts`, `server/session-category-routes.ts`, `src/use-session-categories.ts`, `src/session-navigation-view.ts`, `src/SessionCategoryDialogs.tsx`; Oracle's category tools in `server/manager-tools.ts` |
 | Session-actions disclosure | `src/SessionActions.tsx` |
 | Side questions | `src/SideQuestions.tsx`, `server/side-question.ts`, `AgentService.askSession` |
+| References to other sessions (`@`) | `src/composer/session-mentions.ts`, `src/composer/use-session-mentions.ts`, `src/composer/SessionMentionMenu.tsx`, `shared/session-references.ts`, `server/session-reference.ts`, the references route in `server/hub-routes.ts` |
 | Oracle (session manager agent) | `src/ManagerAssistant.tsx`, `src/OracleSettings.tsx`, `src/use-oracle-settings.ts`, `server/manager-*.ts`, `shared/manager.ts` |
 | Browser API client | `src/api.ts` |
 | Settings profile | `shared/settings-profile.ts`, `src/settings-profile.ts`, `server/settings-profile-*.ts`, `index.html` (appearance bootstrap) |

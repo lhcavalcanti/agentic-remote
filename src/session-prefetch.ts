@@ -1,4 +1,5 @@
 import type { ComputerSummary, ManagedSession } from '../shared/contracts'
+import { versionReadsPassively } from '../shared/passive-reads'
 import { sessionKey } from './session-presentation'
 import { holdsTranscript } from './session-transcript'
 
@@ -17,9 +18,6 @@ const IDLE_DEADLINE_MS = 2_000
 /** Where the browser has no idle callbacks (Safari), a read waits this long. */
 const IDLE_FALLBACK_MS = 300
 
-/** A node reads a session without opening it, as `?passive=1` asks, from this version on. */
-const PASSIVE_READS_SINCE = [1, 15, 1]
-
 /**
  * Whether reading a session on this computer leaves it as it is. The hub
  * serving the page does; a node from before passive reads ignores `?passive=1`
@@ -27,11 +25,7 @@ const PASSIVE_READS_SINCE = [1, 15, 1]
  * has said it is newer.
  */
 export function readsPassively(computer: Pick<ComputerSummary, 'isLocal' | 'version'>): boolean {
-  if (computer.isLocal) return true
-  const version = computer.version?.match(/^(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number)
-  if (!version) return false
-  const differs = version.findIndex((part, index) => part !== PASSIVE_READS_SINCE[index])
-  return differs < 0 || version[differs] > PASSIVE_READS_SINCE[differs]
+  return computer.isLocal || versionReadsPassively(computer.version) === true
 }
 
 export interface PrefetchSkips {

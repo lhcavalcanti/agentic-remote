@@ -23537,7 +23537,7 @@ describe('App', () => {
       await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Course Platform attachment' })).toBeNull())
     })
 
-    it('does not add a file retried while its message is being sent to the next one, nor lose it if that is refused', async () => {
+    it('adds no late file to the message after the one being sent, and offers Retry again if that is refused', async () => {
       vi.mocked(createSessionReference).mockRejectedValueOnce(new Error('worker-node is offline'))
       let refuse!: (error: Error) => void
       vi.mocked(sendMessage).mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject }))
@@ -23547,10 +23547,18 @@ describe('App', () => {
       const retry = await screen.findByRole('button', { name: 'Retry Course Platform' })
       await user.type(box, 'anyway{Enter}')
       await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
-      await user.click(retry)
+      // Its file would belong to no draft now, so asking for one waits.
+      expect(retry).toBeDisabled()
+      const answer = vi.mocked(createSessionReference).getMockImplementation()!
+      let finish!: () => void
+      const written = new Promise<void>((resolve) => { finish = resolve })
+      vi.mocked(createSessionReference).mockImplementationOnce(async (...asked) => { await written; return answer(...asked) })
+      await user.type(box, '@cou{Enter}')
       expect(createSessionReference).toHaveBeenCalledTimes(2)
-      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      await user.clear(box)
+      await act(async () => finish())
       expect(box).toHaveValue('')
+      expect(screen.getByRole('button', { name: 'Retry Course Platform' })).toBeDisabled()
       await act(async () => refuse(new SubmissionError('The session is busy', 409, undefined, { uncertainDelivery: false })))
       await waitFor(() => expect(box).toHaveValue('Ask @Course Platform anyway'))
       await user.click(screen.getByRole('button', { name: 'Retry Course Platform' }))

@@ -38,7 +38,7 @@ export function AttachmentStrip({
             <button
               aria-label={`Retry ${attachment.name}`}
               className="composer-attachment__action"
-              disabled={uploadingFile || transcribing}
+              disabled={uploadingFile || transcribing || sending}
               onClick={() => onRetryAttachment(attachment)}
               type="button"
             >

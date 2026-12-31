@@ -2269,7 +2269,7 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "af5c7eae12de3e6d6b6218dbe0269eb4ac3f993179fdda4a1954d0fa37f0322a",
+    "src/App.test.tsx": "e892bd345749f334d5cd590bc424df28fb8b7f4597be36c39271a0d6a8c8cfb2",
     "src/App.tsx": "313bde6d00c9d0b0e5f87c47e4d98c9133f1d63dfec4ddcf0ec39917f1dc6a54",
     "src/ConnectionNotice.tsx": "0cff470a4b325fb02f813597b1ec2f046d8afe56fbf26e63825e9075f5d073b1",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
@@ -2344,7 +2344,7 @@
     "src/components/DialogFrame.tsx": "64ae34a73e8b27f00280e629f0217f30f9b3e12a3d1a3267cb889ff26ab4997f",
     "src/components/dialog-stack.ts": "bc617380ca770874775678f61a86a464b61bf4820bc1c8bb7e35b5a239eb5dd7",
     "src/composer-sizing.ts": "287d9a67a40dffb32161e6867173ffd3d51ae35d7942b7b0c456478bf2082d8d",
-    "src/composer/AttachmentStrip.tsx": "5418a54f003a3c27481b274ae0441959b093971a156104065ee34a9aac04dd40",
+    "src/composer/AttachmentStrip.tsx": "2db403fd78c2ac42cb2eec266c02395d3003bac1fd519eac517cdaccc9e94b07",
     "src/composer/Composer.test.tsx": "f50a4822ebc50d6a06b2ebad47f0f2d4071efc477c99ec9619a391c578e96be8",
     "src/composer/Composer.tsx": "21da910e1ff4fcf72a885f5e8d0778e0ddff70d6855d0ac00da24bd67310ddfd",
     "src/composer/ComposerActions.test.tsx": "24ccae527d2231fb8d771af6a76e9ee5a1dc1a2d2239dea4cf8129d6cb004cbb",
@@ -3075,16 +3075,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "a98c4dfb2fc805af53cb57cc5d1bcbb6787f5134ca47f2c6cdf8455416fa7c90",
+    "GRAPH_REPORT.md": "c522495e33cc434b7b3d46fcc0b49f7ec04e60f2c7d2cc1f0f9b4c454c3c379e",
     "communities.json": "2c4701cc0584f8e1036e57fbc6b9d995a43d102b53a910740178aebd142dfd61",
-    "graph.html": "452e98d6f86c27b2fb3fdb1d65dd4473022b4e3dfff34e625de4a4fc845973b6",
-    "graph.json": "8f6c3a8773bdf50907a4a09df679f804a2dee95059bfb2cc62c965a01ff70573"
+    "graph.html": "3a3de61aecebdbe8bc3f44ea3f1ff43e18f5a170d063d372d30909170cb70b88",
+    "graph.json": "2754f8a0657e0602621be51a3300040d7f181d9f10b28060c51659e0332e13ac"
   },
   "schema_version": 1,
-  "source_commit": "478f5b96ec2d223152ebd2ea2ce4b82d49cb2410",
-  "source_fingerprint": "070e369ca8cb4e147f7dba1c0bb2272345a65803edf81879132560770cf544ae",
+  "source_commit": "abb2a7825b1dfcc7205bc6279f7f8f1614580b7a",
+  "source_fingerprint": "600f9333c9d9aa877062e658525cb3d2de4a41815aeb00766f5370b21e2b7d8a",
   "working_tree_changes": [
     "src/App.test.tsx",
-    "src/App.tsx"
+    "src/composer/AttachmentStrip.tsx"
   ]
 }

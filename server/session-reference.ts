@@ -83,6 +83,6 @@ export function renderSessionReference({ session, computerName, sameComputer, ma
     left -= block.length + 1
     kept.unshift(block)
   }
-  const earlier = kept.length < messages.length || Boolean(session.messagesStart)
-  return `${head}${earlier ? EARLIER_LEFT_OUT : ''}${kept.join('\n') || (earlier ? '' : 'It has no messages yet.\n')}`
+  const earlier = kept.length < messages.length ? EARLIER_LEFT_OUT : ''
+  return `${head}${earlier}${kept.join('\n') || 'It has no messages yet.\n'}`
 }

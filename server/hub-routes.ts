@@ -58,7 +58,7 @@ import { keepEventSocketAlive } from './event-socket-heartbeat.js'
 import { HUB_EVENT_KEEPALIVE } from '../shared/event-socket.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { sessionReadOptions, transcriptPageQuerySchema, transcriptWindowParam } from './transcript-window-query.js'
-import { TRANSCRIPT_WINDOW_LIMIT, windowSession } from '../shared/transcript-window.js'
+import { windowSession } from '../shared/transcript-window.js'
 import { versionReadsPassively } from '../shared/passive-reads.js'
 import { sessionReferenceFilename, type SessionReferenceTarget } from '../shared/session-references.js'
 import { renderSessionReference } from './session-reference.js'
@@ -853,10 +853,11 @@ export async function registerHubRoutes(
       }
       onlineComputer(computerId)
       const computer = onlineComputer(target.computerId)
-      if (!computer.isLocal && versionReadsPassively(computer.version) === false) {
+      if (!computer.isLocal && !versionReadsPassively(computer.version)) {
         throw refused(409, `Update ${computer.name} to refer to its sessions.`)
       }
-      const session = await manager.readSession(target.computerId, target.sessionId, { window: TRANSCRIPT_WINDOW_LIMIT })
+      // Whole, as Oracle reads one: any number of tool calls can follow the latest prompt.
+      const session = await manager.readSession(target.computerId, target.sessionId)
       const text = renderSessionReference({ session, computerName: computer.name, sameComputer, madeAt: new Date() })
       const name = sessionReferenceFilename(target.computerId, target.sessionId)
       return reply.code(201).send({ file: await manager.uploadFile(computerId, sessionId, name, Buffer.from(text)) })

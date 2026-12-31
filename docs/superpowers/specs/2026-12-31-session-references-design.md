@@ -54,7 +54,7 @@ reads the target without opening it, resuming it, or marking it read, renders
 the file, and stores it through the existing upload, so older nodes work.
 `404` for a target that is gone, `400` for the session itself, `503` when
 either computer is offline, and `409` for a target on a computer older than
-1.15.1, which would open it.
+1.15.1, or of an unrecognized version, which may open it.
 
 **File.** `session_<computerId>_<sessionId>.md`, at most 24,000 characters:
 

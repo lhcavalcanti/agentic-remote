@@ -177,9 +177,23 @@ export function sessionPresentation(
   }
 }
 
-/** How UI v2 lists a session: one only waiting for its background work is Working too. */
-export function v2SessionPresentation(presentation: SessionPresentation): SessionPresentation {
-  return presentation.state === 'tasks'
+/**
+ * How the Sessions list words a session. A fork of it in flight, or one that
+ * went wrong, is said unless the session itself asks for the reader, and UI v2
+ * calls one only waiting for its background work Working too.
+ */
+export function listedSessionPresentation(
+  presentation: SessionPresentation,
+  { uiV2, forking, forkProblem }: { uiV2: boolean; forking?: boolean; forkProblem?: { message: string; retry?: true } },
+): SessionPresentation {
+  if (!presentation.needsAttention && forking) {
+    return { ...presentation, state: 'running', label: 'Forking…', description: 'Forking…' }
+  }
+  if (!presentation.needsAttention && forkProblem) {
+    return { ...presentation, state: forkProblem.retry ? 'error' : 'unconfirmed',
+      label: forkProblem.retry ? 'Fork failed' : 'Check fork', description: forkProblem.message }
+  }
+  return uiV2 && presentation.state === 'tasks'
     ? { ...presentation, state: 'running', label: stateLabels.running, description: stateLabels.running }
     : presentation
 }

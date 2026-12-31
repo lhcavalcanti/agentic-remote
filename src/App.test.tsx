@@ -18765,6 +18765,35 @@ describe('App', () => {
       await waitFor(() => expect(screen.queryByRole('region', { name: 'Held messages' })).toBeNull())
     })
 
+    it('does not hold a message before the file it refers to is attached', async () => {
+      const creation = slowCreation()
+      answerAs(started())
+      vi.mocked(sendMessage).mockRejectedValueOnce(
+        new SubmissionError('The terminal is not ready yet', 409, undefined, { uncertainDelivery: false }),
+      )
+      let finish!: (file: { name: string; path: string; size: number }) => void
+      vi.mocked(createSessionReference).mockReset()
+        .mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      render(<App />)
+      await screen.findAllByText('Project chat')
+      await startSession()
+      send('First message')
+      await creation.finish(started())
+      await waitFor(() => expect(screen.getByRole('region', { name: 'Held messages' }))
+        .toHaveTextContent('The terminal is not ready yet'))
+
+      write('@Project')
+      fireEvent.keyDown(message(), { key: 'Enter' })
+      expect(createSessionReference).toHaveBeenCalledOnce()
+      fireEvent.keyDown(message(), { key: 'Enter' })
+      expect(heldTexts()).toEqual(['First message'])
+      expect(message()).toHaveValue('@Project chat ')
+      await act(async () => finish({ name: 'x', path: '/up/x.md', size: 1 }))
+      fireEvent.keyDown(message(), { key: 'Enter' })
+      expect(heldTexts()).toHaveLength(2)
+      expect(heldTexts()[1]).toContain('/up/x.md')
+    })
+
     it('keeps the draft and held messages when it cannot start, and Try again starts it the same way', async () => {
       const first = slowCreation()
       const second = slowCreation()
@@ -23301,7 +23330,9 @@ describe('App', () => {
       expect(menu()).not.toBeNull()
       await user.click(await screen.findByRole('button', { name: 'Ask a side question' }))
       expect(menu()).toBeNull()
-      await user.type(screen.getByLabelText('Side question'), '@sec')
+      await user.type(screen.getByLabelText('Side question'), '@sec{Escape}')
+      expect(menu()).toBeNull()
+      expect(screen.getByLabelText('Message')).toHaveValue('@sec')
       expect(menu()).toBeNull()
     })
 
@@ -23330,6 +23361,8 @@ describe('App', () => {
       expect(box).toHaveValue('Ask @Course Platform ')
       vi.mocked(createSessionReference).mockClear()
       await user.click(screen.getByRole('button', { name: 'Retry Course Platform' }))
+      // Its button is gone, and focus with it.
+      await waitFor(() => expect(box).toHaveFocus())
       expect(createSessionReference).toHaveBeenCalledExactlyOnceWith(
         'computer-1', 'session-1', { computerId: 'computer-2', sessionId: 'course' })
       await waitFor(() => expect(box).toHaveValue(`Ask @Course Platform \n\n${line}`))
@@ -23374,6 +23407,61 @@ describe('App', () => {
       expect(createSessionReference).toHaveBeenCalledTimes(2)
       expect(screen.getAllByRole('listitem', { name: 'Course Platform attachment' })).toHaveLength(1)
       expect(screen.queryByRole('button', { name: 'Retry Course Platform' })).toBeNull()
+    })
+
+    it('attaches no second file when the draft already holds the line of one', async () => {
+      const user = userEvent.setup()
+      const box = await openBox()
+      // As a queued message opened for rewriting does.
+      fireEvent.change(box, { target: { value: `Ask @Course Platform\n\n${line}` } })
+      await user.type(box, '@cou{Enter} ', { initialSelectionStart: 0, initialSelectionEnd: 0 })
+      expect(box.value).toMatch(/^@Course Platform {2}Ask @Course Platform\n/)
+      expect(createSessionReference).not.toHaveBeenCalled()
+    })
+
+    it('retries a failed reference once, however often its session is chosen while it waits its turn', async () => {
+      vi.mocked(createSessionReference).mockRejectedValueOnce(new Error('worker-node is offline'))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, '@cou{Enter}')
+      await screen.findByRole('button', { name: 'Retry Course Platform' })
+      let finish!: (file: { name: string; path: string; size: number }) => void
+      vi.mocked(uploadSessionFile).mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      fireEvent.change(screen.getByLabelText('File attachment'), { target: { files: [new File(['x'], 'notes.md')] } })
+      await user.type(box, '@cou{Enter}@cou{Enter}')
+      await act(async () => finish({ name: 'notes.md', path: '/private/uploads/notes.md', size: 1 }))
+      await waitFor(() => expect(box.value).toContain(line))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(createSessionReference).toHaveBeenCalledTimes(2)
+      expect(box.value.split(line)).toHaveLength(2)
+    })
+
+    it('does not bring the menu back when the reader returns to a draft', async () => {
+      const user = userEvent.setup()
+      vi.mocked(getSession).mockImplementation(async (_computerId, id) => id === second.id ? second : own)
+      const box = await openBox()
+      await user.type(box, 'Ask @')
+      expect(menu()).not.toBeNull()
+      await user.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      await waitFor(() => expect(box).toHaveValue(''))
+      await user.click(screen.getByRole('button', { name: /^Project chat,/ }))
+      await waitFor(() => expect(box).toHaveValue('Ask @'))
+      expect(menu()).toBeNull()
+    })
+
+    it('leaves focus and the caret alone when the reader has gone elsewhere meanwhile', async () => {
+      let finish!: (file: typeof stored) => void
+      vi.mocked(createSessionReference).mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, 'Ask @cou{Enter}')
+      const search = screen.getByRole('searchbox', { name: 'Search sessions' })
+      await user.click(search)
+      await act(async () => finish(stored))
+      await waitFor(() => expect(box).toHaveValue(`Ask @Course Platform \n\n${line}`))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(search).toHaveFocus()
+      expect(box.selectionStart).toBe('Ask @Course Platform '.length)
     })
 
     it('words a session that waits on background work as the v2 Sessions list does', async () => {
@@ -38435,6 +38523,10 @@ describe('App', () => {
       await fork.fail(new TypeError('Failed to fetch'))
       await waitFor(() => expect(row()).toHaveAccessibleName(expect.stringContaining('Check fork')))
       expect(forkStatus()).toBeNull()
+      // The menu of sessions to refer to words it as the row does.
+      fireEvent.change(screen.getByLabelText('Message'), { target: { value: '@second' } })
+      expect(screen.getByRole('option', { name: /Second chat/ })).toHaveTextContent(/Check fork$/)
+      fireEvent.change(screen.getByLabelText('Message'), { target: { value: '' } })
       // Anything asking for the reader wins.
       emit({ type: 'session.upserted', session: { ...sibling, status: 'waiting' } })
       await waitFor(() => expect(row()).toHaveAccessibleName(expect.stringContaining('Waiting')))

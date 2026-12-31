@@ -25,7 +25,7 @@ const IDLE_FALLBACK_MS = 300
  * has said it is newer.
  */
 export function readsPassively(computer: Pick<ComputerSummary, 'isLocal' | 'version'>): boolean {
-  return computer.isLocal || versionReadsPassively(computer.version) === true
+  return computer.isLocal || versionReadsPassively(computer.version)
 }
 
 export interface PrefetchSkips {

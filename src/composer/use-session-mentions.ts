@@ -27,8 +27,8 @@ export function useSessionMentions({ sessions, ownerKey, text, available, announ
   announce: (message: string) => void
   onChoose: (session: ManagedSession, start: number, end: number) => void
 }): SessionMentions {
-  // The choices are kept as they were when their `@` was last typed at, so
-  // activity elsewhere cannot move one from under a finger or the arrow keys.
+  // The choices keep their places while the menu is open, so activity
+  // elsewhere cannot move one from under a finger or the arrow keys.
   const [open, setOpen] = useState<SessionMention & { owner: string; keys: string[]; active: string }>()
   // The `@` last typed at: whether its menu was put away, or announced.
   const latest = useRef<{ owner: string; start: number; done?: boolean; said?: boolean } | undefined>(undefined)
@@ -38,11 +38,16 @@ export function useSessionMentions({ sessions, ownerKey, text, available, announ
   }, [ownerKey, text])
 
   const shown = available && open && open.owner === ownerKey && text.startsWith(`@${open.query}`, open.start) ? open : undefined
-  // A menu that lost its place, as when another session is opened, is over: it
-  // must not be there, taking Enter, when the reader comes back.
-  if (open && !shown) setOpen(undefined)
-  const choices = shown?.keys.flatMap((key) => sessions.find((session) => sessionKey(session) === key) ?? []) ?? []
+  // One that was renamed or closed since is no choice any more.
+  const choices = shown ? matchingSessions(sessions, shown.query, shown.owner, shown.keys)
+    .filter((session) => shown.keys.includes(sessionKey(session))) : []
   const active = choices.find((session) => sessionKey(session) === shown?.active) ?? choices[0]
+  // A choice that went stays away until something is typed, and so does a menu
+  // without any, or without its place, as when another session is opened.
+  // Neither may be there again and take Enter without the reader's doing.
+  if (open && choices.length !== open.keys.length) {
+    setOpen(active && { ...open, keys: choices.map(sessionKey), active: sessionKey(active) })
+  }
 
   const mentionIn = (box: HTMLTextAreaElement) => available && box.selectionStart === box.selectionEnd
     ? mentionAt(box.value, box.selectionStart)
@@ -53,7 +58,8 @@ export function useSessionMentions({ sessions, ownerKey, text, available, announ
     // Typed text ends at the caret, so an `@` right before it is a new one, also in the old one's place.
     if (mention?.query === '' && inputType.startsWith('insert')) latest.current = undefined
     if (latest.current && box.value[latest.current.start] !== '@') latest.current = undefined
-    const keys = mention && ownerKey ? matchingSessions(sessions, mention.query, ownerKey).map(sessionKey) : []
+    const before = shown && shown.start === mention?.start ? shown.keys : []
+    const keys = mention && ownerKey ? matchingSessions(sessions, mention.query, ownerKey, before).map(sessionKey) : []
     if (!mention || !ownerKey || !keys.length) return setOpen(undefined)
     if (latest.current?.start !== mention.start) latest.current = { owner: ownerKey, start: mention.start }
     if (latest.current.done) return setOpen(undefined)

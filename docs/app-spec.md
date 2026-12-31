@@ -3294,7 +3294,8 @@ computer. See [the design](design/speech-to-text-models.md).
   first, never the session being written to, each with its title, computer, and
   state, worded as in the Sessions list. The `@` MUST start the text or follow white space, and what follows it
   runs to the caret, on one line.
-- The menu MUST open only while typing, never as the caret passes an `@`, and
+- The menu MUST open only while typing, never for pasted or dropped text or as
+  the caret passes an `@`, and
   MUST NOT open while asking aside, dictating, or recording, or for a session
   still starting. Its choices MUST keep their places while it is open, and it
   MUST NOT come back when the reader returns to a draft.
@@ -3303,7 +3304,8 @@ computer. See [the design](design/speech-to-text-models.md).
   composes, every key MUST keep its usual effect.
 - The menu MUST use the command menu's roles and name its active option to the
   message box; its opening is announced once for each `@`. A tap MUST NOT take
-  focus from the message box.
+  focus from the message box. A title takes at most two lines, and the
+  conversation's header MUST NOT cover the menu.
 - Choosing MUST replace what was typed with `@Title ` and add an attachment
   named after the session. The title is plain text on one line, and nothing
   else is added to the message. Removing the attachment leaves the name.
@@ -3312,7 +3314,9 @@ computer. See [the design](design/speech-to-text-models.md).
 - The attachment's `Attached file:` line is added when the hub has stored the
   file. The caret MUST stay where it is, focus MUST stay where the reader has
   taken it, and a word an input method is composing MUST be let finish, for at
-  most five seconds. Until then the message MUST be neither sent nor held.
+  most five seconds. Until then the message MUST be neither sent, held, nor
+  saved back into the queue. Once `@Title` has left the draft, an attachment
+  without a file is dropped, and a file that comes later is not added.
 - A reference that failed, or that a reload interrupted, MUST stay available
   for retry while the draft names it, after a reload too.
 - `POST /api/computers/:computerId/sessions/:sessionId/references` with the

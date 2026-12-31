@@ -23340,6 +23340,25 @@ describe('App', () => {
       expect(menu()).toBeNull()
     })
 
+    it.each([
+      { how: 'pasted', inputType: 'insertFromPaste', opens: false },
+      { how: 'pasted where the browser names no input type', inputType: undefined, opens: false },
+      { how: 'dropped', inputType: 'insertFromDrop', opens: false },
+      // Safari's name for what an input method commits.
+      { how: 'composed', inputType: 'insertFromComposition', opens: true },
+    ])('opens for a name that was $how: $opens', async ({ how, inputType, opens }) => {
+      const box = await openBox()
+      if (how.startsWith('pasted')) {
+        fireEvent.paste(box, { clipboardData: { files: [], items: [], getData: () => 'Please ask @course' } })
+      }
+      fireEvent.input(box, { target: { value: 'Please ask @course' }, ...(inputType ? { inputType } : {}) })
+      expect(Boolean(menu())).toBe(opens)
+      if (opens) return
+      fireEvent.keyDown(box, { key: 'Enter' })
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+      expect(vi.mocked(sendMessage).mock.calls[0]![2]).toMatchObject({ content: 'Please ask @course' })
+    })
+
     it('leaves Enter and the arrows to an input method that is composing', async () => {
       const box = await openBox()
       await userEvent.setup().type(box, '@')
@@ -23467,6 +23486,65 @@ describe('App', () => {
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
       expect(createSessionReference).toHaveBeenCalledTimes(2)
       expect(box.value.split(line)).toHaveLength(2)
+    })
+
+    it('drops a file still on its way once its name has left the draft', async () => {
+      const answer = vi.mocked(createSessionReference).getMockImplementation()!
+      let finish!: () => void
+      const written = new Promise<void>((resolve) => { finish = resolve })
+      vi.mocked(createSessionReference).mockImplementationOnce(async (...asked) => { await written; return answer(...asked) })
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, 'Ask @cou{Enter}')
+      expect(screen.getByRole('listitem', { name: 'Course Platform attachment' })).toHaveTextContent('Uploading…')
+      await user.clear(box)
+      await user.type(box, 'Something else')
+      expect(screen.queryByRole('listitem', { name: 'Course Platform attachment' })).toBeNull()
+      await act(async () => finish())
+      expect(box).toHaveValue('Something else')
+    })
+
+    it('opens again for an @ in the next message, where the last one had its mention', async () => {
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, '@cou{Enter}')
+      await waitFor(() => expect(box.value).toContain(line))
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(box).toHaveValue(''))
+      await user.keyboard('@')
+      expect(menu()).not.toBeNull()
+    })
+
+    it('does not save a queued message being rewritten before the file it refers to is attached', async () => {
+      const queued = {
+        ...second, status: 'running' as const, queuedCount: 1,
+        queuedPrompts: [{ id: 'q1', content: 'Then ask', createdAt: second.updatedAt }],
+      }
+      vi.mocked(listSessions).mockResolvedValue([own, queued, course])
+      vi.mocked(getSession).mockImplementation(async (_computerId, id) => id === second.id ? queued : own)
+      vi.mocked(updateQueuedPrompt).mockResolvedValue({ session: queued, prompt: queued.queuedPrompts[0]! })
+      const user = userEvent.setup()
+      await openBox()
+      await user.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      await user.click(await screen.findByRole('button', { name: 'Edit queued prompt 1' }))
+      // A file of a session whose replacement has not come yet holds up those after it.
+      await user.click(screen.getByRole('button', { name: /^Project chat,/ }))
+      let finish!: (file: { name: string; path: string; size: number }) => void
+      vi.mocked(uploadSessionFile).mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      for (const name of ['first.md', 'second.md']) {
+        fireEvent.change(screen.getByLabelText('File attachment'), { target: { files: [new File(['x'], name)] } })
+      }
+      publish({ type: 'session.removed', computerId: own.computerId, sessionId: own.id, replacedBy: 'not-here-yet' })
+      await act(async () => finish({ name: 'first.md', path: '/private/uploads/first.md', size: 1 }))
+      await user.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      const box = screen.getByLabelText('Message')
+      expect(box).toHaveValue('Then ask')
+      await user.type(box, ' @cou{Enter}')
+      expect(screen.getByRole('listitem', { name: 'Course Platform attachment' })).toHaveTextContent('Uploading…')
+      await user.keyboard('{Enter}')
+      await user.click(screen.getByRole('button', { name: 'Save to queue' }))
+      expect(updateQueuedPrompt).not.toHaveBeenCalled()
+      expect(box).toHaveValue('Then ask @Course Platform ')
     })
 
     it('does not bring the menu back when the reader returns to a draft', async () => {

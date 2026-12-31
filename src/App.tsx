@@ -10899,6 +10899,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return undefined
   }
 
+  /** Whether a file is on its way to this draft, also behind others: sent, held or saved, a message waits for it. */
+  function awaitsFile(ownerKey: string): boolean {
+    return composerAttachmentsRef.current[ownerKey]?.some(({ status }) => status === 'uploading') === true
+  }
+
   function reconcileComposerAttachmentRows(ownerKey: string) {
     const storedDraft = composerDraftsRef.current[ownerKey]
     const draft = storedDraft
@@ -10907,8 +10912,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     retireAttachments(
       (composerAttachmentsRef.current[ownerKey] || []).filter(
         (attachment) =>
-          attachment.status === 'attached' &&
-          attachment.promptText !== undefined &&
+          (attachment.promptText !== undefined || attachment.reference !== undefined) &&
           !composerDraftContainsAttachment(draft, attachment),
       ),
     )
@@ -13594,11 +13598,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return undefined
     }
     const composeKey = selectedKey && followReplacementsRef.current(selectedKey)
-    // Held or sent, a message waits for the files it names.
-    if (!held && composeKey &&
-        composerAttachmentsRef.current[composeKey]?.some(({ status }) => status === 'uploading')) {
-      return undefined
-    }
+    if (!held && composeKey && awaitsFile(composeKey)) return undefined
     if (
       !held &&
       composeKey &&
@@ -15028,7 +15028,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // The draft is only cleared if it is still exactly this, so a newline
     // typed while the request was in flight is not thrown away.
     if (!selected || !promptId || queueActionId || uploadingFile || transcribing ||
-      submissionsInFlight.current.has(sessionKey(selected))) {
+      submissionsInFlight.current.has(sessionKey(selected)) || awaitsFile(sessionKey(selected))) {
       return false
     }
     const key = sessionKey(selected)
@@ -18469,8 +18469,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 liveDictation.onUserEdit(liveDictation.draft, event.target.value)
                 return
               }
-              composerChanged(event.target.value, (event.nativeEvent as InputEvent).inputType)
-              mentions.typed(event.target)
+              const { inputType } = event.nativeEvent as InputEvent
+              // Only typing opens the menu; without an input type, the paste event said what this is.
+              const inserted = /^insertFrom(?:Paste|Drop|Yank)/.test(inputType || composerEditRef.current?.inputType || '')
+              composerChanged(event.target.value, inputType)
+              if (inserted) mentions.moved(event.target)
+              else mentions.typed(event.target)
             }}
             onKeyDown={askingAside ? sideQuestionKeyDown : composerKeyDown}
             onPaste={composerPasted}

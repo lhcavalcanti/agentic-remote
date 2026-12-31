@@ -18795,6 +18795,39 @@ describe('App', () => {
       expect(heldTexts()[1]).toContain('/up/x.md')
     })
 
+    it('does not hold a message while its failed file waits behind another session’s upload', async () => {
+      const creation = slowCreation()
+      answerAs(started())
+      vi.mocked(sendMessage).mockRejectedValueOnce(
+        new SubmissionError('The terminal is not ready yet', 409, undefined, { uncertainDelivery: false }),
+      )
+      vi.mocked(createSessionReference).mockReset().mockRejectedValueOnce(new Error('The hub is restarting'))
+      vi.mocked(uploadSessionFile).mockReturnValueOnce(new Promise(() => undefined))
+      render(<App />)
+      await screen.findAllByText('Project chat')
+      await startSession()
+      send('First message')
+      await creation.finish(started())
+      await waitFor(() => expect(screen.getByRole('region', { name: 'Held messages' }))
+        .toHaveTextContent('The terminal is not ready yet'))
+      write('@Project')
+      fireEvent.keyDown(message(), { key: 'Enter' })
+      const row = await screen.findByRole('listitem', { name: 'Project chat attachment' })
+      await waitFor(() => expect(row).toHaveTextContent('The hub is restarting'))
+
+      fireEvent.click(screen.getByRole('button', { name: /^Project chat,/ }))
+      await waitFor(() => expect(message()).toHaveValue(''))
+      fireEvent.change(screen.getByLabelText('File attachment'), { target: { files: [new File(['x'], 'notes.md')] } })
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${started().title},`) }))
+      await waitFor(() => expect(message()).toHaveValue('@Project chat '))
+      write('@Project chat and @Project')
+      fireEvent.keyDown(message(), { key: 'Enter' })
+      expect(screen.getByRole('listitem', { name: 'Project chat attachment' })).toHaveTextContent('Uploading…')
+      fireEvent.keyDown(message(), { key: 'Enter' })
+      expect(heldTexts()).toEqual(['First message'])
+      expect(message()).toHaveValue('@Project chat and @Project chat ')
+    })
+
     it('keeps the draft and held messages when it cannot start, and Try again starts it the same way', async () => {
       const first = slowCreation()
       const second = slowCreation()
@@ -23450,7 +23483,7 @@ describe('App', () => {
       const user = userEvent.setup()
       const box = await openBox()
       // As a queued message opened for rewriting does.
-      fireEvent.change(box, { target: { value: `Ask @Course Platform\n\n${line}` } })
+      fireEvent.change(box, { target: { value: `Ask @Course Platform\n\n${line}  \nand go on` } })
       await user.type(box, '@cou{Enter} ', { initialSelectionStart: 0, initialSelectionEnd: 0 })
       expect(box.value).toMatch(/^@Course Platform {2}Ask @Course Platform\n/)
       expect(createSessionReference).not.toHaveBeenCalled()

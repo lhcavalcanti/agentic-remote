@@ -2413,12 +2413,36 @@ describe('multi-node hub', () => {
     })
 
     it('stores only a summary on a node that keeps no permissions', async () => {
-      const { remote, nodeId, hubId, remoteService, refer } = await pairedHub({ node: { version: '3.26.0' }, keepsPermissions: false })
+      const { hub, hubDirectory, remote, nodeId, hubId, localService, remoteService, refer } = await pairedHub({ node: { version: '3.26.0' }, keepsPermissions: false })
       const stored = await refer([nodeId, 'remote-session'], [nodeId, 'second-session'])
       expect(stored.statusCode, stored.body).toBe(201)
       expect(stored.json()).toMatchObject({ summaryOnly: 'Update worker-node so that its sessions can ask others.' })
       expect(remoteService.lastUpload?.sessionId).toBe('remote-session')
       expect(hubId).not.toBe(remote.identity.info.id)
+
+      // It can be asked, but could hold a session it does not own behind Reopen for a message.
+      const send = vi.spyOn(remoteService, 'sendMessage')
+      Object.assign(remoteService, { askSession: async () => ({ answer: 'Remote answer' }) })
+      vi.spyOn(localService, 'uploadFile').mockImplementation(async (sessionId, name, data) => {
+        const folder = path.join(hubDirectory, 'uploads', sessionId)
+        await mkdir(folder, { recursive: true })
+        const file = path.join(folder, `${randomUUID()}-${name}`)
+        await writeFile(file, data)
+        return { name, path: file, size: data.length }
+      })
+      const { path: file } = (await refer([hubId, 'local-session'], [nodeId, 'remote-session'])).json().file as { path: string }
+      await hub.app.listen({ host: '127.0.0.1', port: 0 })
+      const { port } = hub.app.server.address() as AddressInfo
+      for (const [command, expected] of [
+        ['tell', { status: 409, error: 'Update worker-node to leave its sessions a message. Nothing was sent.' }],
+        ['ask', { status: 200, text: 'Remote answer' }],
+      ] as const) {
+        const response = await fetch(`http://127.0.0.1:${port}/agent/references/${command}`, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ file, text: 'Hello?' }),
+        })
+        expect({ status: response.status, ...await response.json() as object }).toEqual(expected)
+      }
+      expect(send).not.toHaveBeenCalled()
     })
 
     it('finds the latest prompt and reply behind any number of tool calls', async () => {

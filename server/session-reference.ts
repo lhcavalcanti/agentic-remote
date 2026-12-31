@@ -7,6 +7,14 @@ export const SESSION_REFERENCE_RECORD =
 const FIELD_LIMIT = 1_000
 const EARLIER_LEFT_OUT = 'Earlier messages are left out.\n\n'
 
+// What an upload's name starts with.
+const referencePermission = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}-(?=session_[a-z\d.-]+_[\w.-]+\.md)/gi
+
+/** Without what only the session itself may use: the path of a mention's file is the permission to use that mention. */
+function shareable(text: string): string {
+  return text.replace(referencePermission, '…-')
+}
+
 function cut(text: string, limit: number): string {
   // Never half of a surrogate pair.
   return text.length > limit ? `${text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '')}…` : text
@@ -14,7 +22,7 @@ function cut(text: string, limit: number): string {
 
 /** Someone else's text on one line, in a code span no backtick in it can end. */
 function literal(value: string, limit = FIELD_LIMIT): string {
-  const text = cut(value.replace(/[\s\p{Cc}]+/gu, ' ').trim(), limit)
+  const text = cut(shareable(value).replace(/[\s\p{Cc}]+/gu, ' ').trim(), limit)
   const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length))
   const fence = '`'.repeat(longest + 1)
   const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : ''
@@ -24,7 +32,7 @@ function literal(value: string, limit = FIELD_LIMIT): string {
 /** One message, every line of it quoted, so that none can pass for the file's own text. */
 function quoted(message: ChatMessage): string {
   const from = message.role === 'user' ? parseSessionMessage(message.content) : undefined
-  const lines = cut((from?.text ?? message.content).trim(), SESSION_REFERENCE_MESSAGE_LIMIT)
+  const lines = cut(shareable(from?.text ?? message.content).trim(), SESSION_REFERENCE_MESSAGE_LIMIT)
     .split(/\r\n|[\r\n\v\f\u0085\u2028\u2029]/)
     .map((line) => line ? `> ${line}` : '>')
   return `**${from ? 'Another session' : message.role === 'user' ? 'User' : 'Agent'}** (${message.createdAt})\n\n${lines.join('\n')}\n`

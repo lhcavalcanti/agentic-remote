@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { ManagedSession } from '../../shared/contracts'
 import { sessionKey } from '../session-presentation'
@@ -32,6 +32,10 @@ export function useSessionMentions({ sessions, ownerKey, text, available, announ
   const [open, setOpen] = useState<SessionMention & { owner: string; keys: string[]; active: string }>()
   // The `@` last typed at: whether its menu was put away, or announced.
   const latest = useRef<{ owner: string; start: number; done?: boolean; said?: boolean } | undefined>(undefined)
+  // Once its message is sent, or another draft is open, that `@` is gone.
+  useEffect(() => {
+    if (!text || latest.current?.owner !== ownerKey) latest.current = undefined
+  }, [ownerKey, text])
 
   const shown = available && open && open.owner === ownerKey && text.startsWith(`@${open.query}`, open.start) ? open : undefined
   // A menu that lost its place, as when another session is opened, is over: it
@@ -46,9 +50,7 @@ export function useSessionMentions({ sessions, ownerKey, text, available, announ
 
   function typed(box: HTMLTextAreaElement) {
     const mention = mentionIn(box)
-    if (latest.current && (latest.current.owner !== ownerKey || box.value[latest.current.start] !== '@')) {
-      latest.current = undefined
-    }
+    if (latest.current && box.value[latest.current.start] !== '@') latest.current = undefined
     const keys = mention && ownerKey ? matchingSessions(sessions, mention.query, ownerKey).map(sessionKey) : []
     if (!mention || !ownerKey || !keys.length) return setOpen(undefined)
     if (latest.current?.start !== mention.start) latest.current = { owner: ownerKey, start: mention.start }

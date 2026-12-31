@@ -6,11 +6,23 @@ const path = `/home/demo/uploads/fixture/00000000-0000-4000-8000-000000000000-se
 const message = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true })
 const menu = (page: Page) => page.getByRole('listbox', { name: 'Sessions', exact: true })
 
-async function open(page: Page, baseUrl: string, { uiV2 = true, summaryOnly, arrange }: {
-  uiV2?: boolean; summaryOnly?: string; arrange?: (state: ReturnType<typeof createWorkspaceFixtureState>) => void
+async function openKeyboard(page: Page, visible: number) {
+  await page.evaluate((visibleHeight) => {
+    const viewport = new EventTarget()
+    Object.defineProperties(viewport, { height: { value: visibleHeight }, offsetTop: { value: 0 }, scale: { value: 1 } })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport })
+    window.dispatchEvent(new Event('resize'))
+  }, visible)
+  await expect(page.locator('.app-shell')).toHaveClass(/app-shell--keyboard-open/)
+}
+
+async function open(page: Page, baseUrl: string, { uiV2 = true, title, summaryOnly, arrange }: {
+  uiV2?: boolean; title?: string; summaryOnly?: string
+  arrange?: (state: ReturnType<typeof createWorkspaceFixtureState>) => void
 } = {}) {
   const state = createWorkspaceFixtureState()
   state.settings = { revision: 1, values: { previewFeatures: { uiV2 } }, keyRevisions: { previewFeatures: 1 } }
+  if (title) state.sessions.find((session) => session.id === IDLE_SESSION_ID)!.title = title
   arrange?.(state)
   const fixture = await setupWorkspaceFixture(page, { baseUrl, knowledgeMode: 'hidden', summaryListing: true, state })
   let store = () => {}
@@ -37,13 +49,7 @@ for (const { width, height, keyboard } of [
       const fixture = await open(page, baseURL!)
       await message(page).tap()
       const visible = height - keyboard
-      await page.evaluate((visibleHeight) => {
-        const viewport = new EventTarget()
-        Object.defineProperties(viewport, { height: { value: visibleHeight }, offsetTop: { value: 0 }, scale: { value: 1 } })
-        Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport })
-        window.dispatchEvent(new Event('resize'))
-      }, visible)
-      await expect(page.locator('.app-shell')).toHaveClass(/app-shell--keyboard-open/)
+      await openKeyboard(page, visible)
       await message(page).pressSequentially('Ask @')
 
       const list = (await menu(page).boundingBox())!
@@ -151,3 +157,60 @@ for (const uiV2 of [true, false]) {
     })
   })
 }
+
+test.describe('small phones', () => {
+  test.use({ isMobile: true, hasTouch: true })
+
+  /** What is on top where the element and the menu share the screen. */
+  async function over(page: Page, selector: string) {
+    return page.evaluate((within) => {
+      const [menu, other] = ['.command-menu', within].map((name) => document.querySelector(name)!.getBoundingClientRect())
+      const [left, right] = [Math.max(menu!.left, other!.left), Math.min(menu!.right, other!.right)]
+      const [top, bottom] = [Math.max(menu!.top, other!.top), Math.min(menu!.bottom, other!.bottom)]
+      if (left >= right || top >= bottom) return 'apart'
+      const element = document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+      return element?.closest('.command-menu') ? 'menu' : element?.closest(within) ? 'other' : 'neither'
+    }, selector)
+  }
+
+  test('the header does not cover the first choice on a phone on its side', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 844, height: 390 })
+    const fixture = await open(page, baseURL!, { uiV2: false })
+    await message(page).tap()
+    await openKeyboard(page, 200)
+    await message(page).pressSequentially('Ask @')
+    expect(await over(page, '.conversation-header')).toBe('menu')
+    await menu(page).getByRole('option').first().locator('strong').tap()
+    await expect(message(page)).toHaveValue(/^Ask @\S/)
+    await expect(message(page)).toBeFocused()
+    fixture.assertHealthy()
+  })
+
+  test('Session actions and Knowledge still open over the menu', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 402, height: 874 })
+    const fixture = await open(page, baseURL!, { uiV2: false })
+    await message(page).tap()
+    await openKeyboard(page, 538)
+    await message(page).pressSequentially('Ask @')
+    await page.getByRole('button', { name: 'Session actions', exact: true }).tap()
+    expect(await over(page, '.session-actions__panel')).toBe('other')
+    await page.getByRole('button', { name: 'Session actions', exact: true }).tap()
+    await page.getByRole('button', { name: 'Session knowledge', exact: true }).tap()
+    await expect(page.locator('.knowledge-panel')).toBeVisible()
+    expect(await over(page, '.knowledge-panel')).not.toBe('menu')
+    fixture.assertHealthy()
+  })
+
+  test('a long title leaves its computer in sight, and is read out whole', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    const title = 'Investigate why the nightly export of the shared field notes stops half way through whenever two computers write to the same folder at once'
+    const fixture = await open(page, baseURL!, { title })
+    await message(page).tap()
+    await openKeyboard(page, 308)
+    await message(page).pressSequentially('Ask @investigate')
+    const option = menu(page).getByRole('option', { name: title })
+    const [list, computer] = [(await menu(page).boundingBox())!, (await option.locator('small').boundingBox())!]
+    expect(computer.y + computer.height).toBeLessThanOrEqual(list.y + list.height)
+    fixture.assertHealthy()
+  })
+})

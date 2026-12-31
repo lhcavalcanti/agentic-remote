@@ -2561,9 +2561,10 @@ fetch(`http://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
   // Fastify's own answer for a route it does not have holds a message as well.
   else if (!response.ok && typeof body?.error === 'string' && body.message === undefined) fail(body.error)
   else fail('Agentic Remote on this computer is too old for this. Ask the user to update it.')
-}, (error) => fail(error.name === 'TimeoutError'
-  ? use === 'ask' ? 'No answer came in time. Try again later.' : 'It is not known whether the message arrived. Do not send it again: ask the user to look there.'
-  : 'Agentic Remote is not running on this computer. Tell the user.'))
+}, (error) => fail(error.cause?.code === 'ECONNREFUSED'
+  ? 'Agentic Remote is not running on this computer. Tell the user.'
+  : use === 'ask' ? 'No answer came. Try again later.'
+    : 'It is not known whether the message arrived. Do not send it again: ask the user to look there.'))
 NODE
 }
 

@@ -120,7 +120,7 @@ permissions it has. It starts with a fixed line:
 so a command in it is plain text. The app knows such a message by that line,
 which also survives in a terminal session's log: it is shown under the
 session's name, and left out of Sent messages search and ArrowUp recall.
-5 per reference, 8,000 characters. A closed or interrupted session refuses it.
+5 per reference, 6,000 characters. A closed or interrupted session refuses it.
 
 **When a session is gone.** A target that was cleared or deleted, or whose
 computer is no longer paired, makes the command say so and ask the user to mention

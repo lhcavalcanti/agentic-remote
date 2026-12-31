@@ -18772,7 +18772,7 @@ describe('App', () => {
       vi.mocked(sendMessage).mockRejectedValueOnce(
         new SubmissionError('The terminal is not ready yet', 409, undefined, { uncertainDelivery: false }),
       )
-      let finish!: (file: { name: string; path: string; size: number }) => void
+      let finish!: (reference: { file: { name: string; path: string; size: number } }) => void
       vi.mocked(createSessionReference).mockReset()
         .mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
       render(<App />)
@@ -18789,7 +18789,7 @@ describe('App', () => {
       fireEvent.keyDown(message(), { key: 'Enter' })
       expect(heldTexts()).toEqual(['First message'])
       expect(message()).toHaveValue('@Project chat ')
-      await act(async () => finish({ name: 'x', path: '/up/x.md', size: 1 }))
+      await act(async () => finish({ file: { name: 'x', path: '/up/x.md', size: 1 } }))
       fireEvent.keyDown(message(), { key: 'Enter' })
       expect(heldTexts()).toHaveLength(2)
       expect(heldTexts()[1]).toContain('/up/x.md')
@@ -23224,7 +23224,11 @@ describe('App', () => {
       expect(within(message).getByRole('button', { name: 'From Course Platform' })).toBeVisible()
       expect(screen.getByText('Bye.').closest('article')).toHaveTextContent('From Old work')
       expect(screen.queryByRole('button', { name: 'From Old work' })).toBeNull()
-      expect(screen.getByText('And port 4318.', { exact: false }).closest('.queued-prompt')).toHaveTextContent(/^From Course · And port 4318\.$/)
+      const queued = screen.getByText('And port 4318.', { exact: false }).closest<HTMLElement>('.queued-prompt')!
+      expect(queued).toHaveTextContent(/^From Course · And port 4318\.$/)
+      // The user can remove it, but not put words into that session's mouth.
+      expect(within(queued).queryByRole('button', { name: /^Edit/ })).toBeNull()
+      expect(within(queued).getByRole('button', { name: /^Remove/ })).toBeEnabled()
 
       // It is not something the user wrote, so it is not offered as that.
       await user.click(box)
@@ -23483,14 +23487,14 @@ describe('App', () => {
     })
 
     it('leaves focus and the caret alone when the reader has gone elsewhere meanwhile', async () => {
-      let finish!: (file: typeof stored) => void
+      let finish!: (reference: { file: typeof stored }) => void
       vi.mocked(createSessionReference).mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
       const user = userEvent.setup()
       const box = await openBox()
       await user.type(box, 'Ask @cou{Enter}')
       const search = screen.getByRole('searchbox', { name: 'Search sessions' })
       await user.click(search)
-      await act(async () => finish(stored))
+      await act(async () => finish({ file: stored }))
       await waitFor(() => expect(box).toHaveValue(`Ask @Course Platform \n\n${line}`))
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
       expect(search).toHaveFocus()

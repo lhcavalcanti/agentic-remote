@@ -74,6 +74,14 @@ describe('agentic-remote ask and tell', () => {
     expect(await run('ask', '/uploads/a/mention.md', 'Hello?')).toEqual({ code: 1, stdout: '', stderr: `agentic-remote: ${message}\n` })
   })
 
+  it.each([
+    ['tell', 'It is not known whether the message arrived. Do not send it again: ask the user to look there.'],
+    ['ask', 'No answer came. Try again later.'],
+  ])('does not say the service was not running when it stopped answering: %s', async (use, message) => {
+    respond = (request) => { request.socket.destroy() }
+    expect(await run(use, '/uploads/a/mention.md', 'Hello?')).toEqual({ code: 1, stdout: '', stderr: `agentic-remote: ${message}\n` })
+  })
+
   it('says when the service is not running, and how it is used', async () => {
     await new Promise((resolve) => server.close(resolve))
     expect((await run('ask', '/uploads/a/mention.md', 'Hello?')).stderr)

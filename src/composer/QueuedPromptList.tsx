@@ -69,17 +69,20 @@ function SortableQueuedPrompt({
         {from && <strong>From {from.title} ·{' '}</strong>}
         {from?.text ?? prompt.content}
       </span>
-      <button
-        aria-label={`Edit queued prompt ${index + 1}`}
-        className={`icon-button${editing ? ' icon-button--active' : ''}`}
-        data-press={`edit:${prompt.id}`}
-        disabled={busy || retained}
-        onClick={onEdit}
-        title={retainedTitle}
-        type="button"
-      >
-        <Pencil size={14} />
-      </button>
+      {/* Another session's words stay as it wrote them. */}
+      {!from && (
+        <button
+          aria-label={`Edit queued prompt ${index + 1}`}
+          className={`icon-button${editing ? ' icon-button--active' : ''}`}
+          data-press={`edit:${prompt.id}`}
+          disabled={busy || retained}
+          onClick={onEdit}
+          title={retainedTitle}
+          type="button"
+        >
+          <Pencil size={14} />
+        </button>
+      )}
       <button
         aria-label={`Remove queued prompt ${index + 1}`}
         className="icon-button icon-button--danger"

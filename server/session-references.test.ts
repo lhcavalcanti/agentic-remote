@@ -178,8 +178,7 @@ describe('SessionReferences', () => {
     })
 
     it.each([
-      ['closed', { closedAt: '2026-12-31T00:00:00.000Z' }],
-      ['closed', { archivedAt: '2026-12-31T00:00:00.000Z' }],
+      ['closed', { isOpen: false }],
       ['interrupted', { interruption: { detectedAt: '2026-12-31T00:00:00.000Z' } }],
     ])('sends nothing to one that is %s', async (state, session_) => {
       read.mockResolvedValue({ ...session, ...session_ })
@@ -187,6 +186,15 @@ describe('SessionReferences', () => {
         statusCode: 409, message: `Course Platform is ${state}. Nothing was sent. Ask the user to reopen it first.`,
       })
       expect(spend).not.toHaveBeenCalled()
+      expect(send).not.toHaveBeenCalled()
+    })
+
+    it('says that nothing was sent when it failed before that', async () => {
+      const nothing = { statusCode: 502, message: 'Course Platform could not be reached. Nothing was sent. Try again later.' }
+      read.mockRejectedValueOnce(new Error('ECONNREFUSED'))
+      await expect(tell()).rejects.toMatchObject(nothing)
+      spend.mockRejectedValueOnce(new Error('disk full'))
+      await expect(tell()).rejects.toMatchObject(nothing)
       expect(send).not.toHaveBeenCalled()
     })
 

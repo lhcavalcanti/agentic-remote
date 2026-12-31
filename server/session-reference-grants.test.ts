@@ -40,12 +40,6 @@ describe('SessionReferenceGrants', () => {
     expect(await grants.spend(file, other)).toBe(REFERENCE_LIMITS[other] - 1)
   })
 
-  it('allows only asking with a mention from a release that knew nothing else', async () => {
-    await writeFile(file.replace(/\.md$/, '.grant.json'), JSON.stringify({ version: 1, target, asks: 4 }))
-    expect(await grants.spend(file, 'asks')).toBe(3)
-    await expect(grants.spend(file, 'tells')).rejects.toMatchObject({ statusCode: 429 })
-  })
-
   it('keeps the grant private, and gone once the uploads are', async () => {
     await grants.grant(file, target)
     const stored = file.replace(/\.md$/, '.grant.json')

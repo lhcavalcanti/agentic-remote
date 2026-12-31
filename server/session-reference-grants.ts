@@ -18,8 +18,8 @@ interface StoredGrant {
   target: ReferenceTarget
   /** How many questions are left. */
   asks: number
-  /** How many messages are left. A mention from before they existed has none. */
-  tells?: number
+  /** How many messages are left. */
+  tells: number
 }
 
 export const REFERENCE_LIMITS: Readonly<Record<ReferenceUse, number>> = { asks: 10, tells: 5 }
@@ -67,7 +67,7 @@ export class SessionReferenceGrants {
   private async usable(file: string, use: ReferenceUse): Promise<{ ownerId: string; grant: StoredGrant; left: number }> {
     const ownerId = await this.owner(file)
     const grant = await this.read(file)
-    const left = grant[use] ?? 0
+    const left = grant[use]
     if (left < 1) {
       throw new SessionReferenceError(
         `This mention has been used up. Ask the user to mention ${grant.target.title} again with @.`, 429)
@@ -95,7 +95,7 @@ export class SessionReferenceGrants {
   private async read(file: string): Promise<StoredGrant> {
     try {
       const grant = JSON.parse(await readFile(grantPath(file), 'utf8')) as StoredGrant
-      const { target, asks, tells = 0 } = grant
+      const { target, asks, tells } = grant
       if (grant.version !== 1 || ![target.computerId, target.sessionId, target.title].every((value) => typeof value === 'string') ||
           ![asks, tells].every(Number.isInteger)) throw notMentioned()
       return grant

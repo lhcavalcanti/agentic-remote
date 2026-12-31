@@ -127,17 +127,25 @@ Keep the single quotes, and write an apostrophe inside them as '\\''.
 
   tell(file: string, message: string): Promise<string> {
     return this.use(file, 'tells', async ({ ownerId, computerId, session, title, spend }) => {
-      const stopped = session.closedAt || session.archivedAt ? 'closed' : session.interruption ? 'interrupted' : undefined
+      const stopped = session.isOpen === false ? 'closed' : session.interruption ? 'interrupted' : undefined
       if (stopped) {
         throw new SessionReferenceError(`${title} is ${stopped}. Nothing was sent. Ask the user to reopen it first.`, 409)
       }
       const from = this.sessions.self(ownerId)
       const left = await spend()
-      await this.sessions.send(computerId, session.id, sessionMessage(from, message))
+      try {
+        await this.sessions.send(computerId, session.id, sessionMessage(from, message))
+      } catch (error) {
+        const uncertain = deliveryUncertaintyFromError(error) ?? !isForTheUser(statusOf(error))
+        if (!uncertain) throw error
+        this.log.error({ err: error }, 'It is not known whether a message reached a mentioned session')
+        throw new SessionReferenceError(
+          `${title} may or may not have your message. Do not send it again: ask the user to look there.`, 502)
+      }
       return withNotes(
         `${title} has your message in its queue, and reads it once it is free. Nothing comes back here by itself.`,
         [leftNote(left, 'message')])
-    }, (title) => `${title} may or may not have your message. Do not send it again: ask the user to look there.`)
+    }, (title) => `${title} could not be reached. Nothing was sent. Try again later.`)
   }
 
   /** Uses a mention for the session that holds it, one use at a time. `failed` is what is said of a failure only a log explains. */
@@ -172,9 +180,7 @@ Keep the single quotes, and write an apostrophe inside them as '\\''.
     } catch (error) {
       if (error instanceof SessionReferenceError) throw error
       const status = statusOf(error)
-      if (isForTheUser(status) && error instanceof Error && deliveryUncertaintyFromError(error) !== true) {
-        throw new SessionReferenceError(error.message, status)
-      }
+      if (isForTheUser(status) && error instanceof Error) throw new SessionReferenceError(error.message, status)
       this.log.error({ err: error }, 'A mentioned session could not be used')
       throw new SessionReferenceError(failed(title), 502)
     } finally {

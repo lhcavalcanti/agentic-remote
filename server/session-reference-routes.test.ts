@@ -39,8 +39,8 @@ describe('session reference routes', () => {
     expect(await post({ file, text: ' Port 4317 is taken.\n' }, {}, undefined, 'tell'))
       .toEqual({ status: 200, body: { text: 'It has your message.' } })
     expect(tell).toHaveBeenCalledExactlyOnceWith(file, 'Port 4317 is taken.')
-    expect(await post({ file, text: 'a'.repeat(8_001) }, {}, undefined, 'tell')).toEqual({
-      status: 400, body: { error: 'Say what to tell it, in at most 8,000 characters.' },
+    expect(await post({ file, text: 'a'.repeat(6_001) }, {}, undefined, 'tell')).toEqual({
+      status: 400, body: { error: 'Say what to tell it, in at most 6,000 characters.' },
     })
     expect((await post({ file, text: 'Hello' }, { origin: 'https://agentic.example' }, undefined, 'tell')).status).toBe(403)
     expect(tell).toHaveBeenCalledOnce()

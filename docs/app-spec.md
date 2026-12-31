@@ -3340,14 +3340,14 @@ computer. See [the design](design/speech-to-text-models.md).
   - `agentic-remote tell <the file> 'message'` MUST put the message in that
     session's saved queue under a delivery identity. So it waits behind a turn,
     a permission, a question, and folder trust, answers none of them, and is
-    never typed over a draft. An idle session starts on it at once. 8,000
+    never typed over a draft. An idle session starts on it at once. 6,000
     characters, 5 messages for each reference. A closed or interrupted session
     refuses it.
   - The message MUST start with a line that says which session it is from, with
     a link to it, that it is not from the user, and that it approves nothing. So
     a command in it is text. The app shows a prompt with that line under that session's name, which
-    opens it while it is listed, and MUST leave it out of Sent messages and
-    ArrowUp recall.
+    opens it while it is listed. While queued it can be moved or removed, not
+    edited. It MUST be left out of Sent messages and ArrowUp recall.
   - A mention works one way: the session it is about gets no means to answer. A
     failure that leaves it unknown whether a message arrived MUST say so, and
     not to send it again.

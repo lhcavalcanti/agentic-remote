@@ -13,7 +13,8 @@ export interface SessionReferenceActions {
 
 const USES = {
   ask: { limit: 4_000, incomplete: 'Say what to ask, in at most 4,000 characters.' },
-  tell: { limit: 8_000, incomplete: 'Say what to tell it, in at most 8,000 characters.' },
+  // A terminal takes 20,000 bytes, and a character can be three.
+  tell: { limit: 6_000, incomplete: 'Say what to tell it, in at most 6,000 characters.' },
 } satisfies Record<keyof SessionReferenceActions, object>
 
 /** Only a program on this computer calls these: no page, and nothing through a proxy or from the network. */

@@ -1,18 +1,15 @@
 import { flushSync } from 'react-dom'
 
 /**
- * Runs a change to the draft of a box that is being typed in, and leaves the
- * caret where it is, or at `caret`, since a new value moves it to the end.
- * Done at once: a frame later the reader has typed on. False, with nothing
- * done, when the box does not have focus.
+ * Runs a change to the draft the box shows, and leaves the caret where it is,
+ * or at `caret`, since a new value moves it to the end. Done at once: a frame
+ * later the reader has typed on. It takes no focus.
  */
-export function keepingCaret(box: HTMLTextAreaElement | null, change: () => void, caret?: number): boolean {
-  if (!box || document.activeElement !== box) return false
+export function keepingCaret(box: HTMLTextAreaElement, change: () => void, caret?: number): void {
   const { selectionStart, selectionEnd, scrollTop } = box
   flushSync(change)
   box.setSelectionRange(caret ?? selectionStart, caret ?? selectionEnd)
   box.scrollTop = scrollTop
-  return true
 }
 
 /**

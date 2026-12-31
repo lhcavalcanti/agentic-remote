@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises'
+import { stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import type { ManagedSession, SessionDetail, SessionFileUpload, SideQuestionAnswer } from '../shared/contracts.js'
@@ -51,6 +51,8 @@ function withNotes(text: string, notes: (string | false | undefined)[]): string 
   return [text, ...(said.length ? [''] : []), ...said.map((note) => `Note: ${note}`)].join('\n')
 }
 
+const shellWord = (word: string) => /^[\w./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`
+
 async function installedCommand(): Promise<string | undefined> {
   const link = path.join(homedir(), '.local', 'bin', 'agentic-remote')
   return await stat(link).then((entry) => entry.isFile(), () => false) ? link : undefined
@@ -80,28 +82,31 @@ export class SessionReferences implements SessionReferenceActions {
       : this.sessions.route(target.computerId) === undefined ? `${this.computerName()} cannot reach ${target.computerName}.`
         : command === undefined ? `The agentic-remote command is not installed on ${this.computerName()}.`
           : undefined
+    const file = await this.uploads.uploadFile(sessionId, name, Buffer.from(text))
+    if (summaryOnly || command === undefined) return { file, summaryOnly }
+    // The commands name the file, which has its path only now.
+    const [program, mention] = [command, file.path].map(shellWord)
     const howTo = `## Use it
 
 If the user's request needs something about this session that is not below, ask it. It answers from its history and is not interrupted. An answer can take over two minutes, so allow the command four. You can ask ${REFERENCE_LIMITS.asks} questions, one at a time:
 
-    ${command} ask <the path of this file> 'your question'
+    ${program} ask ${mention} 'your question'
 
 If the user wants you to tell this session something, or to have it do something, leave it a message. It reads the message once it is free, as from you and not from the user, and can start working on it. You can leave ${REFERENCE_LIMITS.tells} messages:
 
-    ${command} tell <the path of this file> 'your message'
+    ${program} tell ${mention} 'your message'
 
 Keep the single quotes, and write an apostrophe inside them as '\\''.
 
 ## Its record
 
 `
-    const file = await this.uploads.uploadFile(sessionId, name,
-      Buffer.from(summaryOnly ? text : text.replace(SESSION_REFERENCE_RECORD, () => `${howTo}${SESSION_REFERENCE_RECORD}`)))
-    if (summaryOnly) return { file, summaryOnly }
+    const usable = Buffer.from(text.replace(SESSION_REFERENCE_RECORD, () => `${howTo}${SESSION_REFERENCE_RECORD}`))
     try {
       const { computerId, sessionId: targetId, title } = target
       await this.grants.grant(file.path, { computerId, sessionId: targetId, title })
-      return { file }
+      await writeFile(file.path, usable)
+      return { file: { ...file, size: usable.length } }
     } catch (error) {
       this.log.error({ err: error }, 'A mentioned session cannot be used, since the permission could not be stored')
       return { file, summaryOnly: 'The permission to use it could not be stored.' }

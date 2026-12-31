@@ -17,7 +17,7 @@ import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
 import { compositionOver, keepingCaret } from './composer/keeping-caret'
-import { mentionName } from './composer/session-mentions'
+import { attachesReference, mentionName } from './composer/session-mentions'
 import { useSessionMentions } from './composer/use-session-mentions'
 import type { QueueHoldAction } from './composer/QueueHoldLine'
 import { deliveryWait, queueHold, stoppedQueue } from './queue-hold'
@@ -254,6 +254,7 @@ import {
   retainedSessionNotice,
   sessionKey,
   sessionPresentation,
+  listedSessionPresentation,
   shortPath,
   taskSnapshot,
 } from './session-presentation'
@@ -13601,6 +13602,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return undefined
     }
     const composeKey = selectedKey && followReplacementsRef.current(selectedKey)
+    // Held or sent, a message waits for the files it names.
+    if (!held && composeKey &&
+        composerAttachmentsRef.current[composeKey]?.some(({ status }) => status === 'uploading')) {
+      return undefined
+    }
     if (
       !held &&
       composeKey &&
@@ -14346,16 +14352,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return
       }
       const append = () => appendComposerForKey(liveAttachment.ownerKey, promptText, false)
-      const typing = Boolean(reference) && selectedKeyStateRef.current === liveAttachment.ownerKey &&
+      if (reference && composerRef.current && selectedKeyStateRef.current === liveAttachment.ownerKey) {
         keepingCaret(composerRef.current, append)
-      if (!typing) append()
+      } else {
+        append()
+      }
       updateAttachment(liveAttachment.ownerKey, attachment.id, {
         status: 'attached',
         promptText,
         ...(reference ? { size: uploaded.size, summaryOnly } : {}),
       })
       if (
-        !typing &&
+        !reference &&
         selectedRef.current &&
         sessionKey(selectedRef.current) === liveAttachment.ownerKey
       ) {
@@ -14633,9 +14641,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!selected) return
     const name = mentionName(target.title)
     const written = `@${name} `
-    composerRef.current?.focus({ preventScroll: true })
-    keepingCaret(composerRef.current, () => replaceComposerRange(start, end, written), start + written.length)
+    const box = composerRef.current
+    if (!box) return
+    box.focus({ preventScroll: true })
+    keepingCaret(box, () => replaceComposerRange(start, end, written), start + written.length)
     const ownerKey = sessionKey(selected)
+    const reference = { computerId: target.computerId, sessionId: target.id }
+    // One file serves every mention of the session in this draft.
+    if (attachesReference(composerDraftsRef.current[ownerKey]?.text ?? '', reference)) return
+    const unfinished = composerAttachmentsRef.current[ownerKey]?.find((attachment) =>
+      attachment.status !== 'attached' && attachment.reference?.computerId === target.computerId &&
+      attachment.reference.sessionId === target.id)
+    if (unfinished) {
+      if (unfinished.status === 'failed') void retryAttachment(unfinished)
+      return
+    }
     const attachment: ComposerAttachment = {
       id: attachmentId(),
       ownerKey,
@@ -14643,7 +14663,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       sessionId: selected.id,
       name,
       size: 0,
-      reference: { computerId: target.computerId, sessionId: target.id },
+      reference,
       status: 'uploading',
     }
     updateComposerAttachments((current) => ({
@@ -14657,9 +14677,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function retryAttachment(attachment: ComposerAttachment): Promise<void> {
-    return queueAttachmentWork(() => {
-      if (attachment.file || attachment.reference) setError(undefined)
-      return uploadFile(attachment)
+    return queueAttachmentWork(async () => {
+      // Asked for twice while other uploads ran, it is tried once.
+      const live = currentAttachment(attachment.id)
+      if (live?.status !== 'failed') return
+      if (live.file || live.reference) setError(undefined)
+      await uploadFile(live)
     })
   }
 
@@ -18371,10 +18394,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   : `Reconnect ${selected.computerName} to ask about this session.`}
               />
             ) : null}
-            mentions={{ ...mentions, stateLabel: (session) => sessionPresentation(
-              session, taskSnapshot(backgroundTaskSnapshots, session),
-              computers.some((computer) => computer.id === session.computerId && computer.online),
-            ).label }}
+            mentions={{ ...mentions, stateLabel: (session) => {
+              const presentation = sessionPresentation(
+                session, taskSnapshot(backgroundTaskSnapshots, session),
+                computers.some((computer) => computer.id === session.computerId && computer.online),
+              )
+              return listedSessionPresentation(presentation, {
+                uiV2,
+                forking: listedForkingSessions.has(sessionKey(session)),
+                forkProblem: listedForkProblems.get(sessionKey(session)),
+              }).label
+            } }}
             showCommandMenu={showCommandMenu}
             commandSuggestions={commandSuggestions}
             selectedCommandIndex={selectedCommandIndex}
@@ -18425,7 +18455,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 setError(`${startingAttachmentReason}.`)
               }}
             onSelectCommand={selectCommand}
-            onRetryAttachment={(attachment) => void retryAttachment(attachment)}
+            onRetryAttachment={(attachment) => {
+              void retryAttachment(attachment)
+              // A reference's file takes no focus when it arrives, and Retry goes away with it.
+              if (attachment.reference) focusComposer(attachment.ownerKey)
+            }}
             onRemoveAttachment={removeAttachment}
             onBeforeInput={composerBeforeInput}
             onCut={composerCut}

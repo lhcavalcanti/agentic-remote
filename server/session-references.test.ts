@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionDetail } from '../shared/contracts.js'
 import { sessionMessage, type StoreSessionReferenceInput } from '../shared/session-references.js'
 import { SESSION_REFERENCE_RECORD } from './session-reference.js'
@@ -27,11 +30,18 @@ describe('SessionReferences', () => {
   const command = vi.fn()
   const error = vi.fn()
   let references: SessionReferences
-  const stored = () => (uploadFile.mock.calls[0]![2] as Buffer).toString('utf8')
+  let folder: string
+  let file: string
+  const stored = () => readFile(file, 'utf8')
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetAllMocks()
-    uploadFile.mockResolvedValue({ name: input.name, path: '/uploads/asker/file.md', size: 1 })
+    folder = await mkdtemp(path.join(tmpdir(), "user's references-"))
+    file = path.join(folder, 'file.md')
+    uploadFile.mockImplementation(async (_sessionId, name, data: Buffer) => {
+      await writeFile(file, data)
+      return { name, path: file, size: data.length }
+    })
     open.mockResolvedValue({ ownerId: 'asker', target })
     spend.mockResolvedValue(9)
     route.mockReturnValue('studio-here')
@@ -43,14 +53,20 @@ describe('SessionReferences', () => {
       () => 'Laptop', { error }, command)
   })
 
+  afterEach(() => rm(folder, { recursive: true, force: true }))
+
   it('tells the reader how to ask, apart from what is the other session\'s own', async () => {
-    expect(await references.store('asker', input)).toEqual({ file: { name: input.name, path: '/uploads/asker/file.md', size: 1 } })
-    expect(stored()).toContain("    /home/demo/.local/bin/agentic-remote ask <the path of this file> 'your question'\n")
-    expect(stored()).toContain("    /home/demo/.local/bin/agentic-remote tell <the path of this file> 'your message'\n")
-    expect(stored()).toContain("write an apostrophe inside them as '\\''.")
-    expect(stored().split(SESSION_REFERENCE_RECORD)[0]).toContain('## Use it')
-    expect(stored().endsWith(text.slice(text.indexOf(SESSION_REFERENCE_RECORD)))).toBe(true)
-    expect(grant).toHaveBeenCalledExactlyOnceWith('/uploads/asker/file.md', target)
+    expect(await references.store('asker', input)).toEqual({
+      file: { name: input.name, path: file, size: Buffer.byteLength(await stored()) },
+    })
+    const said = await stored()
+    // The very command, whatever the folder is called.
+    expect(said).toContain(`\n    /home/demo/.local/bin/agentic-remote ask '${file.replace("'", "'\\''")}' 'your question'\n`)
+    expect(said).toContain(`\n    /home/demo/.local/bin/agentic-remote tell '${file.replace("'", "'\\''")}' 'your message'\n`)
+    expect(said).toContain("write an apostrophe inside them as '\\''.")
+    expect(said.split(SESSION_REFERENCE_RECORD)[0]).toContain('## Use it')
+    expect(said.endsWith(text.slice(text.indexOf(SESSION_REFERENCE_RECORD)))).toBe(true)
+    expect(grant).toHaveBeenCalledExactlyOnceWith(file, target)
   })
 
   it.each([
@@ -60,13 +76,14 @@ describe('SessionReferences', () => {
       'The agentic-remote command is not installed on Laptop.'],
   ])('gives the summary alone for %s, with the reason', async (_case, make, summaryOnly) => {
     expect(await references.store('asker', make())).toMatchObject({ summaryOnly })
-    expect(stored()).toBe(text)
+    expect(await stored()).toBe(text)
     expect(grant).not.toHaveBeenCalled()
   })
 
-  it('says so when the permission could not be stored', async () => {
+  it('gives the summary alone when the permission could not be stored, with the reason', async () => {
     grant.mockRejectedValue(new Error('disk full'))
     expect(await references.store('asker', input)).toMatchObject({ summaryOnly: 'The permission to use it could not be stored.' })
+    expect(await stored()).toBe(text)
     expect(error).toHaveBeenCalledOnce()
   })
 
@@ -86,20 +103,20 @@ describe('SessionReferences', () => {
   ])('answers, and says what the answer may miss: %o %o', async (state, how, note) => {
     read.mockResolvedValue({ ...session, ...state })
     ask.mockResolvedValue({ answer: 'Yes.', ...how })
-    expect(await references.ask('/uploads/asker/file.md', 'Is it done?')).toBe(note ? `Yes.\n\nNote: ${note}` : 'Yes.')
+    expect(await references.ask(file, 'Is it done?')).toBe(note ? `Yes.\n\nNote: ${note}` : 'Yes.')
     expect(ask).toHaveBeenCalledExactlyOnceWith('studio-here', 'course', 'Is it done?')
   })
 
   it.each([[3, ''], [2, '\n\nNote: 2 questions left for this mention.'], [1, '\n\nNote: 1 question left for this mention.'],
     [0, '\n\nNote: no questions left for this mention.']])('says when few questions are left: %i', async (left, note) => {
     spend.mockResolvedValue(left)
-    expect(await references.ask('/uploads/asker/file.md', 'Is it done?')).toBe(`Yes.${note}`)
+    expect(await references.ask(file, 'Is it done?')).toBe(`Yes.${note}`)
   })
 
   it('takes one question at a time from a session, and uses up only what it asks', async () => {
     let answer!: (value: { answer: string }) => void
     ask.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
-    const first = references.ask('/uploads/asker/file.md', 'First?')
+    const first = references.ask(file, 'First?')
     await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce())
     await expect(references.ask('/uploads/asker/other.md', 'Second?')).rejects.toMatchObject({
       statusCode: 409, message: 'Your last question is still being answered. Wait for it, then try again.',
@@ -107,7 +124,7 @@ describe('SessionReferences', () => {
     expect(spend).toHaveBeenCalledOnce()
     answer({ answer: 'One.' })
     expect(await first).toBe('One.')
-    expect(await references.ask('/uploads/asker/file.md', 'Again?')).toBe('Yes.')
+    expect(await references.ask(file, 'Again?')).toBe('Yes.')
   })
 
   it.each([
@@ -116,7 +133,7 @@ describe('SessionReferences', () => {
     ['its computer does not know it', () => read.mockRejectedValue(Object.assign(new Error('Session not found'), { statusCode: 404 }))],
   ])('asks for a new mention when %s', async (_case, arrange) => {
     arrange()
-    await expect(references.ask('/uploads/asker/file.md', 'Is it done?')).rejects.toMatchObject({
+    await expect(references.ask(file, 'Is it done?')).rejects.toMatchObject({
       statusCode: 404,
       message: 'Course Platform is not there any more: it was cleared or deleted, or its computer is no longer paired. ' +
         'Ask the user to mention the session again with @.',
@@ -126,7 +143,7 @@ describe('SessionReferences', () => {
 
   it('passes on a refusal written for the user, without using up a question when nothing was asked', async () => {
     read.mockRejectedValueOnce(Object.assign(new Error('Studio is offline.'), { statusCode: 503 }))
-    await expect(references.ask('/uploads/asker/file.md', 'Is it done?')).rejects
+    await expect(references.ask(file, 'Is it done?')).rejects
       .toMatchObject({ name: 'SessionReferenceError', message: 'Studio is offline.', statusCode: 503 })
     expect(spend).not.toHaveBeenCalled()
   })
@@ -137,19 +154,19 @@ describe('SessionReferences', () => {
     ['came from a computer that failed', Object.assign(new Error('Unexpected server error'), { statusCode: 500 })],
   ])('logs a failure that %s, and says only that there is no answer', async (_case, failure) => {
     ask.mockRejectedValueOnce(failure)
-    await expect(references.ask('/uploads/asker/file.md', 'Is it done?')).rejects.toMatchObject({
+    await expect(references.ask(file, 'Is it done?')).rejects.toMatchObject({
       statusCode: 502, message: 'Course Platform could not answer. Try again later, or read its summary.',
     })
     expect(error).toHaveBeenCalledExactlyOnceWith({ err: failure }, 'A mentioned session could not be used')
   })
 
   describe('telling it something', () => {
-    const tell = () => references.tell('/uploads/asker/file.md', '/clear the cache')
+    const tell = () => references.tell(file, '/clear the cache')
 
     it('puts the message in its queue, as from the session it is and not from the user', async () => {
       expect(await tell()).toBe('Course Platform has your message in its queue, and reads it once it is free. ' +
         'Nothing comes back here by itself.')
-      expect(open).toHaveBeenCalledExactlyOnceWith('/uploads/asker/file.md', 'tells')
+      expect(open).toHaveBeenCalledExactlyOnceWith(file, 'tells')
       expect(self).toHaveBeenCalledExactlyOnceWith('asker')
       expect(send).toHaveBeenCalledExactlyOnceWith('studio-here', 'course', sessionMessage(from, '/clear the cache'))
       expect(spend.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]!)

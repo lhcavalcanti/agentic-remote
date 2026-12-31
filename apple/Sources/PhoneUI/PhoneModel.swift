@@ -70,6 +70,9 @@ package final class PhoneModel {
         // A saved login stays until Disconnect removes it, whether refused, paused or not connected.
         space.origin != nil || reconnecting || logins?.saved(profiles.active.id) == true
     }
+    var tunnelSignInTitle: String {
+        canDisconnect || space.lastRefresh != nil || loginRequired != nil ? "Sign in to resume" : "Connect"
+    }
     private enum Change {
         case disconnect, pick(UUID), forget, connect(Origin, web: Bool), reconnect, clearDrafts
     }

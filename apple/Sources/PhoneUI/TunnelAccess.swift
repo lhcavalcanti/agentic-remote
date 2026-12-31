@@ -11,16 +11,17 @@ struct TunnelAccess: View {
     @PhoneState private var reading = false
     @PhoneState private var showingPairing = false
     @PhoneState private var issue: String?
+    @PhoneState private var moreOptions = false
     @Theme private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let issue { Notice(text: issue) }
             Button(action: login) {
-                ActionLabel(title: "Sign in to resume", symbol: "person.badge.key", primary: true)
+                ActionLabel(title: phone.tunnelSignInTitle, symbol: "person.badge.key", primary: true)
             }
             .background(LoginAnchor(reference: anchor))
-            DisclosureGroup("More options") {
+            DisclosureGroup("More options", isExpanded: $moreOptions) {
                 BrowserLink(phone: phone, title: "Open web")
                 Button { showingPairing = true } label: {
                     Label("Device pairing", systemImage: "key").frame(minHeight: 44)

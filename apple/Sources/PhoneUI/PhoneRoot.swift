@@ -94,6 +94,10 @@ public struct PhoneRoot: View {
                 requestBanner
             }
             if let warning = phone.loginWarning { Notice(text: warning) }
+            if page != .settings, space.selection == nil, space.lastRefresh != nil,
+               phone.loginRequired?.tunnel != nil {
+                SavedTunnel(phone: phone, settings: false)
+            }
             if page != .settings, space.lastRefresh != nil, let error = space.error,
                !(type.isAccessibilitySize && page == .oracle) {
                 Notice(text: "Showing the last snapshot. " + error)

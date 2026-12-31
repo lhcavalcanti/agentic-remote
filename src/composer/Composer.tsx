@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { Pencil, X } from 'lucide-react'
 import { SIDE_QUESTION_MAX_LENGTH } from '../../shared/side-question'
 import { AttachmentStrip } from './AttachmentStrip'
@@ -7,6 +8,8 @@ import { QueuedPromptList } from './QueuedPromptList'
 import { DeliveryWaitLine, QueueHoldLine } from './QueueHoldLine'
 import { deliveryWait, queueHold, queueHoldQuote, stoppedQueue } from '../queue-hold'
 import { sessionKey } from '../session-presentation'
+import { mentionOptionId } from './session-mentions'
+import { SessionMentionMenu } from './SessionMentionMenu'
 import { SlashCommandMenu } from './SlashCommandMenu'
 import type { ComposerProps } from './types'
 
@@ -34,6 +37,7 @@ export function Composer(props: ComposerProps) {
     sideQuestionPending,
     selectedQueueAvailable,
     showCommandMenu,
+    mentions,
     selectedAttachments,
     recording,
     dictation,
@@ -108,6 +112,8 @@ export function Composer(props: ComposerProps) {
   const hold = queueHold(selected)
   const wait = deliveryWait(selected)
   const stopped = onReleaseQueueStop ? stoppedQueue(selected) : undefined
+  const mentionMenuId = useId()
+  const mentioned = mentions?.active
   return (
     <footer className="composer-area">
       {/* Outside the context's scroll, so no strip or list can push it out of sight. */}
@@ -244,10 +250,14 @@ export function Composer(props: ComposerProps) {
         onDragOver={onDragOver}
         onDrop={onDrop}
       >
-        {showCommandMenu ? <SlashCommandMenu {...props} /> : null}
+        {mentions && mentioned ? <SessionMentionMenu {...mentions} id={mentionMenuId} />
+          : showCommandMenu ? <SlashCommandMenu {...props} /> : null}
         {!askingAside && selectedAttachments.length > 0 ? <AttachmentStrip {...props} /> : null}
         <div className="composer-text-panel">
           <textarea
+            aria-activedescendant={mentioned && mentionOptionId(mentioned)}
+            aria-autocomplete={mentioned && 'list'}
+            aria-controls={mentioned && mentionMenuId}
             aria-label={askingAside ? 'Side question' : 'Message'}
             aria-describedby={askingAside ? undefined :
               [
@@ -267,8 +277,11 @@ export function Composer(props: ComposerProps) {
             onBeforeInput={askingAside ? undefined : onBeforeInput}
             onCut={askingAside ? undefined : onCut}
             onChange={onChange}
+            onCompositionEnd={(event) => { delete event.currentTarget.dataset.composing }}
+            onCompositionStart={(event) => { event.currentTarget.dataset.composing = 'true' }}
             onKeyDown={onKeyDown}
             onPaste={askingAside ? undefined : onPaste}
+            onSelect={(event) => mentions?.moved(event.currentTarget)}
             placeholder={
               askingAside
                 ? props.sideQuestionHasEntries

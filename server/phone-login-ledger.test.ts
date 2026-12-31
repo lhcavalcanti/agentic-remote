@@ -1,0 +1,119 @@
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { PhoneGrantLedger } from './phone-login-ledger.js'
+
+const binding = 'a'.repeat(64)
+let directory: string
+beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'phone-grant-ledger-')) })
+afterEach(async () => { await rm(directory, { recursive: true, force: true }) })
+
+describe('restrictive phone grant ledger', () => {
+  it('keeps a provider deadline and spent sequence through a hub restart', async () => {
+    const ledger = new PhoneGrantLedger(directory)
+    const entry = await ledger.record(binding, Date.now() + 60_000)
+    await ledger.consume(binding, entry.generation, 4)
+    const restarted = new PhoneGrantLedger(directory)
+    expect(await restarted.snapshot(binding)).toEqual({ ...entry, sequence: 4 })
+    await expect(restarted.consume(binding, entry.generation, 4)).rejects.toThrow('Phone grant state unavailable')
+    await expect(restarted.consume(binding, entry.generation, 3)).rejects.toThrow('Phone grant state unavailable')
+    expect((await restarted.consume(binding, entry.generation, 5)).sequence).toBe(5)
+  })
+
+  it('changes generation after state loss so captured browser requests cannot be replayed', async () => {
+    const ledger = new PhoneGrantLedger(directory)
+    const entry = await ledger.record(binding, Date.now() + 60_000)
+    await ledger.consume(binding, entry.generation, 1)
+    await rm(join(directory, `${binding}.json`))
+    expect(await ledger.snapshot(binding)).toBeUndefined()
+    const replacement = await ledger.record(binding, Date.now() + 60_000)
+    expect(replacement.generation).not.toBe(entry.generation)
+    await expect(ledger.consume(binding, entry.generation, 2)).rejects.toThrow('Phone grant state unavailable')
+  })
+
+  it('does not reset replay state when a later legacy mint has an unknown deadline', async () => {
+    const ledger = new PhoneGrantLedger(directory)
+    const first = await ledger.record(binding, Date.now() + 60_000)
+    await ledger.consume(binding, first.generation, 7)
+    const updated = await ledger.record(binding, undefined)
+    expect(updated).toEqual({ version: 2, binding, generation: first.generation, sequence: 7 })
+  })
+
+  it('rejects cross-device state, corruption and nonfinite deadlines without overwriting them', async () => {
+    const ledger = new PhoneGrantLedger(directory)
+    await expect(ledger.record(binding, Infinity)).rejects.toThrow('Phone grant state unavailable')
+    const path = join(directory, `${binding}.json`)
+    const corrupt = '{"version":2,"binding":"wrong"}'
+    await writeFile(path, corrupt, { mode: 0o600 })
+    await expect(ledger.snapshot(binding)).rejects.toThrow('Phone grant state unavailable')
+    await expect(ledger.record(binding, Date.now() + 60_000)).rejects.toThrow('Phone grant state unavailable')
+    expect(await readFile(path, 'utf8')).toBe(corrupt)
+  })
+
+  it('never follows a substituted ledger symlink', async () => {
+    const ledger = new PhoneGrantLedger(directory)
+    const victim = join(directory, 'victim')
+    await writeFile(victim, 'untouched', { mode: 0o600 })
+    await symlink(victim, join(directory, `${binding}.json`))
+    await expect(ledger.record(binding, Date.now() + 60_000)).rejects.toThrow('Phone grant state unavailable')
+    expect(await readFile(victim, 'utf8')).toBe('untouched')
+  })
+
+  it('serializes a device sequence and rejects a simultaneous duplicate before a second mint', async () => {
+    const ledger = new PhoneGrantLedger(directory)
+    const entry = await ledger.record(binding, undefined)
+    const results = await Promise.allSettled([
+      ledger.consume(binding, entry.generation, 1), ledger.consume(binding, entry.generation, 1),
+    ])
+    expect(results.map(result => result.status)).toEqual(['fulfilled', 'rejected'])
+    expect((await ledger.snapshot(binding))?.sequence).toBe(1)
+  })
+
+  it('recovers a dead owner without resetting its spent sequence', async () => {
+    const ledger = new PhoneGrantLedger(directory)
+    const entry = await ledger.record(binding, Date.now() + 60_000)
+    await ledger.consume(binding, entry.generation, 4)
+    await writeFile(join(directory, `${binding}.lock`), JSON.stringify({ version: 2, pid: 2147483647 }), { mode: 0o600 })
+    await expect(new PhoneGrantLedger(directory).consume(binding, entry.generation, 5))
+      .resolves.toEqual({ ...entry, sequence: 5 })
+  })
+
+  it('refuses a live or unidentified lock before mint readiness and preserves it', async () => {
+    const ledger = new PhoneGrantLedger(directory)
+    const path = join(directory, `${binding}.lock`)
+    for (const bytes of [JSON.stringify({ version: 2, pid: process.pid }), '']) {
+      await writeFile(path, bytes, { mode: 0o600 })
+      await expect(ledger.assertReady(binding)).rejects.toThrow('Phone grant state unavailable')
+      expect(await readFile(path, 'utf8')).toBe(bytes)
+    }
+  })
+
+  it('checks corrupt state and writable storage without creating or changing a grant record', async () => {
+    const ledger = new PhoneGrantLedger(directory)
+    await ledger.assertReady(binding)
+    await expect(readFile(join(directory, `${binding}.json`))).rejects.toMatchObject({ code: 'ENOENT' })
+    const entry = await ledger.record(binding, Date.now() + 60_000)
+    await ledger.assertReady(binding)
+    expect(await ledger.snapshot(binding)).toEqual(entry)
+    await writeFile(join(directory, `${binding}.json`), 'corrupt', { mode: 0o600 })
+    await expect(ledger.assertReady(binding)).rejects.toThrow('Phone grant state unavailable')
+  })
+
+  it('does not create replay storage while a GET reads an unknown device state', async () => {
+    const absent = join(directory, 'not-created')
+    expect(await new PhoneGrantLedger(absent).snapshot(binding)).toBeUndefined()
+    await expect(readFile(absent)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('serializes independent writers so only one accepts a duplicate sequence', async () => {
+    const first = new PhoneGrantLedger(directory)
+    const entry = await first.record(binding, undefined)
+    const results = await Promise.allSettled([
+      first.consume(binding, entry.generation, 1),
+      new PhoneGrantLedger(directory).consume(binding, entry.generation, 1),
+    ])
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+    expect((await first.snapshot(binding))?.sequence).toBe(1)
+  })
+})

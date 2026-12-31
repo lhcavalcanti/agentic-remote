@@ -7,11 +7,13 @@ import { lstat, readFile } from 'node:fs/promises'
 import { platform, userInfo } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { z } from 'zod'
+import { PhoneGrantLedger } from './phone-login-ledger.js'
+import { phoneDeviceAuthorities, phoneDeviceAuthority, phoneDeviceID, type PhoneDeviceAuthority } from './phone-login-policy.js'
 
 export const phoneLoginSteps = [
   'profile', 'cli', 'account', 'tunnel', 'acl', 'port-acl', 'precheck-wait', 'issue-profile', 'issue-cli',
   'liveness', 'token', 'recheck-account', 'recheck-tunnel', 'recheck-acl', 'recheck-port-acl', 'recheck-cli',
-  'final-liveness',
+  'final-liveness', 'issue-state',
 ] as const
 export const phoneLoginCategories = ['timeout', 'exit', 'output', 'mismatch', 'deadline', 'closed', 'io', 'internal'] as const
 export type PhoneLoginStep = typeof phoneLoginSteps[number]
@@ -23,6 +25,20 @@ type Liveness = () => PhoneLoginLiveness | Promise<PhoneLoginLiveness>
 
 // Started once the device proof verifies; issues at most one grant.
 export type PreparedPhoneGrant = { issue: (current: Liveness) => Promise<string> }
+// An unknown deadline permits legacy delivery, never automatic renewal.
+export type MintedPhoneGrant = { token: string; expires?: number }
+export type PreparedDetailedPhoneGrant = {
+  issue: (current: Liveness) => Promise<MintedPhoneGrant>
+  attempted?: () => boolean
+}
+export type PhoneLoginV2Issuer = {
+  device: (id: string) => Promise<PhoneDeviceAuthority | undefined>
+  devices?: () => Promise<PhoneDeviceAuthority[]>
+  ledger: PhoneGrantLedger
+  prepare: (device: PhoneDeviceAuthority, trace: PhoneLoginTrace, pending: () => boolean, renewal: boolean) => PreparedDetailedPhoneGrant
+  inspect: (device: PhoneDeviceAuthority) => Promise<'ok' | 'owner-login' | 'unavailable'>
+  ownerLoginCommand: string
+}
 
 export type PhoneLoginIssuer = {
   origin: string
@@ -30,6 +46,7 @@ export type PhoneLoginIssuer = {
   issuerKey: KeyObject
   // `pending` turns false once the attempt can no longer be approved.
   prepare: (trace: PhoneLoginTrace, pending: () => boolean) => PreparedPhoneGrant
+  v2?: PhoneLoginV2Issuer
 }
 
 const cliProfile = z.object({
@@ -195,10 +212,12 @@ function commandOptions() {
   }
 }
 
-function runCommand(file: string, args: string[], input?: Buffer): Promise<Buffer> {
+function runCommand(file: string, args: string[], input?: Buffer, started?: () => void): Promise<Buffer> {
   return new Promise((accept, reject) => {
     const fail = (category: PhoneLoginCategory) => reject(new PhoneLoginFailure(category))
-    const child = execFile(file, args, { ...commandOptions(), encoding: 'buffer' }, (error, stdout, stderr) => {
+    const options = { ...commandOptions(), encoding: 'buffer' as const }
+    started?.()
+    const child = execFile(file, args, options, (error, stdout, stderr) => {
       // Some CLI builds write user status to stderr instead of stdout.
       const userStatus = args[0] === 'user'
       if (error || (userStatus && stdout.length && stderr.length)) {
@@ -223,8 +242,8 @@ function runCommand(file: string, args: string[], input?: Buffer): Promise<Buffe
   })
 }
 
-async function query(cli: string, args: string[]): Promise<unknown> {
-  const output = await runCommand(cli, [...args, '--json'])
+async function query(cli: string, args: string[], started?: () => void): Promise<unknown> {
+  const output = await runCommand(cli, [...args, '--json'], undefined, started)
   try {
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(output))
   } catch {
@@ -239,7 +258,7 @@ const account = z.object({ status: z.string().regex(/^logged in$/i), provider: z
 // `devtunnel token --scopes connect --json`. Current CLIs (seen in 1.0.1435 and
 // 1.0.2214) also print the tunnel (spelled `tunneldId`), a port list, lifetime
 // and expiry; any it sends must name exactly the configured tunnel and port.
-// Only the token leaves this function.
+// Legacy callers receive only the token; renewal retains absolute deadlines.
 const connectFor = (qualified: string, port: string) => z.strictObject({
   token: z.string().min(1).max(16384).regex(/^[A-Za-z0-9._~+/-]+=*$/),
   scope: z.literal('connect').optional(),
@@ -249,6 +268,33 @@ const connectFor = (qualified: string, port: string) => z.strictObject({
   lifeTime: z.string().max(64).optional(),
   expiration: z.string().max(64).optional(),
 })
+
+function providerDeadline(token: string, expiration: string | undefined, now: number): number | undefined {
+  let claims: unknown
+  const parts = token.split('.')
+  if (parts.length === 3) {
+    try {
+      claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
+      // Opaque tokens may still have an absolute CLI deadline.
+    }
+  }
+  const parsed = z.object({ exp: z.number().finite().optional() }).safeParse(claims)
+  if (claims !== undefined && !parsed.success) return undefined
+  const jwt = parsed.success && parsed.data.exp !== undefined ? parsed.data.exp * 1000 : undefined
+  let cli: number | undefined
+  if (expiration !== undefined) {
+    const utc = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) UTC$/.exec(expiration)
+    const iso = utc ? `${utc[1]}T${utc[2]}.000Z` : expiration
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(iso)) return undefined
+    cli = Date.parse(iso)
+    if (!Number.isFinite(cli) || new Date(cli).toISOString().slice(0, 19) !== iso.slice(0, 19)) return undefined
+  }
+  const expires = jwt === undefined ? cli : cli === undefined ? jwt : Math.min(jwt, cli)
+  return expires !== undefined && Number.isFinite(expires) && expires > now && expires <= now + 7 * 86_400_000
+    ? expires : undefined
+}
 
 type AccessSteps = Record<'account' | 'tunnel' | 'acl' | 'port-acl', PhoneLoginStep>
 const accessSteps: AccessSteps = { account: 'account', tunnel: 'tunnel', acl: 'acl', 'port-acl': 'port-acl' }
@@ -320,7 +366,12 @@ export function precheckPhoneGrant(profile: PhoneGrantProfile, trace?: PhoneLogi
  * pre-checks run here.
  */
 export function verifiedPhoneGrant(profile: PhoneGrantProfile, current?: Liveness,
-  { trace, prechecked }: { trace?: PhoneLoginTrace; prechecked?: Promise<void> } = {}): Promise<string> {
+  options: { trace?: PhoneLoginTrace; prechecked?: Promise<void> } = {}): Promise<string> {
+  return verifiedPhoneGrantDetails(profile, current, options).then(({ token }) => token)
+}
+
+export function verifiedPhoneGrantDetails(profile: PhoneGrantProfile, current?: Liveness,
+  { trace, prechecked, started }: { trace?: PhoneLoginTrace; prechecked?: Promise<void>; started?: () => void } = {}): Promise<MintedPhoneGrant> {
   return guarded(() => approving(async () => {
     const pinned = cliProfile.parse(profile)
     const { qualified, port } = tunnelFor(pinned.origin)
@@ -330,11 +381,12 @@ export function verifiedPhoneGrant(profile: PhoneGrantProfile, current?: Livenes
       // The pre-check may be minutes old; pin the binary again right before it mints.
       if (prechecked) await step(trace, 'issue-cli', () => checkCli(pinned))
       if (current) await step(trace, 'liveness', () => live(current))
-      const { token } = await step(trace, 'token', async () =>
-        connectFor(qualified, port).parse(await query(pinned.cliPath, ['token', qualified, '--scopes', 'connect'])))
+      const minted = await step(trace, 'token', async () =>
+        connectFor(qualified, port).parse(await query(pinned.cliPath, ['token', qualified, '--scopes', 'connect'], started)))
+      const expires = providerDeadline(minted.token, minted.expiration, Date.now())
       await checkAccess(pinned, accessRechecks, (name, body) => step(trace, name, body))
       await step(trace, 'recheck-cli', () => checkCli(pinned))
-      return token
+      return { token: minted.token, ...(expires === undefined ? {} : { expires }) }
     })
   }))
 }
@@ -419,6 +471,8 @@ export async function loadPhoneLoginIssuer(): Promise<PhoneLoginIssuer | undefin
     const point = Buffer.from(deviceKey, 'base64url')
     requireValid(deviceKey !== issuerPublicKey && point.length === 65 && point[0] === 4 && point.toString('base64url') === deviceKey &&
       ECDH.convertKey(point, 'prime256v1').equals(point))
+    const devicesPath = process.env.AGENTIC_REMOTE_PHONE_DEVICES_CONFIG?.trim()
+    if (devicesPath) phoneDeviceAuthority(await readProfile(devicesPath), profile, phoneDeviceID(deviceKey))
     await checkCli(profile)
     await trustedPath(creds)
     const der = await credential('decrypt', Buffer.from(checkedCiphertext(issuerCredential)))
@@ -431,30 +485,100 @@ export async function loadPhoneLoginIssuer(): Promise<PhoneLoginIssuer | undefin
       der.fill(0)
     }
     const unchanged = async () => requireValid(await readProfile(path) === original)
+    const ledger = devicesPath ? new PhoneGrantLedger(resolve(
+      process.env.AGENTIC_REMOTE_DATA_DIR || resolve(userInfo().homedir, '.agentic-remote'), 'phone-login-v2',
+    )) : undefined
+    const device = async (id: string) => {
+      await unchanged()
+      requireValid(devicesPath)
+      return phoneDeviceAuthority(await readProfile(devicesPath), profile, id)
+    }
+    const prepare = (trace: PhoneLoginTrace, pending: () => boolean,
+      selected?: PhoneDeviceAuthority, renewal = false): PreparedDetailedPhoneGrant => {
+      let used = false
+      let mintAttempted = false
+      let approved = selected
+      let legacyOnly = false
+      let renewalDeadline: number | undefined
+      const check = async () => {
+        await unchanged()
+        if (!devicesPath) {
+          requireValid(!selected && !renewal)
+          return
+        }
+        const next = await device(selected?.id ?? phoneDeviceID(deviceKey))
+        if (!selected && !renewal && (legacyOnly || (!approved && !next))) {
+          legacyOnly = true
+          return
+        }
+        requireValid(next)
+        approved ??= next
+        requireValid(next.key === approved.key && next.binding === approved.binding && next.revision === approved.revision)
+        if (renewal) {
+          requireValid(next.renewal && ledger)
+          renewalDeadline ??= (await ledger.snapshot(next.binding))?.deadline
+          requireValid(renewalDeadline !== undefined && Date.now() < renewalDeadline, 'deadline')
+        }
+      }
+      const prechecked = guarded(async () => {
+        await step(trace, 'profile', check)
+        await precheckPhoneGrant(profile, trace, pending, () => used)
+      })
+      prechecked.catch(() => {})
+      return {
+        attempted: () => mintAttempted,
+        issue: (current) => guarded(async () => {
+          requireValid(!used)
+          used = true
+          return approving(async () => {
+            await step(trace, 'issue-profile', check)
+            await prechecked
+            if (ledger && approved && !legacyOnly) {
+              await step(trace, 'issue-state', () => ledger.assertReady(approved!.binding))
+            }
+            const stillApproved = async () => { await check(); return current() }
+            const grant = await verifiedPhoneGrantDetails(profile, stillApproved, {
+              trace, prechecked, started: () => { mintAttempted = true },
+            })
+            await step(trace, 'final-liveness', () => live(stillApproved))
+            if (ledger && approved && !legacyOnly) {
+              await ledger.record(approved.binding, grant.expires)
+              await step(trace, 'final-liveness', () => live(stillApproved))
+            }
+            return grant
+          })
+        }),
+      }
+    }
     return {
       origin, deviceKey, issuerKey,
       prepare: (trace, pending) => {
-        let used = false
-        const prechecked = guarded(async () => {
-          await step(trace, 'profile', unchanged)
-          await precheckPhoneGrant(profile, trace, pending, () => used)
-        })
-        // Awaited by issue; an abandoned attempt must not raise an unhandled rejection.
-        prechecked.catch(() => {})
+        const prepared = prepare(trace, pending)
         return {
-          issue: (current) => guarded(async () => {
-            requireValid(!used)
-            used = true
-            return approving(async () => {
-              await step(trace, 'issue-profile', unchanged)
-              const stillApproved = async () => await readProfile(path) === original ? current() : 'mismatch'
-              const grant = await verifiedPhoneGrant(profile, stillApproved, { trace, prechecked })
-              await step(trace, 'final-liveness', () => live(stillApproved))
-              return grant
-            })
-          }),
+          issue: current => prepared.issue(current).then(({ token }) => token),
         }
       },
+      ...(ledger ? { v2: {
+        device, devices: async () => {
+          await unchanged()
+          requireValid(devicesPath)
+          return phoneDeviceAuthorities(await readProfile(devicesPath), profile)
+        }, ledger, prepare: (selected, trace, pending, renewal) => prepare(trace, pending, selected, renewal),
+        ownerLoginCommand: `/usr/local/bin/devtunnel user login -d${profile.provider.toLowerCase() === 'github' ? ' -g' : ''}`,
+        inspect: async (selected: PhoneDeviceAuthority) => {
+          let failed: PhoneLoginStep | undefined
+          try {
+            const before = await device(selected.id)
+            requireValid(before?.revision === selected.revision && before.binding === selected.binding)
+            await precheckPhoneGrant(profile, (step, _ms, outcome) => { if (outcome !== 'ok') failed ??= step })
+            const after = await device(selected.id)
+            requireValid(after?.revision === selected.revision && after.binding === selected.binding)
+            return 'ok' as const
+          } catch {
+            return failed === 'account' ? 'owner-login' as const : 'unavailable' as const
+          }
+        },
+      } } : {}),
     }
   })
 }

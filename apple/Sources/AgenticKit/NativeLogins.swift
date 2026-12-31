@@ -222,6 +222,32 @@ private struct LoginRecord: Codable {
         client.reopeningFocus = identity != nil
     }
 
+    package func persistPhone(_ grant: TunnelGrant, client: Hub, profile: Profile) throws -> Bool {
+        guard let scope = LoginScope(profile), client.origin == scope.origin,
+              let lease = client.lease, lease.owner === self, lease.scope == scope, lease.held, lease.unsaved == nil,
+              !refused.contains(profile.id), !retentionPaused.contains(profile.id),
+              !Task.isCancelled else { throw HubError.stale }
+        guard let previous = client.phoneGrant else { throw HubError.access }
+        let replacement = try previous.rotatedPhone(grant)
+        guard case .phone(let next) = replacement.saved else { throw HubError.access }
+        let saved = write(.phone(next), for: lease)
+        // Keep a conclusively received rotation usable even if the vault is locked.
+        // The failed save remains on this lease and blocks another exchange.
+        client.replacePhoneGrant(replacement)
+        return saved
+    }
+
+    package func phoneGrantSaved(client: Hub, profile: Profile) throws -> Bool {
+        guard let scope = LoginScope(profile), client.origin == scope.origin,
+              let lease = client.lease, lease.owner === self, lease.scope == scope, lease.held,
+              let grant = client.phoneGrant, case .phone(let current) = grant.saved else { throw HubError.stale }
+        guard lease.unsaved == nil, let data = try vault.load(profile.id) else { return false }
+        let record = try PropertyListDecoder().decode(LoginRecord.self, from: data)
+        guard record.scope == scope, record.id == lease.id,
+              case .phone(let saved) = record.authorization else { return false }
+        return saved == current
+    }
+
     package func restore(_ profile: Profile, policy: Hub.Policy, transport: URLProtocol.Type?,
                          cached: CachedTunnel? = nil, pairing: Pairing? = nil,
                          rememberPhone: @escaping @MainActor @Sendable () -> Bool = { true }) async throws -> Hub? {

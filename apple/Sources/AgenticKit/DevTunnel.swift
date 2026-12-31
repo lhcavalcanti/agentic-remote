@@ -46,7 +46,8 @@ package struct TunnelGrant: Sendable, CustomStringConvertible, CustomDebugString
 
     package init(_ tunnel: DevTunnel, data: Data, account: Data? = nil, pairing: PhoneAuthorization? = nil,
                  rememberPhone: @escaping @MainActor @Sendable () -> Bool = { true }) throws {
-        guard let text = String(data: data, encoding: .utf8), Self.accepts(text) else { throw HubError.access }
+        guard let text = String(data: data, encoding: .utf8), Self.accepts(text),
+              pairing.map({ $0.data == data }) ?? true else { throw HubError.access }
         self.tunnel = tunnel
         value = data
         self.account = account
@@ -58,6 +59,12 @@ package struct TunnelGrant: Sendable, CustomStringConvertible, CustomDebugString
         if let pairing { return .phone(pairing) }
         if let account { return .cli(account) }
         return nil
+    }
+
+    @MainActor func rotatedPhone(_ next: TunnelGrant) throws -> TunnelGrant {
+        guard rememberPhone(), tunnel == next.tunnel, let pairing, let replacement = next.pairing,
+              pairing.binding == replacement.binding, replacement.valid(remember: rememberPhone()) else { throw HubError.access }
+        return try TunnelGrant(tunnel, data: next.value, pairing: replacement, rememberPhone: rememberPhone)
     }
 
     @MainActor package func authorizeEvents(_ request: inout URLRequest) throws {
@@ -79,10 +86,11 @@ package struct TunnelGrant: Sendable, CustomStringConvertible, CustomDebugString
         request.setValue("tunnel " + String(decoding: value, as: UTF8.self), forHTTPHeaderField: "X-Tunnel-Authorization")
     }
 
-    package struct PhoneAuthorization: Codable, Sendable {
+    package struct PhoneAuthorization: Codable, Equatable, Sendable {
         let data: Data
         let binding: Data
         let issued, expires: Date
+        let issuerExpires: Date?
 
         package static func binding(device: String, issuer: String) -> Data {
             Data(SHA256.hash(data: Data("\(device)|\(issuer)".utf8)))
@@ -94,6 +102,17 @@ package struct TunnelGrant: Sendable, CustomStringConvertible, CustomDebugString
             self.binding = binding
             issued = now
             expires = Self.providerExpiry(data, issued: now) ?? now.addingTimeInterval(3600)
+            issuerExpires = nil
+        }
+
+        package init(data: Data, binding: Data, issuerExpires: Date, now: Date = .now) throws {
+            guard issuerExpires.timeIntervalSince1970.isFinite,
+                  now < issuerExpires, issuerExpires <= now.addingTimeInterval(7 * 86_400) else { throw HubError.access }
+            self.data = data
+            self.binding = binding
+            issued = now
+            self.issuerExpires = issuerExpires
+            expires = min(Self.providerExpiry(data, issued: now) ?? issuerExpires, issuerExpires)
         }
 
         private static func providerExpiry(_ data: Data, issued: Date) -> Date? {
@@ -110,7 +129,15 @@ package struct TunnelGrant: Sendable, CustomStringConvertible, CustomDebugString
         package func valid(at now: Date = .now, remember: Bool = true) -> Bool {
             let hour = issued.addingTimeInterval(3600)
             // Old records kept a one-hour cap. Recover only the token's expiry, never a new issue time.
-            let actual = Self.providerExpiry(data, issued: issued) ?? min(expires, hour)
+            let tokenExpiry = Self.providerExpiry(data, issued: issued)
+            let actual: Date
+            if let issuerExpires {
+                guard issuerExpires.timeIntervalSince1970.isFinite,
+                      issuerExpires <= issued.addingTimeInterval(7 * 86_400) else { return false }
+                actual = min(tokenExpiry ?? issuerExpires, issuerExpires)
+            } else {
+                actual = tokenExpiry ?? min(expires, hour)
+            }
             return issued <= now && now < (remember ? actual : min(actual, hour))
         }
     }

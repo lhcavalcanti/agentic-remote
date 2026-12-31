@@ -27,6 +27,7 @@ import { ComputerRegistry } from './computer-registry.js'
 import { registerConnectionDropRoute } from './connection-drops.js'
 import { registerHubRoutes } from './hub-routes.js'
 import { registerPhoneLogin, tracePhoneLoginApprovals } from './phone-login.js'
+import { registerPhoneLoginV2 } from './phone-login-v2.js'
 import type { PhoneLoginIssuer } from './phone-login-issuer.js'
 import { ManagerAgent } from './manager-agent.js'
 import { JournalRecorder, recordScheduleProposals } from './manager-journal.js'
@@ -1081,7 +1082,8 @@ export async function buildApp(
       sessionCategoryStore,
       lastOpenedSessionStore,
     )
-    await registerPhoneLogin(app, options.phoneLogin)
+    const shortenedPhoneLogin = await registerPhoneLoginV2(app, options.phoneLogin)
+    await registerPhoneLogin(app, options.phoneLogin, undefined, shortenedPhoneLogin?.start)
     if (!notificationCenter && managerAgent) pushService.attachOracle(managerAgent)
     app.get('/api/features', async (_request, reply) => {
       reply.header('cache-control', 'no-store')

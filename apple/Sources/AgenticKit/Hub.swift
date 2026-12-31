@@ -64,6 +64,17 @@ package final class Hub {
     var reopeningFocus = false
     let feed = EventFeed()
     package var authenticatedTunnel: Bool { grant != nil }
+    package var phoneGrant: TunnelGrant? {
+        guard !closed, policy == .phone, let grant, case .phone = grant.saved else { return nil }
+        return grant
+    }
+
+    func replacePhoneGrant(_ next: TunnelGrant) {
+        grant = next
+        acceptedBearer = nil
+        rosterAccepted = false
+    }
+
     var signedIn: Bool {
         if case .signed = connection { return true }
         return false

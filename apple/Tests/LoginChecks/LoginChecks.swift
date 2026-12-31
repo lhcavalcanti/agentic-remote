@@ -7,6 +7,14 @@ import PhoneUI
 @main
 struct LoginChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.contains("--phone-v2-pipe") {
+            try await phoneTunnelPipe(origin: CommandLine.arguments[2], issuer: CommandLine.arguments[3])
+            return
+        }
+        if CommandLine.arguments.contains("--phone-v2") {
+            try await phoneTunnelChecks()
+            return
+        }
         if CommandLine.arguments.contains("--phone-lifetime") {
             try phoneLifetime()
             return
@@ -62,6 +70,18 @@ struct LoginChecks {
                 from: JSONSerialization.data(withJSONObject: legacyJSON))
             precondition(legacy.valid(at: now.addingTimeInterval(3601)), "legacy record must recover actual expiry")
             precondition(!legacy.valid(at: now.addingTimeInterval(86_400)), "restoring must not reset original issuance")
+            var boundedJSON = legacyJSON
+            boundedJSON["issuerExpires"] = now.addingTimeInterval(60).timeIntervalSinceReferenceDate
+            let bounded = try JSONDecoder().decode(TunnelGrant.PhoneAuthorization.self,
+                from: JSONSerialization.data(withJSONObject: boundedJSON))
+            precondition(!bounded.valid(at: now.addingTimeInterval(60)),
+                "the sealed issuer's earlier CLI deadline must restrict the JWT deadline")
+            boundedJSON["data"] = Data("synthetic.opaque".utf8).base64EncodedString()
+            boundedJSON["issuerExpires"] = now.addingTimeInterval(86_400).timeIntervalSinceReferenceDate
+            let opaque = try JSONDecoder().decode(TunnelGrant.PhoneAuthorization.self,
+                from: JSONSerialization.data(withJSONObject: boundedJSON))
+            precondition(opaque.valid(at: now.addingTimeInterval(3601)),
+                "an authenticated absolute issuer deadline permits opaque-token retention")
             for payload in ["{}", #"{"exp":"tomorrow"}"#, #"{"exp":1e999}"#, "not json"] {
                 let fallback = TunnelGrant.PhoneAuthorization(data: token(payload), binding: binding, now: now)
                 precondition(fallback.valid(at: now.addingTimeInterval(3599)))

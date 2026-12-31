@@ -70,7 +70,8 @@ export function tracePhoneLoginApprovals(app: FastifyInstance) {
 
 // Only the operator supplies the parties and origin. The browser is an
 // untrusted courier; it receives neither a plaintext grant nor a private key.
-export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLoginIssuer, now = () => performance.now()) {
+export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLoginIssuer, now = () => performance.now(),
+  shortenedStart?: (state: string, reply: FastifyReply) => Promise<boolean>) {
   await app.register(async routes => {
     routes.addHook('onRequest', async (_request, reply) => {
       reply.headers({
@@ -108,6 +109,7 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
       if (typeof state !== 'string' || !statePattern.test(state) || request.url !== `${base}/start?state=${state}`) {
         return unavailable(reply, 400)
       }
+      if (await shortenedStart?.(state, reply)) return reply
       for (const [key, attempt] of attempts) if (now() >= attempt.deadline) attempts.delete(key)
       if (attempts.has(state)) return unavailable(reply, 429)
       if (attempts.size >= maxAttempts) {

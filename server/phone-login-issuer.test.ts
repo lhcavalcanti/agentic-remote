@@ -1,6 +1,6 @@
 import type { ExecFileOptions } from 'node:child_process'
 import { createHash, createPrivateKey, generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto'
-import { unlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
@@ -11,7 +11,7 @@ import { registerPhoneLogin } from './phone-login.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   checkPhoneCredentials, loadPhoneLoginIssuer, phoneLoginCategories, phoneLoginSteps, precheckPhoneGrant, preflightPhoneLogin,
-  provisionPhoneLoginKey, verifiedPhoneGrant, type PhoneGrantProfile, type PhoneLoginTrace,
+  provisionPhoneLoginKey, verifiedPhoneGrant, verifiedPhoneGrantDetails, type PhoneGrantProfile, type PhoneLoginTrace,
 } from './phone-login-issuer.js'
 
 // Exercise real child processes, but never use a system Dev Tunnels installation,
@@ -20,6 +20,9 @@ const fixture = vi.hoisted(() => ({
   config: '/etc/agentic-remote/phone.json',
   cli: '',
   json: '',
+  devices: '/etc/agentic-remote/phone-devices.v2.json',
+  devicesJSON: '',
+  stateDirectory: '',
   platform: 'linux',
   calls: [] as string[][],
   running: 0,
@@ -36,16 +39,17 @@ vi.mock('node:os', async (load) => ({
 vi.mock('node:fs/promises', async (load) => ({
   ...await load<typeof import('node:fs/promises')>(),
   lstat: async (path: string) => {
-    const file = [fixture.config, fixture.cli, '/usr/bin/systemd-creds'].includes(path)
+    const file = [fixture.config, fixture.devices, fixture.cli, '/usr/bin/systemd-creds'].includes(path)
     const override = fixture.permissions.get(path)
     return {
-      uid: 0, mode: path === fixture.config ? 0o640 : 0o755, size: 4096, ...override,
+      uid: 0, mode: [fixture.config, fixture.devices].includes(path) ? 0o640 : 0o755, size: 4096, ...override,
       isFile: () => file && !override?.link, isDirectory: () => !file && !override?.link,
     }
   },
   readFile: async (path: string) => {
-    if (path !== fixture.config) throw new Error('Unexpected read')
-    return fixture.json
+    if (path === fixture.config) return fixture.json
+    if (path === fixture.devices) return fixture.devicesJSON
+    throw new Error('Unexpected read')
   },
 }))
 vi.mock('node:child_process', async (load) => {
@@ -145,10 +149,58 @@ afterEach(async () => {
   if (fixture.cli) await unlink(fixture.cli)
   fixture.cli = ''
   fixture.json = ''
+  fixture.devicesJSON = ''
+  if (fixture.stateDirectory) await rm(fixture.stateDirectory, { recursive: true, force: true })
+  fixture.stateDirectory = ''
   fixture.credential.mockReset()
 })
 
 describe('trusted Dev Tunnels CLI', () => {
+  describe('absolute provider deadlines for renewal', () => {
+    const now = Date.now()
+    const jwtExpiry = now + 86_400_000
+    const cliExpiry = now + 43_200_000
+    const jwt = (exp: unknown) => `synthetic.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.signature`
+
+    it('retains the earlier absolute CLI expiry without extending it by lifetime', async () => {
+      const profile = await fakeCli({ token: reply({
+        token: jwt(jwtExpiry / 1000), expiration: new Date(cliExpiry).toISOString(), lifeTime: '1.00:00:00',
+      }) })
+      const minted = await verifiedPhoneGrantDetails(profile)
+      expect(minted.expires).toBe(cliExpiry)
+      expect(fixture.calls).toEqual([...checks, grant, ...checks])
+    })
+
+    it('retains an earlier JWT expiry', async () => {
+      const profile = await fakeCli({ token: reply({
+        token: jwt(cliExpiry / 1000), expiration: new Date(jwtExpiry).toISOString(),
+      }) })
+      expect((await verifiedPhoneGrantDetails(profile)).expires).toBe(cliExpiry)
+    })
+
+    it('accepts the documented CLI UTC format for an opaque token', async () => {
+      const expiry = Math.floor(cliExpiry / 1000) * 1000
+      const expiration = new Date(expiry).toISOString().replace('T', ' ').replace('.000Z', ' UTC')
+      const profile = await fakeCli({ token: reply({ token: marker, expiration }) })
+      expect((await verifiedPhoneGrantDetails(profile)).expires).toBe(expiry)
+    })
+
+    it.each([
+      { token: marker, lifeTime: '1.00:00:00' },
+      { token: jwt('tomorrow') },
+      { token: jwt(jwtExpiry / 1000), expiration: 'not a date' },
+      { token: jwt(jwtExpiry / 1000), expiration: '2027-02-30 12:00:00 UTC' },
+      { token: jwt((now - 1000) / 1000) },
+      { token: jwt((now + 8 * 86_400_000) / 1000) },
+    ])('keeps legacy issuance but disables renewal without a sane absolute deadline: %j', async (body) => {
+      const profile = await fakeCli({ token: reply(body) })
+      const minted = await verifiedPhoneGrantDetails(profile)
+      expect(minted.token).toBe(body.token)
+      expect(minted.expires).toBeUndefined()
+      expect(fixture.calls).toEqual([...checks, grant, ...checks])
+    })
+  })
+
   it('uses only the pinned account, qualified tunnel, exact port and connect scope, checking both sides of issuance', async () => {
     const profile = await fakeCli({ account: `${reply(user)} >&2` })
     await expect(verifiedPhoneGrant(profile)).resolves.toBe(marker)
@@ -478,6 +530,85 @@ describe('operator profile and host credentials', () => {
     }))
     return config
   }
+
+  async function configureV2(renewal = false) {
+    const config = await configure()
+    fixture.devicesJSON = JSON.stringify({
+      version: 2, origin, ...account, issuerPublicKey: config.issuerPublicKey,
+      devices: [{ key: deviceKey, epoch: 'a'.repeat(43), renewal }],
+    })
+    fixture.stateDirectory = await mkdtemp(resolve(tmpdir(), 'phone-issuer-state-'))
+    vi.stubEnv('AGENTIC_REMOTE_PHONE_DEVICES_CONFIG', fixture.devices)
+    vi.stubEnv('AGENTIC_REMOTE_DATA_DIR', fixture.stateDirectory)
+    return loadPhoneLoginIssuer()
+  }
+
+  it('records legacy mints for the paired device without changing legacy delivery', async () => {
+    const loaded = (await configureV2())!
+    expect(loaded.v2).toBeDefined()
+    const authority = await loaded.v2!.device(createHash('sha256').update(deviceKey).digest('hex'))
+    expect(authority?.renewal).toBe(false)
+    await expect(loaded.prepare(() => {}, () => true).issue(() => 'ok')).resolves.toBe(marker)
+    const state = await loaded.v2!.ledger.snapshot(authority!.binding)
+    expect(state?.sequence).toBe(0)
+    expect(state?.generation).toHaveLength(43)
+    expect(state?.deadline).toBeUndefined()
+    expect(fixture.calls).toEqual([...checks, grant, ...checks])
+  })
+
+  it('keeps the original phone signing in without renewal when a valid sidecar does not list it', async () => {
+    await configureV2()
+    fixture.devicesJSON = fixture.devicesJSON.replace(deviceKey, point(generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey))
+    const loaded = (await loadPhoneLoginIssuer())!
+    const id = createHash('sha256').update(deviceKey).digest('hex')
+    expect(await loaded.v2!.device(id)).toBeUndefined()
+    await expect(loaded.prepare(() => {}, () => true).issue(() => 'ok')).resolves.toBe(marker)
+    expect(await loaded.v2!.device(id)).toBeUndefined()
+    expect(fixture.calls).toEqual([...checks, grant, ...checks])
+  })
+
+  it('refuses unavailable replay storage before invoking the mint command', async () => {
+    await configureV2()
+    const loaded = (await loadPhoneLoginIssuer())!
+    const authority = (await loaded.v2!.device(createHash('sha256').update(deviceKey).digest('hex')))!
+    vi.spyOn(loaded.v2!.ledger, 'assertReady').mockRejectedValue(new Error('Synthetic storage refusal'))
+    const prepared = loaded.v2!.prepare(authority, () => {}, () => true, false)
+    await expect(prepared.issue(() => 'ok')).rejects.toThrow('Phone login unavailable')
+    expect(fixture.calls.some(args => args[0] === 'token')).toBe(false)
+    expect(prepared.attempted?.()).toBe(false)
+  })
+
+  it('refuses renewal without root permission and without a recorded current deadline', async () => {
+    const loaded = (await configureV2())!
+    const authority = (await loaded.v2!.device(createHash('sha256').update(deviceKey).digest('hex')))!
+    await loaded.v2!.ledger.record(authority.binding, Date.now() + 60_000)
+    await expect(loaded.v2!.prepare(authority, () => {}, () => true, true).issue(() => 'ok')).rejects.toThrow()
+    fixture.devicesJSON = fixture.devicesJSON.replace('"renewal":false', '"renewal":true')
+    const permitted = (await loaded.v2!.device(authority.id))!
+    await loaded.v2!.ledger.record(authority.binding, undefined)
+    await expect(loaded.v2!.prepare(permitted, () => {}, () => true, true).issue(() => 'ok')).rejects.toThrow()
+    expect(fixture.calls).toHaveLength(0)
+  })
+
+  it('discards an in-flight renewal when root removes the device after minting', async () => {
+    const loaded = (await configureV2(true))!
+    const authority = (await loaded.v2!.device(createHash('sha256').update(deviceKey).digest('hex')))!
+    const before = await loaded.v2!.ledger.record(authority.binding, Date.now() + 60_000)
+    const prepared = loaded.v2!.prepare(authority, (step) => {
+      if (step === 'token') fixture.devicesJSON = fixture.devicesJSON.replace(/"devices":\[.*\]/, '"devices":[]')
+    }, () => true, true)
+    await expect(prepared.issue(() => 'ok')).rejects.toThrow(/^Phone login unavailable$/)
+    expect(await loaded.v2!.ledger.snapshot(authority.binding)).toEqual(before)
+    expect(fixture.calls).toEqual([...checks, grant, ...checks])
+  })
+
+  it('rejects a hub-user-owned permission file without touching management credentials', async () => {
+    await configureV2()
+    fixture.credential.mockClear()
+    fixture.permissions.set(fixture.devices, { uid: 1977 })
+    await expect(loadPhoneLoginIssuer()).rejects.toThrow(/^Phone login unavailable$/)
+    expect(fixture.credential).not.toHaveBeenCalled()
+  })
 
   it('stays inert by default and rejects a relative or worker-controlled configuration', async () => {
     vi.stubEnv('AGENTIC_REMOTE_PHONE_LOGIN_CONFIG', undefined)

@@ -1501,10 +1501,129 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
         ("records", recordChecks), ("refusals", refusalChecks), ("retries", retryChecks),
         ("rotation", rotationChecks), ("orderings", orderingChecks), ("disconnect", disconnectChecks),
         ("direct", directChecks), ("tunnel", tunnelChecks), ("concurrency", concurrencyChecks),
-        ("apps", appChecks), ("phone retention", phoneRetentionChecks)
+        ("apps", appChecks), ("phone retention", phoneRetentionChecks), ("phone rotation", phoneRotationChecks)
     ]
     for (name, group) in groups {
         do { try await group(report) } catch { report.expect(false, "\(name) threw \(error)") }
+    }
+
+    @MainActor func phoneRotationChecks(_ report: Report) async throws {
+        @MainActor final class Choice { var remember = true }
+        let policyBench = try Bench(savedTunnel)
+        defer { policyBench.close() }
+        SavedFixture.reset()
+        let tunnel = policyBench.profile.origin!.tunnel!
+        let binding = Data(repeating: 7, count: 32)
+        let firstData = Data("synthetic-policy-first-token".utf8)
+        let nextData = Data("synthetic-policy-next-token".utf8)
+        do {
+            _ = try TunnelGrant(tunnel, data: firstData, pairing: .init(data: nextData, binding: binding))
+            report.expect(false, "phone grant accepted different stored and in-use tokens")
+        } catch {
+            report.expect(error as? HubError == .access, "phone token mismatch used the wrong failure")
+        }
+        let choice = Choice()
+        let first = try TunnelGrant(tunnel, data: firstData, pairing: .init(data: firstData, binding: binding),
+                                    rememberPhone: { choice.remember })
+        let oldReceipt = Date.now.addingTimeInterval(-7200)
+        let next = try TunnelGrant(tunnel, data: nextData,
+            pairing: .init(data: nextData, binding: binding, issuerExpires: .now.addingTimeInterval(3600), now: oldReceipt))
+        SavedFixture.state.withLock { $0.tunnelBearer = String(decoding: firstData, as: UTF8.self) }
+        let policyLogins = policyBench.launch()
+        let policyClient = try await policyBench.signIn(policyLogins, grant: first, policy: .phone)
+        choice.remember = false
+        let policyRecord = policyBench.vault.records
+        let disabled = await attempt {
+            _ = try policyLogins.persistPhone(next, client: policyClient, profile: policyBench.profile)
+            return policyClient
+        }
+        report.expect(disabled.failed && policyBench.vault.records == policyRecord,
+                      "phone renewal ignored Remember this iPhone being off")
+        choice.remember = true
+        _ = try policyLogins.persistPhone(next, client: policyClient, profile: policyBench.profile)
+        choice.remember = false
+        let capped = await attempt { _ = try await policyClient.eventRequest(); return policyClient }
+        report.expect(capped.failed && policyLogins.needsSignIn(policyBench.profile.id),
+                      "rotated phone grant lost the original profile's live retention policy")
+        for failSave in [false, true] {
+            SavedFixture.reset()
+            let bench = try Bench(savedTunnel)
+            defer { bench.close() }
+            let tunnel = bench.profile.origin!.tunnel!
+            let binding = Data(repeating: 7, count: 32)
+            let firstData = Data("synthetic-first-phone-token".utf8)
+            let nextData = Data("synthetic-next-phone-token".utf8)
+            let first = try TunnelGrant(tunnel, data: firstData,
+                pairing: .init(data: firstData, binding: binding))
+            let next = try TunnelGrant(tunnel, data: nextData,
+                pairing: .init(data: nextData, binding: binding))
+            SavedFixture.state.withLock { $0.tunnelBearer = String(decoding: firstData, as: UTF8.self) }
+            let logins = bench.launch()
+            let client = try await bench.signIn(logins, grant: first, policy: .phone)
+            let space = Workspace(sample: false)
+            space.inspector = .none
+            space.beginConnection(client: client, profile: bench.profile.id)
+            defer { space.disconnect() }
+            await space.refresh()
+            let selected = space.data.sessions.first!.key
+            space.select(selected)
+            let previous = bench.vault.records
+            bench.vault.failSave = failSave
+            let saved = try logins.persistPhone(next, client: client, profile: bench.profile)
+            report.expect(saved == !failSave, "phone renewal did not report actual vault persistence")
+            report.expect((logins.warning(bench.profile.id) != nil) == failSave,
+                          "phone renewal lost its unsaved-token warning")
+            guard saved == !failSave, (logins.warning(bench.profile.id) != nil) == failSave else { continue }
+            if failSave {
+                report.expect(bench.vault.records == previous, "failed phone renewal overwrote the earlier login")
+                let repeated = await attempt {
+                    _ = try logins.persistPhone(next, client: client, profile: bench.profile)
+                    return client
+                }
+                report.expect(repeated.failed, "phone renewal accepted another rotation before saving the first")
+                guard repeated.failed else { continue }
+            }
+            SavedFixture.state.withLock { $0.tunnelBearer = String(decoding: nextData, as: UTF8.self) }
+            _ = try await client.snapshot()
+            await space.refresh()
+            report.expect(space.selection?.key == selected, "phone renewal lost the selected conversation")
+            report.expect(try logins.phoneGrantSaved(client: client, profile: bench.profile) == !failSave,
+                          "phone renewal claimed an unsaved grant was durable")
+            bench.vault.failSave = false
+            logins.retryStorage()
+            report.expect(try logins.phoneGrantSaved(client: client, profile: bench.profile),
+                          "phone renewal did not recover after the device vault became writable")
+            let wrongBinding = try TunnelGrant(tunnel, data: nextData,
+                pairing: .init(data: nextData, binding: Data(repeating: 8, count: 32)))
+            let beforeWrongBinding = bench.vault.records
+            let rePaired = await attempt {
+                _ = try logins.persistPhone(wrongBinding, client: client, profile: bench.profile)
+                return client
+            }
+            report.expect(rePaired.failed && bench.vault.records == beforeWrongBinding,
+                          "phone renewal accepted another device pairing")
+            var changed = bench.profile
+            changed.origin = try Origin(savedHub)
+            let changedResult = await attempt {
+                _ = try logins.persistPhone(next, client: client, profile: changed)
+                return client
+            }
+            report.expect(changedResult.failed, "phone renewal wrote across a changed profile origin")
+            _ = try await bench.signIn(logins, grant: next, policy: .phone)
+            let superseded = await attempt {
+                _ = try logins.persistPhone(next, client: client, profile: bench.profile)
+                return client
+            }
+            report.expect(superseded.failed, "an earlier phone connection overwrote a newer sign-in")
+            report.expect(logins.forget(bench.profile.id), "synthetic phone logout failed")
+            let forgotten = bench.vault.records
+            let late = await attempt {
+                _ = try logins.persistPhone(next, client: client, profile: bench.profile)
+                return client
+            }
+            report.expect(late.failed && bench.vault.records == forgotten,
+                          "a late phone renewal recreated a logged-out profile")
+        }
     }
 
     @MainActor func phoneRetentionChecks(_ report: Report) async throws {

@@ -264,6 +264,7 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
     package func renew<Key: HPKEDiffieHellmanPrivateKey>(
         _ grant: TunnelGrant, device: Key, issuer: String, current: () -> Bool,
         rememberPhone: @escaping @MainActor @Sendable () -> Bool,
+        foreground: () -> Bool = { true },
         willSubmit: () -> Void = {},
         persist: (TunnelGrant) async throws -> Bool
     ) async throws -> TunnelGrant where Key.PublicKey == P256.KeyAgreement.PublicKey {
@@ -288,7 +289,7 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
         let proof = try seal(JSONEncoder().encode(["nonce": value.nonce]), tunnel: grant.tunnel, device: device,
             issuer: issuer, purpose: "renew-proof", state: state, nonce: value.nonce)
         let body = try JSONEncoder().encode(["device": Self.digest(PhoneLoginKeys.encode(device.publicKey)), "state": state, "proof": proof])
-        guard !closed, current(), !Task.isCancelled, rememberPhone(), !grant.expired else { throw HubError.stale }
+        guard !closed, current(), !Task.isCancelled, rememberPhone(), foreground(), !grant.expired else { throw HubError.stale }
         try save(next)
         willSubmit()
         let (data, status) = try await call(grant, path: "/renew", body: body, current: current)

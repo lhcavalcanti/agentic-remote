@@ -1,19 +1,27 @@
 import Fastify from 'fastify'
 import { Aes256Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from '@hpke/core'
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { mkdir, rm } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
 import { PhoneGrantLedger } from './phone-login-ledger.js'
 import { phoneDeviceAuthorities, phoneDeviceID } from './phone-login-policy.js'
 import { phonePairingProposal, phonePairingProposalDigest } from './phone-enrollment.js'
 import { registerPhoneEnrollment } from './phone-enrollment-routes.js'
 import type { PhoneLoginIssuer } from './phone-login-issuer.js'
+import { registerHubOriginPolicy } from './hub-routes.js'
 
-it.each(['normal', 'last-moment', 'late', 'proposal-changed', 'epoch-changed', 'declined', 'expired'] as const)('root confirmation %s: bounded completion and durable no-replay', async mode => {
-  const directory = await mkdtemp(join(tmpdir(), 'phone-enrollment-routes-'))
-  const origin = 'https://fixture-4318.usw2.devtunnels.ms'
+const origin = 'https://fixture-4318.usw2.devtunnels.ms'
+const allowedOrigins = [origin, 'http://localhost', 'http://localhost:4318']
+const cases = [
+  ...[...allowedOrigins, 'https://localhost', 'https://localhost:4318', 'http://localhost:4319', 'https://localhost:4319']
+    .flatMap(browserOrigin => (['finish', 'continue'] as const).map(completionRoute => ({ mode: 'normal' as const, browserOrigin, completionRoute }))),
+  ...(['last-moment', 'late', 'proposal-changed', 'epoch-changed', 'declined', 'expired'] as const)
+    .map(mode => ({ mode, browserOrigin: origin, completionRoute: 'finish' as const })),
+]
+it.each(cases)('root confirmation $mode ($browserOrigin; $completionRoute): bounded completion and durable no-replay', async ({ mode, browserOrigin, completionRoute }) => {
+  const directory = resolve(`.phone-enrollment-routes-test-${randomBytes(8).toString('hex')}`)
+  await mkdir(directory, { mode: 0o700 })
   const issuer = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
   const device = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
   const point = (key: typeof issuer.publicKey) => {
@@ -78,9 +86,10 @@ it.each(['normal', 'last-moment', 'late', 'proposal-changed', 'epoch-changed', '
   async function start() {
     const app = Fastify()
     apps.push(app)
+    registerHubOriginPolicy(app, { origins: new Set(allowedOrigins), allowLoopback: false })
     await registerPhoneEnrollment(app, fixture, store, () => clock)
-    expect((await app.inject({ method: 'HEAD', url: path })).statusCode).toBe(404)
-    const page = await app.inject({ url: path })
+    expect((await app.inject({ method: 'HEAD', url: path, headers: { host: new URL(origin).host } })).statusCode).toBe(404)
+    const page = await app.inject({ url: path, headers: { host: new URL(origin).host } })
     expect(page.statusCode, 'pairing entry must not be missing').toBe(200)
     expect(page.body).toContain('Confirm on your computer')
     expect(page.body).not.toContain(secret)
@@ -90,18 +99,46 @@ it.each(['normal', 'last-moment', 'late', 'proposal-changed', 'epoch-changed', '
   try {
     const { app, approval } = await start()
     expect(await ledger.snapshot(selected.binding)).toBeUndefined()
-    const headers = { origin }
-    expect((await app.inject({ url: path + '&extra=1' })).statusCode).toBe(400)
+    const headers = { origin: browserOrigin, host: new URL(origin).host }
+    if (!allowedOrigins.includes(browserOrigin)) {
+      for (const route of ['prepare', 'finish', 'continue']) {
+        const response = await app.inject({ method: 'POST', url: `/api/phone-login/pair/${route}`, headers, payload: { approval } })
+        expect(response.statusCode).toBe(403)
+        expect(response.json()).toEqual({ error: 'Origin is not allowed' })
+      }
+      expect(proposed).toBe(0)
+      expect(minted).toBe(0)
+      expect(await ledger.snapshot(selected.binding)).toBeUndefined()
+      return
+    }
+    expect((await app.inject({ url: path + '&extra=1', headers })).statusCode).toBe(400)
     const substituted = { ...proposal, comparison: 'AAAA-BBBB-CCCC' }
     const forgedPath = `/api/phone-login/pair/${Buffer.from(JSON.stringify(substituted)).toString('base64url')}/${proof}/start?state=${state}`
-    expect((await app.inject({ url: forgedPath })).statusCode).toBe(403)
-    expect((await app.inject({ method: 'POST', url: '/api/phone-login/pair/prepare',
-      headers: { origin: 'https://another.example.com' }, payload: { approval } })).statusCode).toBe(403)
+    expect((await app.inject({ url: forgedPath, headers })).statusCode).toBe(403)
+    for (const route of ['prepare', 'finish', 'continue']) {
+      for (const rejected of ['https://another.example.com', 'null', 'https://localhost', 'https://localhost:4318']) {
+        const response = await app.inject({ method: 'POST', url: `/api/phone-login/pair/${route}`,
+          headers: { ...headers, origin: rejected }, payload: { approval } })
+        expect(response.statusCode).toBe(403)
+        expect(response.json()).toEqual({ error: 'Origin is not allowed' })
+      }
+      const wrongHost = await app.inject({ method: 'POST', url: `/api/phone-login/pair/${route}`,
+        headers: { ...headers, host: 'another.example.com' }, payload: { approval } })
+      expect(wrongHost.statusCode).toBe(403)
+      expect(wrongHost.json()).toEqual({ error: 'Origin is not allowed' })
+      expect((await app.inject({ method: 'POST', url: `/api/phone-login/pair/${route}`, headers,
+        payload: { approval: randomBytes(32).toString('base64url') } })).statusCode).toBe(403)
+      const missingApproval = await app.inject({ method: 'POST', url: `/api/phone-login/pair/${route}`, headers, payload: {} })
+      expect(missingApproval.statusCode).toBeGreaterThanOrEqual(400)
+      expect(missingApproval.statusCode).toBeLessThan(500)
+    }
+    expect(proposed).toBe(0)
+    expect(minted).toBe(0)
     expect((await app.inject({ method: 'POST', url: '/api/phone-login/pair/finish', headers, payload: { approval } })).statusCode).toBe(403)
     expect((await app.inject({ method: 'POST', url: '/api/phone-login/pair/prepare', headers, payload: { approval } })).statusCode).toBe(200)
     expect(proposed).toBe(1)
     expect(checked).toBe(1)
-    const waiting = await app.inject({ url: `/api/phone-login/pair/status?approval=${approval}` })
+    const waiting = await app.inject({ url: `/api/phone-login/pair/status?approval=${approval}`, headers })
     if (mode === 'declined' || mode === 'expired') {
       expect(waiting.json().status).toBe(mode)
       expect(minted).toBe(0)
@@ -128,15 +165,15 @@ it.each(['normal', 'last-moment', 'late', 'proposal-changed', 'epoch-changed', '
         sequence: 2, issued: clock, proposal: phonePairingProposalDigest(next),
       }))))]).toString('base64url')
       const nextPath = `/api/phone-login/pair/${Buffer.from(JSON.stringify(next)).toString('base64url')}/${box}/start?state=${state}`
-      expect((await app.inject({ url: nextPath })).statusCode).toBe(200)
+      expect((await app.inject({ url: nextPath, headers })).statusCode).toBe(200)
     }
     if (mode === 'late' || mode === 'proposal-changed' || mode === 'epoch-changed') {
-      expect((await app.inject({ url: `/api/phone-login/pair/status?approval=${approval}` })).statusCode).toBe(403)
+      expect((await app.inject({ url: `/api/phone-login/pair/status?approval=${approval}`, headers })).statusCode).toBe(403)
       expect(minted).toBe(0)
       return
     }
-    expect((await app.inject({ url: `/api/phone-login/pair/status?approval=${approval}` })).json().status).toBe('paired')
-    const result = await app.inject({ method: 'POST', url: '/api/phone-login/pair/finish', headers, payload: { approval } })
+    expect((await app.inject({ url: `/api/phone-login/pair/status?approval=${approval}`, headers })).json().status).toBe('paired')
+    const result = await app.inject({ method: 'POST', url: `/api/phone-login/pair/${completionRoute}`, headers, payload: { approval } })
     expect(result.statusCode).toBe(302)
     const callback = new URL(result.headers.location!)
     expect(callback.hostname + callback.pathname).toBe('phone/v2-complete')
@@ -149,16 +186,16 @@ it.each(['normal', 'last-moment', 'late', 'proposal-changed', 'epoch-changed', '
     const received = JSON.parse(Buffer.from(await receiver.open(box.subarray(65))).toString())
     expect(received).toMatchObject({ token: 'synthetic-connect-grant', sequence: 1, epoch: selected.epoch })
     expect(minted).toBe(1)
-    expect((await app.inject({ method: 'POST', url: '/api/phone-login/pair/finish', headers, payload: { approval } })).statusCode).toBe(403)
+    expect((await app.inject({ method: 'POST', url: `/api/phone-login/pair/${completionRoute}`, headers, payload: { approval } })).statusCode).toBe(403)
     if (mode === 'last-moment') {
-      expect((await app.inject({ url: path })).statusCode).toBe(403)
+      expect((await app.inject({ url: path, headers })).statusCode).toBe(403)
       expect(minted).toBe(1)
       return
     }
     await app.close()
     const restarted = await start()
     await restarted.app.inject({ method: 'POST', url: '/api/phone-login/pair/prepare', headers, payload: { approval: restarted.approval } })
-    await restarted.app.inject({ url: `/api/phone-login/pair/status?approval=${restarted.approval}` })
+    await restarted.app.inject({ url: `/api/phone-login/pair/status?approval=${restarted.approval}`, headers })
     const replay = await restarted.app.inject({ method: 'POST', url: '/api/phone-login/pair/finish', headers, payload: { approval: restarted.approval } })
     expect(replay.headers.location).toContain('phone/v2-failure#')
     expect(minted).toBe(1)

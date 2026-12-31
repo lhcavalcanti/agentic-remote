@@ -9,6 +9,7 @@ import UIKit
     private let helper: PhoneTunnelMaintenance
     private let pairing: PhoneEnrollmentSession
     private let profileID: UUID
+    private let foreground: @MainActor () -> Bool
     private weak var client: Hub?
     private var pending: TunnelGrant.PhoneAuthorization?
     private var closed = false
@@ -18,8 +19,15 @@ import UIKit
     package private(set) var issue: PhoneTunnelIssue?
 
     package init(profile: UUID, transport: URLProtocol.Type? = nil, storage: (any LoginVault)? = nil,
-                 enrollmentStorage: (any LoginVault)? = nil) {
+                 enrollmentStorage: (any LoginVault)? = nil, foreground: @escaping @MainActor () -> Bool = {
+        #if os(iOS)
+        UIApplication.shared.applicationState == .active
+        #else
+        true
+        #endif
+    }) {
         profileID = profile
+        self.foreground = foreground
         helper = PhoneTunnelMaintenance(profile: profile, transport: transport, storage: storage)
         pairing = PhoneEnrollmentSession(profile: profile, storage: enrollmentStorage)
     }
@@ -110,6 +118,7 @@ import UIKit
             issue = PhoneTunnelIssue(code: "pairing-changed", command: nil)
             return
         }
+        var skippedRenewal = false
         do {
             if client.lease?.unsaved != nil { logins.retryStorage() }
             _ = try settle(profile: profile, logins: logins, device: device.publicKey, issuer: issuer)
@@ -122,7 +131,11 @@ import UIKit
             guard status == nil, helper.mayRenew, rememberPhone(), client.acceptedPhoneGrant, client.lease?.unsaved == nil,
                   Date.now.timeIntervalSince(authorization.issued) > 3600 else { return }
             _ = try await helper.renew(grant, device: device, issuer: issuer, current: current,
-                                       rememberPhone: rememberPhone) { next in
+                                       rememberPhone: rememberPhone, foreground: {
+                let active = foreground()
+                skippedRenewal = !active
+                return active
+            }) { next in
                 let probe = Hub(grant: next, policy: .phone, transport: client.transport)
                 defer { probe.close() }
                 _ = try await probe.computers()
@@ -139,6 +152,7 @@ import UIKit
             issue = problem.code == "unsupported" ? nil : problem
         } catch {
             guard !closed, current(), !Task.isCancelled else { return }
+            if skippedRenewal { lastChecked = nil; return }
             issue = PhoneTunnelIssue(code: "maintenance-offline", command: nil)
         }
     }

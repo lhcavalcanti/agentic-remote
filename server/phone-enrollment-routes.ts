@@ -205,7 +205,6 @@ export async function registerPhoneEnrollment(
       return page(attempt, reply)
     })
     routes.post(`${base}/prepare`, { logLevel: 'silent' }, async (request, reply) => {
-      if (request.headers.origin !== issuer.origin) return refuse(reply, 403)
       const { approval } = approvalBody.parse(request.body)
       const attempt = attempts.get(approval)
       if (!attempt || !live(attempt) || attempt.proposed || attempt.claimed) return refuse(reply, 403)
@@ -221,13 +220,11 @@ export async function registerPhoneEnrollment(
       return result ? { status: result } : refuse(reply, 403)
     })
     routes.post(`${base}/finish`, { logLevel: 'silent' }, async (request, reply) => {
-      if (request.headers.origin !== issuer.origin) return refuse(reply, 403)
       const { approval } = approvalBody.parse(request.body)
       const attempt = attempts.get(approval)
       return attempt ? finish(attempt, reply) : refuse(reply, 403)
     })
     routes.post(`${base}/continue`, { logLevel: 'silent' }, async (request, reply) => {
-      if (request.headers.origin !== issuer.origin) return refuse(reply, 403)
       const { approval } = approvalBody.parse(request.body)
       const attempt = attempts.get(approval)
       if (!attempt || attempt.claimed) return refuse(reply, 403)

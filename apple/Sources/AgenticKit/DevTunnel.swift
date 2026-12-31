@@ -61,6 +61,8 @@ package struct TunnelGrant: Sendable, CustomStringConvertible, CustomDebugString
         return nil
     }
 
+    var authorization: String { "tunnel " + String(decoding: value, as: UTF8.self) }
+
     @MainActor func rotatedPhone(_ next: TunnelGrant) throws -> TunnelGrant {
         guard rememberPhone(), tunnel == next.tunnel, let pairing, let replacement = next.pairing,
               pairing.binding == replacement.binding, replacement.valid(remember: rememberPhone()) else { throw HubError.access }
@@ -70,7 +72,7 @@ package struct TunnelGrant: Sendable, CustomStringConvertible, CustomDebugString
     @MainActor package func authorizeEvents(_ request: inout URLRequest) throws {
         guard !expired, let host = tunnel.origin.url.host, request.httpMethod == "GET",
               request.url?.absoluteString == "wss://" + host + EventFeed.suffix else { throw HubError.access }
-        request.setValue("tunnel " + String(decoding: value, as: UTF8.self), forHTTPHeaderField: "X-Tunnel-Authorization")
+        request.setValue(authorization, forHTTPHeaderField: "X-Tunnel-Authorization")
     }
 
     /// Only an expired pairing refuses the saved grant itself.
@@ -83,7 +85,7 @@ package struct TunnelGrant: Sendable, CustomStringConvertible, CustomDebugString
         guard !expired, let url = request.url, url.scheme == "https", url.user == nil, url.password == nil,
               url.port == nil, url.host == tunnel.origin.url.host, url.path.hasPrefix("/api/"),
               url.fragment == nil else { throw HubError.access }
-        request.setValue("tunnel " + String(decoding: value, as: UTF8.self), forHTTPHeaderField: "X-Tunnel-Authorization")
+        request.setValue(authorization, forHTTPHeaderField: "X-Tunnel-Authorization")
     }
 
     package struct PhoneAuthorization: Codable, Equatable, Sendable {

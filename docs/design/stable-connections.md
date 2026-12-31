@@ -79,10 +79,18 @@ These come from the providers and browsers, so the design works around them.
    lifetime still needs a real-tunnel check.
    Bounded continuation can finish an existing exchange, never replay an
    uncertain/spent one. Fresh attempts are capped at three in a rolling hour.
+   Foreground state is checked again immediately before renewal submission:
+   locking the phone cannot start a new renewal, but a submitted renewal
+   may finish in the background. A skipped renewal retries on the next
+   foreground visit without a warning. An API answer received after its dispatched
+   grant expires still stands; the next request requires sign-in.
    A pre-v2 grant may need a fresh browser sign-in to initialize hub history
    after root allows renewal; no new pairing key or QR is needed.
-   New pairing scans the root operator's QR, uses Microsoft sign-in and
-   waits for computer confirmation, with no copied public keys. The invitation
+   New pairing scans the computer owner's QR and waits for confirmation,
+   with no copied public keys. Microsoft relay admission may use browser
+   sign-in or a tunnel token; the hub does not independently establish
+   Microsoft browser identity. Pairing instead requires the one-time QR
+   secret, verified by the root tool before comparison, and owner confirmation. The invitation
    lasts five minutes; an already-confirmed completion has a bounded extra
    two minutes. Interrupted completion uses a fresh Connect attempt, never
    replay. Root policy constrains the app and hub API; local hub-user code

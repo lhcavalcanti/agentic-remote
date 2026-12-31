@@ -197,6 +197,7 @@ package final class Hub {
             login = nil
             // A write whose authorization failed before it left was not sent: that request is refused.
             let write = request.httpMethod != "GET"
+            let tunnel = grant?.tunnel
             do { try grant?.authorize(&request) }
             catch {
                 if grant?.retentionLimited == true { lease?.pausePhoneRetention() }
@@ -215,11 +216,9 @@ package final class Hub {
                 // Only the roster speaks for or against a login, so a roster answer for a bearer that a newer
                 // renewal replaced is a route error and the next read decides. Any other answer stands; a denial
                 // fails only that request. Logins without a bearer compare nil to nil.
-                var currentTunnel = request
-                currentTunnel.setValue(nil, forHTTPHeaderField: "X-Tunnel-Authorization")
-                try grant?.authorize(&currentTunnel)
+                // Expiry after dispatch cannot invalidate the hub's actual answer.
                 if request.value(forHTTPHeaderField: "Authorization") != access?.authorization ||
-                    tunnelAuthorization != currentTunnel.value(forHTTPHeaderField: "X-Tunnel-Authorization") {
+                    tunnelAuthorization != grant?.authorization || tunnel != grant?.tunnel {
                     if roster { throw HubError.offline }
                     // Only a real denial: 401, 403 or Access's own redirect. Another redirect or an HTML page goes on
                     // to exchange's captive-portal rule, so a write stays "not confirmed".

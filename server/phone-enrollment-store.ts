@@ -48,12 +48,14 @@ export type PhoneEnrollmentStatusOptions = z.infer<typeof statusOptions>
 export type PhoneEnrollmentCompletionStatus = { status: 'pending' | 'declined' | 'expired' } |
   { status: 'paired'; confirmedAt: number; proposal: string; epoch: string }
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT'
-export class PhoneEnrollmentError extends Error {}
+export class PhoneEnrollmentError extends Error {
+  readonly code: string = 'PHONE_ENROLLMENT_FAILED'
+}
 export class PhoneEnrollmentPartialSuccessError extends PhoneEnrollmentError {
-  readonly code = 'PHONE_POLICY_PERSISTED'
+  override readonly code = 'PHONE_POLICY_PERSISTED'
 }
 export class PhoneEnrollmentTerminalError extends PhoneEnrollmentError {
-  readonly code: string
+  override readonly code: string
   constructor(readonly status: 'declined' | 'expired') {
     super(`Phone pairing ${status}`)
     this.code = `PHONE_ENROLLMENT_${status.toUpperCase()}`

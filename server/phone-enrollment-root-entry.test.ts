@@ -8,6 +8,7 @@ import {
   loadRootPhonePairPayload, requireRootPhonePairApproval, resolveRootPhonePairHub,
   verifyReviewedRootPhonePairArtifact, verifyRootPhonePairArtifact,
   verifyRootSystemExecutable,
+  phonePairFailureMessage,
 } from './phone-enrollment-root-entry.js'
 
 vi.mock('node:os', () => ({ platform: () => 'linux' }))
@@ -77,6 +78,10 @@ it.each(['/usr/bin/env', '/bin/sh'])('refuses unsafe bootstrap executable %s bef
   }) as typeof fs.lstat)
   await expect(loadRootPhonePairPayload(tool)).rejects.toThrow(/writable|protected|unsafe/i)
   expect((globalThis as Record<string, unknown>).__phonePairFixture).toBe(false)
+})
+
+it('does not disclose unexpected failure payloads in the root terminal', () => {
+  expect(phonePairFailureMessage(new Error('synthetic-sensitive-failure'))).not.toContain('synthetic-sensitive-failure')
 })
 
 describe('trusted builtin-only root entry', () => {

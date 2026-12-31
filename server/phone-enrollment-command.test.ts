@@ -108,7 +108,7 @@ it('uses human pairing prompts and records the name chosen by the owner', async 
   expect(prompts[1]).toMatch(/^Your phone should show [\da-f-]+\. Does it match\?/i)
   expect(prompts[2]).toContain('[iPhone]')
   expect(prompts[3]).toContain('Let this phone renew its sign-in by itself, without opening a browser?')
-  expect(output.join('')).toContain('Paired. Your phone opens Sessions in a few seconds.')
+  expect(output.join('')).toContain("Paired. Your phone should open Sessions in a few seconds. If it doesn't, tap Connect on the phone.")
   const record = JSON.parse(await fs.readFile(store.devicesPath, 'utf8')).devices[0]
   expect(record).toMatchObject({ name: 'Work iPhone', renewal: true })
   expect(new Date(record.pairedAt).toISOString()).toBe(record.pairedAt)
@@ -269,19 +269,41 @@ it('lists and removes configured phones with an explicit older sign-in warning',
   expect(await fs.readFile(store.configPath, 'utf8')).toBe(configBytes)
 })
 
+it('shows the missing phone lookup reason once instead of blaming permissions', async () => {
+  await store.allowOriginalRenewal(hubGid)
+  const output: string[] = []
+  await expect(runPhoneEnrollmentCommand(['remove', 'Missing iPhone', ...args], operator(['yes'], [], output))
+    .catch(error => { output.push(rootEntry.phonePairFailureMessage(error)); throw error }))
+    .rejects.toThrow(/not configured/i)
+  expect(output.join('')).toMatch(/not configured/i)
+  expect(output.join('')).not.toContain('ownership and permissions')
+})
+
+it('names an existing lock once so the owner can find the blocked permissions file', async () => {
+  await store.allowOriginalRenewal(hubGid)
+  const lock = `${store.devicesPath}.lock`, output: string[] = []
+  await fs.writeFile(lock, '', { mode: 0o600 })
+  await expect(runPhoneEnrollmentCommand(['allow-renewal', ...args], operator(['yes', 'yes'], [], output))
+    .catch(error => { output.push(rootEntry.phonePairFailureMessage(error)); throw error }))
+    .rejects.toThrow(/lock/i)
+  expect(output.join('').split(lock)).toHaveLength(2)
+})
+
 it('publishes an expired outcome when the operator attempt times out', async () => {
   let id = ''
-  const io = operator(['yes'], [], [])
+  const output: string[] = []
+  const io = operator(['yes'], [], output)
   io.renderQr = async qr => {
     const invite = phonePairingQrInvitation(qr); id = invite.id
     vi.spyOn(Date, 'now').mockReturnValue(invite.expires + 1)
   }
   await expect(runPhoneEnrollmentCommand(args, io)).rejects.toMatchObject({ code: 'PHONE_ENROLLMENT_EXPIRED' })
+  expect(output.join('')).not.toContain('Pairing code expired')
   expect(await store.status(id, deviceKey, { completion: true })).toEqual({ status: 'expired' })
   await expect(fs.readFile(store.devicesPath)).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
-it('reports saved policy and fresh-Connect instructions when confirmation publication fails', async () => {
+it('leaves saved-policy error reporting to the root launcher when confirmation publication fails', async () => {
   const rename = fs.rename
   vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
     if (String(to).includes('/confirmations/')) throw new Error('synthetic publication failure')
@@ -291,7 +313,7 @@ it('reports saved policy and fresh-Connect instructions when confirmation public
   const output: string[] = []
   await expect(runPhoneEnrollmentCommand(args, operator(['yes', 'yes', 'yes'], [], output)))
     .rejects.toMatchObject({ code: 'PHONE_POLICY_PERSISTED' })
-  expect(output.join('')).toMatch(/policy.*saved.*fresh Connect.*never replay/i)
+  expect(output.join('')).not.toMatch(/policy.*saved/i)
   expect(JSON.parse(await fs.readFile(store.devicesPath, 'utf8')).devices[0].key).toBe(deviceKey)
 })
 

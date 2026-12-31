@@ -2,7 +2,7 @@ import { createInterface } from 'node:readline/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import QRCode from 'qrcode'
 import { PhoneEnrollmentError, PhoneEnrollmentPartialSuccessError, PhoneEnrollmentTerminalError, PhoneEnrollmentStore, requirePhoneEnrollmentRoot } from './phone-enrollment-store.js'
-import { phonePairPolicySavedMessage, requireRootPhonePairApproval, resolveRootPhonePairHub, type RootPhonePairApproval } from './phone-enrollment-root-entry.js'
+import { requireRootPhonePairApproval, resolveRootPhonePairHub, type RootPhonePairApproval } from './phone-enrollment-root-entry.js'
 import { phoneDeviceMetadataFields } from './phone-login-policy.js'
 
 export const phoneEnrollmentHelp = `Pair phones from a local root terminal on the WSL hub.
@@ -195,7 +195,7 @@ export async function runPhoneEnrollmentCommand(args: string[], suppliedIO?: Pho
         const renewal = confirmed && await yesNo(io, 'Let this phone renew its sign-in by itself, without opening a browser?')
         return { confirmed, renewal, name }
       })
-      io.write('Paired. Your phone opens Sessions in a few seconds.\n')
+      io.write("Paired. Your phone should open Sessions in a few seconds. If it doesn't, tap Connect on the phone.\n")
     } catch (error) {
       if (!(error instanceof PhoneEnrollmentPartialSuccessError) && !(error instanceof PhoneEnrollmentTerminalError) &&
         (controller.signal.aborted || Date.now() >= invitation.metadata.expires)) {
@@ -205,10 +205,9 @@ export async function runPhoneEnrollmentCommand(args: string[], suppliedIO?: Pho
       throw error
     } finally { invitation.cancel() }
   } catch (error) {
-    if (error instanceof PhoneEnrollmentPartialSuccessError) io.write(`${phonePairPolicySavedMessage}\n`)
-    if (error instanceof PhoneEnrollmentTerminalError) {
-      io.write(error.status === 'declined' ? 'Nothing was changed.\n' : 'Pairing code expired. Nothing was changed. Run agentic-remote-phone-pair again.\n')
-      if (error.status === 'declined') return
+    if (error instanceof PhoneEnrollmentTerminalError && error.status === 'declined') {
+      io.write('Nothing was changed.\n')
+      return
     }
     throw error
   } finally {

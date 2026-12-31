@@ -189,10 +189,16 @@ import Foundation
         var delayChallenge = false
         var challengeSubmitted: (@Sendable () -> Void)?
         var rosterStatus = 200
+        var responseDelay = 0.0
+        var receivedWrites = 0
 
         func reply(_ request: URLRequest, body: Data?) throws -> Data {
             try lock.withLock {
                 let url = request.url!
+                if url.path == "/api/receipt" {
+                    receivedWrites += 1
+                    return Data("{\"accepted\":true}".utf8)
+                }
                 if url.path == "/api/computers" {
                     rosterSubmitted?()
                     if rejectRotation, request.value(forHTTPHeaderField: "X-Tunnel-Authorization")?.contains("synthetic.renewed.") == true {
@@ -276,8 +282,8 @@ import Foundation
                     client?.urlProtocol(self, didLoad: data)
                     client?.urlProtocolDidFinishLoading(self)
                 }
-                if delayedRoster || (request.url!.path.hasSuffix("/renew") && Self.server.delay) {
-                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.05, execute: finish)
+                if Self.server.responseDelay > 0 || delayedRoster || (request.url!.path.hasSuffix("/renew") && Self.server.delay) {
+                    DispatchQueue.global().asyncAfter(deadline: .now() + max(0.05, Self.server.responseDelay), execute: finish)
                 } else { finish() }
             } catch { client?.urlProtocol(self, didFailWithError: error) }
         }
@@ -403,6 +409,63 @@ import Foundation
         server.delayChallenge = false
         server.challengeSubmitted = nil
         stopped.close()
+        let foreground = RenewalChoice(), foregroundVault = TunnelStateFixture()
+        let foregroundHelper = PhoneTunnelMaintenance(profile: profile.id, transport: RenewalTransport.self,
+                                                       storage: foregroundVault)
+        _ = try await foregroundHelper.inspect(accepted, device: server.device, issuer: issuer, current: { true })
+        let beforeBackground = foregroundVault.data, beforeBackgroundSubmissions = server.renewals.count
+        server.delayChallenge = true
+        server.challengeSubmitted = { Task { @MainActor in foreground.enabled = false } }
+        do {
+            _ = try await foregroundHelper.renew(accepted, device: server.device, issuer: issuer, current: { true },
+                rememberPhone: { true }, foreground: { foreground.enabled }) { _ in
+                preconditionFailure("backgrounding during challenge must not submit or persist a new renewal")
+            }
+            preconditionFailure("backgrounding must stop an unsubmitted renewal")
+        } catch { precondition(error as? HubError == .stale) }
+        precondition(foregroundVault.data == beforeBackground && server.renewals.count == beforeBackgroundSubmissions,
+                     "backgrounding must not spend a renewal attempt or leave false uncertainty")
+        server.delayChallenge = false
+        server.challengeSubmitted = nil
+        foreground.enabled = true
+        server.delay = true
+        server.submitted = { Task { @MainActor in foreground.enabled = false } }
+        let completed = try await foregroundHelper.renew(accepted, device: server.device, issuer: issuer, current: { true },
+            rememberPhone: { true }, foreground: { foreground.enabled }) { _ in
+            precondition(!foreground.enabled, "the submitted renewal must finish in the background")
+            return true
+        }
+        precondition(!completed.expired && server.renewals.count == beforeBackgroundSubmissions + 1)
+        server.submitted = nil
+        server.delay = false
+        foregroundHelper.close()
+        let foregroundSuite = "local.synthetic.foreground.\(UUID())"
+        let foregroundDefaults = UserDefaults(suiteName: foregroundSuite)!
+        defer { foregroundDefaults.removePersistentDomain(forName: foregroundSuite) }
+        let foregroundLogins = NativeLogins(defaults: foregroundDefaults, vault: TunnelStateFixture())
+        let foregroundClient = Hub(grant: oldGrant, policy: .phone, transport: RenewalTransport.self)
+        foregroundLogins.remember(foregroundClient, profile: profile)
+        _ = try await foregroundClient.computers()
+        foreground.enabled = true
+        let foregroundRuntime = PhoneTunnelRuntime(profile: profile.id, transport: RenewalTransport.self,
+            storage: TunnelStateFixture(), foreground: { foreground.enabled })
+        try foregroundRuntime.attach(foregroundClient)
+        let beforeSkippedVisit = server.renewals.count
+        server.delayChallenge = true
+        server.challengeSubmitted = { Task { @MainActor in foreground.enabled = false } }
+        await foregroundRuntime.poll(profile: profile, logins: foregroundLogins, device: server.device, issuer: issuer,
+                                     current: { true }, rememberPhone: { true })
+        precondition(foregroundRuntime.issue == nil, "a foreground-skipped renewal must not become an offline warning")
+        precondition(server.renewals.count == beforeSkippedVisit)
+        server.delayChallenge = false
+        server.challengeSubmitted = nil
+        foreground.enabled = true
+        await foregroundRuntime.poll(profile: profile, logins: foregroundLogins, device: server.device, issuer: issuer,
+                                     current: { true }, rememberPhone: { true })
+        precondition(foregroundRuntime.issue == nil && server.renewals.count == beforeSkippedVisit + 1,
+                     "returning to the foreground must retry immediately, not wait for the five-minute throttle")
+        foregroundRuntime.close()
+        foregroundClient.close()
         let diagnostics = PhoneTunnelMaintenance(profile: profile.id, transport: RenewalTransport.self, storage: TunnelStateFixture())
         server.ownerCommand = "/opt/private/devtunnel-current user login -d -g"
         let diagnostic = try await diagnostics.inspect(rotationClient.phoneGrant!, device: server.device, issuer: issuer, current: { true })
@@ -417,6 +480,39 @@ import Foundation
         } catch {}
         server.ownerCommand = nil
         diagnostics.close()
+        struct WriteReceipt: Decodable, Sendable { let accepted: Bool }
+        for status in [200, 401] {
+            server.rosterStatus = status
+            server.responseDelay = 2.1
+            let data = Data("synthetic.expiring.\(status)".utf8)
+            let expiring = try TunnelGrant(origin.tunnel!, data: data,
+                pairing: .init(data: data, binding: binding, issuerExpires: .now.addingTimeInterval(2)))
+            let expiringClient = Hub(grant: expiring, policy: status == 200 ? .desktop : .phone,
+                                     transport: RenewalTransport.self)
+            rotationLogins.remember(expiringClient, profile: profile)
+            if status == 200 {
+                let beforeWrites = server.receivedWrites
+                do {
+                    let receipt: WriteReceipt = try await expiringClient.request("receipt", body: Data("{}".utf8))
+                    precondition(receipt.accepted)
+                } catch {
+                    preconditionFailure("a successful write receipt must survive in-flight grant expiry: \(error)")
+                }
+                precondition(expiring.expired && server.receivedWrites == beforeWrites + 1)
+                do {
+                    let _: WriteReceipt = try await expiringClient.request("receipt", body: Data("{}".utf8))
+                    preconditionFailure("the next expired write must require sign-in")
+                } catch { precondition(error as? HubError == .response(401)) }
+                precondition(server.receivedWrites == beforeWrites + 1, "an accepted write must not be replayed")
+            } else {
+                do {
+                    _ = try await expiringClient.computers()
+                    preconditionFailure("the expired grant's roster denial must still refuse sign-in")
+                } catch { precondition(error as? HubError == .access && expiringClient.lease?.held == false) }
+            }
+            expiringClient.close()
+        }
+        server.responseDelay = 0
         server.delayRoster = true
         let replacementData = Data("synthetic.replacement".utf8)
         let replacement = try TunnelGrant(origin.tunnel!, data: replacementData,

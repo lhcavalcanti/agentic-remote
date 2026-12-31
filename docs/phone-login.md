@@ -25,7 +25,7 @@ timeout -k 2 15 dd if="$2" of="$d/tool" bs=65536 count=257 iflag=nofollow,nonblo
 printf "%s  %s\n" "$1" "$d/tool" | sha256sum -c -
 install -o root -g root -m 0755 "$d/tool" "$d/ready"
 mv -T -- "$d/ready" /usr/local/bin/agentic-remote-phone-pair
-' sh 40670dd703a8dc7f7726062193d5200195af7403ca560154d51e4ffb751f9a4a \
+' sh 1fbf38d8f8fbf34eb9e58e8215b0689ae256879604cd1413d4559959d9b3a989 \
 "$HOME/.config/agentic-remote/releases/current/phone-pair/agentic-remote-phone-pair"
 ```
 
@@ -81,8 +81,9 @@ changes its ID or origin will need a new configuration and pairing.
   validation to both. Independent tunnel and port `access list` checks still
   require valid `accessControlEntries`. No new keys or sign-in changes are
   needed for this format difference. Never enable anonymous access. Configure the exact HTTPS origin
-  in `AGENTIC_REMOTE_ALLOWED_ORIGINS` along with `http://localhost` for
-  the tunnel's default rewritten Host. Keep any other required origins.
+  in `AGENTIC_REMOTE_ALLOWED_ORIGINS` along with `http://localhost` and
+  `http://localhost:PORT` (using the tunnel's forwarded port number).
+  The tunnel rewrites both `Host` and `Origin` by default. Keep any other required origins.
   Neither header authorizes a grant.
 
 ## Preflight without a grant
@@ -277,18 +278,27 @@ service or authorize a rollout. For non-default paths, pass `--config`,
 `/run/agentic-remote/phone-enrollment`). The hub identity is the non-root WSL
 service account, not a Windows account.
 
-The iPhone user chooses **Connect → Scan pairing code**, signs in with
-Microsoft in the system browser, then compares the displayed code with the
+The iPhone user chooses **Connect → Scan pairing code**, opens the system
+browser and signs in with Microsoft if the private relay asks, then compares the displayed code with the
 computer. The owner confirms pairing, gives the phone a name (default **iPhone**), and
 separately answers whether this phone may renew without a browser (default no).
 Sessions opens only after
 that confirmation, sealed grant delivery and native roster acceptance.
 Nobody copies a public key or edits a file for this enrollment.
 
+The [private Microsoft relay](https://learn.microsoft.com/azure/developer/dev-tunnels/security)
+also admits `X-Tunnel-Authorization: tunnel <token>`. The hub cannot tell which
+relay admission was used, so QR pairing does not independently prove a
+Microsoft browser identity. Pairing is protected by the one-time QR secret:
+the root tool verifies its HMAC before showing the comparison, then the
+computer's owner confirms the phone. Private tunnel ACLs, the hub-wide
+Host/Origin policy and the one-time approval values remain required; none
+of those headers approves a phone.
+
 The invitation admits requests for five minutes. Read-only CLI checks run
 while the computer's owner confirms. A confirmation inside those five minutes
 allows at most another two minutes for completion; it does not admit a new
-pairing request after expiry. The invitation secret stays with the operator
+pairing request after expiry. The invitation secret stays with the owner
 and phone, never in hub-readable pending storage. The root confirmation binds
 the exact full proposal and current device epoch. The browser receives only
 public proposal/proof data and an encrypted callback, never a usable grant.

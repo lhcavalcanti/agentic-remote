@@ -1,9 +1,8 @@
 import { expect, test } from '@playwright/test'
 import Fastify from 'fastify'
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { mkdir, rm } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { Aes256Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from '@hpke/core'
 import { PhoneGrantLedger } from '../server/phone-login-ledger'
 import { phoneDeviceAuthorities, phoneDeviceID } from '../server/phone-login-policy'
@@ -19,16 +18,13 @@ for (const pairing of [false, true]) for (const scripts of [true, false])
 for (const outcome of pairing ? ['paired', 'declined', 'expired'] as const : ['paired'] as const) {
   test(`${pairing ? 'QR pairing' : 'One-step sign-in'} ${outcome} ${scripts ? 'continues automatically' : 'has a working script-blocked fallback'}`,
     async ({ page }) => {
-      const directory = await mkdtemp(join(tmpdir(), 'phone-browser-'))
+      const directory = resolve(`.phone-browser-test-${randomBytes(8).toString('hex')}`)
+      await mkdir(directory, { mode: 0o700 })
       const app = Fastify(), ledger = new PhoneGrantLedger(directory)
       const origin = 'https://browser-4318.usw2.devtunnels.ms'
-      const previous = process.env.AGENTIC_REMOTE_ALLOWED_ORIGINS
-      process.env.AGENTIC_REMOTE_ALLOWED_ORIGINS = origin
-      try { registerHubOriginPolicy(app) }
-      finally {
-        if (previous === undefined) delete process.env.AGENTIC_REMOTE_ALLOWED_ORIGINS
-        else process.env.AGENTIC_REMOTE_ALLOWED_ORIGINS = previous
-      }
+      registerHubOriginPolicy(app, {
+        origins: new Set([origin, 'http://localhost', 'http://localhost:4318']), allowLoopback: false,
+      })
       const host = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
       const phone = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
       const point = (key: typeof host.publicKey) => {
@@ -41,7 +37,7 @@ for (const outcome of pairing ? ['paired', 'declined', 'expired'] as const : ['p
         devices: [{ key: deviceKey, epoch: randomBytes(32).toString('base64url'), renewal: true }],
       }), { origin, username: 'fixture', provider: 'github', issuerPublicKey: issuerKey })[0]
       const stored = await ledger.record(selected.binding, Date.now() + 86400000)
-      let confirmed = !pairing, proposed = 0, checks = 0, minted = 0, completed = 0
+      let confirmed = !pairing, proposed = 0, checks = 0, minted = 0, completed = 0, forwarded = 0
       const issuer: PhoneLoginIssuer = {
         origin, issuerKey: host.privateKey, deviceKey, prepare: () => { throw new Error('Unexpected legacy flow') },
         v2: {
@@ -96,9 +92,26 @@ for (const outcome of pairing ? ['paired', 'declined', 'expired'] as const : ['p
         // Every private-origin request is intercepted locally; no live tunnel or account.
         await page.route(origin + '/**', async route => {
           const request = route.request(), url = new URL(request.url())
+          const headers: Record<string, string> = { ...request.headers(), host: url.host }
+          if (headers.origin) {
+            expect(headers.origin).toBe(origin)
+            headers.origin = 'http://localhost:4318'
+            forwarded++
+          }
+          if (request.method() === 'POST') {
+            const before = { proposed, minted }
+            const denied = await app.inject({
+              method: 'POST', url: url.pathname + url.search,
+              headers: { ...headers, origin: 'https://localhost' },
+              ...(request.postData() ? { payload: request.postData()! } : {}),
+            })
+            expect(denied.statusCode).toBe(403)
+            expect(denied.json()).toEqual({ error: 'Origin is not allowed' })
+            expect({ proposed, minted }).toEqual(before)
+          }
           const result = await app.inject({
             method: request.method() as 'GET' | 'POST', url: url.pathname + url.search,
-            headers: { ...request.headers(), host: url.host }, ...(request.postData() ? { payload: request.postData()! } : {}),
+            headers, ...(request.postData() ? { payload: request.postData()! } : {}),
           })
           if (result.statusCode === 302 || result.statusCode === 303) {
             expect(String(result.headers.location)).toContain('agenticremote-login://phone/v2-complete#')
@@ -106,11 +119,11 @@ for (const outcome of pairing ? ['paired', 'declined', 'expired'] as const : ['p
             await route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<p>Connected</p>' })
             return
           }
-          const headers = Object.fromEntries(Object.entries(result.headers).map(([key, value]) => [key, String(value)]))
-          if (!scripts && headers['content-security-policy']) {
-            headers['content-security-policy'] = headers['content-security-policy'].replace(/script-src [^;]+/, "script-src 'none'")
+          const responseHeaders = Object.fromEntries(Object.entries(result.headers).map(([key, value]) => [key, String(value)]))
+          if (!scripts && responseHeaders['content-security-policy']) {
+            responseHeaders['content-security-policy'] = responseHeaders['content-security-policy'].replace(/script-src [^;]+/, "script-src 'none'")
           }
-          await route.fulfill({ status: result.statusCode, headers, body: result.body })
+          await route.fulfill({ status: result.statusCode, headers: responseHeaders, body: result.body })
         })
         await page.goto(origin + path)
         if (pairing) {
@@ -127,10 +140,12 @@ for (const outcome of pairing ? ['paired', 'declined', 'expired'] as const : ['p
           await expect(page.getByRole('status')).toContainText(outcome === 'declined' ? 'Declined on your computer' : 'Pairing code expired')
           expect(minted).toBe(0)
           expect(completed).toBe(0)
+          expect(forwarded).toBeGreaterThan(0)
           return
         }
         await expect.poll(() => completed).toBe(1)
         expect(minted).toBe(1)
+        expect(forwarded).toBeGreaterThan(0)
       } finally {
         await app.close()
         await rm(directory, { recursive: true, force: true })

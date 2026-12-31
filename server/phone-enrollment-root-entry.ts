@@ -321,13 +321,19 @@ export async function runRootPhonePair(args: string[]): Promise<void> {
 }
 const directlyLaunched = import.meta.url.startsWith('file:') && process.argv[1] &&
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+export function phonePairFailureMessage(error: unknown): string {
+  const code = error instanceof Error && 'code' in error ? error.code : undefined
+  const message = error instanceof Error ? error.message : ''
+  return code === 'PHONE_POLICY_PERSISTED' ? `${phonePairPolicySavedMessage}\n` :
+    code === 'PHONE_ENROLLMENT_DECLINED' ? 'Nothing was changed.\n' :
+    code === 'PHONE_ENROLLMENT_EXPIRED' ? 'Pairing code expired. Nothing was changed. Run agentic-remote-phone-pair again.\n' :
+    code === 'PHONE_ROOT_TRUST_FAILED' ? `${message}\nCheck the named file using trusted system tools, then retry.\n` :
+    code === 'PHONE_ENROLLMENT_FAILED' ? `${message}\n` :
+    'Phone pairing did not finish. Check /etc/agentic-remote/phone.json and /etc/agentic-remote/phone-devices.json ownership and permissions, then retry from a local root terminal.\n'
+}
 if (typeof __PHONE_PAIR_PACKAGED_ROOT_ENTRY__ !== 'undefined' ? __PHONE_PAIR_PACKAGED_ROOT_ENTRY__ : directlyLaunched) {
   runRootPhonePair(process.argv.slice(2)).catch(error => {
-    process.stderr.write(error?.code === 'PHONE_POLICY_PERSISTED' ? `${phonePairPolicySavedMessage}\n` :
-      error?.code === 'PHONE_ENROLLMENT_DECLINED' ? 'Nothing was changed.\n' :
-      error?.code === 'PHONE_ENROLLMENT_EXPIRED' ? 'Pairing code expired. Nothing was changed. Run agentic-remote-phone-pair again.\n' :
-      error?.code === 'PHONE_ROOT_TRUST_FAILED' ? `${error.message}\nCheck the named file using trusted system tools, then retry.\n` :
-      'Phone pairing did not finish. Check /etc/agentic-remote/phone.json and /etc/agentic-remote/phone-devices.json ownership and permissions, then retry from a local root terminal.\n')
+    process.stderr.write(phonePairFailureMessage(error))
     process.exitCode = 1
   })
 }

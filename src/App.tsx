@@ -253,6 +253,7 @@ import {
   retainedSessionNotice,
   sessionKey,
   sessionPresentation,
+  v2SessionPresentation,
   shortPath,
   taskSnapshot,
 } from './session-presentation'
@@ -14628,6 +14629,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     composerRef.current?.focus({ preventScroll: true })
     keepingCaret(composerRef.current, () => replaceComposerRange(start, end, written), start + written.length)
     const ownerKey = sessionKey(selected)
+    // One file serves every mention of the session in this draft; one still
+    // on its way, or failed, has no line there yet.
+    const attached = composerAttachmentsRef.current[ownerKey]?.find(({ reference, promptText = '' }) =>
+      reference?.computerId === target.computerId && reference.sessionId === target.id &&
+      composerDraftsRef.current[ownerKey]?.text.includes(promptText))
+    if (attached) {
+      if (attached.status === 'failed') void retryAttachment(attached)
+      return
+    }
     const attachment: ComposerAttachment = {
       id: attachmentId(),
       ownerKey,
@@ -18363,10 +18373,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   : `Reconnect ${selected.computerName} to ask about this session.`}
               />
             ) : null}
-            mentions={{ ...mentions, stateLabel: (session) => sessionPresentation(
-              session, taskSnapshot(backgroundTaskSnapshots, session),
-              computers.some((computer) => computer.id === session.computerId && computer.online),
-            ).label }}
+            mentions={{ ...mentions, stateLabel: (session) => {
+              const presentation = sessionPresentation(
+                session, taskSnapshot(backgroundTaskSnapshots, session),
+                computers.some((computer) => computer.id === session.computerId && computer.online),
+              )
+              return (uiV2 ? v2SessionPresentation(presentation) : presentation).label
+            } }}
             showCommandMenu={showCommandMenu}
             commandSuggestions={commandSuggestions}
             selectedCommandIndex={selectedCommandIndex}

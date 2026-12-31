@@ -3292,7 +3292,7 @@ computer. See [the design](design/speech-to-text-models.md).
 - Typing `@` in the message box MUST list the open sessions of all computers
   whose title holds every word typed after it: at most 8, the latest activity
   first, never the session being written to, each with its title, computer, and
-  state. The `@` MUST start the text or follow white space, and what follows it
+  state, worded as in the Sessions list. The `@` MUST start the text or follow white space, and what follows it
   runs to the caret, on one line.
 - The menu MUST open only while typing, never as the caret passes an `@`, and
   MUST NOT open while asking aside, dictating, or recording, or for a session
@@ -3306,6 +3306,8 @@ computer. See [the design](design/speech-to-text-models.md).
 - Choosing MUST replace what was typed with `@Title ` and add an attachment
   named after the session. The title is plain text on one line, and nothing
   else is added to the message. Removing the attachment leaves the name.
+- A session the draft already has a file about MUST get its name only, without a
+  second file; if that file failed, it MUST be tried again.
 - The attachment's `Attached file:` line is added when the hub has stored the
   file. The caret MUST stay where it is, and a word an input method is composing
   MUST be let finish, for at most five seconds.

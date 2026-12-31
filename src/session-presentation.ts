@@ -177,6 +177,13 @@ export function sessionPresentation(
   }
 }
 
+/** How UI v2 lists a session: one only waiting for its background work is Working too. */
+export function v2SessionPresentation(presentation: SessionPresentation): SessionPresentation {
+  return presentation.state === 'tasks'
+    ? { ...presentation, state: 'running', label: stateLabels.running, description: stateLabels.running }
+    : presentation
+}
+
 export function matchesSessionSearch(
   session: ManagedSession,
   query: string,

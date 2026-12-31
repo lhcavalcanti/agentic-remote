@@ -45,14 +45,16 @@ dictating.
 **Choosing** replaces `@query` with `@Title ` and adds an attachment named
 after the session. It shows its state, can be retried, and is removed like any
 other. Retry also works after a reload, since the attachment keeps the target's
-IDs. Removing it leaves the name as plain text.
+IDs. Removing it leaves the name as plain text. Choosing a session the draft
+already has a file about writes the name only, and retries a failed one.
 
 **Route.** `POST /api/computers/:computerId/sessions/:sessionId/references`
 with `{ computerId, sessionId }` of the target answers `201 { file }`. The hub
 reads the target without opening it, resuming it, or marking it read, renders
 the file, and stores it through the existing upload, so older nodes work.
 `404` for a target that is gone, `400` for the session itself, `503` when
-either computer is offline.
+either computer is offline, and `409` for a target on a computer older than
+1.15.1, which would open it.
 
 **File.** `session_<computerId>_<sessionId>.md`, at most 24,000 characters:
 

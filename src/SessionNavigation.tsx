@@ -43,6 +43,7 @@ import {
   sessionActivityTime,
   sessionKey,
   sessionPresentation,
+  v2SessionPresentation,
   sessionSortFrom,
   shortPath,
   taskSnapshot,
@@ -325,9 +326,7 @@ function SortableSessionItem({
     : forkProblem
       ? { ...presentation, state: forkProblem.retry ? 'error' : 'unconfirmed',
           label: forkProblem.retry ? 'Fork failed' : 'Check fork', description: forkProblem.message }
-    : uiV2 && presentation.state === 'tasks'
-      ? { ...presentation, state: 'running', label: 'Working', description: 'Working' }
-      : presentation
+    : uiV2 ? v2SessionPresentation(presentation) : presentation
   const state = rowPresentation === presentation && !uiV2 && presentation.state === 'tasks' && runningBackgroundTasks > 0
     ? null
     : <SessionState presentation={rowPresentation} activityTitle={uiV2 ? activity.title : undefined} />

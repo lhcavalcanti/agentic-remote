@@ -23340,6 +23340,53 @@ describe('App', () => {
       expect(screen.queryByRole('listitem', { name: 'Course Platform attachment' })).toBeNull()
     })
 
+    it('attaches one file for a session named twice in a draft, also after a reload', async () => {
+      const user = userEvent.setup()
+      const page = render(<App />)
+      await screen.findAllByText('Course Platform')
+      await user.type(screen.getByLabelText('Message'), 'Ask @cou{Enter}')
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(`Ask @Course Platform \n\n${line}`))
+      await user.keyboard('and @cou{Enter}')
+      expect(screen.getByLabelText('Message')).toHaveValue(`Ask @Course Platform and @Course Platform \n\n${line}`)
+      page.unmount()
+
+      const box = await openBox()
+      await user.type(box, '@cou{Enter}', { initialSelectionStart: 0, initialSelectionEnd: 3 })
+      expect(box).toHaveValue(`@Course Platform  @Course Platform and @Course Platform \n\n${line}`)
+      expect(createSessionReference).toHaveBeenCalledOnce()
+      expect(screen.getAllByRole('listitem', { name: 'Course Platform attachment' })).toHaveLength(1)
+
+      // Once its line is gone, the next message needs a file of its own.
+      await user.clear(box)
+      await user.type(box, '@cou{Enter}')
+      await waitFor(() => expect(box).toHaveValue(`@Course Platform \n\n${line}`))
+      expect(createSessionReference).toHaveBeenCalledTimes(2)
+    })
+
+    it('tries a failed reference again when its session is chosen again', async () => {
+      vi.mocked(createSessionReference).mockRejectedValueOnce(new Error('worker-node is offline'))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, 'Ask @cou{Enter}')
+      expect(await screen.findByRole('button', { name: 'Retry Course Platform' })).toBeVisible()
+      await user.type(box, 'and @cou{Enter}')
+      await waitFor(() => expect(box).toHaveValue(`Ask @Course Platform and @Course Platform \n\n${line}`))
+      expect(createSessionReference).toHaveBeenCalledTimes(2)
+      expect(screen.getAllByRole('listitem', { name: 'Course Platform attachment' })).toHaveLength(1)
+      expect(screen.queryByRole('button', { name: 'Retry Course Platform' })).toBeNull()
+    })
+
+    it('words a session that waits on background work as the v2 Sessions list does', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      const box = await openBox()
+      publish({
+        type: 'session.tasks.updated', computerId: second.computerId, sessionId: second.id,
+        supported: true, runningCount: 1, hasRunningBackgroundAgent: true, tasks: [],
+      })
+      await userEvent.setup().type(box, '@sec')
+      expect(choices()).toEqual(['Second chatdevelopmentWorking'])
+    })
+
     it('opens the session from its chip in v2, and copies the path once it is not listed', async () => {
       seedHubSettings({ previewFeatures: { uiV2: true } })
       const asked = {

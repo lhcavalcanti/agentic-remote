@@ -2188,7 +2188,7 @@ describe('multi-node hub', () => {
 
   describe('references to another session', () => {
     async function pairedHub({ node, remoteMessages }: {
-      node?: { version: string }
+      node?: { version: string | undefined }
       remoteMessages?: SessionDetail['messages']
     } = {}) {
       const localService = new FakeSessionService(session('local-session', 'Local'), session('other-session', 'Other'))
@@ -2209,7 +2209,7 @@ describe('multi-node hub', () => {
         service: remoteService,
       })
       onTestFinished(async () => { await Promise.all([hub.app.close(), remote.app.close()]) })
-      if (node) vi.spyOn(remote.identity, 'info', 'get').mockReturnValue({ ...remote.identity.info, ...node })
+      if (node) vi.spyOn(remote.identity, 'info', 'get').mockReturnValue({ ...remote.identity.info, ...node } as typeof remote.identity.info)
       await remote.app.listen({ host: '127.0.0.1', port: 0 })
       const { port } = remote.app.server.address() as AddressInfo
       expect((await hub.app.inject({
@@ -2316,7 +2316,7 @@ describe('multi-node hub', () => {
       expect(text).not.toContain('Earlier messages are left out.')
     })
 
-    it.each(['1.15.0', 'unreleased'])('does not read a target from a node (%s) that may open it, but stores a file on one', async (version) => {
+    it.each(['1.15.0', 'unreleased', undefined])('does not read a target from a node (%s) that may open it, but stores a file on one', async (version) => {
       const { hubId, nodeId, localService, remoteService, refer } = await pairedHub({ node: { version } })
       const read = vi.spyOn(remoteService, 'getSession')
       const open = vi.spyOn(remoteService, 'openSession')

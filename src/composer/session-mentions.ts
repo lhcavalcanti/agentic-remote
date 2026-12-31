@@ -34,7 +34,7 @@ export function mentionName(title: string): string {
 
 /** Whether the text has the line of a file about this session. */
 export function attachesReference(text: string, target: SessionReferenceTarget): boolean {
-  return [...text.matchAll(/^Attached file: `(?:[^`\n]*\/)?([^`/\n]+)`$/gm)].some(([, name]) => {
+  return [...text.matchAll(/^Attached file: `(?:[^`\n]*\/)?([^`/\n]+)`[ \t]*$/gm)].some(([, name]) => {
     const found = parseSessionReferenceFilename(name!)
     return found?.computerId === target.computerId && found.sessionId === target.sessionId
   })

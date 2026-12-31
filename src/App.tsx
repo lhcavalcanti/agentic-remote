@@ -14669,10 +14669,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function retryAttachment(attachment: ComposerAttachment): Promise<void> {
+    // On its way from here on, also while it waits behind other uploads: a
+    // message waits for it, and asked for twice, it is tried once.
+    const asked = currentAttachment(attachment.id)
+    if (asked?.status !== 'failed') return Promise.resolve()
+    updateAttachment(asked.ownerKey, asked.id, { status: 'uploading', error: undefined, retryable: undefined })
     return queueAttachmentWork(async () => {
-      // Asked for twice while other uploads ran, it is tried once.
       const live = currentAttachment(attachment.id)
-      if (live?.status !== 'failed') return
+      if (!live) return
       if (live.file || live.reference) setError(undefined)
       await uploadFile(live)
     })

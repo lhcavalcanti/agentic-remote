@@ -359,7 +359,8 @@ reuse valid authorization quietly. When sign-in expires, tap **Sign in** in
 the status row in Sessions, Oracle or a conversation. Tap the rest of the
 row for the last successful update and **More options** (Open web, pairing
 and the remember preference). Welcome and Settings show **Sign in to resume**.
-The conversation and draft stay in place.
+The conversation and draft stay in place. Going back to Sessions while paused
+or reconnecting clears the saved conversation and its **Open web** link.
 System sign-in and operator approval are
 still required for a new grant. **Disconnect** removes the saved grant but
 keeps pairing. **Open web** stays in Safari and never signs
@@ -449,10 +450,11 @@ same place do not save anything.
 category creation, renaming and deletion. Reordering uses dragging rather
 than visible up/down buttons; equivalent **Move up** and **Move down**
 VoiceOver actions remain available. Deleting a category leaves its sessions
-on their computers. Session dragging is disabled for non-custom sorts, and
-all dragging is disabled during search or filtering on Sessions. Category
-placement through Organize remains available with a non-custom sort. No
-filtered list is submitted as a replacement order.
+on their computers. Session dragging requires a successful settings read
+and custom sort. If settings are unavailable or another sort is active,
+**Move to category** still works without specifying a position. Searching
+or filtering disables all dragging in Sessions. No filtered list is
+submitted as a replacement order.
 
 Safe reordering under computers requires the hub to advertise
 `supportsGuardedReorder: true` on `GET /api/session-order` and support

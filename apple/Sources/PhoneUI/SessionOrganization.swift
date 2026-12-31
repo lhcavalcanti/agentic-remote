@@ -39,15 +39,19 @@ struct OrganizationSheet: View {
                         if space.actionUncertain {
                             Text("Editing is paused. Tap Done, check your unconfirmed answer in its conversation, then tap “I checked the request”.")
                                 .foregroundStyle(theme.amber)
-                        } else {
+                        } else if snapshot.canReorderSessions {
                             Label("Hold and drag sessions or category headers. Moving between categories moves the whole fork family.", systemImage: "hand.draw")
+                        } else if snapshot.settings == nil {
+                            Text("The hub’s sort setting is unavailable. You can still use Move to category.")
+                        } else {
+                            Text("Session reordering is off while the web app uses a non-custom sort. Category placement still syncs.")
                         }
                         if let error = space.organizationError { Text(error).foregroundStyle(theme.amber) }
                         if let issue = drag.issue { Text(issue).foregroundStyle(theme.amber) }
                         if stale && !drag.explainsFailure(space.organizationError) {
                             Text(Workspace.organizationConflictMessage).foregroundStyle(theme.amber)
                         }
-                        if stale || space.organizationError != nil || !space.ready {
+                        if stale || space.organizationError != nil || !space.ready || snapshot.settings == nil {
                             Button("Review latest organization") {
                                 Task {
                                     guard await space.reviewOrganization(epoch: epoch), epoch == space.epoch else { return }
@@ -56,9 +60,7 @@ struct OrganizationSheet: View {
                                 }
                             }.disabled(space.busy || space.reviewingOrganization || epoch != space.epoch)
                         }
-                        if !snapshot.manualOrder {
-                            Text("Session reordering is off while the web app uses a non-custom sort. Category placement still syncs.")
-                        } else if !snapshot.supportsGuardedReorder {
+                        if snapshot.canReorderSessions && !snapshot.supportsGuardedReorder {
                             Text("Update the hub to reorder sessions under computers safely. Categories can still be edited.")
                         }
                         if snapshot.categoryRevision < 0 {

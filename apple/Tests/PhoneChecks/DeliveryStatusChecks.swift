@@ -1,4 +1,4 @@
-import AgenticKit
+@testable import AgenticKit
 import Foundation
 @testable import PhoneUI
 import Synchronization
@@ -14,6 +14,7 @@ private final class DeliveryStatusFixture: URLProtocol, @unchecked Sendable {
         var writes = [String]()
         var holdWrite = false
         var holdCategories = false
+        var settingsFailure: Int?
         var categoryConflict = false
         var categoryPosts = 0
         var categoryRevision = 1
@@ -69,7 +70,7 @@ private final class DeliveryStatusFixture: URLProtocol, @unchecked Sendable {
                 if request.httpMethod == "POST" { state.categoryRevision += 1 }
                 return state.categoryRevision
             }
-            let json = #"{"sessionCategories":{"revision":\#(revision),"categories":[]}}"#
+            let json = #"{"sessionCategories":{"revision":\#(revision),"categories":[{"id":"field","name":"Field","collapsed":false,"sessions":[]}]}}"#
             if request.httpMethod == "GET" && value.holdCategories {
                 Self.state.withLock { $0.release = { self.reply(json) } }
             } else { reply(json) }
@@ -106,7 +107,9 @@ private final class DeliveryStatusFixture: URLProtocol, @unchecked Sendable {
         case "/api/sessions":
             reply(#"{"sessions":[\#(row("one")),\#(row("two"))],"answeredComputerIds":["forge"],"pairingGenerations":{"forge":"g"}}"#,
                   status: value.readStatus)
-        case "/api/settings": reply(#"{"settings":{"profileId":"fixture","revision":1,"values":{}}}"#)
+        case "/api/settings":
+            if let status = value.settingsFailure { reply("{}", status: status) }
+            else { reply(#"{"settings":{"profileId":"fixture","revision":1,"values":{}}}"#) }
         case "/api/last-opened-session": reply(#"{"lastOpened":null}"#)
         case "/api/computers/forge/sessions/one": reply(#"{"session":\#(row("one"))}"#)
         case "/api/computers/forge/sessions/two": reply(#"{"session":\#(row("two"))}"#)
@@ -230,6 +233,25 @@ private final class DeliveryStatusFixture: URLProtocol, @unchecked Sendable {
            "Review failed to apply the restored hub's lower category and lane revisions")
     let afterReview = await space.organize(.create("After review"), epoch: space.epoch, revision: 2)
     expect(afterReview && space.data.categoryRevision == 3, "Review left organization stuck on 409")
+
+    for status in [503, 404, 200] {
+        DeliveryStatusFixture.state.withLock { $0 = .init(settingsFailure: status) }
+        let client = Hub(grant: grant, policy: .phone, transport: DeliveryStatusFixture.self)
+        let snapshot = try await client.snapshot()
+        let before = DeliveryStatusFixture.state.withLock { $0.requests }
+        let edits: [OrganizationEdit] = [.lane("forge", expected: lane, order: reversed),
+                                         .move([one], category: "field", index: 0)]
+        for edit in edits {
+            do {
+                _ = try await client.organize(edit, revision: snapshot.categoryRevision)
+                expect(false, "Hub accepted a reorder without settings (\(status))")
+            } catch HubError.response(409) {}
+            catch { expect(false, "Unexpected unavailable-sort error: \(error)") }
+        }
+        expect(DeliveryStatusFixture.state.withLock { $0.requests } == before,
+               "An indexed edit reached the hub with unavailable settings (\(status))")
+        client.close()
+    }
 
     await reset()
     let work = phone.profiles.active.id

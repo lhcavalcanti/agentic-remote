@@ -77,7 +77,7 @@ final class OrganizationDrag {
         let title: String
         switch item {
         case .session(let key):
-            guard snapshot.manualOrder, let row = snapshot.session(key) else { return }
+            guard snapshot.canReorderSessions, let row = snapshot.session(key) else { return }
             anchor = .session(key); title = row.title
         case .category(let id):
             guard let category = snapshot.categories.first(where: { $0.id == id }) else { return }
@@ -360,7 +360,7 @@ private struct OrganizationDragSurface: ViewModifier {
             .gesture(OrganizationHold(
                 eligible: { point in
                     guard canLift, let item = drag.source(at: point) else { return false }
-                    if case .session = item { return snapshot.manualOrder }
+                    if case .session = item { return snapshot.canReorderSessions }
                     return true
                 },
                 begin: { point in

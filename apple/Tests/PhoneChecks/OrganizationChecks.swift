@@ -3,7 +3,7 @@ import Foundation
 @testable import PhoneUI
 
 extension PhoneChecks {
-    @MainActor static func forkMovement() throws {
+    @MainActor static func forkMovement(settings: HubSettings) throws {
         let rows = try ["P","X","Y","Z","C"].map { id in
             var json: [String: Any] = ["id":id, "title":id, "computerId":"forge", "computerName":"Studio",
                                        "cwd":"/trail", "status":"idle", "messages":[], "updatedAt":"now"]
@@ -12,6 +12,7 @@ extension PhoneChecks {
         }
         let raw = rows.map(\.key.orderID)
         var snapshot = Workspace(sample: false).data
+        snapshot.settings = settings
         snapshot.sessions = rows
         snapshot.order.order["forge"] = raw
         snapshot.supportsGuardedReorder = true
@@ -51,7 +52,7 @@ extension PhoneChecks {
         }
     }
 
-    private static func familyTransfers() throws {
+    private static func familyTransfers(settings: HubSettings) throws {
         func row(_ id: String, _ parent: String? = nil, computer: String = "forge") throws -> Session {
             var json: [String: Any] = ["id": id, "title": id, "computerId": computer, "computerName": "Studio",
                                        "cwd": "/trail", "status": "idle", "messages": [], "updatedAt": "now"]
@@ -62,6 +63,7 @@ extension PhoneChecks {
         let peer = try row("X"), target = try row("Y")
         let family = [parent.key, child.key, grandchild.key]
         var data = Snapshot()
+        data.settings = settings
         data.sessions = try [child, target, parent, peer, grandchild, row("other", "P", computer: "atlas"), row("away", "P")]
         data.categoryRevision = 1
         data.categories = [
@@ -107,9 +109,10 @@ extension PhoneChecks {
     }
 
     @MainActor static func organizationDrag(_ phone: PhoneModel) throws {
-        try forkMovement()
-        try familyTransfers()
         var snapshot = phone.space.data
+        guard let settings = snapshot.settings else { preconditionFailure("Missing fixture settings") }
+        try forkMovement(settings: settings)
+        try familyTransfers(settings: settings)
         let a = Key(computer: "forge", session: "s-1"), b = Key(computer: "forge", session: "s-2")
         snapshot.categoryRevision = 1
         snapshot.supportsGuardedReorder = true
@@ -164,6 +167,15 @@ extension PhoneChecks {
         precondition(drop(.category("third"), .categoryOrder("field", after: false)) != nil)
         snapshot.settings = nil
         snapshot.supportsGuardedReorder = true
+        let missingSettings = OrganizationCapture(snapshot, epoch: phone.space.epoch)
+        precondition(drop(.session(a), .row(b, after: true)) == nil, "Unavailable settings enabled drag")
+        precondition(SessionOrganization.step(.session(a), by: 1, in: snapshot, visible: visible) == nil,
+                     "Unavailable settings enabled VoiceOver reordering")
+        precondition(SessionOrganization.categorize(a, into: "field", in: snapshot) != nil,
+                     "Missing sort must not block the category menu")
+        snapshot.settings = settings
+        precondition(!missingSettings.matches(snapshot, epoch: phone.space.epoch),
+                     "An editor with no settings missed recovery to the default custom sort")
         snapshot.sessions[1].forkedFrom = .init(sessionId: a.session)
         precondition(drop(.session(b), .row(a, after: false)) == nil, "fork ancestors cannot be reordered")
         snapshot.sessions[1].forkedFrom = nil
@@ -371,6 +383,7 @@ extension PhoneChecks {
 
     @MainActor static func organizationProjection(_ phone: PhoneModel) throws {
         let space = phone.space
+        let settings = space.data.settings
         let a = "forge:s-1", b = "forge:s-2"
         space.data.categories = try JSONDecoder().decode([AgenticKit.Category].self, from: Data("""
         [{"id":"field","name":"Fieldwork","collapsed":true,"sessions":["\(b)","\(a)","forge:unknown"]}]
@@ -393,7 +406,7 @@ extension PhoneChecks {
         space.data.order.showHidden = true
         precondition(phone.navigation(.unread, "").groups[0].shown.map(\.key.orderID) == [a])
         let order = ["forge:unknown", a, "forge:hidden", b, "forge:retained"]
-        space.data.settings = nil
+        space.data.settings = settings
         space.data.categories = []
         space.data.supportsGuardedReorder = true
         space.data.order.order["forge"] = order

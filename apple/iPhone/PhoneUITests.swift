@@ -1094,6 +1094,8 @@ final class PhoneUITests: XCTestCase {
                         json = ["supportsGuardedReorder": true, "sessionOrder": ["revision": saved.orderRevision,
                             "order": ["forge": saved.order]]]
                         if !guarded { json.removeValue(forKey: "supportsGuardedReorder") }
+                    case "/api/settings":
+                        json = ["settings": ["profileId": "fixture", "revision": 1, "values": ["sessionSort": "custom"]]]
                     case let path where path.hasPrefix("/api/session-categories"): json = groups
                     case "/api/computers/forge/sessions/one": json = ["session": row("one", "Plan the route")]
                     case "/api/computers/forge/sessions/two": json = ["session": row("two", "Review trail maps")]
@@ -1459,6 +1461,8 @@ final class PhoneUITests: XCTestCase {
                     body = #"{"sessions":[{"id":"one","title":"Plan the route",\#(row)},{"id":"two","title":"Review trail maps",\#(row)}],"answeredComputerIds":["forge"],"pairingGenerations":{"forge":"g"}}"#
                 case "/api/session-order":
                     body = #"{"supportsGuardedReorder":true,"sessionOrder":{"revision":1,"order":{"forge":["forge:one","forge:two"]}}}"#
+                case "/api/settings":
+                    body = #"{"settings":{"profileId":"fixture","revision":1,"values":{}}}"#
                 case "/api/session-categories", "/api/session-categories/field", "/api/session-categories/move":
                     body = groups
                 case "/api/computers/forge/sessions/one":

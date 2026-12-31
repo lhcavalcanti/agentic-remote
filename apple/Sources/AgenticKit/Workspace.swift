@@ -362,7 +362,6 @@ package final class Workspace {
         // targets and delivery checks still belong to the current workspace epoch.
         if client.policy == .phone, hub == nil, let origin = client.origin,
            challengedOrigin == origin, connectionProfile == identity {
-            pausedPhoneLease = nil
             challengedOrigin = nil
             challengedKey = nil
             hub = client
@@ -637,8 +636,8 @@ package final class Workspace {
         cancelVoice()
         challengedOrigin = challenge ? origin : nil
         challengedKey = challenge ? selection?.key : nil
-        // Back still clears this login's focus while its transport is gone.
-        pausedPhoneLease = hub?.policy == .phone ? hub?.lease : nil
+        // A retry can pause again before its first roster replaces the saved login.
+        if hub?.policy == .phone, let lease = hub?.lease, lease.held { pausedPhoneLease = lease }
         endHandoff()
         hub?.close()
         hub = nil
@@ -790,7 +789,9 @@ package final class Workspace {
 
     package func returnToList() {
         awaitingFocus = false
-        (hub?.lease ?? pausedPhoneLease)?.select(nil)
+        challengedKey = nil
+        if let lease = hub?.lease, lease.held { lease.select(nil) }
+        else { pausedPhoneLease?.select(nil) }
         selection = nil
         clearDetail()
     }

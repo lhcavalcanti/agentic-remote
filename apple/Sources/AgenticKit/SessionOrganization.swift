@@ -28,6 +28,7 @@ package struct OrganizationCapture: Sendable {
         guard self.epoch == epoch, snapshot.categoryRevision == current.categoryRevision,
               snapshot.order.order == current.order.order, snapshot.order.hidden == current.order.hidden,
               snapshot.order.showHidden == current.order.showHidden,
+              snapshot.canReorderSessions == current.canReorderSessions,
               snapshot.settings?.values.sessionSort == current.settings?.values.sessionSort,
               snapshot.supportsGuardedReorder == current.supportsGuardedReorder,
               snapshot.computers.count == current.computers.count,
@@ -74,7 +75,7 @@ package enum SessionOrganization {
 
     package static func placement(_ key: Key, over anchor: Key, after: Bool, in snapshot: Snapshot,
                                   visible: Set<String>) -> (edit: OrganizationEdit, slot: SessionForkRow.Placement)? {
-        guard snapshot.categoryRevision >= 0, snapshot.manualOrder,
+        guard snapshot.categoryRevision >= 0, snapshot.canReorderSessions,
               visible.contains(key.orderID), visible.contains(anchor.orderID) else { return nil }
         let group = snapshot.categories.first { $0.sessions.contains(anchor.orderID) }
         let categorized = Set(snapshot.categories.flatMap(\.sessions))
@@ -135,7 +136,7 @@ package enum SessionOrganization {
             let index = over + (after ? 1 : 0)
             return index == from ? nil : .categoryIndex(id, index)
         }
-        guard case .session(let key) = item, snapshot.manualOrder, snapshot.session(key) != nil else { return nil }
+        guard case .session(let key) = item, snapshot.canReorderSessions, snapshot.session(key) != nil else { return nil }
         switch destination {
         case .category(let id):
             return categorize(key, into: id, in: snapshot)

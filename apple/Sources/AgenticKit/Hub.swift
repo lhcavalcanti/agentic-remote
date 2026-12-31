@@ -564,7 +564,7 @@ package final class Hub {
             case .lane(let computer, let expected, let order):
                 struct Lane: Encodable { let expected, order: [String] }
                 guard verified.supportsGuardedReorder else { throw HubError.organizationUnavailable }
-                guard verified.manualOrder, Self.validID(computer),
+                guard verified.canReorderSessions, Self.validID(computer),
                       verified.order.order[computer] == expected, Set(expected).count == expected.count,
                       order.count == expected.count, Set(order) == Set(expected) else { throw HubError.response(409) }
                 let reply: Order = try await exchange("session-order/" + Origin.encode(computer),
@@ -599,7 +599,7 @@ package final class Hub {
                 fields.collapsedShows = value
             case .move(let keys, let id, let index):
                 guard let key = keys.first, keys.count <= 2000, verified.session(key) != nil,
-                      index == nil || verified.manualOrder else { throw HubError.response(409) }
+                      index == nil || verified.canReorderSessions else { throw HubError.response(409) }
                 let source = verified.categories.first { $0.sessions.contains(key.orderID) }
                 let expected = source?.id == id ? [key] : SessionOrganization.family(key, in: verified).map(\.key)
                 guard keys == expected else { throw HubError.response(409) }

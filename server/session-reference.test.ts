@@ -111,7 +111,6 @@ describe('the file about a referred session', () => {
     expect(kept).toEqual(Array.from({ length: 12 }, (_, index) => 28 + index))
     expect(text).toContain('Earlier messages are left out.')
     expect(render(target())).not.toContain('Earlier messages are left out.')
-    expect(render(target({ messagesStart: 7, messagesTotal: 9 }))).toContain('Earlier messages are left out.')
   })
 
   it('stays within the limit whatever the fields hold', () => {

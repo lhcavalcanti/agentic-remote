@@ -1,4 +1,5 @@
 import type { ManagedSession } from '../../shared/contracts'
+import { parseSessionReferenceFilename, type SessionReferenceTarget } from '../../shared/session-references'
 import { sessionKey, sortSessionView } from '../session-presentation'
 
 const MENTION_CHOICES = 8
@@ -29,6 +30,14 @@ export function mentionAt(text: string, caret: number): SessionMention | undefin
 /** A title as it is written in a message: on one line. */
 export function mentionName(title: string): string {
   return title.replace(/\s+/g, ' ').trim()
+}
+
+/** Whether the text has the line of a file about this session. */
+export function attachesReference(text: string, target: SessionReferenceTarget): boolean {
+  return [...text.matchAll(/^Attached file: `(?:[^`\n]*\/)?([^`/\n]+)`$/gm)].some(([, name]) => {
+    const found = parseSessionReferenceFilename(name!)
+    return found?.computerId === target.computerId && found.sessionId === target.sessionId
+  })
 }
 
 /** The open sessions with every word of the query in their title, the latest activity first. */

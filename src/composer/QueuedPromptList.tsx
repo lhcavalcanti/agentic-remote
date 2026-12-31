@@ -68,7 +68,7 @@ function SortableQueuedPrompt({
         )}
         {from ? (
           <>
-            <strong className="queued-prompt__from">From <bdi>{from.title}</bdi></strong>{' '}
+            <strong className="queued-prompt__from">From <bdi>{from.title}</bdi>{' '}</strong>
             <span className="queued-prompt__words">{from.text}</span>
           </>
         ) : prompt.content}

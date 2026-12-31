@@ -156,7 +156,19 @@ extension PhoneChecks {
         drag.begin(at: CGPoint(x: 100, y: 30), snapshot: snapshot, epoch: epoch, visible: visible)
         drag.update(CGPoint(x: 100, y: 330))
         precondition(drag.hover?.edit == .move(a, category: "empty", index: nil))
+        let original = phone.space.data
+        snapshot.order.hidden = [b.orderID]
         drag.cancel()
+        drag.begin(at: CGPoint(x: 100, y: 30), snapshot: snapshot, epoch: phone.space.epoch, visible: [a.orderID])
+        drag.update(CGPoint(x: 100, y: 330))
+        phone.space.data = snapshot
+        phone.space.data.sessions[1].status = "waiting"
+        precondition(phone.space.filtered(.all, "").contains { $0.key == b })
+        drag.finish(space: phone.space) { preconditionFailure("Saved against obsolete visible rows") }
+        precondition(drag.issue != nil, "Becoming visible during a drag must invalidate the drop")
+        phone.space.data = original
+        snapshot.order.hidden = nil
+        drag.issue = nil
         precondition(drag.lift == nil && drag.hover == nil && drag.indicator == nil)
         drag.begin(at: CGPoint(x: 100, y: 30), snapshot: snapshot, epoch: epoch, visible: visible)
         drag.update(CGPoint(x: 500, y: 330))

@@ -1,6 +1,12 @@
 import AgenticKit
 import SwiftUI
 
+extension SidebarRows {
+    var displayedIDs: Set<String> {
+        Set((groups.flatMap(\.shown) + lanes.flatMap(\.rows)).map(\.key.orderID))
+    }
+}
+
 struct SessionList<Header: View>: View {
     let phone: PhoneModel
     @Bindable var runtime: PhoneRuntime
@@ -70,10 +76,25 @@ struct SessionList<Header: View>: View {
         }.scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
     }
 
+    private func toggle(_ group: SidebarRows.Group) {
+        guard phone.visit == visit, !filtering, !drag.suppressTap else { return }
+        let space = runtime.space
+        if !space.ready {
+            runtime.offline.toggle(group.id, in: space)
+            return
+        }
+        let epoch = space.epoch
+        let revision = space.data.categoryRevision
+        Task {
+            guard phone.visit == visit, !filtering else { return }
+            await space.organize(.collapse(group.id, !group.category.collapsed), epoch: epoch, revision: revision)
+        }
+    }
+
     var body: some View {
         let navigation = phone.navigation(filter, search, offline: runtime.offline)
         let groups = navigation.lanes
-        let visible = Set((navigation.groups.flatMap(\.shown) + groups.flatMap(\.rows)).map(\.key.orderID))
+        let visible = navigation.displayedIDs
         VStack(spacing: 8) {
             if !type.isAccessibilitySize { controls }
             ScrollView {
@@ -110,21 +131,11 @@ struct SessionList<Header: View>: View {
                         }
                     }
                     ForEach(navigation.groups) { group in
+                        let disabled = filtering || (runtime.space.ready
+                            ? runtime.space.busy || runtime.space.actionUncertain || runtime.space.organizationUncertain
+                            : !group.category.collapsed)
                         VStack(alignment: .leading, spacing: 7) {
-                            Button {
-                                guard phone.visit == visit, !drag.suppressTap else { return }
-                                if !phone.space.ready {
-                                    runtime.offline.toggle(group.id, in: phone.space)
-                                    return
-                                }
-                                let epoch = phone.space.epoch
-                                let revision = phone.space.data.categoryRevision
-                                Task {
-                                    guard phone.visit == visit else { return }
-                                    await runtime.space.organize(.collapse(group.id, !group.category.collapsed),
-                                                               epoch: epoch, revision: revision)
-                                }
-                            } label: {
+                            Button { toggle(group) } label: {
                                 HStack {
                                     Image(systemName: group.collapsed ? "chevron.right" : "chevron.down")
                                     Text(verbatim: group.category.name).font(.headline)
@@ -143,17 +154,21 @@ struct SessionList<Header: View>: View {
                                 snapshot: phone.space.data, enabled: dragEnabled, visible: visible)
                             .accessibilityValue(group.collapsed ? "Collapsed" : "Expanded")
                             .accessibilityHint(phone.space.ready ? "" : "Show or hide cached sessions temporarily. Not saved to the hub.")
-                            .disabled(filtering || (phone.space.ready
-                                ? phone.space.busy || phone.space.actionUncertain || phone.space.organizationUncertain
-                                : !group.category.collapsed))
+                            .disabled(disabled)
                             if !filtering, runtime.offline.expanded(in: phone.space).contains(group.id) {
                                 Text("Shown temporarily on this iPhone").font(.caption).foregroundStyle(theme.muted)
                             }
                             if !group.shown.isEmpty {
                                 sessionRows(group.display, visible: visible, computerName: phone.space.data.computers.count > 1)
                             }
-                            if group.collapsed && group.members.count > group.shown.count {
-                                Text("\(group.members.count - group.shown.count) more").font(.caption).foregroundStyle(theme.muted)
+                            if group.collapsed && runtime.space.data.collapsedShows != "none" && group.members.count > group.shown.count {
+                                Button { toggle(group) } label: {
+                                    Text("\(group.members.count - group.shown.count) more")
+                                        .font(.caption).foregroundStyle(theme.accent)
+                                        .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                                }
+                                .accessibilityHint("Expand \(group.category.name)")
+                                .disabled(disabled)
                             }
                         }
                         .organizationAnchor(.category(group.id), drag: drag)

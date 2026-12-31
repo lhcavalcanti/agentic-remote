@@ -1213,6 +1213,16 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     report.expect(lapsed401.failed && accepted.hasLogin(expiring.profile.id),
                   "Hub:339: a 401 after the roster accepted the CLI grant refused the login")
     expiring.close()
+    SavedFixture.reset()
+    let manual = Hub(grant: try TunnelGrant(tunnel, data: tunnelSecret, account: accountA),
+                     policy: .desktop, transport: SavedFixture.self)
+    accepted.remember(manual, profile: expiring.profile)
+    let desktop = Workspace(sample: false)
+    desktop.inspector = .none
+    desktop.beginConnection(client: manual, profile: expiring.profile.id)
+    await desktop.refresh()
+    report.expect(desktop.selection?.key?.session == "one", "Desktop reconnect lost the fallback when focus was absent")
+    desktop.disconnect()
 
     // Hub:342: with a login the app holds, a captive portal (a redirect or an HTML page that isn't Access's own)
     // after the first snapshot is offline: still connected, nothing paused, the draft kept, the next read ready.
@@ -1688,7 +1698,28 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
         space.beginConnection(client: fresh, profile: active.id)
         await space.refresh()
         report.expect(space.selection?.key == key, "interactive reauthorization did not restore prior phone focus")
+        space.pauseConnection("Expired")
+        space.returnToList()
+        let fromList = Hub(grant: grant, policy: .phone, transport: SavedFixture.self)
+        cold.remember(fromList, profile: active)
+        space.beginConnection(client: fromList, profile: active.id)
+        await space.refresh()
         space.disconnect()
+        let reopened = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: bench.launch(),
+                                  pairing: { _, _ in binding })
+        reopened.space.inspector = .none
+        await reopened.restore()
+        await reopened.refreshConnection()
+        report.expect(reopened.space.ready && reopened.path.isEmpty,
+                      "Backing out while paused reopened the old conversation after reauthorization")
+        SavedFixture.state.withLock { $0.tunnelStatus = 401 }
+        await reopened.space.refresh()
+        let attempts = SavedFixture.now.requests
+        reopened.rememberTunnel(true)
+        await reopened.restore()
+        report.expect(reopened.space.origin == nil && reopened.tunnelEntry != nil && SavedFixture.now.requests == attempts,
+                      "A refused phone grant was silently reattached after an accepted roster")
+        SavedFixture.state.withLock { $0.tunnelStatus = nil }
         let rejected = Hub(grant: grant, policy: .phone, transport: SavedFixture.self)
         cold.remember(rejected, profile: active)
         SavedFixture.state.withLock { $0.portal = 302 }

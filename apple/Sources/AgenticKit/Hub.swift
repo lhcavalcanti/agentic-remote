@@ -376,9 +376,9 @@ package final class Hub {
                         throw HubError.response(http.statusCode)
                     }
                     if http.statusCode == 403 { throw HubError.offline }
-                    // Only the roster can refuse the login itself. A tunnel grant it accepted before has expired
-                    // instead: the workspace is paused and needs one Connect or Login.
-                    if path == "computers" && !(grant != nil && rosterAccepted) { lease?.refuse() }
+                    // The desktop can mint a fresh CLI grant. The phone would
+                    // just present the same refused grant again.
+                    if path == "computers" && !(policy == .desktop && grant != nil && rosterAccepted) { lease?.refuse() }
                 }
                 if access != nil { throw HubError.managedRefused }
                 throw origin == nil ? HubError.lanAccess : HubError.access
@@ -462,6 +462,8 @@ package final class Hub {
 
     private func readSnapshot(automatic: Bool) async throws -> Snapshot {
         do {
+            let startingCategories = verified.categoryRevision
+            let startingOrder = verified.order.revision
             let catalog = policy == .phone || !automatic || (catalogDate?.timeIntervalSinceNow ?? -61) < -60
             var computers = catalog ? try await self.computers() : verified.computers
             let list: Listing = try await request("sessions")
@@ -502,8 +504,16 @@ package final class Hub {
                 next.collapsedShows = verified.collapsedShows
             }
             next.supportsGuardedReorder = order.supportsGuardedReorder == true
-            next.apply(order.sessionOrder)
             guard !closed, !Task.isCancelled else { throw HubError.stale }
+            // An organization edit can commit while this poll is waiting on the hub.
+            // A later independent resync may still accept a reset revision.
+            let newerOrder = verified.order.revision > startingOrder && verified.order.revision > order.sessionOrder.revision
+            next.apply(newerOrder ? verified.order : order.sessionOrder)
+            if verified.categoryRevision > startingCategories && next.categoryRevision < verified.categoryRevision {
+                next.categories = verified.categories
+                next.categoryRevision = verified.categoryRevision
+                next.collapsedShows = verified.collapsedShows
+            }
             if catalog { catalogDate = .now }
             verified = next
             expiry = .now + .seconds(45)
@@ -614,9 +624,11 @@ package final class Hub {
             guard reply.sessionCategories.revision >= revision,
                   Set(reply.sessionCategories.categories.map(\.id)).count == reply.sessionCategories.categories.count
             else { throw HubError.uncertain }
-            verified.categories = reply.sessionCategories.categories
-            verified.categoryRevision = reply.sessionCategories.revision
-            verified.collapsedShows = reply.sessionCategories.collapsedShows ?? "attention-unread"
+            if reply.sessionCategories.revision >= verified.categoryRevision {
+                verified.categories = reply.sessionCategories.categories
+                verified.categoryRevision = reply.sessionCategories.revision
+                verified.collapsedShows = reply.sessionCategories.collapsedShows ?? "attention-unread"
+            }
             return OrganizationReply(groups: reply.sessionCategories)
         } catch HubError.response(404), HubError.response(405) {
             throw HubError.organizationUnavailable

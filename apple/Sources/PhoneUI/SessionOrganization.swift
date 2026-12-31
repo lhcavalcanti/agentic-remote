@@ -181,11 +181,8 @@ struct OrganizationSheet: View {
 
     private func save(_ edit: OrganizationEdit) {
         guard !disabled else { return }
-        let revision = snapshot.categoryRevision
-        Task {
-            if await space.organize(edit, epoch: epoch, revision: revision), space.epoch == epoch {
-                snapshot = space.data
-            }
+        drag.save(edit, capture: OrganizationCapture(snapshot, epoch: epoch), visible: [], space: space) { [space] in
+            snapshot = space.data
         }
     }
 }

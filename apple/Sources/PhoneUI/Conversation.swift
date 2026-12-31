@@ -132,14 +132,14 @@ struct Conversation: View {
                         if space.detailError != nil || space.detail?.needsYou == true {
                             BrowserLink(phone: phone, title: "Open session in Safari")
                         }
-                        if !space.ready, space.error != nil || space.detailError != nil,
+                        if space.error != nil || space.detailError != nil,
                            space.detail?.key != key, !space.draft(target).isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
                                 Label(space.blocked(target) ? "Unconfirmed send" : "Draft on this iPhone",
                                       systemImage: "pencil").font(.subheadline.bold()).foregroundStyle(theme.amber)
                                 Text(space.blocked(target)
-                                     ? "Read-only until the hub is available. Delivery is not confirmed. Reconnect and check before sending again."
-                                     : "Read-only until the hub is available. Your draft is still saved on this iPhone.")
+                                     ? "Read-only until the conversation loads. Delivery is not confirmed. Check before sending again."
+                                     : "Read-only until the conversation loads. Your draft is still saved on this iPhone.")
                                     .font(.footnote).foregroundStyle(theme.muted)
                                 Text(verbatim: space.draft(target)).font(.callout).textSelection(.enabled)
                             }.modifier(Panel())

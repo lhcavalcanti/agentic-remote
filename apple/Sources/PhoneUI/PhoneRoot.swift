@@ -111,10 +111,8 @@ public struct PhoneRoot: View {
                 requestBanner
             }
             if let warning = phone.loginWarning { Notice(text: warning) }
-            if page != .settings, space.selection == nil, let entry = phone.pausedTunnel {
-                resumeRow(entry)
-            } else if page != .settings, space.lastRefresh != nil, space.error != nil,
-                      !(type.isAccessibilitySize && page == .oracle) {
+            if page != .settings, phone.pausedTunnel == nil, space.lastRefresh != nil, space.error != nil,
+               !(type.isAccessibilitySize && page == .oracle) {
                 connectionStatus()
             }
         }
@@ -224,6 +222,9 @@ public struct PhoneRoot: View {
                     if typing && type.isAccessibilitySize {
                         SourceTag(phone: phone, switchable: page == .sessions).padding(.vertical, 4)
                     } else { heading }
+                }
+                if page != .settings, space.selection == nil, let entry = phone.pausedTunnel {
+                    resumeRow(entry).padding(.horizontal, 16).padding(.bottom, 6)
                 }
                 if page == .settings {
                     PhoneSettings(phone: phone, visit: visit, header: scrollingHeading)

@@ -592,6 +592,32 @@ final class PhoneUITests: XCTestCase {
     func testExpiredTunnelLight() { checkExpiredTunnel("Light") }
     func testExpiredTunnelDark() { checkExpiredTunnel("Graphite") }
 
+    func testExpiredTunnelWhileTyping() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["AGENTIC_TUNNEL_FIXTURE"] = "expiry"
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
+        app.launch()
+        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Plan the trail guide'")).firstMatch
+        XCTAssertTrue(app.buttons["Organize sessions"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Shared organization"].exists)
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        first.tap()
+        XCTAssertTrue(app.textViews["session-composer"].waitForExistence(timeout: 5))
+        let status = app.buttons["connection-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 22))
+        app.buttons["Sessions"].firstMatch.tap()
+        let search = app.textFields["Search sessions by title, computer, folder or provider"]
+        search.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(status.isHittable && app.buttons["Sign in"].isHittable)
+        app.buttons["Finish search"].tap()
+        app.buttons["Oracle"].firstMatch.tap()
+        app.textViews["oracle-composer"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(status.isHittable && app.buttons["Sign in"].isHittable)
+    }
+
     private func checkExpiredTunnel(_ theme: String) {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -1366,7 +1392,10 @@ final class PhoneUITests: XCTestCase {
         capture(app, "Organize edge scrolling preserves the complete lane")
     }
 
-    func testSharedSessionOrganization() throws {
+    func testUnavailableConversationDraft() throws { try sharedOrganization(detailOffline: true) }
+    func testSharedSessionOrganization() throws { try sharedOrganization(detailOffline: false) }
+
+    private func sharedOrganization(detailOffline: Bool) throws {
         continueAfterFailure = false
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
@@ -1390,7 +1419,7 @@ final class PhoneUITests: XCTestCase {
                 }
                 let saved = state.withLock { $0 }
                 let members = saved.reversed ? #""forge:one","forge:two""# : #""forge:two","forge:one""#
-                let groups = #"{"sessionCategories":{"revision":\#(saved.revision),"collapsedShows":"none","categories":[{"id":"field","name":"Fieldwork","collapsed":\#(saved.collapsed),"sessions":[\#(members)]}]}}"#
+                let groups = #"{"sessionCategories":{"revision":\#(saved.revision),"collapsedShows":"\#(detailOffline ? "attention" : "none")","categories":[{"id":"field","name":"Fieldwork","collapsed":\#(saved.collapsed),"sessions":[\#(members)]}]}}"#
                 let row = #""cwd":"/synthetic/trails","computerId":"forge","computerName":"Forge","status":"idle","provider":"copilot","executionMode":"sdk","updatedAt":"2026-12-21T18:00:00Z","messages":[]"#
                 let body: String
                 var status = 200
@@ -1407,8 +1436,9 @@ final class PhoneUITests: XCTestCase {
                     body = #"{"session":{"id":"one","title":"Plan the route",\#(row)}}"#
                 default: status = 404; body = "{}"
                 }
-                let payload = saved.offline ? "{}" : body
-                if saved.offline { status = 503 }
+                let refused = saved.offline && (!detailOffline || path == "/api/computers/forge/sessions/one")
+                let payload = refused ? "{}" : body
+                if refused { status = 503 }
                 let response = "HTTP/1.1 \(status) Fixture\r\nContent-Type: application/json\r\nContent-Length: \(payload.utf8.count)\r\nConnection: close\r\n\r\n\(payload)"
                 connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
             }
@@ -1428,6 +1458,18 @@ final class PhoneUITests: XCTestCase {
         capture(app, "Shared categories and custom order")
         category.tap()
         XCTAssertTrue(plan.waitForNonExistence(timeout: 5))
+        if detailOffline {
+            app.buttons["2 more"].tap()
+            plan.tap()
+            app.buttons["Summarize this project"].tap()
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            state.withLock { $0.offline = true }
+            plan.tap()
+            XCTAssertTrue(app.staticTexts["Summarize this project"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.textViews["session-composer"].exists || app.buttons["Send"].exists)
+            return
+        }
+        XCTAssertFalse(app.staticTexts["2 more"].exists, "Counts only should show the total once")
         capture(app, "Collapsed category counts")
         let search = app.textFields["Search sessions by title, computer, folder or provider"]
         search.tap()

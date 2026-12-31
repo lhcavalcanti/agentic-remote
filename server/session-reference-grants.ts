@@ -1,0 +1,108 @@
+import { randomUUID } from 'node:crypto'
+import { lstat, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { parseSessionReferenceFilename } from '../shared/session-references.js'
+
+export type ReferenceUse = 'ask' | 'tell'
+
+export interface ReferenceTarget {
+  /** The computer's own identity, which every hub knows it by; its routing ID can differ between hubs. */
+  computerId: string
+  sessionId: string
+  /** As the user saw it when they chose it. */
+  title: string
+}
+
+interface StoredGrant {
+  version: 1
+  target: ReferenceTarget
+  left: Record<ReferenceUse, number>
+}
+
+export const REFERENCE_LIMITS: Readonly<Record<ReferenceUse, number>> = { ask: 10, tell: 5 }
+
+export class SessionReferenceError extends Error {
+  constructor(message: string, readonly statusCode: number) {
+    super(message)
+    this.name = 'SessionReferenceError'
+  }
+}
+
+const grantPath = (file: string) => file.replace(/\.md$/, '.grant.json')
+const notMentioned = () => new SessionReferenceError(
+  'This is not a session the user mentioned here. Ask the user to mention it with @.', 404)
+
+/**
+ * What a session may do with the ones mentioned to it. The mention's file, in
+ * that session's own uploads, is the permission: what is left of it is kept
+ * beside it, so it goes when they go.
+ */
+export class SessionReferenceGrants {
+  private readonly spending = new Map<string, Promise<unknown>>()
+
+  constructor(private readonly uploads: string) {}
+
+  async grant(file: string, target: ReferenceTarget): Promise<void> {
+    await this.save(file, { version: 1, target, left: { ...REFERENCE_LIMITS } })
+  }
+
+  /** Takes one use. It is stored as used before this resolves. */
+  async spend(file: string, use: ReferenceUse): Promise<{ ownerId: string; target: ReferenceTarget; left: number }> {
+    const ownerId = await this.owner(file)
+    const before = this.spending.get(file) ?? Promise.resolve()
+    const spent = before.catch(() => undefined).then(async () => {
+      const grant = await this.read(file)
+      if (grant.left[use] < 1) {
+        throw new SessionReferenceError(
+          `This mention has been used up. Ask the user to mention ${grant.target.title} again with @.`, 429)
+      }
+      grant.left[use] -= 1
+      await this.save(file, grant)
+      return { ownerId, target: grant.target, left: grant.left[use] }
+    })
+    this.spending.set(file, spent)
+    try {
+      return await spent
+    } finally {
+      if (this.spending.get(file) === spent) this.spending.delete(file)
+    }
+  }
+
+  /** The session whose uploads hold the file, which must be a mention stored there and nothing else. */
+  async owner(file: string): Promise<string> {
+    const folder = path.dirname(file)
+    if (!path.isAbsolute(file) || path.normalize(file) !== file || !parseSessionReferenceFilename(path.basename(file))) {
+      throw notMentioned()
+    }
+    try {
+      const [root, real, entry] = await Promise.all([realpath(this.uploads), realpath(folder), lstat(file)])
+      if (path.dirname(real) !== root || !entry.isFile()) throw notMentioned()
+      return path.basename(real)
+    } catch {
+      throw notMentioned()
+    }
+  }
+
+  private async read(file: string): Promise<StoredGrant> {
+    try {
+      const grant = JSON.parse(await readFile(grantPath(file), 'utf8')) as StoredGrant
+      const { target, left } = grant
+      if (grant.version !== 1 || ![target.computerId, target.sessionId, target.title].every((value) => typeof value === 'string') ||
+          ![left.ask, left.tell].every(Number.isInteger)) throw notMentioned()
+      return grant
+    } catch {
+      throw notMentioned()
+    }
+  }
+
+  private async save(file: string, grant: StoredGrant): Promise<void> {
+    const next = `${grantPath(file)}.${randomUUID()}.tmp`
+    try {
+      await writeFile(next, `${JSON.stringify(grant)}\n`, { flag: 'wx', mode: 0o600 })
+      await rename(next, grantPath(file))
+    } catch (error) {
+      await rm(next, { force: true })
+      throw error
+    }
+  }
+}

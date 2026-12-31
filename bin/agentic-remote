@@ -50,6 +50,9 @@ Commands:
   voice-install [--accept-research-only] <profile>
       Explicitly download, verify, and atomically activate a local voice or
       transcription profile.
+  ask FILE "QUESTION"
+      For a session, not for people: ask a session that was mentioned to it
+      with @. FILE is the one that came with the mention.
   uninstall
       Stop and remove the service. Application data is preserved.
   help
@@ -2531,6 +2534,35 @@ uninstall_service() {
   printf 'Agentic Remote service removed. Data in %s was preserved.\n' "$HOME/.agentic-remote"
 }
 
+# Puts a question to a session mentioned in the one this runs in. The service decides whether it may.
+ask_session() {
+  (($# == 2)) || die 'usage: agentic-remote ask FILE "QUESTION"'
+  require_command node
+  HOST="$(config_value HOST)" PORT="$(config_value PORT)" node - "$@" <<'NODE'
+const [file, text] = process.argv.slice(2)
+const { HOST, PORT } = process.env
+const host = !HOST || HOST === '0.0.0.0' || HOST === 'localhost' ? '127.0.0.1' : HOST === '::' ? '::1' : HOST
+const fail = (message) => {
+  console.error(`agentic-remote: ${message}`)
+  process.exitCode = 1
+}
+fetch(`http://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${PORT || '4317'}/agent/references/ask`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ file, text }),
+  signal: AbortSignal.timeout(240_000),
+}).then(async (response) => {
+  const body = await response.json().catch(() => undefined)
+  if (response.ok && typeof body?.text === 'string') console.log(body.text)
+  // Fastify's own answer for a route it does not have holds a message as well.
+  else if (!response.ok && typeof body?.error === 'string' && body.message === undefined) fail(body.error)
+  else fail('Agentic Remote on this computer is too old for this. Ask the user to update it.')
+}, (error) => fail(error.name === 'TimeoutError'
+  ? 'No answer came in time. Try again later.'
+  : 'Agentic Remote is not running on this computer. Tell the user.'))
+NODE
+}
+
 command="${1:-help}"
 if (($# > 0)); then
   shift
@@ -2568,6 +2600,9 @@ case "$command" in
     ;;
   voice-install)
     voice_install "$@"
+    ;;
+  ask)
+    ask_session "$@"
     ;;
   uninstall)
     (($# == 0)) || die "uninstall does not accept options"

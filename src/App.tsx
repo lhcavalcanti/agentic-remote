@@ -1199,7 +1199,7 @@ function readComposerAttachments(
               computerId: ownerKey.slice(0, separator),
               sessionId: ownerKey.slice(separator + 1),
               ...(attachment.promptText === undefined
-                ? { status: 'failed' as const, error: 'Not added yet. Retry to add it.', retryable: true }
+                ? notAddedYet
                 : { status: 'attached' as const }),
             }
           })
@@ -1210,6 +1210,9 @@ function readComposerAttachments(
     return {}
   }
 }
+
+/** A reference whose file is not in its draft, which can still be asked for. */
+const notAddedYet = { status: 'failed', error: 'Not added yet. Retry to add it.', retryable: true } as const
 
 type AttachmentRow = Pick<ComposerAttachment, 'name' | 'promptText' | 'reference'>
 
@@ -14364,7 +14367,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         durableComposerDraft(liveAttachment.ownerKey, draft).text, liveAttachment,
         composerAttachmentsRef.current[liveAttachment.ownerKey] || [],
       ))) {
-        retireAttachments([liveAttachment])
+        // Only a message on its way may still name it, and can come back refused.
+        updateAttachment(liveAttachment.ownerKey, liveAttachment.id, notAddedYet)
         return
       }
       const append = () => appendComposerForKey(liveAttachment.ownerKey, promptText, false)

@@ -23537,9 +23537,10 @@ describe('App', () => {
       await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Course Platform attachment' })).toBeNull())
     })
 
-    it('does not add a file retried while its message is being sent to the next one', async () => {
+    it('does not add a file retried while its message is being sent to the next one, nor lose it if that is refused', async () => {
       vi.mocked(createSessionReference).mockRejectedValueOnce(new Error('worker-node is offline'))
-      vi.mocked(sendMessage).mockReturnValueOnce(new Promise(() => undefined))
+      let refuse!: (error: Error) => void
+      vi.mocked(sendMessage).mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject }))
       const user = userEvent.setup()
       const box = await openBox()
       await user.type(box, 'Ask @cou{Enter}')
@@ -23548,8 +23549,12 @@ describe('App', () => {
       await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
       await user.click(retry)
       expect(createSessionReference).toHaveBeenCalledTimes(2)
-      await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Course Platform attachment' })).toBeNull())
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
       expect(box).toHaveValue('')
+      await act(async () => refuse(new SubmissionError('The session is busy', 409, undefined, { uncertainDelivery: false })))
+      await waitFor(() => expect(box).toHaveValue('Ask @Course Platform anyway'))
+      await user.click(screen.getByRole('button', { name: 'Retry Course Platform' }))
+      await waitFor(() => expect(box).toHaveValue(`Ask @Course Platform anyway\n\n${line}`))
     })
 
     it('tells a title from a longer one that starts with it', async () => {

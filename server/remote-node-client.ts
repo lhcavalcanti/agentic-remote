@@ -646,8 +646,12 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     )
   }
 
+  async supportsSessionReferences(): Promise<boolean> {
+    return (await this.getInfo()).sessionReferences?.version === SESSION_REFERENCES_VERSION
+  }
+
   async storeSessionReference(sessionId: string, input: StoreSessionReferenceInput): Promise<StoredSessionReference> {
-    if ((await this.getInfo()).sessionReferences?.version !== SESSION_REFERENCES_VERSION) {
+    if (!await this.supportsSessionReferences()) {
       return {
         file: await this.uploadFile(sessionId, input.name, Buffer.from(input.text)),
         summaryOnly: `Update ${this.computer.name} so that its sessions can ask others.`,

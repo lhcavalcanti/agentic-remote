@@ -592,9 +592,12 @@ export async function buildApp(
   ])
   const references = new SessionReferences(service, referenceGrants, {
     route: (id) => manager ? manager.routeTo(id) : id === identity.info.id ? id : undefined,
-    read: async (computerId, sessionId) => {
+    read: async (computerId, sessionId, use) => {
       if (!manager) return service.getSession(sessionId, { window: 1 })
-      referableComputer(manager.listComputers(), computerId)
+      const { name } = referableComputer(manager.listComputers(), computerId)
+      if (use === 'tells' && !await manager.takesSessionMessages(computerId)) {
+        throw Object.assign(new Error(`Update ${name} to leave its sessions a message. Nothing was sent.`), { statusCode: 409 })
+      }
       return manager.readSession(computerId, sessionId, { window: 1 })
     },
     ask: async (computerId, sessionId, question) => {

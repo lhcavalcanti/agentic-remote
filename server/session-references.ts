@@ -15,7 +15,8 @@ import type { SessionReferenceActions } from './session-reference-routes.js'
 export interface ReachableSessions {
   /** The ID to route by for the computer with this identity, if it can be reached from here. */
   route(identity: string): string | undefined
-  read(computerId: string, sessionId: string): Promise<ManagedSession | SessionDetail | undefined>
+  /** Reads it without opening it, where it can be used so. */
+  read(computerId: string, sessionId: string, use: ReferenceUse): Promise<ManagedSession | SessionDetail | undefined>
   ask(computerId: string, sessionId: string, question: string): Promise<SideQuestionAnswer>
   /** Puts a message in its queue, to be read once it is free. It answers nothing the session waits on. */
   send(computerId: string, sessionId: string, content: string): Promise<unknown>
@@ -192,7 +193,7 @@ Keep the single quotes, and write an apostrophe inside them as '\\''.
     try {
       const computerId = this.sessions.route(identity)
       const session = computerId === undefined ? undefined
-        : await this.sessions.read(computerId, sessionId).catch((error: unknown) => {
+        : await this.sessions.read(computerId, sessionId, use).catch((error: unknown) => {
           if (statusOf(error) === 404) return undefined
           throw error
         })

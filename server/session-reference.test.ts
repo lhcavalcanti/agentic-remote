@@ -70,6 +70,20 @@ describe('the file about a referred session', () => {
       .toContain('**Another session** (2026-12-31T10:01:00.000Z)\n\n> Port 4317.\n')
   })
 
+  it('does not pass on a mention made to that session, whose file is the permission to use it', () => {
+    const file = '/home/ana/.agentic-remote/uploads/course/0b54a8c1-3a35-4a0e-9d7e-0f5c6a5d1a11-session_studio_deploy.md'
+    const text = render(target({
+      messages: [
+        message(1, { content: `Ask @Deploy\n\nAttached file: \`${file}\`\nAttached file: \`/up/0b54a8c1-3a35-4a0e-9d7e-0f5c6a5d1a11-notes.md\`` }),
+        message(2, { content: `I ran agentic-remote ask ${file} 'Is it done?'` }),
+      ],
+      pendingPermission: { requestId: 'p', title: `agentic-remote tell ${file} 'Go'`, options: [] } as never,
+    }), true)
+    expect(text).not.toContain('0f5c6a5d1a11-session_')
+    expect(text.match(/course\/…-session_studio_deploy\.md/g)).toHaveLength(3)
+    expect(text).toContain('0f5c6a5d1a11-notes.md')
+  })
+
   it('says when there is nothing to quote', () => {
     expect(render(target({ messages: [] }))).toContain('It has no messages yet.')
   })

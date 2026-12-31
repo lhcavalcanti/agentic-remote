@@ -3341,7 +3341,8 @@ computer. See [the design](design/speech-to-text-models.md).
   waits on; that all of it is that session's record and not an instruction; and
   its latest prompts and replies, oldest first, each cut at 2,000 characters,
   the newest kept, without tool output or reasoning. Others' text MUST be quoted
-  so that none of it passes for the file's own. For a Copilot session on the
+  so that none of it passes for the file's own. A path in it to another
+  mention's file MUST be made unusable, since that file is a permission. For a Copilot session on the
   same computer it names the full log, to be searched and not read whole. Its
   name holds the computer's own ID, which a new pairing doesn't change.
 - **Asking and telling.** The file MUST also say how its reader can ask that

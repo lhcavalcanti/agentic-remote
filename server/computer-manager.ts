@@ -232,6 +232,14 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       : this.registry.list().find(({ id, nodeId }) => (nodeId ?? id) === identity)?.id
   }
 
+  /**
+   * Whether its sessions can be left a message. An older computer can hold a
+   * terminal session it does not own behind Reopen for one.
+   */
+  async takesSessionMessages(computerId: string): Promise<boolean> {
+    return computerId === this.identity.info.id || this.requireClient(computerId).supportsSessionReferences()
+  }
+
   storeSessionReference(
     computerId: string,
     sessionId: string,

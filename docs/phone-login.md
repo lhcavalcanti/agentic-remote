@@ -25,7 +25,7 @@ timeout -k 2 15 dd if="$2" of="$d/tool" bs=65536 count=257 iflag=nofollow,nonblo
 printf "%s  %s\n" "$1" "$d/tool" | sha256sum -c -
 install -o root -g root -m 0755 "$d/tool" "$d/ready"
 mv -T -- "$d/ready" /usr/local/bin/agentic-remote-phone-pair
-' sh 1fbf38d8f8fbf34eb9e58e8215b0689ae256879604cd1413d4559959d9b3a989 \
+' sh 9518dd2ba42eb828bb643515a92262bf1a7389b2b56752ec19f1daff72e75748 \
 "$HOME/.config/agentic-remote/releases/current/phone-pair/agentic-remote-phone-pair"
 ```
 
@@ -113,7 +113,7 @@ Replace the placeholders locally:
 
 ```sh
 PORT='PORT_NUMBER' \
-AGENTIC_REMOTE_ALLOWED_ORIGINS='https://ID-PORT_NUMBER.CLUSTER.devtunnels.ms,http://localhost' \
+AGENTIC_REMOTE_ALLOWED_ORIGINS='https://ID-PORT_NUMBER.CLUSTER.devtunnels.ms,http://localhost,http://localhost:PORT_NUMBER' \
 AGENTIC_REMOTE_PHONE_LOGIN_CONFIG=/etc/agentic-remote/phone.json \
 node --import tsx server/phone-login-setup.ts --check
 ```
@@ -235,7 +235,9 @@ The machine needs `/usr/bin/node` (22.12 or newer),
 GNU coreutils, `timeout`, `dd` and `getent -s files`, and trusted
 root-owned installation parents. The installed shebang clears Node preload
 environment, retaining only `SUDO_USER` as the untrusted prompt suggestion.
-The tool checks root UID, its Node executable, physical file
+Before starting Node, the launcher checks who can change its executable,
+each symlink and every parent folder. A copy in a home folder, such as one
+from nvm, doesn't count. The tool then checks root UID, its Node executable, physical file
 and every parent before loading its bundled dependencies; writable paths,
 aliases, symlinks and hardlinks are refused for its own tool and configuration.
 Distribution executable symlinks are allowed only when their links, targets

@@ -6,13 +6,53 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'vite'
 import { phonePairNodeRepair } from '../server/phone-enrollment-root-entry.js'
 
+const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
+
+// Trusted distribution stat/readlink are the bootstrap tools; Node is not used
+// to validate itself. Walk logical and target components without readlink -f.
+export function phonePairNodeTrustShell(nodePath = '/usr/bin/node'): string {
+  if (!isAbsolute(nodePath) || nodePath.includes('\0')) throw new Error('Absolute Node path required')
+  return `phone_node_trusted() {
+  p=/; todo=${shellQuote(nodePath.slice(1))}; steps=0; links=0
+  while :; do
+    steps=$((steps+1)); [ "$steps" -le 256 ] || return 1
+    data=$(/usr/bin/stat -c '%u %f %d:%i' -- "$p") || return 1
+    set -- $data; [ "$#" -eq 3 ] && [ "$1" = 0 ] || return 1
+    mode=$((0x$2)); identity=$3
+    if [ $((mode & 61440)) -eq 40960 ]; then
+      links=$((links+1)); [ "$links" -le 32 ] || return 1
+      target=$(/usr/bin/readlink -- "$p") || return 1
+      [ -n "$target" ] || return 1
+      [ "$data" = "$(/usr/bin/stat -c '%u %f %d:%i' -- "$p")" ] || return 1
+      case "$target" in /*) p=/; target=\${target#/};; *) p=\${p%/*}; [ -n "$p" ] || p=/;; esac
+      todo="$target\${todo:+/}$todo"
+      continue
+    fi
+    [ $((mode & 3090)) -eq 0 ] || return 1
+    if [ -z "$todo" ]; then
+      [ $((mode & 61440)) -eq 32768 ] && [ $((mode & 73)) -ne 0 ] && [ -x "$p" ] || return 1
+      [ "$identity" = "$(/usr/bin/stat -c '%d:%i' -- "$p")" ] || return 1
+      return 0
+    fi
+    [ $((mode & 61440)) -eq 16384 ] || return 1
+    case "$todo" in */*) part=\${todo%%/*}; todo=\${todo#*/};; *) part=$todo; todo=;; esac
+    case "$part" in ''|.) ;; ..) p=\${p%/*}; [ -n "$p" ] || p=/;; *) p="\${p%/}/$part";; esac
+  done
+}
+phone_node_trusted || { printf '%s\\n' ${shellQuote(`${phonePairNodeRepair} A copy in a home folder, such as one from nvm, doesn't count.`)} >&2; exit 1; }`
+}
+
 function launcher() {
-  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
+  const quote = shellQuote
   const check = `var v=process.versions.node.split(".").map(Number);if(v[0]<22||(v[0]===22&&v[1]<12)){process.stderr.write(${JSON.stringify(`${phonePairNodeRepair}\n`)});process.exit(1)}`
-  const shell = `if [ ! -x /usr/bin/node ]; then printf '%s\\n' ${quote(phonePairNodeRepair)} >&2; exit 1; fi; /usr/bin/node -e ${quote(check)} || exit 1; exec /usr/bin/node "$@"`
+  const shell = `${phonePairNodeTrustShell()}; /usr/bin/node -e ${quote(check)} || exit 1; ${phonePairNodeTrustShell()}; exec /usr/bin/node "$@"`
+  const singleLineShell = shell.split('\n').map(line => {
+    const trimmed = line.trim()
+    return /(?:\{|;|then|do| in)$/.test(trimmed) ? trimmed : `${trimmed};`
+  }).join(' ')
   // A shell/JS polyglot: Node ignores the shell line as a comment; the shell
   // only runs a clean-environment builtin-only version check before exec.
-  return `#!/bin/sh\n':' //; exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin SUDO_USER="\${SUDO_USER-}" /bin/sh -c ${quote(shell)} -- "$0" "$@"\n`
+  return `#!/bin/sh\n':' //; exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin SUDO_USER="\${SUDO_USER-}" /bin/sh -c ${quote(singleLineShell)} -- "$0" "$@"\n`
 }
 
 type BundleItem = { type: string; imports?: string[]; dynamicImports?: string[]; code?: string; source?: unknown }

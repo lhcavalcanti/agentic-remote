@@ -482,14 +482,20 @@ import Foundation
         diagnostics.close()
         struct WriteReceipt: Decodable, Sendable { let accepted: Bool }
         for status in [200, 401] {
-            server.rosterStatus = status
-            server.responseDelay = 2.1
+            server.rosterStatus = 200
+            server.responseDelay = 0
             let data = Data("synthetic.expiring.\(status)".utf8)
             let expiring = try TunnelGrant(origin.tunnel!, data: data,
                 pairing: .init(data: data, binding: binding, issuerExpires: .now.addingTimeInterval(2)))
             let expiringClient = Hub(grant: expiring, policy: status == 200 ? .desktop : .phone,
                                      transport: RenewalTransport.self)
-            rotationLogins.remember(expiringClient, profile: profile)
+            let expiringLogins = NativeLogins(defaults: defaults, vault: TunnelStateFixture())
+            expiringLogins.remember(expiringClient, profile: profile)
+            _ = try await expiringClient.computers()
+            precondition(expiringClient.lease?.held == true && !expiringLogins.needsSignIn(profile.id),
+                         "the expiry check must begin with a verified, held login")
+            server.rosterStatus = status
+            server.responseDelay = 2.1
             if status == 200 {
                 let beforeWrites = server.receivedWrites
                 do {
@@ -508,7 +514,12 @@ import Foundation
                 do {
                     _ = try await expiringClient.computers()
                     preconditionFailure("the expired grant's roster denial must still refuse sign-in")
-                } catch { precondition(error as? HubError == .access && expiringClient.lease?.held == false) }
+                } catch {
+                    precondition(error as? HubError == .access && expiring.expired &&
+                                 expiringClient.lease?.held == true && expiringLogins.needsSignIn(profile.id),
+                                 "the expired roster denial must refuse the verified saved login for this run")
+                    precondition(expiringLogins.saved(profile.id), "refusal must not delete the saved login")
+                }
             }
             expiringClient.close()
         }

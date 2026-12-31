@@ -147,8 +147,9 @@ app offers a link.
   `AGENTIC_REMOTE_ALLOWED_ORIGINS`. `agentic-remote setup` gains `--address` and
   `--backup-address`, and writes both settings. A bad entry fails at startup,
   like the allowed origins do.
-- When an address is a Dev Tunnel, setup also allows `http://localhost`, because
-  that is the name the hub sees. Without it every request would be refused.
+- When an address is a Dev Tunnel, setup also allows `http://localhost` and
+  `http://localhost:PORT` for the forwarded port, because the tunnel rewrites
+  both `Host` and `Origin`. Without the matching origin, requests are refused.
 - Unset means today's behaviour, unchanged.
 - The provider comes from the hostname: `devtunnels.ms` is Dev Tunnels, and
   anything else is shown by its hostname. The main address can be of any kind.

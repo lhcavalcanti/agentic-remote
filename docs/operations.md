@@ -105,10 +105,11 @@ devtunnel host -p 4317
 
 Copy the printed `https://...devtunnels.ms` URL. In another terminal, configure
 the hub to accept that exact browser origin and to listen on an interface the
-local tunnel host can reach. Dev Tunnels rewrites the upstream `Host` to bare
-`localhost` by default, so allow `http://localhost` as well. If you configure a
+local tunnel host can reach. Dev Tunnels rewrites upstream `Host` and `Origin`
+to localhost by default, so allow both `http://localhost` and
+`http://localhost:4317` for the forwarded port. If you configure a
 custom `--host-header` on the tunnel port, allow that exact forwarded host
-instead. The separate `http://localhost:4317` entry allows direct local access:
+instead. The port-qualified entry also allows direct local access:
 
 ```bash
 AGENTIC_REMOTE_ALLOWED_ORIGINS="https://TUNNEL-PORT.devtunnels.ms,http://localhost,http://localhost:4317" \

@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, symlink, writeFile, access, link } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { buildPhonePairArtifact, verifyPhonePairBundle } from './build-phone-pair.js'
+import { buildPhonePairArtifact, verifyPhonePairBundle, phonePairNodeTrustShell } from './build-phone-pair.js'
 
 let directory: string
 beforeEach(async () => {
@@ -11,6 +11,74 @@ beforeEach(async () => {
   await mkdir(directory, { mode: 0o700 })
 })
 afterEach(async () => { await rm(directory, { recursive: true, force: true }) })
+
+async function shellFixture(header: string, nodePath: string, unsafe?: { path: string; kind: 'owner' | 'writable' }, realOwners = false) {
+  const stat = join(directory, 'fixture-stat'), launcher = join(directory, 'fixture-launcher')
+  // Only filesystem ownership/mode boundaries are synthetic. Actual generated
+  // shell resolves real fixture links; the Node stand-in records any invocation.
+  await writeFile(stat, `#!${process.execPath}
+import { lstatSync } from 'node:fs';
+const p=process.argv.at(-1), s=lstatSync(p), unsafe=${JSON.stringify(unsafe ?? null)};
+const uid=unsafe?.path===p&&unsafe.kind==='owner'?1000:${realOwners ? 's.uid' : '0'};
+const mode=unsafe?.path===p&&unsafe.kind==='writable'?s.mode|16:s.mode;
+console.log(process.argv[3]==='%d:%i'?s.dev+':'+s.ino:uid+' '+mode.toString(16)+' '+s.dev+':'+s.ino);
+`, { mode: 0o755 })
+  await writeFile(launcher, header.replaceAll('/usr/bin/node', nodePath)
+    .replaceAll('usr/bin/node', nodePath.slice(1)).replaceAll('/usr/bin/stat', stat))
+  return launcher
+}
+
+it.each(['home-folder', 'intermediate-link', 'writable-parent'] as const)('generated shell refuses %s before invoking Node', async kind => {
+  const built = await buildPhonePairArtifact(join(directory, 'guard'))
+  const header = (await readFile(built.path, 'utf8')).split(/^const phonePairPayload = /m)[0]
+  const folder = join(directory, 'home')
+  await mkdir(folder)
+  const marker = join(directory, 'node-spawned'), target = join(kind === 'home-folder' ? folder : directory, 'stand-in-node')
+  await writeFile(target, `#!/bin/sh\nprintf spawned >> '${marker}'\nexit 0\n`, { mode: 0o755 })
+  const entry = join(directory, 'node'), intermediate = join(directory, 'intermediate')
+  await symlink(kind === 'intermediate-link' ? 'intermediate' : target, entry)
+  if (kind === 'intermediate-link') await symlink(target, intermediate)
+  const unsafe = { path: kind === 'intermediate-link' ? intermediate : kind === 'home-folder' ? target : directory,
+    kind: kind === 'writable-parent' ? 'writable' as const : 'owner' as const }
+  const launcher = await shellFixture(header, entry, unsafe)
+  const result = spawnSync('/bin/sh', [launcher], { env: {}, encoding: 'utf8', timeout: 30000 })
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain("A copy in a home folder, such as one from nvm, doesn't count.")
+  await expect(access(marker)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('exported shell accepts the real root-owned /usr/bin/env system program without synthetic owners', async () => {
+  const launcher = await shellFixture(phonePairNodeTrustShell('/usr/bin/env') + '\nprintf trusted\n', '/unused', undefined, true)
+  const result = spawnSync('/bin/sh', [launcher], { env: {}, encoding: 'utf8', timeout: 30000 })
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout).toBe('trusted')
+})
+
+it('generated shell follows relative alternatives and directory links and accepts a 116-link protected program', async () => {
+  const built = await buildPhonePairArtifact(join(directory, 'protected'))
+  const header = (await readFile(built.path, 'utf8')).split(/^const phonePairPayload = /m)[0]
+  const binaries = join(directory, 'binaries'), alternatives = join(directory, 'alternatives')
+  await mkdir(binaries); await mkdir(alternatives)
+  const marker = join(directory, 'node-spawned'), target = join(binaries, 'node')
+  await writeFile(target, `#!/bin/sh\nprintf spawned >> '${marker}'\nexit 0\n`, { mode: 0o755 })
+  await Promise.all(Array.from({ length: 115 }, (_, index) => link(target, join(binaries, `alias-${index}`))))
+  await symlink('../binaries/node', join(alternatives, 'node'))
+  await symlink('alternatives', join(directory, 'bin'))
+  const launcher = await shellFixture(header, join(directory, 'bin', 'node'))
+  const result = spawnSync('/bin/sh', [launcher], { env: {}, encoding: 'utf8', timeout: 30000 })
+  expect(result.status, result.stderr).toBe(0)
+  expect(await readFile(marker, 'utf8')).toBe('spawnedspawned')
+})
+
+it('generated shell stops bounded symlink cycles before invoking Node', async () => {
+  const built = await buildPhonePairArtifact(join(directory, 'cycle'))
+  const header = (await readFile(built.path, 'utf8')).split(/^const phonePairPayload = /m)[0]
+  await symlink('second', join(directory, 'first')); await symlink('first', join(directory, 'second'))
+  const launcher = await shellFixture(header, join(directory, 'first'))
+  const result = spawnSync('/bin/sh', [launcher], { env: {}, encoding: 'utf8', timeout: 60000 })
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain("A copy in a home folder")
+}, 120000)
 
 it('produces a reproducible single-file root tool with builtin-only bootstrap and deferred dependency initialization', async () => {
   const first = await buildPhonePairArtifact(join(directory, 'first'))
@@ -51,8 +119,8 @@ it('reports actionable missing and old Node failures before loading any tool pay
   const source = await readFile(built.path, 'utf8')
   const header = source.split(/^const phonePairPayload = /m)[0]
   const fakeNode = join(directory, 'fixture-node'), launcher = join(directory, 'fixture-launcher')
-  await writeFile(launcher, header.replaceAll('/usr/bin/node', fakeNode))
-  const missing = spawnSync('/bin/sh', [launcher], { env: {}, encoding: 'utf8', timeout: 5000 })
+  await shellFixture(header, fakeNode)
+  const missing = spawnSync('/bin/sh', [launcher], { env: {}, encoding: 'utf8', timeout: 60000 })
   expect(missing.status).toBe(1)
   expect(missing.stderr).toMatch(/Node 22\.12.*install.*package manager/i)
   // Execute the actual generated version check against a synthetic Node process.
@@ -62,7 +130,7 @@ runInNewContext(process.argv[3], {
   process: { versions: { node: '20.18.0' }, stderr: process.stderr, exit: process.exit }
 })
 `, { mode: 0o755 })
-  const old = spawnSync('/bin/sh', [launcher], { env: {}, encoding: 'utf8', timeout: 5000 })
+  const old = spawnSync('/bin/sh', [launcher], { env: {}, encoding: 'utf8', timeout: 60000 })
   expect(old.status).toBe(1)
   expect(old.stderr).toMatch(/Node 22\.12.*install.*package manager/i)
 })
@@ -72,11 +140,11 @@ it('preserves only the untrusted sudo account suggestion in the clean launcher e
   const header = (await readFile(built.path, 'utf8')).split(/^const phonePairPayload = /m)[0]
   const fakeNode = join(directory, 'fixture-node'), launcher = join(directory, 'fixture-launcher')
   await writeFile(fakeNode, '#!/bin/sh\n[ "$1" = "-e" ] && exit 0\nprintf "%s\\n" "${SUDO_USER-unset}" "${NODE_OPTIONS-unset}"\n', { mode: 0o755 })
-  await writeFile(launcher, header.replaceAll('/usr/bin/node', fakeNode))
+  await shellFixture(header, fakeNode)
   const result = spawnSync('/bin/sh', [launcher], {
-    env: { SUDO_USER: 'untrusted-suggestion', NODE_OPTIONS: 'synthetic-unwanted-options' }, encoding: 'utf8', timeout: 5000,
+    env: { SUDO_USER: 'untrusted-suggestion', NODE_OPTIONS: 'synthetic-unwanted-options' }, encoding: 'utf8', timeout: 60000,
   })
-  expect(result.status).toBe(0)
+  expect(result.status, result.stderr).toBe(0)
   expect(result.stdout).toBe('untrusted-suggestion\nunset\n')
 })
 

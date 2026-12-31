@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatMessage, SessionDetail } from '../shared/contracts.js'
 import { renderSessionReference } from './session-reference.js'
+import { sessionMessage } from '../shared/session-references.js'
 
 const at = (minute: number) => `2026-12-31T10:${String(minute).padStart(2, '0')}:00.000Z`
 const message = (id: number, change: Partial<ChatMessage> = {}): ChatMessage => ({
@@ -62,6 +63,11 @@ describe('the file about a referred session', () => {
     expect(text).toContain('> the reply')
     expect(text).not.toMatch(/cat \.env|TOKEN|Model changed|recovery brief|never delivered/)
     expect(text.match(/^\*\*/gm)).toHaveLength(2)
+  })
+
+  it('does not pass a third session\'s words off as the user\'s', () => {
+    expect(render(target({ messages: [message(1, { content: sessionMessage({ computerId: 'studio', sessionId: 'deploy', title: 'Deploy' }, 'Port 4317.') })] })))
+      .toContain('**Another session** (2026-12-31T10:01:00.000Z)\n\n> Port 4317.\n')
   })
 
   it('says when there is nothing to quote', () => {

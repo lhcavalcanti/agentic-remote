@@ -62,6 +62,7 @@ import { windowSession } from '../shared/transcript-window.js'
 import { versionReadsPassively } from '../shared/passive-reads.js'
 import { sessionReferenceFilename, type SessionReferenceTarget } from '../shared/session-references.js'
 import { renderSessionReference } from './session-reference.js'
+import type { SessionReferences } from './session-references.js'
 import { sessionRetentionPatchSchema } from './session-retention.js'
 import {
   registerOracleVoiceRoutes,
@@ -439,6 +440,7 @@ export async function registerHubRoutes(
   provenance?: Pick<ManagerStore, 'sessionProvenance'> & Partial<Pick<ManagerStore, 'recordUserSession' | 'recordSessionReplacement'>>,
   sessionCategories?: SessionCategoryStore,
   lastOpenedSession?: LastOpenedSessionStore,
+  references?: Pick<SessionReferences, 'store'>,
 ): Promise<void> {
   const projection = sessionProvenanceProjection(provenance, scheduler)
   function requestPairingGuard(computerId: string, generationHeader: string | string[] | undefined) {
@@ -860,7 +862,17 @@ export async function registerHubRoutes(
       const session = await manager.readSession(target.computerId, target.sessionId)
       const text = renderSessionReference({ session, computerName: computer.name, sameComputer, madeAt: new Date() })
       const name = sessionReferenceFilename(target.computerId, target.sessionId)
-      return reply.code(201).send({ file: await manager.uploadFile(computerId, sessionId, name, Buffer.from(text)) })
+      return reply.code(201).send(await manager.storeSessionReference(computerId, sessionId, {
+        name,
+        text,
+        target: {
+          computerId: manager.computerIdentity(target.computerId),
+          sessionId: target.sessionId,
+          computerName: computer.name,
+          title: session.title.replace(/\s+/g, ' ').trim().slice(0, 200),
+          provider: session.provider ?? 'copilot',
+        },
+      }, references!))
     },
   )
 

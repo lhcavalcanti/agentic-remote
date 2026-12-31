@@ -32,6 +32,7 @@ export function AttachmentStrip({
                 (attachment.status === 'uploading' ? 'Uploading…' : 'Attached')}
               {/* The hub writes a reference's file, so its size is known only then. */}
               {attachment.reference && !attachment.size ? null : ` · ${attachmentSize(attachment.size)}`}
+              {attachment.summaryOnly ? ` · Summary only. ${attachment.summaryOnly}` : null}
             </small>
           </span>
           {attachment.status === 'failed' && attachment.retryable ? (

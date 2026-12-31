@@ -5963,9 +5963,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             this.assertSendNotHeld(sessionId)
             this.assertFitsTerminal(sessionId, rawContent.trim())
           }
-          const accepted = await this.store.acceptIdentifiedPrompt(sessionId, deliveryId, rawContent, enqueue)
+          const accept = () => this.store.acceptIdentifiedPrompt(sessionId, deliveryId, rawContent, enqueue)
+          const live = this.externalSessionIds.has(sessionId)
+          const accepted = await (live ? this.admitToLiveTerminal(sessionId, { accepted: false }, accept) : accept())
           this.admissions.markCommitted(sessionId)
-          if (this.externalSessionIds.has(sessionId)) this.terminalDrainRequested.add(sessionId)
+          if (live) this.terminalDrainRequested.add(sessionId)
           else this.sdkDrainRequested.add(sessionId)
           this.publish(accepted)
           return this.publicSession(accepted)
@@ -7469,40 +7471,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<SessionDetail> {
     assertTerminalMessageFits(content)
     const wasIdle = this.store.get(sessionId)?.status === 'idle'
-    // Every caller found the owner live, but only discovery grants it
-    // recovery (see liveTerminalAdmissions). Recorded before the write so a
-    // pass that lands with it still sees the admission.
-    const previousAdmission = this.liveTerminalAdmissions.get(sessionId)
-    const admission = this.store.isManagedOpen(sessionId)
-      ? undefined
-      : ++this.liveTerminalAdmissionSequence
-    if (admission !== undefined) this.liveTerminalAdmissions.set(sessionId, admission)
-    // Marks the committed write: publishing it can still throw, and the
-    // admission is then what lets discovery grant the accepted work recovery.
     const boundary = delivery ?? { accepted: false }
-    let queued: SessionDetail
-    try {
-      queued = await this.enqueuePrompt(
-        sessionId,
-        content,
-        command,
-        answers,
-        boundary,
-        steer,
-        priority,
-        folderTrust,
-      )
-    } catch (error) {
-      if (
-        !boundary.accepted && admission !== undefined &&
-        this.liveTerminalAdmissions.get(sessionId) === admission
-      ) {
-        if (previousAdmission === undefined) this.liveTerminalAdmissions.delete(sessionId)
-        else this.liveTerminalAdmissions.set(sessionId, previousAdmission)
-      }
-      throw error
-    }
-    if (this.store.isManagedOpen(sessionId)) this.liveTerminalAdmissions.delete(sessionId)
+    const queued = await this.admitToLiveTerminal(sessionId, boundary, () => this.enqueuePrompt(
+      sessionId,
+      content,
+      command,
+      answers,
+      boundary,
+      steer,
+      priority,
+      folderTrust,
+    ))
     if (!wasIdle || folderTrust) {
       // Nothing else drains mid-turn, so the queue is polled for the composer.
       if (steer) this.retryTerminalQueueClaim(sessionId)
@@ -7510,6 +7489,38 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     await this.drainTerminalQueue(sessionId, true)
     return this.store.get(sessionId) || queued
+  }
+
+  /**
+   * Records that a live terminal took work, around the write that queues it.
+   * Every caller found the owner live, but only discovery grants it recovery
+   * (see liveTerminalAdmissions). Recorded before the write so a pass that
+   * lands with it still sees the admission.
+   *
+   * `boundary` marks the committed write: publishing it can still throw, and
+   * the admission is then what lets discovery grant the accepted work recovery.
+   */
+  private async admitToLiveTerminal<T>(sessionId: string, boundary: DeliveryBoundary, write: () => Promise<T>): Promise<T> {
+    const previous = this.liveTerminalAdmissions.get(sessionId)
+    const admission = this.store.isManagedOpen(sessionId)
+      ? undefined
+      : ++this.liveTerminalAdmissionSequence
+    if (admission !== undefined) this.liveTerminalAdmissions.set(sessionId, admission)
+    let written: T
+    try {
+      written = await write()
+    } catch (error) {
+      if (
+        !boundary.accepted && admission !== undefined &&
+        this.liveTerminalAdmissions.get(sessionId) === admission
+      ) {
+        if (previous === undefined) this.liveTerminalAdmissions.delete(sessionId)
+        else this.liveTerminalAdmissions.set(sessionId, previous)
+      }
+      throw error
+    }
+    if (this.store.isManagedOpen(sessionId)) this.liveTerminalAdmissions.delete(sessionId)
+    return written
   }
 
   // Asked when the pane neither offers the interrupt key nor shows an idle

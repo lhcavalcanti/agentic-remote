@@ -5,6 +5,7 @@ import { GripVertical, Pencil, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import type { QueuedPrompt } from '../../shared/contracts'
 import type { ComposerProps } from './types'
+import { parseSessionMessage } from '../../shared/session-references'
 
 const pressed = (target: EventTarget | null) =>
   (target as Element | null)?.closest?.('[data-press]')?.getAttribute('data-press') ?? undefined
@@ -38,6 +39,7 @@ function SortableQueuedPrompt({
     isDragging,
   } = useSortable({ id: `queued:${prompt.id}`, disabled: retained })
   // A retained session's queue is kept exactly as it was until Reopen.
+  const from = parseSessionMessage(prompt.content)
   const retainedTitle = retained ? 'Reopen this session to change its queue' : undefined
   return (
     <div
@@ -64,19 +66,23 @@ function SortableQueuedPrompt({
             Steer ·{' '}
           </strong>
         )}
-        {prompt.content}
+        {from && <strong>From {from.title} ·{' '}</strong>}
+        {from?.text ?? prompt.content}
       </span>
-      <button
-        aria-label={`Edit queued prompt ${index + 1}`}
-        className={`icon-button${editing ? ' icon-button--active' : ''}`}
-        data-press={`edit:${prompt.id}`}
-        disabled={busy || retained}
-        onClick={onEdit}
-        title={retainedTitle}
-        type="button"
-      >
-        <Pencil size={14} />
-      </button>
+      {/* Another session's words stay as it wrote them. */}
+      {!from && (
+        <button
+          aria-label={`Edit queued prompt ${index + 1}`}
+          className={`icon-button${editing ? ' icon-button--active' : ''}`}
+          data-press={`edit:${prompt.id}`}
+          disabled={busy || retained}
+          onClick={onEdit}
+          title={retainedTitle}
+          type="button"
+        >
+          <Pencil size={14} />
+        </button>
+      )}
       <button
         aria-label={`Remove queued prompt ${index + 1}`}
         className="icon-button icon-button--danger"

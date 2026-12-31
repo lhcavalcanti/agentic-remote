@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ManagedSession } from '../shared/contracts'
 import { deliveryWait, queueHold, queueHoldConsequences, queueHoldQuote, queueHoldReason, stoppedQueue } from './queue-hold'
+import { sessionMessage } from '../shared/session-references'
 
 const queued = (count: number) => Array.from({ length: count }, (_, index) => ({
   id: `queued-${index}`, content: `Synthetic queued ${index}`, createdAt: '2026-09-05T00:00:00Z',
@@ -42,6 +43,8 @@ describe('queue hold (#1052)', () => {
     expect(queueHoldQuote(held('Attached file: `notes.md`\nShort   synthetic\n[Paste #1 - 12 lines]')))
       .toBe('Short synthetic')
     expect(queueHoldQuote(held('Attached file: `notes.md`'))).toBeUndefined()
+    expect(queueHoldQuote(held(sessionMessage({ computerId: 'studio', sessionId: 'deploy', title: 'Deploy' }, 'Port 4317.'))))
+      .toBe('Port 4317.')
     const flag = '\u{1F1E8}\u{1F1E6}'
     const quote = queueHoldQuote(held(`${'a'.repeat(28)}é${flag}👍🏽 beyond the cut`))
     expect(quote).toBe(`${'a'.repeat(28)}é${flag}…`)

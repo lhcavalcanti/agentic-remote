@@ -119,7 +119,7 @@ import type {
   UpdateManagerSettingsInput,
 } from '../shared/manager'
 import type { VoiceCapabilities } from '../shared/oracle-voice'
-import type { SessionReferenceTarget } from '../shared/session-references'
+import type { SessionReferenceTarget, StoredSessionReference } from '../shared/session-references'
 import {
   httpDeliveryUncertain,
   parseSubmissionReceipt,
@@ -1353,16 +1353,15 @@ export async function uploadSessionFile(
 }
 
 /** Has the hub write a file about another session, and store it with this one. */
-export async function createSessionReference(
+export function createSessionReference(
   computerId: string,
   sessionId: string,
   target: SessionReferenceTarget,
-): Promise<SessionFileUpload> {
-  const response = await request<{ file: SessionFileUpload }>(
+): Promise<StoredSessionReference> {
+  return request<StoredSessionReference>(
     `${sessionPath(computerId, sessionId)}/references`,
     { method: 'POST', body: JSON.stringify(target) },
   )
-  return response.file
 }
 
 export async function executeCommand(

@@ -1,5 +1,6 @@
 import type { AgentProviderCapability, ChatMessage, ManagedSession, SessionDetail } from '../../shared/contracts.js'
 import type { PromptAcceptanceReceipt } from '../../shared/launch-identity.js'
+import { parseSessionMessage } from '../../shared/session-references.js'
 
 export function composerSteeringUnavailableReason(
   session: Pick<ManagedSession, 'provider' | 'status' | 'pendingPermission' | 'pendingUserInput'>,
@@ -55,7 +56,7 @@ export function filterSentMessages(
     context.queuedDispatch || context.terminalQueueDispatchPending
   return messages
     .filter((message) => message.role === 'user' && !message.appGenerated &&
-      message.content.trim() &&
+      message.content.trim() && !parseSessionMessage(message.content) &&
       !message.streaming && message.activityStatus !== 'pending' &&
       message.content.toLowerCase().includes(search))
     .filter((message) => {

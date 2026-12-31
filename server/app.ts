@@ -610,7 +610,11 @@ export async function buildApp(
       // A recovery keeps the uploads under the ID the session had before.
       const session = service.getSession(ownerId, { window: 1 }) ??
         service.listSessions().find(({ replacedSessionIds }) => replacedSessionIds?.includes(ownerId))
-      return { computerId: identity.info.id, sessionId: session?.id ?? ownerId, title: session?.title ?? 'Another session' }
+      const sessionId = session?.id ?? ownerId
+      return {
+        computerId: identity.info.id, sessionId, title: session?.title ?? 'Another session',
+        lineage: session?.replacedSessionIds?.[0] ?? sessionId,
+      }
     },
   }, () => identity.info.name, app.log, options.referenceCommand)
   registerSessionReferenceRoutes(app, references)

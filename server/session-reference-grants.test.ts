@@ -40,6 +40,13 @@ describe('SessionReferenceGrants', () => {
     expect(await grants.spend(file, other)).toBe(REFERENCE_LIMITS[other] - 1)
   })
 
+  it('takes a permission back', async () => {
+    await grants.grant(file, target)
+    await grants.revoke(file)
+    await expect(grants.open(file, 'asks')).rejects.toMatchObject({ statusCode: 404 })
+    await grants.revoke(file)
+  })
+
   it('keeps the grant private, and gone once the uploads are', async () => {
     await grants.grant(file, target)
     const stored = file.replace(/\.md$/, '.grant.json')

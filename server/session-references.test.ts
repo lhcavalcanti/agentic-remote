@@ -15,11 +15,12 @@ describe('SessionReferences', () => {
     target: { computerId: 'studio', sessionId: 'course', computerName: 'Studio', title: 'Course Platform', provider: 'copilot' },
   }
   const target = { computerId: 'studio', sessionId: 'course', title: 'Course Platform' }
-  const from = { computerId: 'laptop', sessionId: 'asker', title: 'Deploy' }
+  const from = { computerId: 'laptop', sessionId: 'asker', title: 'Deploy', lineage: 'first' }
   const session = { id: 'course', status: 'idle', messages: [] } as unknown as SessionDetail
 
   const uploadFile = vi.fn()
   const grant = vi.fn()
+  const revoke = vi.fn()
   const open = vi.fn()
   const spend = vi.fn()
   const route = vi.fn()
@@ -49,7 +50,7 @@ describe('SessionReferences', () => {
     ask.mockResolvedValue({ answer: 'Yes.' })
     self.mockReturnValue(from)
     command.mockResolvedValue('/home/demo/.local/bin/agentic-remote')
-    references = new SessionReferences({ uploadFile }, { grant, open, spend }, { route, read, ask, send, self },
+    references = new SessionReferences({ uploadFile }, { grant, revoke, open, spend }, { route, read, ask, send, self },
       () => 'Laptop', { error }, command)
   })
 
@@ -89,6 +90,12 @@ describe('SessionReferences', () => {
     expect(await readdir(folder)).toEqual(['file.md'])
   })
 
+  it('takes the permission back when the file cannot say how to use it', async () => {
+    grant.mockImplementation(() => rm(folder, { recursive: true }))
+    expect(await references.store('asker', input)).toMatchObject({ summaryOnly: 'The permission to use it could not be stored.' })
+    expect(revoke).toHaveBeenCalledExactlyOnceWith(file)
+  })
+
   it.each([
     [{}, {}, undefined],
     [{ status: 'running', activity: 'Editing\nfiles' }, {},
@@ -123,9 +130,9 @@ describe('SessionReferences', () => {
     await expect(references.ask('/uploads/asker/other.md', 'Second?')).rejects.toMatchObject({
       statusCode: 409, message: 'Your last question is still being answered. Wait for it, then try again.',
     })
-    // A recovery kept the uploads it had under its ID of before, and the session is still one.
-    open.mockResolvedValueOnce({ ownerId: 'asker-before', target })
-    await expect(references.ask('/uploads/asker-before/file.md', 'Third?')).rejects.toMatchObject({ statusCode: 409 })
+    // A recovery meanwhile gives the session a new ID, and it is still one.
+    self.mockReturnValueOnce({ ...from, sessionId: 'asker-recovered' })
+    await expect(references.ask(file, 'Third?')).rejects.toMatchObject({ statusCode: 409 })
     expect(spend).toHaveBeenCalledOnce()
     answer({ answer: 'One.' })
     expect(await first).toBe('One.')

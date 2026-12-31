@@ -48,6 +48,10 @@ export class SessionReferenceGrants {
     await this.save(file, { version: 1, target, ...REFERENCE_LIMITS })
   }
 
+  async revoke(file: string): Promise<void> {
+    await rm(grantPath(file), { force: true })
+  }
+
   /** Whose mention it is, and of what, while it can still be used so. */
   async open(file: string, use: ReferenceUse): Promise<{ ownerId: string; target: ReferenceTarget }> {
     const { ownerId, grant: { target } } = await this.usable(file, use)

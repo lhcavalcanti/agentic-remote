@@ -18,8 +18,8 @@ export interface ReachableSessions {
   ask(computerId: string, sessionId: string, question: string): Promise<SideQuestionAnswer>
   /** Puts a message in its queue, to be read once it is free. It answers nothing the session waits on. */
   send(computerId: string, sessionId: string, content: string): Promise<unknown>
-  /** The session on this computer whose uploads those are, by this computer's identity. */
-  self(ownerId: string): SessionReferenceTarget & { title: string }
+  /** The session on this computer whose uploads those are, by this computer's identity. No recovery changes its `lineage`. */
+  self(ownerId: string): SessionReferenceTarget & { title: string; lineage: string }
 }
 
 /** From this many uses left, an answer says so. */
@@ -69,7 +69,7 @@ export class SessionReferences implements SessionReferenceActions {
 
   constructor(
     private readonly uploads: { uploadFile(sessionId: string, name: string, data: Buffer): Promise<SessionFileUpload> },
-    private readonly grants: Pick<SessionReferenceGrants, 'grant' | 'open' | 'spend'>,
+    private readonly grants: Pick<SessionReferenceGrants, 'grant' | 'revoke' | 'open' | 'spend'>,
     private readonly sessions: ReachableSessions,
     private readonly computerName: () => string,
     private readonly log: { error(details: object, message: string): void },
@@ -111,7 +111,7 @@ Keep the single quotes, and write an apostrophe inside them as '\\''.
       await rename(next, file.path)
       return { file: { ...file, size: usable.length } }
     } catch (error) {
-      await rm(next, { force: true })
+      await Promise.all([rm(next, { force: true }), this.grants.revoke(file.path)])
       this.log.error({ err: error }, 'A mentioned session cannot be used, since the permission could not be stored')
       return { file, summaryOnly: 'The permission to use it could not be stored.' }
     }
@@ -164,10 +164,10 @@ Keep the single quotes, and write an apostrophe inside them as '\\''.
   ): Promise<string> {
     const { ownerId, target: { computerId: identity, sessionId, title } } = await this.grants.open(file, use)
     const asker = this.sessions.self(ownerId)
-    if (this.using.has(asker.sessionId)) {
+    if (this.using.has(asker.lineage)) {
       throw new SessionReferenceError('Your last question is still being answered. Wait for it, then try again.', 409)
     }
-    this.using.add(asker.sessionId)
+    this.using.add(asker.lineage)
     try {
       const computerId = this.sessions.route(identity)
       const session = computerId === undefined ? undefined
@@ -188,7 +188,7 @@ Keep the single quotes, and write an apostrophe inside them as '\\''.
       this.log.error({ err: error }, 'A mentioned session could not be used')
       throw new SessionReferenceError(failed(title), 502)
     } finally {
-      this.using.delete(asker.sessionId)
+      this.using.delete(asker.lineage)
     }
   }
 }

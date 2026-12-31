@@ -14,6 +14,8 @@ import type { HeldQueue } from '../held-messages'
 import type { QueueHoldAction } from './QueueHoldLine'
 import type { SessionResourceTab } from '../session-resource-commands'
 import type { ListeningLevelSource } from '../dictation/level'
+import type { SessionReferenceTarget } from '../../shared/session-references'
+import type { SessionMentions } from './use-session-mentions'
 
 export type ComposerAttachment = {
   id: string
@@ -24,6 +26,8 @@ export type ComposerAttachment = {
   name: string
   size: number
   file?: File
+  /** The session it is about, instead of a file: the hub writes the file. */
+  reference?: SessionReferenceTarget
   status: 'uploading' | 'attached' | 'failed'
   error?: string
   retryable?: boolean
@@ -69,6 +73,8 @@ export type ComposerProps = {
   showCommandMenu: boolean
   commandSuggestions: SlashCommand[]
   selectedCommandIndex: number
+  /** The sessions offered while an `@` is typed. */
+  mentions?: SessionMentions & { stateLabel: (session: ManagedSession) => string }
   selectedAttachments: ComposerAttachment[]
   recording: boolean
   recordingSeconds: number

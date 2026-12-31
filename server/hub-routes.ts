@@ -59,6 +59,9 @@ import { HUB_EVENT_KEEPALIVE } from '../shared/event-socket.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { sessionReadOptions, transcriptPageQuerySchema, transcriptWindowParam } from './transcript-window-query.js'
 import { windowSession } from '../shared/transcript-window.js'
+import { versionReadsPassively } from '../shared/passive-reads.js'
+import { sessionReferenceFilename, type SessionReferenceTarget } from '../shared/session-references.js'
+import { renderSessionReference } from './session-reference.js'
 import { sessionRetentionPatchSchema } from './session-retention.js'
 import {
   registerOracleVoiceRoutes,
@@ -83,6 +86,8 @@ const sessionOrderEntryParamsSchema = z.object({
   computerId: z.string().min(1).max(200),
   sessionId: z.string().min(1).max(200),
 })
+
+const sessionReferenceSchema: z.ZodType<SessionReferenceTarget> = sessionOrderEntryParamsSchema
 
 // One change per request: hiding a session, or marking it read or unread.
 const sessionOrderEntrySchema = z
@@ -825,6 +830,37 @@ export async function registerHubRoutes(
         await markSessionNotificationsRead(computerId, sessionId)
       }
       return { session }
+    },
+  )
+
+  // A file about another session, kept with this one as an upload. The target
+  // is read as `?passive=1` reads it, so referring to it changes nothing there.
+  app.post<{ Params: SessionParams }>(
+    '/api/computers/:computerId/sessions/:sessionId/references',
+    async (request, reply) => {
+      const refused = (statusCode: number, message: string) => Object.assign(new Error(message), { statusCode })
+      const onlineComputer = (id: string) => {
+        const computer = manager.listComputers().find((entry) => entry.id === id)
+        if (!computer) throw refused(404, 'Computer not found')
+        if (!computer.online) throw refused(503, `${computer.name} is offline. Reconnect it and try again.`)
+        return computer
+      }
+      const { computerId, sessionId } = request.params
+      const target = sessionReferenceSchema.parse(request.body)
+      const sameComputer = target.computerId === computerId
+      if (sameComputer && target.sessionId === sessionId) {
+        throw refused(400, 'A session cannot refer to itself.')
+      }
+      onlineComputer(computerId)
+      const computer = onlineComputer(target.computerId)
+      if (!computer.isLocal && !versionReadsPassively(computer.version)) {
+        throw refused(409, `Update ${computer.name} to refer to its sessions.`)
+      }
+      // Whole, as Oracle reads one: any number of tool calls can follow the latest prompt.
+      const session = await manager.readSession(target.computerId, target.sessionId)
+      const text = renderSessionReference({ session, computerName: computer.name, sameComputer, madeAt: new Date() })
+      const name = sessionReferenceFilename(target.computerId, target.sessionId)
+      return reply.code(201).send({ file: await manager.uploadFile(computerId, sessionId, name, Buffer.from(text)) })
     },
   )
 

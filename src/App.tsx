@@ -16,6 +16,9 @@ import { SessionStatusline } from './composer/SessionStatusline'
 import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
+import { compositionOver, keepingCaret } from './composer/keeping-caret'
+import { attachesReference, mentionName } from './composer/session-mentions'
+import { useSessionMentions } from './composer/use-session-mentions'
 import type { QueueHoldAction } from './composer/QueueHoldLine'
 import { deliveryWait, queueHold, stoppedQueue } from './queue-hold'
 import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
@@ -84,7 +87,7 @@ import { SchedulerView } from './scheduler/SchedulerView'
 import { usePreviewFeature } from './preview-features'
 import { ConversationByline, ConversationResponding } from './ui/v2/components/ConversationByline'
 import { ConversationAttachmentParagraph } from './ui/v2/components/ConversationAttachment'
-import { remarkConversationAttachmentLines } from './ui/v2/conversation-attachments'
+import { remarkConversationAttachmentLines, SessionReferencesContext } from './ui/v2/conversation-attachments'
 import { ConversationPermission } from './ui/v2/components/ConversationPermission'
 import { emptyRuntimeSelection } from './settings/runtime-defaults'
 import { StatuslineControls } from './settings/StatuslineControls'
@@ -250,6 +253,7 @@ import {
   retainedSessionNotice,
   sessionKey,
   sessionPresentation,
+  listedSessionPresentation,
   shortPath,
   taskSnapshot,
 } from './session-presentation'
@@ -387,6 +391,7 @@ import {
   transcribeAudio,
   getTranscriptionOwner,
   uploadSessionFile,
+  createSessionReference,
   skipFailedPrompt,
   probeHubConnection,
 } from './api'
@@ -1164,24 +1169,28 @@ function readComposerAttachments(
             attachment.migratedFrom.length > 0
           )
         ) &&
-        typeof attachment.promptText === 'string' &&
-        attachment.promptText.length > 0,
+        (
+          (typeof attachment.promptText === 'string' && attachment.promptText.length > 0) ||
+          (attachment.promptText === undefined && attachment.reference !== undefined)
+        ) &&
+        (
+          attachment.reference === undefined ||
+          (
+            isComposerObject(attachment.reference) &&
+            typeof attachment.reference.computerId === 'string' &&
+            typeof attachment.reference.sessionId === 'string'
+          )
+        ),
       ))) {
       return {}
     }
     return Object.fromEntries(
-      Object.entries(parsed as Record<string, Array<{
-        id: string
-        name: string
-        size: number
-        migratedFrom?: string
-        promptText: string
-      }>>).flatMap(([ownerKey, attachments]) => {
+      Object.entries(parsed as Record<string, Array<Pick<
+        ComposerAttachment, 'id' | 'name' | 'size' | 'migratedFrom' | 'promptText' | 'reference'
+      >>>).flatMap(([ownerKey, attachments]) => {
         const draft = drafts[ownerKey]
         const restored = attachments
-          .filter((attachment) =>
-            composerDraftContainsAttachment(draft, attachment.promptText),
-          )
+          .filter((attachment) => composerDraftContainsAttachment(draft, attachment))
           .map((attachment) => {
             const separator = ownerKey.indexOf(':')
             return {
@@ -1189,7 +1198,9 @@ function readComposerAttachments(
               ownerKey,
               computerId: ownerKey.slice(0, separator),
               sessionId: ownerKey.slice(separator + 1),
-              status: 'attached' as const,
+              ...(attachment.promptText === undefined
+                ? { status: 'failed' as const, error: 'Not added yet. Retry to add it.', retryable: true }
+                : { status: 'attached' as const }),
             }
           })
         return restored.length > 0 ? [[ownerKey, restored]] : []
@@ -1202,8 +1213,9 @@ function readComposerAttachments(
 
 function composerDraftContainsAttachment(
   draft: ComposerDraft | undefined,
-  promptText: string,
+  { name, promptText = `@${name}` }: Pick<ComposerAttachment, 'name' | 'promptText'>,
 ): boolean {
+  // A reference whose file is not stored yet stands in the draft by name only.
   return Boolean(
     draft?.text.includes(promptText) ||
     (
@@ -7130,6 +7142,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     !hasRunningTool &&
     (!selectedSupportsBackgroundTasks || selectedBackgroundTasks !== undefined) &&
     !selectedHasActiveBackgroundTasks
+  const mentions = useSessionMentions({
+    sessions,
+    ownerKey: selectedKey,
+    text: composer,
+    // A file about a session is stored with this one, as attachments are.
+    available: Boolean(selected) && !askingAside && !dictationHere && !recording,
+    announce: announceCategory,
+    onChoose: referToSession,
+  })
+  const selectSessionRef = useRef(selectSession)
+  selectSessionRef.current = selectSession
+  const sessionReferences = useMemo(
+    () => ({ sessions, open: (session: ManagedSession) => selectSessionRef.current(session) }),
+    [sessions],
+  )
   const commandQuery = composer.startsWith('/')
     ? composer.slice(1).split(/\s/, 1)[0].toLowerCase()
     : ''
@@ -7164,6 +7191,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const showCommandMenu =
     !askingAside &&
     commandSuggestions.length > 0 &&
+    !mentions.active &&
     !composer.slice(1).includes(' ') &&
     !commandMenuDismissed
   const defaultComputerId =
@@ -10881,7 +10909,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         (attachment) =>
           attachment.status === 'attached' &&
           attachment.promptText !== undefined &&
-          !composerDraftContainsAttachment(draft, attachment.promptText),
+          !composerDraftContainsAttachment(draft, attachment),
       ),
     )
   }
@@ -10907,16 +10935,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             : undefined
           const durable = attachments
             .filter((attachment) =>
-              attachment.status === 'attached' &&
-              attachment.promptText !== undefined &&
-              composerDraftContainsAttachment(draft, attachment.promptText),
+              (attachment.promptText !== undefined || attachment.reference !== undefined) &&
+              composerDraftContainsAttachment(draft, attachment),
             )
-            .map(({ id, name, size, migratedFrom, promptText }) => ({
+            .map(({ id, name, size, migratedFrom, promptText, reference }) => ({
               id,
               name,
               size,
               ...(migratedFrom ? { migratedFrom } : {}),
-              promptText: promptText!,
+              ...(promptText ? { promptText } : {}),
+              ...(reference ? { reference } : {}),
             }))
           return durable.length > 0 ? [[ownerKey, durable]] : []
         }),
@@ -13566,6 +13594,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return undefined
     }
     const composeKey = selectedKey && followReplacementsRef.current(selectedKey)
+    // Held or sent, a message waits for the files it names.
+    if (!held && composeKey &&
+        composerAttachmentsRef.current[composeKey]?.some(({ status }) => status === 'uploading')) {
+      return undefined
+    }
     if (
       !held &&
       composeKey &&
@@ -14284,7 +14317,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     attachment: ComposerAttachment,
     reportError: (message: string) => void = setError,
   ) {
-    if (!attachment.file) {
+    const { file, reference } = attachment
+    if (!file && !reference) {
       updateAttachment(attachment.ownerKey, attachment.id, {
         status: 'failed',
         error: 'Select the file again before retrying this upload.',
@@ -14299,26 +14333,29 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       retryable: undefined,
     })
     try {
-      const uploaded = await uploadSessionFile(
-        attachment.computerId,
-        attachment.sessionId,
-        attachment.file,
-      )
+      const uploaded = reference
+        ? await createSessionReference(attachment.computerId, attachment.sessionId, reference)
+        : await uploadSessionFile(attachment.computerId, attachment.sessionId, file!)
+      // The reader types on while the hub writes a reference's file.
+      if (reference) await compositionOver(composerRef.current)
       const promptText = `Attached file: \`${uploaded.path}\``
       const liveAttachment = currentAttachment(attachment.id)
       if (!liveAttachment) {
         return
       }
-      appendComposerForKey(
-        liveAttachment.ownerKey,
-        promptText,
-        false,
-      )
+      const append = () => appendComposerForKey(liveAttachment.ownerKey, promptText, false)
+      if (reference && composerRef.current && selectedKeyStateRef.current === liveAttachment.ownerKey) {
+        keepingCaret(composerRef.current, append)
+      } else {
+        append()
+      }
       updateAttachment(liveAttachment.ownerKey, attachment.id, {
         status: 'attached',
         promptText,
+        ...(reference ? { size: uploaded.size } : {}),
       })
       if (
+        !reference &&
         selectedRef.current &&
         sessionKey(selectedRef.current) === liveAttachment.ownerKey
       ) {
@@ -14591,10 +14628,57 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return work
   }
 
+  /** Writes a chosen session's name where its `@` was typed, and attaches a file about it. */
+  function referToSession(target: ManagedSession, start: number, end: number) {
+    if (!selected) return
+    const name = mentionName(target.title)
+    const written = `@${name} `
+    const box = composerRef.current
+    if (!box) return
+    box.focus({ preventScroll: true })
+    keepingCaret(box, () => replaceComposerRange(start, end, written), start + written.length)
+    const ownerKey = sessionKey(selected)
+    const reference = { computerId: target.computerId, sessionId: target.id }
+    // One file serves every mention of the session in this draft.
+    if (attachesReference(composerDraftsRef.current[ownerKey]?.text ?? '', reference)) return
+    const unfinished = composerAttachmentsRef.current[ownerKey]?.find((attachment) =>
+      attachment.status !== 'attached' && attachment.reference?.computerId === target.computerId &&
+      attachment.reference.sessionId === target.id)
+    if (unfinished) {
+      if (unfinished.status === 'failed') void retryAttachment(unfinished)
+      return
+    }
+    const attachment: ComposerAttachment = {
+      id: attachmentId(),
+      ownerKey,
+      computerId: selected.computerId,
+      sessionId: selected.id,
+      name,
+      size: 0,
+      reference,
+      status: 'uploading',
+    }
+    updateComposerAttachments((current) => ({
+      ...current,
+      [ownerKey]: [...(current[ownerKey] || []), attachment],
+    }))
+    void queueAttachmentWork(async () => {
+      const current = currentAttachment(attachment.id)
+      if (current) await uploadFile(current)
+    })
+  }
+
   function retryAttachment(attachment: ComposerAttachment): Promise<void> {
-    return queueAttachmentWork(() => {
-      if (attachment.file) setError(undefined)
-      return uploadFile(attachment)
+    // On its way from here on, also while it waits behind other uploads: a
+    // message waits for it, and asked for twice, it is tried once.
+    const asked = currentAttachment(attachment.id)
+    if (asked?.status !== 'failed') return Promise.resolve()
+    updateAttachment(asked.ownerKey, asked.id, { status: 'uploading', error: undefined, retryable: undefined })
+    return queueAttachmentWork(async () => {
+      const live = currentAttachment(attachment.id)
+      if (!live) return
+      if (live.file || live.reference) setError(undefined)
+      await uploadFile(live)
     })
   }
 
@@ -15807,27 +15891,37 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const textarea = composerRef.current
     const start = textarea?.selectionStart ?? composer.length
-    const end = textarea?.selectionEnd ?? start
+    const cursor = replaceComposerRange(start, textarea?.selectionEnd ?? start, '\n')
+    focusComposer(followReplacementsRef.current(selectedKey), cursor)
+  }
+
+  /** Replaces part of what the message box shows; answers where in the draft the new text ends. */
+  function replaceComposerRange(start: number, end: number, text: string): number | undefined {
+    if (!selectedKey) {
+      return
+    }
     const targetKey = followReplacementsRef.current(selectedKey)
-    let cursor = start + 1
+    let cursor = start + text.length
     updateComposerDrafts([targetKey], (current) => {
       const existing = current[targetKey] || { text: '', pastes: [] }
       const edited = applyComposerEdit(
         existing,
         composerTextPosition(existing.text, start),
         composerTextPosition(existing.text, end),
-        { text: '\n', pastes: [] },
+        { text, pastes: [] },
       )
       cursor = edited.cursor
       return writeComposerContent(current, targetKey, edited.content)
     })
-    focusComposer(targetKey, cursor)
+    return cursor
   }
 
   function composerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.nativeEvent.isComposing) {
+    // Safari's Enter that ends a composition says so only by its key code.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
       return
     }
+    if (mentions.keyDown(event)) return
     if (dictationHere) {
       // Enter, or Ctrl/⌘+Enter, stops listening, and the final words are then
       // sent, or queued; nothing else of the composer's keys applies, since the
@@ -18032,7 +18126,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               </p>
             </div>
           ) : (
-            <PauseFollowingContext.Provider value={pauseFollowing}>
+            <PauseFollowingContext.Provider value={pauseFollowing}><SessionReferencesContext value={sessionReferences}>
               <ConversationMessages
                 activityFolds={activityFolds[sessionKey(selected)]}
                 activityRows={activityRows[sessionKey(selected)]}
@@ -18058,7 +18152,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 provider={uiV2 ? selected.provider : undefined}
                 uiV2={uiV2}
               />
-            </PauseFollowingContext.Provider>
+            </SessionReferencesContext></PauseFollowingContext.Provider>
           )}
           {/* A stopped session's line names the request; the card comes with Reopen, when its button works. */}
           {selectedHasStaleInteraction && selectedShowsRecovery && sessionLine !== 'stopped' ? (
@@ -18296,6 +18390,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   : `Reconnect ${selected.computerName} to ask about this session.`}
               />
             ) : null}
+            mentions={{ ...mentions, stateLabel: (session) => {
+              const presentation = sessionPresentation(
+                session, taskSnapshot(backgroundTaskSnapshots, session),
+                computers.some((computer) => computer.id === session.computerId && computer.online),
+              )
+              return listedSessionPresentation(presentation, {
+                uiV2,
+                forking: listedForkingSessions.has(sessionKey(session)),
+                forkProblem: listedForkProblems.get(sessionKey(session)),
+              }).label
+            } }}
             showCommandMenu={showCommandMenu}
             commandSuggestions={commandSuggestions}
             selectedCommandIndex={selectedCommandIndex}
@@ -18346,7 +18451,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 setError(`${startingAttachmentReason}.`)
               }}
             onSelectCommand={selectCommand}
-            onRetryAttachment={(attachment) => void retryAttachment(attachment)}
+            onRetryAttachment={(attachment) => {
+              void retryAttachment(attachment)
+              // A reference's file takes no focus when it arrives, and Retry goes away with it.
+              if (attachment.reference) focusComposer(attachment.ownerKey)
+            }}
             onRemoveAttachment={removeAttachment}
             onBeforeInput={composerBeforeInput}
             onCut={composerCut}
@@ -18361,6 +18470,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 return
               }
               composerChanged(event.target.value, (event.nativeEvent as InputEvent).inputType)
+              mentions.typed(event.target)
             }}
             onKeyDown={askingAside ? sideQuestionKeyDown : composerKeyDown}
             onPaste={composerPasted}

@@ -1,4 +1,12 @@
+import { createContext } from 'react'
 import type { Paragraph, PhrasingContent, Root, RootContent } from 'mdast'
+import type { ManagedSession } from '../../../shared/contracts'
+
+/** The listed sessions, and how a prompt's reference to one of them opens it. */
+export const SessionReferencesContext = createContext<{
+  sessions: readonly ManagedSession[]
+  open: (session: ManagedSession) => void
+} | undefined>(undefined)
 
 export const conversationAttachmentPrefix = 'Attached file: '
 

@@ -2347,7 +2347,7 @@ describe('multi-node hub', () => {
         expect(stored.statusCode, stored.body).toBe(201)
         expect(stored.json()).not.toHaveProperty('summaryOnly')
         const file = stored.json().file.path as string
-        expect(await readFile(file, 'utf8')).toContain("/opt/agentic-remote ask <the path of this file> 'your question'")
+        expect(await readFile(file, 'utf8')).toContain(`/opt/agentic-remote ask ${file} 'your question'`)
         expect(await ask(from, file)).toEqual({ status: 200, text })
         expect(asked).toHaveBeenCalledExactlyOnceWith(to[1], 'Is it done?', ...(asked.mock.calls[0]!.slice(2)))
       }

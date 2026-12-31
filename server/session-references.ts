@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises'
+import { stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import type { ManagedSession, SessionDetail, SessionFileUpload, SideQuestionAnswer } from '../shared/contracts.js'
@@ -36,6 +36,8 @@ function stateNote(title: string, session: ManagedSession | SessionDetail, conte
   return session.status === 'error' || session.interruption ? `${title} did not finish its last turn.` : undefined
 }
 
+const shellWord = (word: string) => /^[\w./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`
+
 async function installedCommand(): Promise<string | undefined> {
   const link = path.join(homedir(), '.local', 'bin', 'agentic-remote')
   return await stat(link).then((entry) => entry.isFile(), () => false) ? link : undefined
@@ -64,24 +66,27 @@ export class SessionReferences implements SessionReferenceActions {
       : this.sessions.route(target.computerId) === undefined ? `${this.computerName()} cannot reach ${target.computerName}.`
         : command === undefined ? `The agentic-remote command is not installed on ${this.computerName()}.`
           : undefined
+    const file = await this.uploads.uploadFile(sessionId, name, Buffer.from(text))
+    if (summaryOnly || command === undefined) return { file, summaryOnly }
+    // The commands name the file, which has its path only now.
+    const [program, mention] = [command, file.path].map(shellWord)
     const howTo = `## Ask it
 
 If the user's request needs something about this session that is not below, ask it:
 
-    ${command} ask <the path of this file> 'your question'
+    ${program} ask ${mention} 'your question'
 
 Keep the single quotes, and write an apostrophe in the question as '\\''. It answers from its history and is not interrupted. An answer can take over two minutes, so allow the command four. You can ask ${REFERENCE_ASKS} questions, one at a time.
 
 ## Its record
 
 `
-    const file = await this.uploads.uploadFile(sessionId, name,
-      Buffer.from(summaryOnly ? text : text.replace(SESSION_REFERENCE_RECORD, () => `${howTo}${SESSION_REFERENCE_RECORD}`)))
-    if (summaryOnly) return { file, summaryOnly }
+    const usable = Buffer.from(text.replace(SESSION_REFERENCE_RECORD, () => `${howTo}${SESSION_REFERENCE_RECORD}`))
     try {
       const { computerId, sessionId: targetId, title } = target
       await this.grants.grant(file.path, { computerId, sessionId: targetId, title })
-      return { file }
+      await writeFile(file.path, usable)
+      return { file: { ...file, size: usable.length } }
     } catch (error) {
       this.log.error({ err: error }, 'A mentioned session cannot be asked, since the permission could not be stored')
       return { file, summaryOnly: 'The permission to ask it could not be stored.' }

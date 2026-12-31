@@ -23163,7 +23163,7 @@ describe('App', () => {
       vi.mocked(listComputers).mockResolvedValue([computer, secondComputer])
       vi.mocked(listSessions).mockResolvedValue([own, second, course])
       vi.mocked(getSession).mockResolvedValue(own)
-      vi.mocked(createSessionReference).mockReset().mockResolvedValue(stored)
+      vi.mocked(createSessionReference).mockReset().mockResolvedValue({ file: stored })
     })
 
     async function openBox() {
@@ -23174,7 +23174,7 @@ describe('App', () => {
     }
 
     it('writes the chosen name where the @ was and attaches its file, while the reader types on', async () => {
-      let finish!: (file: typeof stored) => void
+      let finish!: (reference: { file: typeof stored; summaryOnly?: string }) => void
       vi.mocked(createSessionReference).mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
       const user = userEvent.setup()
       const box = await openBox()
@@ -23194,10 +23194,10 @@ describe('App', () => {
 
       await waitFor(() => expect(box.selectionStart).toBe(21))
       await user.keyboard('what chan')
-      await act(async () => finish(stored))
+      await act(async () => finish({ file: stored, summaryOnly: 'development cannot reach worker-node.' }))
       await user.keyboard('ged?')
       expect(box).toHaveValue(`Ask @Course Platform what changed?\n\n${line}`)
-      expect(row).toHaveTextContent('Attached · 3 KiB')
+      expect(row).toHaveTextContent('Attached · 3 KiB · Summary only. development cannot reach worker-node.')
 
       await user.keyboard('{Enter}')
       await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())

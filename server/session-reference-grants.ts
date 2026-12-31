@@ -40,7 +40,8 @@ const notMentioned = () => new SessionReferenceError(
 export class SessionReferenceGrants {
   private readonly spending = new Map<string, Promise<unknown>>()
 
-  constructor(private readonly uploads: string) {}
+  /** `uploads` are the folders that hold each session's own, one for each provider. */
+  constructor(private readonly uploads: readonly string[]) {}
 
   async grant(file: string, target: ReferenceTarget): Promise<void> {
     await this.save(file, { version: 1, target, left: { ...REFERENCE_LIMITS } })
@@ -75,8 +76,10 @@ export class SessionReferenceGrants {
       throw notMentioned()
     }
     try {
-      const [root, real, entry] = await Promise.all([realpath(this.uploads), realpath(folder), lstat(file)])
-      if (path.dirname(real) !== root || !entry.isFile()) throw notMentioned()
+      const [real, entry, ...roots] = await Promise.all([
+        realpath(folder), lstat(file), ...this.uploads.map((root) => realpath(root).catch(() => undefined)),
+      ])
+      if (!roots.includes(path.dirname(real)) || !entry.isFile()) throw notMentioned()
       return path.basename(real)
     } catch {
       throw notMentioned()

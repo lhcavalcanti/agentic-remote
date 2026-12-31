@@ -2187,22 +2187,35 @@ describe('multi-node hub', () => {
   })
 
   describe('references to another session', () => {
-    async function pairedHub(nodeVersion?: string) {
+    async function pairedHub(nodeVersion?: string, keepsPermissions = true) {
+      const referenceCommand = async () => '/opt/agentic-remote'
       const localService = new FakeSessionService(session('local-session', 'Local'), session('other-session', 'Other'))
       const remoteService = new FakeSessionService(session('remote-session', 'Remote'), session('second-session', 'Second'))
+      const hubDirectory = await temporaryDirectory('agentic-remote-reference-hub')
+      const nodeDirectory = await temporaryDirectory('agentic-remote-reference-node')
       const hub = await buildApp({
-        dataDirectory: await temporaryDirectory('agentic-remote-reference-hub'),
+        dataDirectory: hubDirectory,
         logger: false,
         role: 'hub',
         service: localService,
+        referenceCommand,
       })
       const remote = await buildApp({
-        dataDirectory: await temporaryDirectory('agentic-remote-reference-node'),
+        dataDirectory: nodeDirectory,
         logger: false,
         role: 'node',
         service: remoteService,
+        referenceCommand,
       })
       onTestFinished(async () => { await Promise.all([hub.app.close(), remote.app.close()]) })
+      if (!keepsPermissions) {
+        // An older node says nothing of them, and has no such route.
+        const { getInfo } = RemoteNodeClient.prototype
+        vi.spyOn(RemoteNodeClient.prototype, 'getInfo').mockImplementation(async function (this: RemoteNodeClient, signal) {
+          return { ...await getInfo.call(this, signal), sessionReferences: undefined }
+        })
+        onTestFinished(() => { vi.restoreAllMocks() })
+      }
       if (nodeVersion) {
         vi.spyOn(remote.identity, 'info', 'get').mockReturnValue({ ...remote.identity.info, version: nodeVersion })
       }
@@ -2220,7 +2233,7 @@ describe('multi-node hub', () => {
         payload: { computerId: to[0], sessionId: to[1] },
       })
       return {
-        hub, remote, localService, remoteService, refer,
+        hub, remote, hubDirectory, nodeDirectory, localService, remoteService, refer,
         hubId: hub.identity.info.id, nodeId: remote.identity.info.id,
       }
     }
@@ -2242,7 +2255,7 @@ describe('multi-node hub', () => {
         expect(text).toContain(`- Title: \`${title}\``)
         expect(text).toContain(`> ${title} history`)
         expect(text.includes('events.jsonl')).toBe(sameComputer)
-        expect(response.json()).toEqual({
+        expect(response.json()).toMatchObject({
           file: { name: filename, path: `/remote/uploads/${from[1]}/${filename}`, size: data.length },
         })
       }
@@ -2294,6 +2307,64 @@ describe('multi-node hub', () => {
         expect(response.json().error).toBe('worker-node is offline. Reconnect it and try again.')
       }
       expect(localService.lastUpload).toBeUndefined()
+    })
+
+    it('lets a session ask one mentioned to it, wherever its computer can reach, and says where it cannot', async () => {
+      const { hub, remote, hubDirectory, nodeDirectory, hubId, nodeId, localService, remoteService, refer } = await pairedHub()
+      const ports = new Map<string, number>()
+      for (const [id, { app }, dataDirectory, service] of [
+        [hubId, hub, hubDirectory, localService], [nodeId, remote, nodeDirectory, remoteService],
+      ] as const) {
+        // The fake service keeps no files, and the permission is kept beside a real one.
+        vi.spyOn(service, 'uploadFile').mockImplementation(async (sessionId, name, data) => {
+          const folder = path.join(dataDirectory, 'uploads', sessionId)
+          await mkdir(folder, { recursive: true })
+          const stored = path.join(folder, `${randomUUID()}-${name}`)
+          await writeFile(stored, data)
+          return { name, path: stored, size: data.length }
+        })
+        if (!app.server.listening) await app.listen({ host: '127.0.0.1', port: 0 })
+        ports.set(id, (app.server.address() as AddressInfo).port)
+      }
+      const localAsk = vi.fn(async () => ({ answer: 'Local answer' }))
+      const remoteAsk = vi.fn(async () => ({ answer: 'Remote answer' }))
+      Object.assign(localService, { askSession: localAsk })
+      Object.assign(remoteService, { askSession: remoteAsk })
+      const ask = async (from: [string, string], file: string) => {
+        const response = await fetch(`http://127.0.0.1:${ports.get(from[0])}/agent/references/ask`, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ file, text: 'Is it done?' }),
+        })
+        return { status: response.status, ...await response.json() as object }
+      }
+
+      for (const [from, to, asked, text] of [
+        [[hubId, 'local-session'], [nodeId, 'remote-session'], remoteAsk, 'Remote answer'],
+        [[hubId, 'local-session'], [hubId, 'other-session'], localAsk, 'Local answer'],
+        [[nodeId, 'remote-session'], [nodeId, 'second-session'], remoteAsk, 'Remote answer'],
+      ] as [[string, string], [string, string], typeof localAsk, string][]) {
+        asked.mockClear()
+        const stored = await refer(from, to)
+        expect(stored.statusCode, stored.body).toBe(201)
+        expect(stored.json()).not.toHaveProperty('summaryOnly')
+        const file = stored.json().file.path as string
+        expect(await readFile(file, 'utf8')).toContain('/opt/agentic-remote ask <the path of this file> "your question"')
+        expect(await ask(from, file)).toEqual({ status: 200, text })
+        expect(asked).toHaveBeenCalledExactlyOnceWith(to[1], 'Is it done?', ...(asked.mock.calls[0]!.slice(2)))
+      }
+
+      const cannot = (await refer([nodeId, 'remote-session'], [hubId, 'local-session'])).json()
+      expect(cannot.summaryOnly).toBe(`${remote.identity.info.name} cannot reach ${hub.identity.info.name}.`)
+      expect(await readFile(cannot.file.path, 'utf8')).not.toContain('agentic-remote ask')
+      expect(await ask([nodeId, 'remote-session'], cannot.file.path)).toMatchObject({ status: 404 })
+    })
+
+    it('stores only a summary on a node that keeps no permissions', async () => {
+      const { remote, nodeId, hubId, remoteService, refer } = await pairedHub('3.26.0', false)
+      const stored = await refer([nodeId, 'remote-session'], [nodeId, 'second-session'])
+      expect(stored.statusCode, stored.body).toBe(201)
+      expect(stored.json()).toMatchObject({ summaryOnly: 'Update worker-node so that its sessions can ask others.' })
+      expect(remoteService.lastUpload?.sessionId).toBe('remote-session')
+      expect(hubId).not.toBe(remote.identity.info.id)
     })
 
     it('does not read a target from a node that would open it, but stores a file on one', async () => {

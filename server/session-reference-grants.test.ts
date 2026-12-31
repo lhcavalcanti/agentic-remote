@@ -18,7 +18,7 @@ describe('SessionReferenceGrants', () => {
     await mkdir(path.join(uploads, 'session-a'), { recursive: true })
     file = path.join(uploads, 'session-a', name)
     await writeFile(file, '# Course Platform\n')
-    grants = new SessionReferenceGrants(uploads)
+    grants = new SessionReferenceGrants([path.join(root, 'none'), uploads])
   })
 
   afterEach(() => rm(root, { recursive: true, force: true }))
@@ -26,7 +26,7 @@ describe('SessionReferenceGrants', () => {
   it('lets the session that owns the file use its target until the budget is gone, also after a restart', async () => {
     await grants.grant(file, target)
     for (let left = REFERENCE_LIMITS.tell - 1; left >= 0; left -= 1) {
-      grants = new SessionReferenceGrants(uploads)
+      grants = new SessionReferenceGrants([path.join(root, 'none'), uploads])
       expect(await grants.spend(file, 'tell')).toEqual({ ownerId: 'session-a', target, left })
     }
     await expect(grants.spend(file, 'tell')).rejects.toMatchObject({

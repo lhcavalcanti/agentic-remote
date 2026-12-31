@@ -22,7 +22,9 @@ every behavior.
   and choose it. Its name goes into your message, with an attached file that
   tells the agent what that session is about and what was last said in it. The
   other session is not disturbed. In UI v2, the file's chip in the conversation
-  opens that session.
+  opens that session. The agent can also ask a Copilot session up to 10
+  questions, answered from its history: "ask @Course Platform which port it
+  uses". Where it cannot, the attachment says **Summary only** and why.
 - **Runtime**: configure supported model, effort, context, and mode options.
 - **Background tasks**: inspect live task progress, output, errors, timestamps,
   and cancel supported tasks from the status line's task count or `Alt+T`;

@@ -14327,9 +14327,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       retryable: undefined,
     })
     try {
-      const uploaded = reference
+      const { file: uploaded, summaryOnly } = reference
         ? await createSessionReference(attachment.computerId, attachment.sessionId, reference)
-        : await uploadSessionFile(attachment.computerId, attachment.sessionId, file!)
+        : { file: await uploadSessionFile(attachment.computerId, attachment.sessionId, file!) }
       // The reader types on while the hub writes a reference's file.
       if (reference) await compositionOver(composerRef.current)
       const promptText = `Attached file: \`${uploaded.path}\``
@@ -14344,7 +14344,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       updateAttachment(liveAttachment.ownerKey, attachment.id, {
         status: 'attached',
         promptText,
-        ...(reference ? { size: uploaded.size } : {}),
+        ...(reference ? { size: uploaded.size, summaryOnly } : {}),
       })
       if (
         !typing &&

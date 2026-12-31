@@ -672,6 +672,8 @@ export interface NodeInfo {
   version: string
   eventSocketIdentity?: 1
   skillSettings?: { version: number }
+  /** Stores mentions of other sessions with the permission to ask them. */
+  sessionReferences?: { version: number }
   providers?: AgentProviderCapability[]
   voice?: VoiceBackendCapability
   hostTelemetry?: import('./host-telemetry.js').HostTelemetryCapability

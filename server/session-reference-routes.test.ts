@@ -21,7 +21,7 @@ describe('session reference routes', () => {
     file = path.join(uploads, 'session-a', '0b54a8c1-3a35-4a0e-9d7e-0f5c6a5d1a11-session_computer-b_session-b.md')
     await mkdir(path.dirname(file), { recursive: true })
     await writeFile(file, '# Course Platform\n')
-    const grants = new SessionReferenceGrants(uploads)
+    const grants = new SessionReferenceGrants([path.join(root, 'none'), uploads])
     await grants.grant(file, target)
     ask.mockReset().mockResolvedValue({ answer: 'Port 4317.' })
     app = Fastify()

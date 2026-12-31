@@ -1,6 +1,8 @@
 import type { ChatMessage, SessionDetail } from '../shared/contracts.js'
 import { SESSION_REFERENCE_LIMIT, SESSION_REFERENCE_MESSAGE_LIMIT } from '../shared/session-references.js'
 
+/** Heads that session's own record. No line above it can be one of its title or folder. */
+export const SESSION_REFERENCE_RECORD = '## Latest messages, oldest first'
 const FIELD_LIMIT = 1_000
 const EARLIER_LEFT_OUT = 'Earlier messages are left out.\n\n'
 
@@ -67,7 +69,7 @@ export function renderSessionReference({ session, computerName, sameComputer, ma
         '(`COPILOT_HOME` is `~/.copilot` unless set). It can be very large: search it, and never read it whole.',
     ] : []),
     '',
-    '## Latest messages, oldest first',
+    SESSION_REFERENCE_RECORD,
     '',
     '',
   ].join('\n')

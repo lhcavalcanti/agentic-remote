@@ -2,6 +2,7 @@ import type { DirectoryScope } from './directory-browser.js'
 import type { SpeechModelId, TranscriptionModelAction } from '../shared/transcription-models.js'
 import type { SkillSettingsService } from './skill-settings.js'
 import type { SkillSettingsTarget } from './skill-settings-routes.js'
+import type { StoredSessionReference, StoreSessionReferenceInput } from '../shared/session-references.js'
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import type { FastifyBaseLogger } from 'fastify'
@@ -218,6 +219,29 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       ? this.registry.get(computerId)
       : this.registry.list().find(({ id }) => id === computerId)
     return computer?.lifecycleGeneration
+  }
+
+  /** A computer by its own identity rather than by the ID this hub routes to it by. */
+  computerIdentity(computerId: string): string {
+    return this.registry.list().find(({ id }) => id === computerId)?.nodeId ?? computerId
+  }
+
+  /** The ID this hub routes by to the computer with that identity, if it is this one or paired with it. */
+  routeTo(identity: string): string | undefined {
+    return identity === this.identity.info.id ? identity
+      : this.registry.list().find(({ id, nodeId }) => (nodeId ?? id) === identity)?.id
+  }
+
+  storeSessionReference(
+    computerId: string,
+    sessionId: string,
+    input: StoreSessionReferenceInput,
+    local: { store(sessionId: string, input: StoreSessionReferenceInput): Promise<StoredSessionReference> },
+  ): Promise<StoredSessionReference> {
+    this.requireComputer(computerId)
+    return computerId === this.identity.info.id
+      ? local.store(sessionId, input)
+      : this.requireClient(computerId).storeSessionReference(sessionId, input)
   }
 
   async skillSettingsTarget(computerId: string, local: SkillSettingsService): Promise<SkillSettingsTarget> {

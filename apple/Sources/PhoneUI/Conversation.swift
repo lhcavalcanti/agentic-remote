@@ -57,7 +57,7 @@ struct Conversation: View {
                                 Label(runtime, systemImage: "cpu").font(.caption).foregroundStyle(theme.muted)
                             }
                         }
-                        if let issue = space.error ?? space.detailError { Notice(text: issue) }
+                        if phone.pausedTunnel == nil, let issue = space.error ?? space.detailError { Notice(text: issue) }
                         if let session = space.detail, session.key == key {
                             if (session.messagesStart ?? 0) > 0 {
                                 Button {

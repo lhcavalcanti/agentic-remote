@@ -464,8 +464,10 @@ final class PhoneUITests: XCTestCase {
         if !save.isHittable { app.swipeUp() }
         save.tap()
         // Check the choices without starting either browser or enrolling a device.
-        let login = app.buttons["Login"]
+        let login = app.buttons["Connect"]
         XCTAssertTrue(login.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Device pairing"].exists)
+        app.buttons["More options"].tap()
         XCTAssertTrue(app.buttons["Open web"].exists)
         XCTAssertFalse(app.buttons["Save and connect"].exists)
         XCTAssertFalse(app.buttons["Sign in with Safari"].exists)
@@ -482,6 +484,7 @@ final class PhoneUITests: XCTestCase {
         app.buttons["Close"].tap()
         app.buttons["Sessions"].tap()
         XCTAssertTrue(login.waitForExistence(timeout: 5))
+        app.buttons["More options"].tap()
         XCTAssertTrue(app.buttons["Open web"].exists)
         app.buttons["Settings"].tap()
         let browserOnly = "https://sample-4317.usw2.devtunnels.ms:8443"
@@ -586,6 +589,81 @@ final class PhoneUITests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
+    func testExpiredTunnelLight() { checkExpiredTunnel("Light") }
+    func testExpiredTunnelDark() { checkExpiredTunnel("Graphite") }
+
+    private func checkExpiredTunnel(_ theme: String) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["AGENTIC_TUNNEL_FIXTURE"] = "expiry"
+        app.launchArguments = ["-phoneAppearance", theme]
+        app.launch()
+        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Plan the trail guide'")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["session-profile-1"].isHittable)
+        capture(app, "\(theme) - Connected sessions")
+        first.tap()
+        let editor = app.textViews["session-composer"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.tap()
+        editor.typeText("Check the route before we publish.")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        first.tap()
+        let status = app.buttons["connection-status"]
+        let action = app.buttons["Sign in"]
+        func checkRow() {
+            XCTAssertTrue(status.waitForExistence(timeout: 22))
+            XCTAssertTrue(status.label.contains("Sign-in expired"))
+            XCTAssertTrue((status.value as? String)?.contains("As of") == true)
+            XCTAssertTrue(action.isHittable && status.isHittable)
+            XCTAssertLessThanOrEqual(status.frame.maxX, action.frame.minX + 1)
+            XCTAssertLessThanOrEqual(status.frame.height, 48)
+            XCTAssertGreaterThanOrEqual(action.frame.height.rounded(), 44)
+            XCTAssertEqual(app.buttons.matching(identifier: "connection-status").count, 1)
+            XCTAssertFalse(app.buttons["More options"].exists || app.buttons["Sign in to resume"].exists)
+            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Native access'")).firstMatch.exists)
+        }
+        checkRow()
+        XCTAssertEqual(editor.value as? String, "Check the route before we publish.")
+        capture(app, "\(theme) - Expired conversation")
+        status.tap()
+        XCTAssertTrue(app.navigationBars["Connection details"].waitForExistence(timeout: 4))
+        app.buttons["More options"].tap()
+        let toggle = app.switches["Remember this iPhone"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 4))
+        XCTAssertTrue(toggle.isHittable && app.frame.contains(toggle.frame))
+        let caption = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Reuse this sign-in'")).firstMatch
+        XCTAssertEqual(caption.frame.minX, toggle.frame.minX, accuracy: 2)
+        capture(app, "\(theme) - Connection options")
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+        app.buttons["Device pairing"].tap()
+        XCTAssertTrue(app.navigationBars["Device pairing"].waitForExistence(timeout: 4))
+        app.buttons["Close"].firstMatch.tap()
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 4))
+        XCTAssertEqual(editor.value as? String, "Check the route before we publish.")
+        app.buttons["Sessions"].firstMatch.tap()
+        checkRow()
+        capture(app, "\(theme) - Expired sessions")
+        app.buttons["Oracle"].firstMatch.tap()
+        checkRow()
+        action.tap()
+        // No browser or enrollment is available in a simulator. The inline
+        // flow must still explain the failure without leaving Oracle.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Secure Enclave'"))
+            .firstMatch.waitForExistence(timeout: 4))
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Oracle"].firstMatch.isSelected)
+        app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Sign in to resume"].waitForExistence(timeout: 5))
+        XCTAssertFalse(status.exists)
+        app.buttons["More options"].tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertTrue(app.frame.contains(toggle.frame))
+        capture(app, "\(theme) - Settings options")
+    }
+
     func testConnectedProfiles() throws {
         continueAfterFailure = false
         let ready = expectation(description: "Two independent loopback hubs")

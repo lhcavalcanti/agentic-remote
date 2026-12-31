@@ -169,9 +169,11 @@ expiry tries it once more. The app never deletes the saved grant by itself: Disc
 forgetting the pairing or the next approved Login replaces it.
 Relaunch, foreground return, profile selection and network recovery reuse valid
 saved authorization without opening a browser. A new grant still requires
-the normal browser and confirmation flow. **Sign in to resume** is inline
-with the paused conversation; the existing draft and uncertain-delivery checks
-remain. **More options** holds Open web, pairing and the remember preference.
+the normal browser and confirmation flow. Tap **Sign in** in the expired
+sign-in row in Sessions, Oracle or the paused conversation. Tap the rest of
+the row for connection details and **More options** (Open web, device pairing
+and the remember preference). Welcome and Settings show **Sign in to resume**.
+The existing draft and uncertain-delivery checks remain.
 
 Each CLI call starts a .NET process, about 1.4 seconds on a WSL hub, so the
 read-only pre-checks begin as soon as the phone's proof verifies and run

@@ -345,18 +345,21 @@ Use a trusted HTTPS hub. Choose **Save and connect** for direct native API
 access. On ordinary HTTPS hubs, closing Safari checks the original endpoint
 once for native access without transferring cookies.
 
-For a private Microsoft Dev Tunnel, **Save tunnel**, then use **Device pairing**
+For a private Microsoft Dev Tunnel, **Save tunnel**, then use **More options → Device pairing**
 with the [Linux or WSL hub operator](../docs/phone-login.md). This one-time
 step exchanges only public keys. It requires a passcode-protected iPhone and
-an explicitly enabled hub. **Login** uses the system browser for Microsoft
+an explicitly enabled hub. **Connect** uses the system browser for Microsoft
 sign-in, then asks you to confirm the paired phone. The app checks the
 encrypted response and opens **Sessions** after the native roster loads.
 The approved grant is reused until its token expiry or tunnel refusal.
 **Remember this iPhone** defaults on per profile; turn it off to limit reuse
 to one hour after the original sign-in. An unreadable or implausible expiry
 keeps the one-hour fallback. Launching or waking the app and network recovery
-reuse valid authorization quietly. **Sign in to resume** keeps a paused
-conversation and draft; **More options** holds Open web and pairing.
+reuse valid authorization quietly. When sign-in expires, tap **Sign in** in
+the status row in Sessions, Oracle or a conversation. Tap the rest of the
+row for the last successful update and **More options** (Open web, pairing
+and the remember preference). Welcome and Settings show **Sign in to resume**.
+The conversation and draft stay in place.
 System sign-in and operator approval are
 still required for a new grant. **Disconnect** removes the saved grant but
 keeps pairing. **Open web** stays in Safari and never signs

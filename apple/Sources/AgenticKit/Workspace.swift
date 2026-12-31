@@ -587,7 +587,7 @@ package final class Workspace {
             flushDrafts()
             pauseConnection(refusal.managedFailure ? refusal.localizedDescription :
                             origin?.tunnel == nil ? "This hub refused native access." :
-                            "Native access expired or was refused. Choose Login to reconnect this iPhone.")
+                            "Your sign-in expired. Sign in again to get updates.")
             return true
         }
         if refusal.managedFailure {

@@ -36,7 +36,9 @@ public struct PhoneRoot: View {
 
     public init() {
         #if DEBUG && targetEnvironment(simulator)
-        if let pageName = ProcessInfo.processInfo.environment["AGENTIC_OFFLINE_SCREEN"],
+        if ProcessInfo.processInfo.environment["AGENTIC_TUNNEL_FIXTURE"] == "expiry" {
+            _phone = PhoneState(initialValue: TunnelExpiryFixture.phone())
+        } else if let pageName = ProcessInfo.processInfo.environment["AGENTIC_OFFLINE_SCREEN"],
            let page = Page(rawValue: pageName) {
             let model = PhoneModel(store: UserDefaults(suiteName: "local.agenticremote.synthetic")!)
             model.space.useSample(phone: true)
@@ -109,16 +111,23 @@ public struct PhoneRoot: View {
                 requestBanner
             }
             if let warning = phone.loginWarning { Notice(text: warning) }
-            if page != .settings, space.selection == nil, space.lastRefresh != nil,
-               phone.loginRequired?.tunnel != nil {
-                SavedTunnel(phone: phone, settings: false)
-            }
-            if page != .settings, space.lastRefresh != nil, space.error != nil,
-               !(type.isAccessibilitySize && page == .oracle) {
+            if page != .settings, space.selection == nil, let entry = phone.pausedTunnel {
+                resumeRow(entry)
+            } else if page != .settings, space.lastRefresh != nil, space.error != nil,
+                      !(type.isAccessibilitySize && page == .oracle) {
                 connectionStatus()
             }
         }
         .padding(.horizontal, 16).padding(.vertical, type.isAccessibilitySize ? 4 : 10)
+    }
+
+    @ViewBuilder private func resumeRow(_ entry: PhoneModel.TunnelEntry) -> some View {
+        #if os(iOS)
+        let pairing = PhonePairing(profile: phone.profiles.active.id, origin: entry.tunnel.origin.url)
+        TunnelAccess(phone: phone, entry: entry, pairing: pairing, compact: true).id(pairing)
+        #else
+        connectionStatus()
+        #endif
     }
 
     private var connectionTitle: String {
@@ -183,7 +192,7 @@ public struct PhoneRoot: View {
                 Text("\(phone.space.filtered(.all, "").count)")
                     .font(.subheadline.monospacedDigit().weight(.semibold)).foregroundStyle(theme.muted)
             }
-            if type.isAccessibilitySize && page == .oracle && phone.space.lastRefresh != nil,
+            if type.isAccessibilitySize && page == .oracle && phone.space.lastRefresh != nil, phone.pausedTunnel == nil,
                phone.space.error != nil {
                 connectionStatus(iconOnly: true)
             } else if type.isAccessibilitySize && page == .oracle && attentionBanner {
@@ -245,8 +254,8 @@ public struct PhoneRoot: View {
             .navigationDestination(for: Target.self) { target in
                 VStack(spacing: 0) {
                     if attentionBanner { requestBanner.padding(.horizontal, 16) }
-                    if phone.loginRequired?.tunnel != nil {
-                        SavedTunnel(phone: phone, settings: false).padding(.horizontal, 16)
+                    if let entry = phone.pausedTunnel {
+                        resumeRow(entry).padding(.horizontal, 16)
                     }
                     Conversation(phone: phone, visit: visit, target: target, dock: dock)
                 }.background(theme.page.ignoresSafeArea()).id(target)
@@ -460,7 +469,7 @@ struct PhoneDock: View {
                                 } else {
                                     Text("Connect to start a session").font(.title2.bold())
                                     if phone.profiles.active.origin?.tunnel != nil {
-                                        Text("Choose Login in Settings to connect this iPhone to your tunnel.")
+                                        Text("Sign in from Settings to connect this iPhone to your tunnel.")
                                     } else {
                                         Text(phone.usesSafari ? "Open the hub in Safari from Settings." :
                                              "Choose a profile and connect to its HTTPS hub in Settings.")
@@ -575,7 +584,9 @@ private struct Welcome<Header: View>: View {
 private struct ConnectionIssue: View {
     let phone: PhoneModel
     var body: some View {
-        if let issue = phone.storageError ?? phone.issue { Notice(text: issue) }
+        if let issue = phone.storageError ?? (phone.pausedTunnel == nil ? phone.issue : phone.current.problem) {
+            Notice(text: issue)
+        }
         if let error = phone.space.error { Notice(text: error) }
         if phone.loginRequired?.browserOnly == false {
             Text("Open web stays in Safari. It doesn’t sign in to native Sessions.").font(.footnote)
@@ -587,7 +598,7 @@ private struct SafariNote: View {
     let browserOnly: Bool
     @Theme private var theme
     var body: some View {
-        Text(browserOnly ? "Open web uses Safari only. For native Login, save the full HTTPS Dev Tunnel URL including its port and region." :
+        Text(browserOnly ? "Open web uses Safari only. To sign in here, save the full HTTPS Dev Tunnel URL including its port and region." :
              "Connect uses system sign-in for Cloudflare Access. Open web keeps your Safari login separate.")
             .font(.footnote).foregroundStyle(theme.muted)
     }
@@ -604,12 +615,11 @@ private struct SavedTunnel: View {
             Button("Cancel login", role: .cancel, action: phone.cancelLogin).frame(minHeight: 44)
         } else if let entry = phone.tunnelEntry {
             let pairing = PhonePairing(profile: phone.profiles.active.id, origin: entry.tunnel.origin.url)
-            TunnelAccess(phone: phone, entry: entry, pairing: pairing, settings: settings).id(pairing)
+            TunnelAccess(phone: phone, entry: entry, pairing: pairing, compact: false).id(pairing)
         } else {
             BrowserLink(phone: phone, title: "Open web")
             if settings, phone.space.tunnelConnected {
-                Toggle("Remember this iPhone", isOn: Binding(
-                    get: { phone.remembersTunnel }, set: phone.rememberTunnel))
+                RememberTunnel(phone: phone, visit: phone.visit)
                 Text("Disconnect to manage this iPhone’s pairing.").font(.footnote)
             }
         }

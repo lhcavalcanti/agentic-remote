@@ -100,10 +100,10 @@ package final class PhoneModel {
         get { current.problem }
         set { current.problem = newValue }
     }
-    /// "Sign in again" is derived from the refusal, so switching profiles away and back keeps it.
+    /// Derive the resume prompt from the refusal so a profile switch cannot erase it.
     package var issue: String? {
         problem ?? (logins?.needsSignIn(profiles.active.id) == true && space.origin == nil ?
-            "Sign in to resume: the saved sign-in expired or was refused." : nil)
+            "Sign in to resume. Your saved sign-in is no longer valid." : nil)
     }
     package struct SafariPage: Identifiable {
         package let id = UUID()
@@ -235,7 +235,7 @@ package final class PhoneModel {
     package func restore() async {
         guard let logins, storageError == nil else { return }
         logins.retryStorage()
-        guard !self.current.changingPairing, !space.isSample, space.address == nil,
+        guard profiles.active.origin != nil, !self.current.changingPairing, !space.isSample, space.address == nil,
               space.lastRefresh == nil || space.handoffOrigin != nil,
               safari == nil, !loggingIn, pendingChange == nil, !space.busy, restoring == nil,
               logins.hasLogin(profiles.active.id) else { return }
@@ -303,6 +303,11 @@ package final class PhoneModel {
         return challenge
     }
 
+    var pausedTunnel: TunnelEntry? {
+        guard space.lastRefresh != nil, loginRequired?.tunnel != nil else { return nil }
+        return tunnelEntry
+    }
+
     package var deliveryWarning: String? {
         space.hasOutstandingDelivery ? space.error : nil
     }
@@ -347,7 +352,7 @@ package final class PhoneModel {
     }
 
     package func login<Key: HPKEDiffieHellmanPrivateKey>(
-        device: Key, issuer: String, browser: any PhoneLoginBrowser
+        device: Key, issuer: String, browser: any PhoneLoginBrowser, resumeInPlace: Bool = false
     ) async where Key.PublicKey == P256.KeyAgreement.PublicKey {
         guard !loggingIn, !space.busy, pendingChange == nil, let entry = tunnelEntry else {
             problem = ProfileError.stale.localizedDescription
@@ -380,7 +385,7 @@ package final class PhoneModel {
                 browser: browser, current: current,
                 rememberPhone: { [tunnelPreferences] in tunnelPreferences.remembers(entry.profile) })
             guard current(), !Task.isCancelled else { throw HubError.stale }
-            beginNative(entry.tunnel.origin, grant: grant)
+            beginNative(entry.tunnel.origin, grant: grant, afterLogin: !resumeInPlace)
         } catch is CancellationError {
             if loginAttempt == attempt { problem = "Login cancelled. No session was opened." }
         } catch {

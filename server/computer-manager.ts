@@ -2043,7 +2043,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       version: this.clients.get(computer.id)?.version,
       baseUrl: computer.baseUrl,
       lifecycleGeneration: computer.lifecycleGeneration,
-      ...(computer.nodeId === undefined ? {} : { requiresExplicitAudioSelection: true }),
+      ...(computer.nodeId === undefined ? {} : { nodeId: computer.nodeId, requiresExplicitAudioSelection: true }),
       registrationId: this.clients.get(computer.id)?.registrationId,
       providers: this.clients.get(computer.id)?.providers,
       voice: this.clients.get(computer.id)?.voice,

@@ -1,10 +1,11 @@
 import { createContext } from 'react'
 import type { Paragraph, PhrasingContent, Root, RootContent } from 'mdast'
 import type { ManagedSession } from '../../../shared/contracts'
+import type { SessionReferenceTarget } from '../../../shared/session-references'
 
-/** The listed sessions, and how a prompt's reference to one of them opens it. */
+/** Finds the session a prompt refers to or comes from while it is listed, and opens it. */
 export const SessionReferencesContext = createContext<{
-  sessions: readonly ManagedSession[]
+  find: (target: SessionReferenceTarget) => ManagedSession | undefined
   open: (session: ManagedSession) => void
 } | undefined>(undefined)
 

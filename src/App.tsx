@@ -305,7 +305,7 @@ import type {
   WorkspaceListing,
   WorkspaceSearchResult,
 } from '../shared/contracts'
-import { parseSessionMessage } from '../shared/session-references'
+import { parseSessionMessage, type SessionReferenceTarget } from '../shared/session-references'
 import {
   hasActiveBackgroundTasks,
   hasForegroundTurn,
@@ -1182,13 +1182,14 @@ function readComposerAttachments(
             typeof attachment.reference.computerId === 'string' &&
             typeof attachment.reference.sessionId === 'string'
           )
-        ),
+        ) &&
+        (attachment.summaryOnly === undefined || typeof attachment.summaryOnly === 'string'),
       ))) {
       return {}
     }
     return Object.fromEntries(
       Object.entries(parsed as Record<string, Array<Pick<
-        ComposerAttachment, 'id' | 'name' | 'size' | 'migratedFrom' | 'promptText' | 'reference'
+        ComposerAttachment, 'id' | 'name' | 'size' | 'migratedFrom' | 'promptText' | 'reference' | 'summaryOnly'
       >>>).flatMap(([ownerKey, attachments]) => {
         const draft = drafts[ownerKey]
         const restored = attachments
@@ -7161,8 +7162,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const selectSessionRef = useRef(selectSession)
   selectSessionRef.current = selectSession
   const sessionReferences = useMemo(
-    () => ({ sessions, open: (session: ManagedSession) => selectSessionRef.current(session) }),
-    [sessions],
+    () => ({
+      // Another hub, or this one before a new pairing, can know the computer by another ID.
+      find: ({ computerId, sessionId }: SessionReferenceTarget) => sessions.find((session) =>
+        session.id === sessionId && (session.computerId === computerId ||
+          computers.some(({ id, nodeId }) => id === session.computerId && nodeId === computerId))),
+      open: (session: ManagedSession) => selectSessionRef.current(session),
+    }),
+    [computers, sessions],
   )
   const commandQuery = composer.startsWith('/')
     ? composer.slice(1).split(/\s/, 1)[0].toLowerCase()
@@ -10946,13 +10953,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               (attachment.promptText !== undefined || attachment.reference !== undefined) &&
               composerDraftContainsAttachment(draft, attachment),
             )
-            .map(({ id, name, size, migratedFrom, promptText, reference }) => ({
+            .map(({ id, name, size, migratedFrom, promptText, reference, summaryOnly }) => ({
               id,
               name,
               size,
               ...(migratedFrom ? { migratedFrom } : {}),
               ...(promptText ? { promptText } : {}),
               ...(reference ? { reference } : {}),
+              ...(summaryOnly ? { summaryOnly } : {}),
             }))
           return durable.length > 0 ? [[ownerKey, durable]] : []
         }),

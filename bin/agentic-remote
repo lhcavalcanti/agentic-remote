@@ -2556,12 +2556,13 @@ fetch(`http://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
   body: JSON.stringify({ file, text }),
   signal: AbortSignal.timeout(240_000),
 }).then(async (response) => {
-  const body = await response.json().catch(() => undefined)
+  // An older service answers with its page. Cut off, its answer is as good as none.
+  const body = response.headers.get('content-type')?.includes('json') ? await response.json() : undefined
   if (response.ok && typeof body?.text === 'string') console.log(body.text)
   // Fastify's own answer for a route it does not have holds a message as well.
   else if (!response.ok && typeof body?.error === 'string' && body.message === undefined) fail(body.error)
   else fail('Agentic Remote on this computer is too old for this. Ask the user to update it.')
-}, (error) => fail(error.cause?.code === 'ECONNREFUSED'
+}).catch((error) => fail(error.cause?.code === 'ECONNREFUSED'
   ? 'Agentic Remote is not running on this computer. Tell the user.'
   : use === 'ask' ? 'No answer came. Try again later.'
     : 'It is not known whether the message arrived. Do not send it again: ask the user to look there.'))

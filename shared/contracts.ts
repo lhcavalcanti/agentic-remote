@@ -600,6 +600,8 @@ export interface SessionDetail extends SessionSummary {
 
 export interface ComputerSummary {
   id: string
+  /** Its own identity, where this hub routes to it by another ID since it was paired again. */
+  nodeId?: string
   name: string
   isLocal: boolean
   online: boolean

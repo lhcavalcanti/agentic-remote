@@ -52,6 +52,9 @@ describe('session reference routes', () => {
     ['a proxy', { 'x-forwarded-for': '203.0.113.7' }],
     ['a tunnel', { 'cf-connecting-ip': '203.0.113.7' }],
     ['a standard proxy', { forwarded: 'for=203.0.113.7' }],
+    ['a proxy that names only the scheme', { 'x-forwarded-proto': 'https' }],
+    ['a proxy that names only itself', { via: '1.1 proxy' }],
+    ['a proxy that names only the client', { 'x-real-ip': '203.0.113.7' }],
   ])('refuses %s', async (_case, headers) => {
     expect((await post({ file, text: 'Hello?' }, headers)).status).toBe(403)
     expect(ask).not.toHaveBeenCalled()

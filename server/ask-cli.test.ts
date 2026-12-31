@@ -78,8 +78,17 @@ describe('agentic-remote ask and tell', () => {
     ['tell', 'It is not known whether the message arrived. Do not send it again: ask the user to look there.'],
     ['ask', 'No answer came. Try again later.'],
   ])('does not say the service was not running when it stopped answering: %s', async (use, message) => {
-    respond = (request) => { request.socket.destroy() }
-    expect(await run(use, '/uploads/a/mention.md', 'Hello?')).toEqual({ code: 1, stdout: '', stderr: `agentic-remote: ${message}\n` })
+    for (const stop of [
+      (request: IncomingMessage) => { request.socket.destroy() },
+      // After it took the message, with only part of the answer sent.
+      (_request: IncomingMessage, response: ServerResponse) => {
+        response.writeHead(200, { 'content-type': 'application/json', 'content-length': 100 })
+        response.write('{"text":"It has', () => response.socket?.destroy())
+      },
+    ]) {
+      respond = stop
+      expect(await run(use, '/uploads/a/mention.md', 'Hello?')).toEqual({ code: 1, stdout: '', stderr: `agentic-remote: ${message}\n` })
+    }
   })
 
   it('says when the service is not running, and how it is used', async () => {

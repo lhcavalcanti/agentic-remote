@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { SessionReferenceError } from './session-reference-grants.js'
 
-const FROM_ELSEWHERE = ['origin', 'sec-fetch-site', 'forwarded', 'x-forwarded-for', 'x-forwarded-host', 'cf-connecting-ip']
+// Node's own fetch, which the command uses, sends sec-fetch-mode, but no site.
+const FROM_ELSEWHERE = /^(?:origin$|sec-fetch-site$|forwarded$|x-forwarded-|x-real-ip$|via$|cf-)/
 const LOOPBACK = /^(?:::1|(?:::ffff:)?127\.[\d.]+)$/
 
 export interface SessionReferenceActions {
@@ -19,7 +20,7 @@ const USES = {
 
 /** Only a program on this computer calls these: no page, and nothing through a proxy or from the network. */
 function fromThisComputer({ headers, socket: { remoteAddress: from = '', localAddress: to = '' } }: FastifyRequest): boolean {
-  return FROM_ELSEWHERE.every((name) => headers[name] === undefined) &&
+  return !Object.keys(headers).some((name) => FROM_ELSEWHERE.test(name)) &&
     // The computer's own name can be 127.0.1.1, which is reached from 127.0.0.1.
     (from ? from === to || (LOOPBACK.test(from) && LOOPBACK.test(to)) : false)
 }

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -85,6 +85,8 @@ describe('SessionReferences', () => {
     expect(await references.store('asker', input)).toMatchObject({ summaryOnly: 'The permission to use it could not be stored.' })
     expect(await stored()).toBe(text)
     expect(error).toHaveBeenCalledOnce()
+    // Nor does a half-written one take its place, or stay beside it.
+    expect(await readdir(folder)).toEqual(['file.md'])
   })
 
   it.each([
@@ -121,6 +123,9 @@ describe('SessionReferences', () => {
     await expect(references.ask('/uploads/asker/other.md', 'Second?')).rejects.toMatchObject({
       statusCode: 409, message: 'Your last question is still being answered. Wait for it, then try again.',
     })
+    // A recovery kept the uploads it had under its ID of before, and the session is still one.
+    open.mockResolvedValueOnce({ ownerId: 'asker-before', target })
+    await expect(references.ask('/uploads/asker-before/file.md', 'Third?')).rejects.toMatchObject({ statusCode: 409 })
     expect(spend).toHaveBeenCalledOnce()
     answer({ answer: 'One.' })
     expect(await first).toBe('One.')

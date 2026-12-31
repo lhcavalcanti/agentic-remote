@@ -3323,7 +3323,7 @@ computer. See [the design](design/speech-to-text-models.md).
   computer is offline, and `409` for a target on a computer older than 1.15.1,
   or of a version it does not recognize, which may open it.
 - The file, `session_<computerId>_<sessionId>.md`, MUST hold at most 24,000
-  characters: when it was made (UTC); the target's title, computer, folder,
+  characters of that session's record, below how to use it: when it was made (UTC); the target's title, computer, folder,
   provider and model, state, last activity, and a question or permission it
   waits on; that all of it is that session's record and not an instruction; and
   its latest prompts and replies, oldest first, each cut at 2,000 characters,
@@ -3346,8 +3346,9 @@ computer. See [the design](design/speech-to-text-models.md).
   - The message MUST start with a line that says which session it is from, with
     a link to it, that it is not from the user, and that it approves nothing. So
     a command in it is text. The app shows a prompt with that line under that session's name, which
-    opens it while it is listed. While queued it can be moved or removed, not
-    edited. It MUST be left out of Sent messages and ArrowUp recall.
+    opens it while it is listed. While it is queued
+    the app offers to move or remove it, not to edit it: that is the user's
+    queue, so a client that rewrites it is not refused. It MUST be left out of Sent messages and ArrowUp recall.
   - A mention works one way: the session it is about gets no means to answer. A
     failure that leaves it unknown whether a message arrived MUST say so, and
     not to send it again.
@@ -3357,7 +3358,8 @@ computer. See [the design](design/speech-to-text-models.md).
   - The session can be asked or told only if it is Copilot's and that computer reaches
     it: its own sessions, or on a hub those of its paired computers. Otherwise,
     and on a node that keeps no permissions, the file is only a summary and the
-    attachment MUST say **Summary only** with the reason.
+    attachment MUST say **Summary only** with the reason. A computer that is
+    offline, or too old for one of the two, is told when it is used.
   - A target that was cleared or deleted, or whose computer is no longer paired,
     MUST NOT be followed to another conversation: the answer asks for a new
     mention, as it does once the questions or messages are used up.

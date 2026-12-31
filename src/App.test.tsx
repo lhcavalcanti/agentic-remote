@@ -23246,7 +23246,10 @@ describe('App', () => {
         queuedPrompts: [{ id: 'queued', content: left('course', 'Course', 'And port 4318.'), createdAt: '2026-07-22T00:00:05.000Z' }],
         messages: [prompt('1', 'Hello agent'), prompt('2', left('course', 'Course', 'Port 4317 is taken.')), prompt('3', left('gone', 'Old work', 'Bye.'))],
       }
-      vi.mocked(listSessions).mockResolvedValue([told, second, course])
+      // Paired again, that computer has another ID here than its own, which the message names.
+      vi.mocked(listComputers).mockResolvedValue([computer, { ...secondComputer, id: 'computer-2-again', nodeId: secondComputer.id }])
+      const listed = { ...course, computerId: 'computer-2-again' }
+      vi.mocked(listSessions).mockResolvedValue([told, second, listed])
       vi.mocked(getSession).mockResolvedValue(told)
       const user = userEvent.setup()
       const box = await openBox()
@@ -23269,7 +23272,7 @@ describe('App', () => {
       expect(box).toHaveValue('Hello agent')
 
       await user.click(within(message).getByRole('button', { name: 'From Course Platform' }))
-      await waitFor(() => expect(vi.mocked(getSession).mock.lastCall?.slice(0, 2)).toEqual([secondComputer.id, 'course']))
+      await waitFor(() => expect(vi.mocked(getSession).mock.lastCall?.slice(0, 2)).toEqual(['computer-2-again', 'course']))
     })
 
     it('writes the chosen name where the @ was and attaches its file, while the reader types on', async () => {
@@ -23441,6 +23444,19 @@ describe('App', () => {
       await user.click(screen.getByRole('button', { name: 'Remove Course Platform' }))
       expect(box).toHaveValue('Ask @Course Platform ')
       expect(screen.queryByRole('listitem', { name: 'Course Platform attachment' })).toBeNull()
+    })
+
+    it('still says after a reload why a session can only be read about', async () => {
+      vi.mocked(createSessionReference).mockResolvedValue({ file: stored, summaryOnly: 'development cannot reach worker-node.' })
+      const user = userEvent.setup()
+      const page = render(<App />)
+      await screen.findAllByText('Course Platform')
+      await user.type(screen.getByLabelText('Message'), 'Ask @cou{Enter}')
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(`Ask @Course Platform \n\n${line}`))
+      page.unmount()
+      await openBox()
+      expect(screen.getByRole('listitem', { name: 'Course Platform attachment' }))
+        .toHaveTextContent('Summary only. development cannot reach worker-node.')
     })
 
     it('attaches one file for a session named twice in a draft, also after a reload', async () => {

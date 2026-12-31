@@ -1,4 +1,5 @@
-import { stat, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import type { ManagedSession, SessionDetail, SessionFileUpload, SideQuestionAnswer } from '../shared/contracts.js'
@@ -101,13 +102,16 @@ Keep the single quotes, and write an apostrophe inside them as '\\''.
 ## Its record
 
 `
+    const next = `${file.path}.${randomUUID()}.tmp`
     const usable = Buffer.from(text.replace(SESSION_REFERENCE_RECORD, () => `${howTo}${SESSION_REFERENCE_RECORD}`))
     try {
       const { computerId, sessionId: targetId, title } = target
+      await writeFile(next, usable, { flag: 'wx', mode: 0o600 })
       await this.grants.grant(file.path, { computerId, sessionId: targetId, title })
-      await writeFile(file.path, usable)
+      await rename(next, file.path)
       return { file: { ...file, size: usable.length } }
     } catch (error) {
+      await rm(next, { force: true })
       this.log.error({ err: error }, 'A mentioned session cannot be used, since the permission could not be stored')
       return { file, summaryOnly: 'The permission to use it could not be stored.' }
     }
@@ -126,15 +130,14 @@ Keep the single quotes, and write an apostrophe inside them as '\\''.
   }
 
   tell(file: string, message: string): Promise<string> {
-    return this.use(file, 'tells', async ({ ownerId, computerId, session, title, spend }) => {
+    return this.use(file, 'tells', async ({ asker, computerId, session, title, spend }) => {
       const stopped = session.isOpen === false ? 'closed' : session.interruption ? 'interrupted' : undefined
       if (stopped) {
         throw new SessionReferenceError(`${title} is ${stopped}. Nothing was sent. Ask the user to reopen it first.`, 409)
       }
-      const from = this.sessions.self(ownerId)
       const left = await spend()
       try {
-        await this.sessions.send(computerId, session.id, sessionMessage(from, message))
+        await this.sessions.send(computerId, session.id, sessionMessage(asker, message))
       } catch (error) {
         const uncertain = deliveryUncertaintyFromError(error) ?? !isForTheUser(statusOf(error))
         if (!uncertain) throw error
@@ -153,17 +156,18 @@ Keep the single quotes, and write an apostrophe inside them as '\\''.
     file: string,
     use: ReferenceUse,
     run: (reached: {
-      ownerId: string; computerId: string; session: ManagedSession | SessionDetail; title: string
+      asker: ReturnType<ReachableSessions['self']>; computerId: string; session: ManagedSession | SessionDetail; title: string
       /** Takes the use, once nothing is left that could refuse it. */
       spend: () => Promise<number>
     }) => Promise<string>,
     failed: (title: string) => string,
   ): Promise<string> {
     const { ownerId, target: { computerId: identity, sessionId, title } } = await this.grants.open(file, use)
-    if (this.using.has(ownerId)) {
+    const asker = this.sessions.self(ownerId)
+    if (this.using.has(asker.sessionId)) {
       throw new SessionReferenceError('Your last question is still being answered. Wait for it, then try again.', 409)
     }
-    this.using.add(ownerId)
+    this.using.add(asker.sessionId)
     try {
       const computerId = this.sessions.route(identity)
       const session = computerId === undefined ? undefined
@@ -176,7 +180,7 @@ Keep the single quotes, and write an apostrophe inside them as '\\''.
           `${title} is not there any more: it was cleared or deleted, or its computer is no longer paired. ` +
           'Ask the user to mention the session again with @.', 404)
       }
-      return await run({ ownerId, computerId, session, title, spend: () => this.grants.spend(file, use) })
+      return await run({ asker, computerId, session, title, spend: () => this.grants.spend(file, use) })
     } catch (error) {
       if (error instanceof SessionReferenceError) throw error
       const status = statusOf(error)
@@ -184,7 +188,7 @@ Keep the single quotes, and write an apostrophe inside them as '\\''.
       this.log.error({ err: error }, 'A mentioned session could not be used')
       throw new SessionReferenceError(failed(title), 502)
     } finally {
-      this.using.delete(ownerId)
+      this.using.delete(asker.sessionId)
     }
   }
 }

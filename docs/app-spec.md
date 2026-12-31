@@ -3295,10 +3295,11 @@ computer. See [the design](design/speech-to-text-models.md).
   state, worded as in the Sessions list. The `@` MUST start the text or follow white space, and what follows it
   runs to the caret, on one line.
 - The menu MUST open only while typing, never for pasted or dropped text or as
-  the caret passes an `@`, and
-  MUST NOT open while asking aside, dictating, or recording, or for a session
-  still starting. Its choices MUST keep their places while it is open, and it
-  MUST NOT come back when the reader returns to a draft.
+  the caret passes an `@`, and MUST NOT open while asking aside, dictating, or
+  recording, or for a session still starting. It MUST NOT come back when the
+  reader returns to a draft.
+- Its choices MUST keep their places while it is open, with new ones after them.
+  One that is closed, or renamed so that it no longer matches, MUST go.
 - Up and Down move, Enter or Tab chooses, on phones too, and Escape puts the
   menu away until the next `@`. Without a menu, and while an input method
   composes, every key MUST keep its usual effect.
@@ -3315,13 +3316,16 @@ computer. See [the design](design/speech-to-text-models.md).
   file. The caret MUST stay where it is, focus MUST stay where the reader has
   taken it, and a word an input method is composing MUST be let finish, for at
   most five seconds. Until then the message MUST be neither sent, held, nor
-  saved back into the queue.
+  saved back into the queue. Other drafts, and uploads to any draft, MUST NOT
+  wait for it.
 - An attachment without its file MUST be dropped once the draft no longer
   mentions its session, whatever changed the draft, and a file that comes later
   is not added. A mention is `@Title` with no letter, combining mark, or digit
   right before or after it, in any script. Where titles start alike, `@Plan B`
   mentions "Plan B" alone if that one has an attachment in the draft too, and
-  otherwise also "Plan".
+  otherwise also "Plan". Only attachments shown above the message box count, not
+  a line without one, as in a queued message being rewritten. Where that leaves
+  "Plan" attached as well, its attachment shows it, and **Remove** takes it away.
 - A reference that failed, or that a reload interrupted, MUST stay available
   for retry while the draft names it, after a reload too.
 - `POST /api/computers/:computerId/sessions/:sessionId/references` with the
@@ -3330,7 +3334,7 @@ computer. See [the design](design/speech-to-text-models.md).
   open or resume it, mark it read, or move it in the list. It answers `400` for
   the session itself, `404` for a target that is gone, `503` when either
   computer is offline, and `409` for a target on a computer older than 1.15.1,
-  or of a version it does not recognize, which may open it.
+  or whose version is not valid SemVer, which may open it.
 - The file, `session_<computerId>_<sessionId>.md`, MUST hold at most 24,000
   characters of that session's record, below how to use it: when it was made (UTC); the target's title, computer, folder,
   provider and model, state, last activity, and a question or permission it

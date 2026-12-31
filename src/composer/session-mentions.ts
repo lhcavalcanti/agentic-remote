@@ -59,11 +59,15 @@ export function namesSession(text: string, name: string, names: readonly string[
   return mentionsOf(text, name).some((at) => !longer.includes(at))
 }
 
-/** The open sessions with every word of the query in their title, the latest activity first. */
+/**
+ * The open sessions with every word of the query in their title: those already
+ * `shown` in their places, then the others, the latest activity first.
+ */
 export function matchingSessions(
   sessions: readonly ManagedSession[],
   query: string,
   exceptKey: string,
+  shown: readonly string[] = [],
 ): ManagedSession[] {
   const words = query.toLowerCase().split(/\s+/)
   const matching = sessions.filter((session) => {
@@ -72,7 +76,13 @@ export function matchingSessions(
       session.isOpen !== false && !session.closedAt && !session.archivedAt &&
       words.every((word) => title.includes(word))
   })
-  return sortSessionView(matching, 'recent', {}).slice(0, MENTION_CHOICES)
+  const place = (session: ManagedSession) => {
+    const at = shown.indexOf(sessionKey(session))
+    return at < 0 ? shown.length : at
+  }
+  return sortSessionView(matching, 'recent', {})
+    .sort((left, right) => place(left) - place(right))
+    .slice(0, MENTION_CHOICES)
 }
 
 /** The element a choice is drawn in, for the message box to name as the active one. */

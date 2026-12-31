@@ -4,6 +4,7 @@ import type { ComposerProps } from './types'
 export function AttachmentStrip({
   selectedAttachments,
   uploadingFile,
+  onlyReferencePending,
   transcribing,
   sending,
   queueActionId,
@@ -11,7 +12,7 @@ export function AttachmentStrip({
   onRetryAttachment,
   onRemoveAttachment,
 }: Pick<ComposerProps,
-  'selectedAttachments' | 'uploadingFile' | 'transcribing' | 'sending' |
+  'selectedAttachments' | 'uploadingFile' | 'onlyReferencePending' | 'transcribing' | 'sending' |
   'queueActionId' | 'attachmentSize' | 'onRetryAttachment' | 'onRemoveAttachment'
 >) {
   return (
@@ -40,7 +41,7 @@ export function AttachmentStrip({
             <button
               aria-label={`Retry ${attachment.name}`}
               className="composer-attachment__action"
-              disabled={uploadingFile || transcribing || sending}
+              disabled={(uploadingFile && !onlyReferencePending) || transcribing || sending}
               onClick={() => onRetryAttachment(attachment)}
               type="button"
             >

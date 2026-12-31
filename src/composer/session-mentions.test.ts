@@ -64,6 +64,12 @@ describe('matchingSessions', () => {
     expect(ids(matchingSessions(sessions, '', ''))).toEqual(['s11', 's10', 's9', 's8', 's7', 's6', 's5', 's4'])
   })
 
+  it('keeps the places of those already shown, and puts new ones after them', () => {
+    const sessions = Array.from({ length: 10 }, (_, index) => listed(`s${index}`, index))
+    expect(ids(matchingSessions(sessions, '', '', ['hub:s1', 'hub:gone', 'hub:s8'])))
+      .toEqual(['s1', 's8', 's9', 's7', 's6', 's5', 's4', 's3'])
+  })
+
   it('leaves out the session being written to and those that are not open', () => {
     const sessions = [
       listed('self', 5),

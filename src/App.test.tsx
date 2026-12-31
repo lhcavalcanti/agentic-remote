@@ -18795,13 +18795,14 @@ describe('App', () => {
       expect(heldTexts()[1]).toContain('/up/x.md')
     })
 
-    it('does not hold a message while its failed file waits behind another session’s upload', async () => {
+    it('does not hold a message while its failed file is asked for again', async () => {
       const creation = slowCreation()
       answerAs(started())
       vi.mocked(sendMessage).mockRejectedValueOnce(
         new SubmissionError('The terminal is not ready yet', 409, undefined, { uncertainDelivery: false }),
       )
       vi.mocked(createSessionReference).mockReset().mockRejectedValueOnce(new Error('The hub is restarting'))
+        .mockReturnValueOnce(new Promise(() => undefined))
       vi.mocked(uploadSessionFile).mockReturnValueOnce(new Promise(() => undefined))
       render(<App />)
       await screen.findAllByText('Project chat')
@@ -23336,7 +23337,10 @@ describe('App', () => {
       publish({ type: 'session.upserted', session: { ...second, status: 'running', updatedAt: '2026-07-25T00:00:00.000Z' } })
       expect(choices()).toEqual(['Course Platformworker-nodeWorking', 'Second chatdevelopmentWorking'])
       expect(active(box)).toContain('Second chat')
-      await user.keyboard('ch')
+      // Nor does it while the reader types on.
+      await user.keyboard('c')
+      expect(choices()).toEqual(['Course Platformworker-nodeWorking', 'Second chatdevelopmentWorking'])
+      await user.keyboard('h')
       await waitFor(() => expect(said).not.toHaveLength(0))
       expect(new Set(said).size).toBe(1)
       expect(said).toHaveLength(1)
@@ -23652,34 +23656,104 @@ describe('App', () => {
 
     it('does not save a queued message being rewritten before the file it refers to is attached', async () => {
       const queued = {
-        ...second, status: 'running' as const, queuedCount: 1,
-        queuedPrompts: [{ id: 'q1', content: 'Then ask', createdAt: second.updatedAt }],
+        ...own, status: 'running' as const, queuedCount: 1,
+        queuedPrompts: [{ id: 'q1', content: 'Then ask', createdAt: own.updatedAt }],
       }
-      vi.mocked(listSessions).mockResolvedValue([own, queued, course])
-      vi.mocked(getSession).mockImplementation(async (_computerId, id) => id === second.id ? queued : own)
-      vi.mocked(updateQueuedPrompt).mockResolvedValue({ session: queued, prompt: queued.queuedPrompts[0]! })
+      vi.mocked(listSessions).mockResolvedValue([queued, second, course])
+      vi.mocked(getSession).mockResolvedValue(queued)
+      vi.mocked(createSessionReference).mockReturnValueOnce(new Promise(() => undefined))
       const user = userEvent.setup()
-      await openBox()
-      await user.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      const box = await openBox()
       await user.click(await screen.findByRole('button', { name: 'Edit queued prompt 1' }))
-      // A file of a session whose replacement has not come yet holds up those after it.
-      await user.click(screen.getByRole('button', { name: /^Project chat,/ }))
-      let finish!: (file: { name: string; path: string; size: number }) => void
-      vi.mocked(uploadSessionFile).mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
-      for (const name of ['first.md', 'second.md']) {
-        fireEvent.change(screen.getByLabelText('File attachment'), { target: { files: [new File(['x'], name)] } })
-      }
-      publish({ type: 'session.removed', computerId: own.computerId, sessionId: own.id, replacedBy: 'not-here-yet' })
-      await act(async () => finish({ name: 'first.md', path: '/private/uploads/first.md', size: 1 }))
-      await user.click(screen.getByRole('button', { name: /^Second chat,/ }))
-      const box = screen.getByLabelText('Message')
-      expect(box).toHaveValue('Then ask')
       await user.type(box, ' @cou{Enter}')
-      expect(screen.getByRole('listitem', { name: 'Course Platform attachment' })).toHaveTextContent('Uploading…')
+      expect(screen.getByRole('button', { name: 'Save to queue' })).toBeDisabled()
       await user.keyboard('{Enter}')
-      await user.click(screen.getByRole('button', { name: 'Save to queue' }))
       expect(updateQueuedPrompt).not.toHaveBeenCalled()
       expect(box).toHaveValue('Then ask @Course Platform ')
+    })
+
+    it('holds nothing back once the mention of a file still on its way is deleted', async () => {
+      vi.mocked(createSessionReference).mockReturnValueOnce(new Promise(() => undefined))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, 'Ask @cou{Enter}')
+      expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
+      await user.clear(box)
+      await user.type(box, 'Something else')
+      expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled()
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+    })
+
+    it('holds back only the draft it is for, and lets an upload to it finish meanwhile', async () => {
+      const answer = vi.mocked(createSessionReference).getMockImplementation()!
+      let finish!: () => void
+      const written = new Promise<void>((resolve) => { finish = resolve })
+      vi.mocked(createSessionReference).mockImplementationOnce(async (...asked) => { await written; return answer(...asked) })
+      vi.mocked(uploadSessionFile).mockImplementation(async (_computerId, _sessionId, file) =>
+        ({ name: file.name, path: `/up/${file.name}`, size: 1 }))
+      vi.mocked(getSession).mockImplementation(async (_computerId, id) => id === second.id ? second : own)
+      const user = userEvent.setup()
+      const box = await openBox()
+      const send = () => screen.getByRole('button', { name: 'Send message' })
+      await user.type(box, 'Ask @cou{Enter}')
+      expect(send()).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Attach file or audio recording' })).toBeEnabled()
+      // Its line would land behind dictated words.
+      expect(screen.getByRole('button', { name: 'Start microphone recording' })).toBeDisabled()
+      fireEvent.change(screen.getByLabelText('File attachment'), {
+        target: { files: [new File(['1'], 'one.md'), new File(['2'], 'two.md')] },
+      })
+      const files = 'Ask @Course Platform \n\nAttached file: `/up/one.md`\n\nAttached file: `/up/two.md`'
+      await waitFor(() => expect(box).toHaveValue(files))
+      expect(send()).toBeDisabled()
+
+      await user.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      await waitFor(() => expect(box).toHaveValue(''))
+      await user.type(box, 'Not waiting')
+      expect(send()).toBeEnabled()
+
+      await act(async () => finish())
+      await user.click(screen.getByRole('button', { name: /^Project chat,/ }))
+      await waitFor(() => expect(box).toHaveValue(`${files}\n\n${line}`))
+      expect(send()).toBeEnabled()
+    })
+
+    it('stops offering a session whose new name does not match', async () => {
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, '@c')
+      await user.keyboard('{ArrowDown}')
+      expect(active(box)).toContain('Second chat')
+      publish({ type: 'session.upserted', session: { ...second, title: 'Billing' } })
+      expect(choices()).toEqual(['Course Platformworker-nodeWorking'])
+      expect(active(box)).toContain('Course Platform')
+      // Named as before again, it takes neither its place nor Enter back.
+      publish({ type: 'session.upserted', session: second })
+      expect(choices()).toEqual(['Course Platformworker-nodeWorking'])
+      expect(active(box)).toContain('Course Platform')
+      publish({ type: 'session.upserted', session: { ...course, title: 'Lessons' } })
+      expect(menu()).toBeNull()
+      publish({ type: 'session.upserted', session: course })
+      expect(menu()).toBeNull()
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+      expect(createSessionReference).not.toHaveBeenCalled()
+    })
+
+    it('keeps a failed reference under the name its session has when it is chosen again', async () => {
+      vi.mocked(createSessionReference).mockReset().mockRejectedValue(new Error('The hub is restarting'))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, '@cou{Enter}')
+      await screen.findByRole('button', { name: 'Retry Course Platform' })
+      publish({ type: 'session.upserted', session: { ...course, title: 'Lesson plans' } })
+      await user.type(box, '@lesson{Enter}')
+      expect(await screen.findByRole('button', { name: 'Retry Lesson plans' })).toBeVisible()
+      await user.type(box, '{Backspace}', { initialSelectionStart: 0, initialSelectionEnd: '@Course Platform '.length })
+      expect(box).toHaveValue('@Lesson plans ')
+      expect(screen.getAllByRole('listitem', { name: /attachment$/ })).toHaveLength(1)
+      expect(screen.getByRole('button', { name: 'Retry Lesson plans' })).toBeVisible()
     })
 
     it('does not bring the menu back when the reader returns to a draft', async () => {

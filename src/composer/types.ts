@@ -58,6 +58,8 @@ export type ComposerProps = {
   composer: string
   expandedComposer: string
   uploadingFile: boolean
+  /** That is only a reference of this draft, which keeps no file from being attached. */
+  onlyReferencePending?: boolean
   transcribing: boolean
   deliveryUncertain: boolean
   composerStorageError?: string

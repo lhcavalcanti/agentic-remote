@@ -3315,8 +3315,13 @@ computer. See [the design](design/speech-to-text-models.md).
   file. The caret MUST stay where it is, focus MUST stay where the reader has
   taken it, and a word an input method is composing MUST be let finish, for at
   most five seconds. Until then the message MUST be neither sent, held, nor
-  saved back into the queue. Once `@Title` has left the draft, an attachment
-  without a file is dropped, and a file that comes later is not added.
+  saved back into the queue.
+- An attachment without its file MUST be dropped once the draft no longer
+  mentions its session, whatever changed the draft, and a file that comes later
+  is not added. A mention is `@Title` with no letter, combining mark, or digit
+  right before or after it, in any script. Where titles start alike, `@Plan B`
+  mentions "Plan B" alone if that one has an attachment in the draft too, and
+  otherwise also "Plan".
 - A reference that failed, or that a reload interrupted, MUST stay available
   for retry while the draft names it, after a reload too.
 - `POST /api/computers/:computerId/sessions/:sessionId/references` with the

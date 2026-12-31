@@ -40,6 +40,25 @@ export function attachesReference(text: string, target: SessionReferenceTarget):
   })
 }
 
+/** Where the text has `@name` whole: neither `me@Plan` nor `@Planning` has "Plan", and `@Plan,` does. */
+function mentionsOf(text: string, name: string): number[] {
+  const mention = `@${name}`
+  const found: number[] = []
+  for (let at = text.indexOf(mention); at >= 0; at = text.indexOf(mention, at + 1)) {
+    const end = at + mention.length
+    if (!/[\p{L}\p{M}\p{N}]$/u.test(text.slice(Math.max(0, at - 2), at)) &&
+        !/^[\p{L}\p{M}\p{N}]/u.test(text.slice(end, end + 2))) found.push(at)
+  }
+  return found
+}
+
+/** Whether the text mentions a session by its name, and not only a longer one of `names` that starts with it. */
+export function namesSession(text: string, name: string, names: readonly string[] = []): boolean {
+  const longer = names.filter((other) => other.length > name.length && other.startsWith(name))
+    .flatMap((other) => mentionsOf(text, other))
+  return mentionsOf(text, name).some((at) => !longer.includes(at))
+}
+
 /** The open sessions with every word of the query in their title, the latest activity first. */
 export function matchingSessions(
   sessions: readonly ManagedSession[],

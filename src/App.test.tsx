@@ -23360,6 +23360,14 @@ describe('App', () => {
       expect(menu()).not.toBeNull()
       await user.keyboard('{Escape}{Backspace}@')
       expect(menu()).not.toBeNull()
+      // Deleting what was typed after it leaves the same one; typing over it all makes another.
+      await user.keyboard('se{Escape}{Backspace>2/}')
+      expect(menu()).toBeNull()
+      const start = '@second or '.length
+      await user.type(box, 'sec', { initialSelectionStart: start + 1, initialSelectionEnd: start + 1 })
+      expect(menu()).toBeNull()
+      await user.type(box, '@', { initialSelectionStart: start, initialSelectionEnd: start + 4 })
+      expect(menu()).not.toBeNull()
       await user.keyboard('{Escape}{Enter}')
       await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
       expect(vi.mocked(sendMessage).mock.calls[0]![2]).toMatchObject({ content: '@second or @' })
@@ -23547,7 +23555,21 @@ describe('App', () => {
       expect(box.value.split(line)).toHaveLength(2)
     })
 
-    it('drops a file still on its way once its name has left the draft', async () => {
+    it.each([
+      { how: 'cleared', change: async (user: ReturnType<typeof userEvent.setup>, box: HTMLElement) => {
+        await user.clear(box)
+        await user.type(box, 'Something else')
+      }, left: 'Something else' },
+      { how: 'replaced by a long paste', change: async (_user: unknown, box: HTMLTextAreaElement) => {
+        box.setSelectionRange(0, box.value.length)
+        fireEvent.paste(box, { clipboardData: {
+          files: [], items: [], getData: () => Array.from({ length: 40 }, (_, row) => `row ${row}`).join('\n'),
+        } })
+      }, left: '[Paste #1 - 40 lines]' },
+      { how: 'made part of another word', change: async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.keyboard('{Backspace}s')
+      }, left: 'Ask @Course Platforms' },
+    ])('drops a file still on its way once its name is $how', async ({ change, left }) => {
       const answer = vi.mocked(createSessionReference).getMockImplementation()!
       let finish!: () => void
       const written = new Promise<void>((resolve) => { finish = resolve })
@@ -23556,11 +23578,65 @@ describe('App', () => {
       const box = await openBox()
       await user.type(box, 'Ask @cou{Enter}')
       expect(screen.getByRole('listitem', { name: 'Course Platform attachment' })).toHaveTextContent('Uploading…')
-      await user.clear(box)
-      await user.type(box, 'Something else')
+      await change(user, box)
+      expect(box).toHaveValue(left)
       expect(screen.queryByRole('listitem', { name: 'Course Platform attachment' })).toBeNull()
       await act(async () => finish())
-      expect(box).toHaveValue('Something else')
+      expect(box).toHaveValue(left)
+    })
+
+    it('lets a failed reference go with the message that was sent without it', async () => {
+      vi.mocked(createSessionReference).mockRejectedValueOnce(new Error('worker-node is offline'))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, 'Ask @cou{Enter}')
+      expect(await screen.findByRole('button', { name: 'Retry Course Platform' })).toBeVisible()
+      await user.type(box, 'anyway{Enter}')
+      await waitFor(() => expect(box).toHaveValue(''))
+      await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Course Platform attachment' })).toBeNull())
+    })
+
+    it('adds no late file to the message after the one being sent, and offers Retry again if that is refused', async () => {
+      vi.mocked(createSessionReference).mockRejectedValueOnce(new Error('worker-node is offline'))
+      let refuse!: (error: Error) => void
+      vi.mocked(sendMessage).mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject }))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, 'Ask @cou{Enter}')
+      const retry = await screen.findByRole('button', { name: 'Retry Course Platform' })
+      await user.type(box, 'anyway{Enter}')
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+      // Its file would belong to no draft now, so asking for one waits.
+      expect(retry).toBeDisabled()
+      const answer = vi.mocked(createSessionReference).getMockImplementation()!
+      let finish!: () => void
+      const written = new Promise<void>((resolve) => { finish = resolve })
+      vi.mocked(createSessionReference).mockImplementationOnce(async (...asked) => { await written; return answer(...asked) })
+      await user.type(box, '@cou{Enter}')
+      expect(createSessionReference).toHaveBeenCalledTimes(2)
+      await user.clear(box)
+      await act(async () => finish())
+      expect(box).toHaveValue('')
+      expect(screen.getByRole('button', { name: 'Retry Course Platform' })).toBeDisabled()
+      await act(async () => refuse(new SubmissionError('The session is busy', 409, undefined, { uncertainDelivery: false })))
+      await waitFor(() => expect(box).toHaveValue('Ask @Course Platform anyway'))
+      await user.click(screen.getByRole('button', { name: 'Retry Course Platform' }))
+      await waitFor(() => expect(box).toHaveValue(`Ask @Course Platform anyway\n\n${line}`))
+    })
+
+    it('tells a title from a longer one that starts with it', async () => {
+      const longer = { ...second, title: 'Course Platform v2' }
+      vi.mocked(listSessions).mockResolvedValue([own, longer, course])
+      vi.mocked(createSessionReference).mockReset().mockRejectedValue(new Error('The hub is restarting'))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, '@plat v2{Enter}and @cou{Enter}')
+      const rows = () => screen.queryAllByRole('listitem', { name: /attachment$/ }).map((row) => row.getAttribute('aria-label'))
+      const [first, last] = ['Course Platform v2 attachment', 'Course Platform attachment']
+      expect(rows()).toEqual([first, last])
+      // Without the shorter one's own mention, the longer one's does not stand for it.
+      await user.keyboard('{Backspace>17/}')
+      expect(rows()).toEqual([first])
     })
 
     it('opens again for an @ in the next message, where the last one had its mention', async () => {

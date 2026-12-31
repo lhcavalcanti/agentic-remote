@@ -1101,9 +1101,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 381,
+  "communities": 352,
   "community_algorithm": "louvain-seed-42",
-  "edges": 48926,
+  "edges": 48939,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1364,7 +1364,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "1e7ac69c72dd39e4a91feb24b74869effdc6940fa23e2a1246238997e441f7d1",
+    "docs/app-spec.md": "a94fec108d298dc6b818603385f807b1721c9e4ec1382f8ed06619417d4b061f",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -2284,8 +2284,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "facf75243e5f8252172400ef7560a71594633d08393722d0cfb6e01e370ac424",
-    "src/App.tsx": "71be1bc48b9fcfc0bf6d54f9e8a47bf6308d41b75c0921ad68b5ac29ea27948b",
+    "src/App.test.tsx": "e7dd3b95df238c47520a9337840ac5c12797c568399d8f268445940f61c305b2",
+    "src/App.tsx": "86cdf3069678d60a7fe47049a5db5b042ebecb091f730bdb68dfa9c63bb34674",
     "src/ConnectionNotice.tsx": "0cff470a4b325fb02f813597b1ec2f046d8afe56fbf26e63825e9075f5d073b1",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2360,7 +2360,7 @@
     "src/components/DialogFrame.tsx": "64ae34a73e8b27f00280e629f0217f30f9b3e12a3d1a3267cb889ff26ab4997f",
     "src/components/dialog-stack.ts": "bc617380ca770874775678f61a86a464b61bf4820bc1c8bb7e35b5a239eb5dd7",
     "src/composer-sizing.ts": "287d9a67a40dffb32161e6867173ffd3d51ae35d7942b7b0c456478bf2082d8d",
-    "src/composer/AttachmentStrip.tsx": "ce4fe53d9b961ae07083594cc32bb8682bf87674bba476cf26a9f0eba2a5f367",
+    "src/composer/AttachmentStrip.tsx": "a89b000074a98b7743d971c619d09ab20dbaf2baecad66596d485ae4880f4e32",
     "src/composer/Composer.test.tsx": "f50a4822ebc50d6a06b2ebad47f0f2d4071efc477c99ec9619a391c578e96be8",
     "src/composer/Composer.tsx": "21da910e1ff4fcf72a885f5e8d0778e0ddff70d6855d0ac00da24bd67310ddfd",
     "src/composer/ComposerActions.test.tsx": "24ccae527d2231fb8d771af6a76e9ee5a1dc1a2d2239dea4cf8129d6cb004cbb",
@@ -2381,12 +2381,12 @@
     "src/composer/composer-state.test.ts": "ff18cb77bd680158bfc240fa7e85eab480c1b4fd7f42384f66da3ebac3ccd4b9",
     "src/composer/composer-state.ts": "c8c62eadccd1c963f129e3c8e6f709f4ed8333409175c695ac94cfdd4220b24f",
     "src/composer/keeping-caret.ts": "e150c43136ecd51b55832acee889cadd3efeff5aa13e37367e925c656fc86484",
-    "src/composer/session-mentions.test.ts": "63087ac2283213b5a1b835a3939e69f7735a5574bf804e946c1f32764ff7c332",
-    "src/composer/session-mentions.ts": "c33e7a012d33fe9cea89d3278a45d26601ec45b309f7257d7209194855bd01f8",
+    "src/composer/session-mentions.test.ts": "b437d409455283c0c35c0f2a3a8bffe93b66f81a6e17c5a759f6e82013a05053",
+    "src/composer/session-mentions.ts": "1ecc3cdd267450335e4e8c48fb2a3554622ba02cf4b6901fea2a6a731caa4a6f",
     "src/composer/types.ts": "1e654d316193e7ecd81dff8f26c7c42f52771a609d143afabd6f8849e3ab1042",
     "src/composer/use-foreground-handoff.test.tsx": "ea3ae6826b313171d8220983b5f13de5d5d611167cd22d7f2966c627cc06e0f6",
     "src/composer/use-foreground-handoff.ts": "944fa6360a152fef019b1137d592589de7516948404529b3ba8c845c726e5022",
-    "src/composer/use-session-mentions.ts": "05d4c52b9ac6c2be1bcfaf0f9f31dbca2c42ca8e5cbc1c9243f47ca488578747",
+    "src/composer/use-session-mentions.ts": "c849b6fb013c9d32a7c8aa2ac3def42d8476ec8fb074f3057a715aef8ee88a3d",
     "src/computers/ComputersDialog.test.tsx": "34700764310b952bab7c07764d4111b634aa55d8e454755fe462a5469c55292d",
     "src/computers/ComputersDialog.tsx": "0b2b4636002c7ac370fb0d305bfcb24cf177114ee9fd3b351779ebde95e78866",
     "src/connection-cause.test.ts": "20f39c9bee46d577afd8a67656dfe15b77f03fcaf60bfbcb1d29a470bc1d78b5",
@@ -2648,7 +2648,7 @@
     "vite.config.ts": "58e72972023ecd22047a6b1602050a277b5f6f898b8923e179f447c84c416070"
   },
   "mode": "local-ast-only",
-  "nodes": 16608,
+  "nodes": 16613,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -3091,20 +3091,21 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "5102c04cf94608ba96b7f7da128c6ca62e8f676aca1c6541627ce6472ac90c35",
-    "communities.json": "674973d84ef24070aa1e24ad366a8809c1e3b9530b52e30a8c3cb1dc031bb80d",
-    "graph.html": "ad212ca684990f66fc98a75f3df9a6e46025e6ce071a1c9c7ec69f7ff25c96ec",
-    "graph.json": "f8825edda0fa41f4d1071795ae489890338703485761cc8bb1769fd940decac9"
+    "GRAPH_REPORT.md": "1716e209744681b76493c10b3406c2cbdccbccfa83e9bedd098925284828686f",
+    "communities.json": "0dc87998895a13471c56153657c7726bad595c0a0be189297b4e5ba5cf4276ff",
+    "graph.html": "9556b36ce9cd8deee39d7e8ff92d6a2e9dc04091e0ff6e832e27aa66c3c4a225",
+    "graph.json": "51216250f463a1a05db7b9b1f7f92844ebbafb2472feacbd122c780c9823392f"
   },
   "schema_version": 1,
-  "source_commit": "c5d8fea5fd23adca00ae37e6df8fddaab575aea6",
-  "source_fingerprint": "8cfeaee7ce39fbc6d6913078b9f33ee928e7978917910a094cf0cd7b57a0b75d",
+  "source_commit": "1780f1675143cef3f375b1404c004eb5bccd252a",
+  "source_fingerprint": "92c2b9ac68d1781dfd7a6178063cb573e0ae33a22fdffd4822aad4d9dccc956f",
   "working_tree_changes": [
     "docs/app-spec.md",
-    "e2e/session-mentions.pw.ts",
     "src/App.test.tsx",
     "src/App.tsx",
-    "src/composer/use-session-mentions.ts",
-    "src/index.css"
+    "src/composer/AttachmentStrip.tsx",
+    "src/composer/session-mentions.test.ts",
+    "src/composer/session-mentions.ts",
+    "src/composer/use-session-mentions.ts"
   ]
 }

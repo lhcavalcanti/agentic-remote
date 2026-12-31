@@ -9,7 +9,7 @@ export interface SessionMentions {
   choices: ManagedSession[]
   active?: ManagedSession
   /** The message box's text changed under the reader's hands. */
-  typed: (box: HTMLTextAreaElement) => void
+  typed: (box: HTMLTextAreaElement, inputType?: string) => void
   /** The caret moved, which closes the menu but never opens it. */
   moved: (box: HTMLTextAreaElement) => void
   /** Whether the key was the menu's. */
@@ -48,8 +48,10 @@ export function useSessionMentions({ sessions, ownerKey, text, available, announ
     ? mentionAt(box.value, box.selectionStart)
     : undefined
 
-  function typed(box: HTMLTextAreaElement) {
+  function typed(box: HTMLTextAreaElement, inputType = '') {
     const mention = mentionIn(box)
+    // Typed text ends at the caret, so an `@` right before it is a new one, also in the old one's place.
+    if (mention?.query === '' && inputType.startsWith('insert')) latest.current = undefined
     if (latest.current && box.value[latest.current.start] !== '@') latest.current = undefined
     const keys = mention && ownerKey ? matchingSessions(sessions, mention.query, ownerKey).map(sessionKey) : []
     if (!mention || !ownerKey || !keys.length) return setOpen(undefined)

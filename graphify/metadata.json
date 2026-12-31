@@ -1101,9 +1101,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 352,
+  "communities": 396,
   "community_algorithm": "louvain-seed-42",
-  "edges": 48939,
+  "edges": 48947,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1364,7 +1364,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "a94fec108d298dc6b818603385f807b1721c9e4ec1382f8ed06619417d4b061f",
+    "docs/app-spec.md": "78ce0e61bc6ffe81284a055001f7632889fccf41dcfdf8c5066a2c85ecea196d",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1827,7 +1827,7 @@
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
     "server/app-provenance.test.ts": "be5008e2b4d9baa2ceafea294a22c4ab023c290907227c921ce23490147ce1c7",
-    "server/app.ts": "d4d949a36ddbc33797224523f5e52a19755c7c8c8e5806929e3a80fd6661a356",
+    "server/app.ts": "5a9c6fe3436d98aadf53d6cf54d1e1d948cd4c603c3b410b0a77d4849a593797",
     "server/ask-cli.test.ts": "38e1e6faa7915569ec6dff5791e70064c93f37305214664f5025377ca912662e",
     "server/audio-owners.test.ts": "ff158507d51a8f972511b8046a3ca20ea9d33c683345a3848bd4ffca1a1fdde8",
     "server/audio-owners.ts": "9a16bfb851ad6aa85c071fab7fb72cd63874be4925ca740defcb318986b296b2",
@@ -1848,7 +1848,7 @@
     "server/command-catalog-cache.test.ts": "3b404c10cc04ceaffb87e873de0bf62501c467b3471e41b6f76352d09db05889",
     "server/composer-layout.test.ts": "0b7caf9e806f4e775c5e60a228c8b780f230a8a61ebabf84a0d3ad1ee4ece80d",
     "server/computer-manager-metadata.test.ts": "9117681836bdd43899df00a34c00811277a3d1e793a822c8a68f92526695905e",
-    "server/computer-manager.ts": "59b662b7d7ccf560e4d11b988e06feea3cc0e69317181b52fd56d06a04515488",
+    "server/computer-manager.ts": "94f451dea3bf270f38e0c18f98e1cdf2a9826668c4c9296c9766b02e65a8e298",
     "server/computer-pairing.test.ts": "f95ceedc1cda70bca00a199d2390758f930295d0ffe09aa0849a228671862e59",
     "server/computer-registry.test.ts": "5817601209cec2f4c3417ae82428e599029ca0d0df4f1397b64905d12dc97107",
     "server/computer-registry.ts": "5632270f6e878be6eac10f4c4e84ccaab16d503bcd2883b9c85118e3293cdab8",
@@ -1966,7 +1966,7 @@
     "server/manager-tools.ts": "462ecdb568172cf9c915838dd73ce00a43440cdb05ec9355de9345baacf69c1b",
     "server/manager-uploads.test.ts": "e2c2b27e9bac3e555af7a24674816e712719cb18ba08e5acd0ec73af782f9d76",
     "server/manager-uploads.ts": "e070a5b3bc0b3385c6ce82e64c59f7f0c2a618dfae792baf20b09ebede53e1fe",
-    "server/multi-node.test.ts": "2cf58bf9b74442d8e7be514b01e1778ee981952883312f86d0b95ba1e682a158",
+    "server/multi-node.test.ts": "5e61dc919aeb1acc3a6bcd9795852883345f74dd1be0b316b4ea669ce7fb8ff0",
     "server/node-identity.test.ts": "83b029e63c5eef064c506261f2d73d7addcf5d2b02b4b3d709bb9c3896e4cf09",
     "server/node-identity.ts": "b866a8d8eae96412f6bfed413605cfe6e16322dbd6d5c94e6b5e89041919bf2c",
     "server/node-routes.ts": "dbdea81f80000140aa21944ce21880812ebfd37269de1dddb05da3711fed4746",
@@ -2050,7 +2050,7 @@
     "server/remote-dictation-client.test.ts": "2b732dd95224e0e325e7237823eaa1f6fdf6e0fee5905f6600f33436b1c39b9d",
     "server/remote-dictation-client.ts": "c5715950b555ce5e22b7f9a12a402749b953c821b309c9f08787ed6d766e5652",
     "server/remote-node-client.test.ts": "5e508194812343ebfa01819b1808cf6ec275dee18b7a49f7460b98029f0ae8ef",
-    "server/remote-node-client.ts": "e3f608125bb6217b3be89b8852f5aab046fbc0c51af6400bebbe15f4bd951607",
+    "server/remote-node-client.ts": "83ab40d9604a12b9060e35bee0af34cbd60788bf20dc594178377fe82e9c70f6",
     "server/remote-node-errors.ts": "dddaa473b2d8156c5a07ef30fa5750c808ebdb351c76c76aee0de8f44da0a4b3",
     "server/remote-voice-client.test.ts": "3ba631b4a0b4f9b4fa113d8b78ca53e12d04efce8a86b8358fc010aeb1af9e05",
     "server/remote-voice-client.ts": "e7c0acc1b4310c3a22a173385eb298c469c36d63e68de9701457645ce4085c36",
@@ -2105,10 +2105,10 @@
     "server/session-reference-grants.ts": "bb9a9479446fdee62bc736a3abb65d01b881311ee26a35e7c06ce0cc9a048815",
     "server/session-reference-routes.test.ts": "c843a83ff5d460442a42980cf52dce37cedf6f40204f71e75500f0142902cccc",
     "server/session-reference-routes.ts": "793c28e804f807854b619dae6703e40da5a9c0e44b094f003f43f124739f505b",
-    "server/session-reference.test.ts": "f5ef4f35140e41afb8cfe5390f742e479bb07888e173b70064efe79fdbc1245b",
-    "server/session-reference.ts": "253c3dd9573ac11fd405861ace1841bd8d19802c5e0941ba92fdd4ef31fe2691",
+    "server/session-reference.test.ts": "f668e1e576f2ce98c205898cee792bae91fe8396a7496bfac2b49cdaa81ade14",
+    "server/session-reference.ts": "3b9909e4bb4c9d3acc24f3dac62df156d7512cfb7be1b0bff6524c8d4363c069",
     "server/session-references.test.ts": "f9b85f4ae9d41a52478029ce4c6cb2a210fdcd390e6ba57000002e99fe1994e3",
-    "server/session-references.ts": "2a14bfdacf448b988ac52e664b50452964d8c1b5223b3cc8b82b2eecfb5fde16",
+    "server/session-references.ts": "18509aae3f997bab74ede8c852e4bca20d594821ff516945e0c7dc376e09e880",
     "server/session-reply-durability.test.ts": "52f7b624b793adb3e7df4deaa28a2185cb3d4893d9599639dfc24efc10fb0db0",
     "server/session-resource-cancellation.test.ts": "cda2bdb53d746f5062c123d18289a61b745fb1b9da5ee642c3142d01310b06a8",
     "server/session-resource-clear.test.ts": "7e17af8ab6d0a0319f0adc0e6d19693176ab2f37582f76d4b5560e8e1765f47c",
@@ -2648,7 +2648,7 @@
     "vite.config.ts": "58e72972023ecd22047a6b1602050a277b5f6f898b8923e179f447c84c416070"
   },
   "mode": "local-ast-only",
-  "nodes": 16613,
+  "nodes": 16616,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -3091,21 +3091,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "1716e209744681b76493c10b3406c2cbdccbccfa83e9bedd098925284828686f",
-    "communities.json": "0dc87998895a13471c56153657c7726bad595c0a0be189297b4e5ba5cf4276ff",
-    "graph.html": "9556b36ce9cd8deee39d7e8ff92d6a2e9dc04091e0ff6e832e27aa66c3c4a225",
-    "graph.json": "51216250f463a1a05db7b9b1f7f92844ebbafb2472feacbd122c780c9823392f"
+    "GRAPH_REPORT.md": "5ad6ba84ba60428e545ae3bbfa8560b4d0510eb661ba5f9bc0b6f9db90322bf3",
+    "communities.json": "9e6bb80b48b5788dba651e9b1e4c76b9a7d61f263b4404cf951fa301e0683c41",
+    "graph.html": "448e91d2350abcfcfe3e171f6445767e79006b53e056405a64b8ea6fdeb9c8e7",
+    "graph.json": "fe48b58ec8041eb4ab5419b058ad808dbe3e7b708b8a679a145bc9b690a40e0f"
   },
   "schema_version": 1,
-  "source_commit": "1780f1675143cef3f375b1404c004eb5bccd252a",
-  "source_fingerprint": "92c2b9ac68d1781dfd7a6178063cb573e0ae33a22fdffd4822aad4d9dccc956f",
-  "working_tree_changes": [
-    "docs/app-spec.md",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/composer/AttachmentStrip.tsx",
-    "src/composer/session-mentions.test.ts",
-    "src/composer/session-mentions.ts",
-    "src/composer/use-session-mentions.ts"
-  ]
+  "source_commit": "c019d2555ab7e13787e40cd7290c4609e4f0875c",
+  "source_fingerprint": "5db8bdf05e016f315d35f3f67002d7cb01f375b89d71e31c9e2aaa628b98ee39",
+  "working_tree_changes": []
 }

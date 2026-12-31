@@ -36,6 +36,13 @@ from the issuer stops new grants but cannot invalidate an existing Dev
 Tunnel grant. See [phone login and revocation](docs/phone-login.md) and
 [native sign-in storage](apple/README.md#reopening-native-sessions).
 
+Paired iPhone grants are retained until their finite token expiry by default.
+The per-profile **Remember this iPhone** opt-out shortens retention to one hour
+from original receipt; unreadable or implausible expiry has the same fallback.
+Expiry is a hint, not proof: only the private relay accepts the bearer. A lost
+device may retain an already-issued grant for its remaining provider lifetime,
+even after issuer pairing removal. No background keepalive extends authorization.
+
 ## Microphone
 
 A browser that would ask for the microphone again keeps it open after a

@@ -364,7 +364,7 @@ package final class Workspace {
         }
         hub = client
         connectionProfile = identity
-        awaitingFocus = restoreFocus && client.restoring && client.lease?.hasFocus == true
+        awaitingFocus = restoreFocus && (client.restoring || client.reopeningFocus) && client.lease?.hasFocus == true
         self.archive = archive
         do {
             for entry in try archive?.load() ?? [] {
@@ -674,7 +674,7 @@ package final class Workspace {
                         profile == connectionProfile && address == hub.address && pairing == data.generation(key.computer) ? key : nil
                     }
                     resumeFocus = nil
-                    if hub.restoring {
+                    if hub.restoring || hub.reopeningFocus {
                         if let key = hub.lease?.selected(eligible, in: data) { select(key) }
                     } else if hub.policy == .desktop {
                         let first = eligible.first { $0.key == prior } ?? eligible.first { $0.key == snapshot.lastOpened } ??

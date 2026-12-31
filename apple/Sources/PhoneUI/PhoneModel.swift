@@ -23,13 +23,15 @@ package final class PhoneModel {
     }
 
     package let space = Workspace(sample: false)
-    package private(set) var profiles = Profiles()
+    package private(set) var profiles = Profiles() {
+        didSet { remembersTunnel = tunnelPreferences.remembers(profiles.active.id) }
+    }
     package private(set) var storageError: String?
     private var problem: String?
     /// "Sign in again" is derived from the refusal, so switching profiles away and back keeps it.
     package var issue: String? {
         problem ?? (logins?.needsSignIn(profiles.active.id) == true && space.origin == nil ?
-            "Sign in again: the saved sign-in was refused. Connect again." : nil)
+            "Sign in to resume: the saved sign-in expired or was refused." : nil)
     }
     package struct SafariPage: Identifiable {
         package let id = UUID()
@@ -51,6 +53,13 @@ package final class PhoneModel {
     package var managedBrowser: ManagedBrowser?
     private let removePairing: (UUID, URL) throws -> Void
     private let store: UserDefaults
+    private let tunnelPreferences: PhoneTunnelPreferences
+    package private(set) var remembersTunnel = true
+    package func rememberTunnel(_ value: Bool) {
+        tunnelPreferences.remember(value, profile: profiles.active.id)
+        remembersTunnel = value
+        if value { logins?.resumePhoneRetention(profiles.active.id) }
+    }
     private let logins: NativeLogins?
     private let pairing: NativeLogins.Pairing
     private var restoring: UUID?
@@ -101,6 +110,7 @@ package final class PhoneModel {
                  logins: NativeLogins? = nil, pairing: NativeLogins.Pairing? = nil,
                  removePairing: ((UUID, URL) throws -> Void)? = nil) {
         self.store = store
+        tunnelPreferences = PhoneTunnelPreferences(store)
         self.transport = transport
         self.logins = logins
         self.pairing = pairing ?? { profile, origin in
@@ -119,6 +129,7 @@ package final class PhoneModel {
         space.inspector = [.oracle, .knowledge]
         do { profiles = try Profiles.load(from: store) }
         catch { storageError = error.localizedDescription }
+        remembersTunnel = tunnelPreferences.remembers(profiles.active.id)
     }
 
     /// A launch, a return to the foreground and the 15 s loop reopen the saved login into an idle space and stay
@@ -126,7 +137,7 @@ package final class PhoneModel {
     package func restore() async {
         guard let logins, storageError == nil else { return }
         logins.retryStorage()
-        guard !space.isSample, space.address == nil, space.lastRefresh == nil, space.handoffOrigin == nil,
+        guard !space.isSample, space.address == nil, space.lastRefresh == nil || space.handoffOrigin != nil,
               safari == nil, !loggingIn, pendingChange == nil, !space.busy, restoring == nil,
               logins.hasLogin(profiles.active.id) else { return }
         // A fresh identity per restore: an earlier restore in the same epoch can't take this one's answer.
@@ -140,7 +151,10 @@ package final class PhoneModel {
                 safari == nil && pendingChange == nil && !space.busy
         }
         do {
-            let client = try await logins.restore(profiles.active, policy: .phone, transport: transport, pairing: pairing)
+            let profile = profiles.active.id
+            remembersTunnel = tunnelPreferences.remembers(profile)
+            let client = try await logins.restore(profiles.active, policy: .phone, transport: transport, pairing: pairing,
+                rememberPhone: { [tunnelPreferences] in tunnelPreferences.remembers(profile) })
             if restoring == token && space.epoch == epoch { reconnecting = false }
             guard current(), !Task.isCancelled else { client?.close(); return }
             problem = nil
@@ -261,7 +275,8 @@ package final class PhoneModel {
         }
         do {
             let grant = try await PhoneLogin.authorize(entry.tunnel, device: device, issuer: issuer,
-                                                       browser: browser, current: current)
+                browser: browser, current: current,
+                rememberPhone: { [tunnelPreferences] in tunnelPreferences.remembers(entry.profile) })
             guard current(), !Task.isCancelled else { throw HubError.stale }
             beginNative(entry.tunnel.origin, grant: grant)
         } catch is CancellationError {

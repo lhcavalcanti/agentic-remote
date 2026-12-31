@@ -35,6 +35,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         var expiresIn = 900, registrations = 0
         var roster: Int?
         var tunnelStatus: Int?
+        var tunnelBearer = "synthetic.fixture.only"
         var token = ""
         var resourceIssuer: String?, resource: String?, serverIssuer: String?, tokenEndpoint: String?
         var scoped = false, scopedResource = savedHub + "/api/computers", scopedIssuer = savedTeam
@@ -156,7 +157,7 @@ private final class SavedFixture: URLProtocol, @unchecked Sendable {
         if url.path.hasPrefix("/api/") {
             if let portal = run.portal { return portalPage(portal) }
             if url.absoluteString.hasPrefix(savedTunnel + "/api/") {
-                precondition(auth == nil && request.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel synthetic.fixture.only")
+                precondition(auth == nil && request.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel " + run.tunnelBearer)
                 if url.path == "/api/computers", let status = run.tunnelStatus { return reply("{}", status) }
                 return routes(url.path)
             }
@@ -1476,7 +1477,7 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     report.expect(!held.reconnecting, "PM:142: a refused restore left the iPhone on “Reconnecting”")
     held.cancelChange()
 
-    // PM:119: "Sign in again" stays with the refused profile after switching away and back.
+    // The resume prompt stays with the refused profile after switching away and back.
     var stored = try Profiles.load(from: bench.defaults)
     let refusedID = stored.active.id
     try stored.add("Other")
@@ -1486,12 +1487,12 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
     let switching = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: bench.launch())
     switching.space.inspector = .none
     await switching.restore()
-    report.expect(switching.issue?.hasPrefix("Sign in again") == true, "PM:119: refused restore did not say Sign in again")
+    report.expect(switching.issue?.hasPrefix("Sign in to resume") == true, "refused restore did not offer resume")
     switching.pick(otherID)
     switching.pick(refusedID)
     await switching.restore()
-    report.expect(switching.issue?.hasPrefix("Sign in again") == true,
-                  "PM:119: switching away and back forgot “Sign in again”")
+    report.expect(switching.issue?.hasPrefix("Sign in to resume") == true,
+                  "switching away and back forgot the resume prompt")
 }
 
 @MainActor func savedLoginChecks() async {
@@ -1500,10 +1501,71 @@ private func replacingAuthorization(_ value: Any, with authorization: Any) -> An
         ("records", recordChecks), ("refusals", refusalChecks), ("retries", retryChecks),
         ("rotation", rotationChecks), ("orderings", orderingChecks), ("disconnect", disconnectChecks),
         ("direct", directChecks), ("tunnel", tunnelChecks), ("concurrency", concurrencyChecks),
-        ("apps", appChecks)
+        ("apps", appChecks), ("phone retention", phoneRetentionChecks)
     ]
     for (name, group) in groups {
         do { try await group(report) } catch { report.expect(false, "\(name) threw \(error)") }
+    }
+
+    @MainActor func phoneRetentionChecks(_ report: Report) async throws {
+        SavedFixture.reset()
+        let bench = try Bench(savedTunnel)
+        var profiles = Profiles()
+        var active = profiles.active
+        active.origin = bench.profile.origin
+        try profiles.update(active)
+        try profiles.save(to: bench.defaults)
+        bench.profile = active
+        let binding = Data(repeating: 7, count: 32)
+        let now = Date.now
+        let payload = Data(#"{"exp":\#(Int(now.addingTimeInterval(3600).timeIntervalSince1970))}"#.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let data = Data("synthetic.\(payload).fixture".utf8)
+        SavedFixture.state.withLock { $0.tunnelBearer = String(decoding: data, as: UTF8.self) }
+        let authorization = TunnelGrant.PhoneAuthorization(data: data, binding: binding, now: now.addingTimeInterval(-7200))
+        let grant = try TunnelGrant(active.origin!.tunnel!, data: data, pairing: authorization)
+        _ = try await bench.signIn(bench.launch(), grant: grant, policy: .phone)
+        bench.close()
+        let logins = bench.launch()
+        let model = PhoneModel(store: bench.defaults, transport: SavedFixture.self, logins: logins,
+                               pairing: { _, _ in binding })
+        model.space.inspector = .none
+        await model.restore()
+        await model.space.refresh()
+        report.expect(model.space.origin != nil, "valid long-lived phone grant did not restore")
+        model.rememberTunnel(false)
+        await model.space.refresh()
+        report.expect(model.space.origin == nil, "one-hour opt-out did not pause the old grant")
+        model.rememberTunnel(true)
+        await model.restore()
+        await model.space.refresh()
+        report.expect(model.space.origin != nil && !logins.needsSignIn(active.id),
+                      "remember-on did not recover from local retention pause")
+        let key = model.space.data.sessions.first!.key
+        model.space.select(key)
+        model.space.flushDrafts()
+        model.space.disconnect()
+        bench.close()
+
+        let cold = bench.launch()
+        let prior = try await cold.restore(active, policy: .phone, transport: SavedFixture.self, pairing: { _, _ in binding })
+        prior?.close()
+        let fresh = Hub(grant: grant, policy: .phone, transport: SavedFixture.self)
+        cold.remember(fresh, profile: active)
+        let space = Workspace(sample: false)
+        space.inspector = .none
+        space.beginConnection(client: fresh, profile: active.id)
+        await space.refresh()
+        report.expect(space.selection?.key == key, "interactive reauthorization did not restore prior phone focus")
+        space.disconnect()
+        let rejected = Hub(grant: grant, policy: .phone, transport: SavedFixture.self)
+        cold.remember(rejected, profile: active)
+        SavedFixture.state.withLock { $0.portal = 302 }
+        let redirected = await attempt { _ = try await rejected.snapshot(); return nil }
+        if case .failure(let error) = redirected {
+            report.expect(error as? HubError == .access, "fresh sign-in redirect was classified as network outage")
+        } else { report.expect(false, "fresh sign-in accepted a redirect") }
+        rejected.close()
     }
     guard report.failures.isEmpty else {
         print("FAIL \(report.failures.count) saved-login checks")

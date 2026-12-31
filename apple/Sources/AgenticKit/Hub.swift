@@ -61,6 +61,7 @@ package final class Hub {
     private(set) var transport: URLProtocol.Type?
     var lease: LoginLease?
     var restoring = false
+    var reopeningFocus = false
     let feed = EventFeed()
     package var authenticatedTunnel: Bool { grant != nil }
     var signedIn: Bool {
@@ -140,7 +141,11 @@ package final class Hub {
         request.setValue(address.absoluteString, forHTTPHeaderField: "Origin")
         request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
         do { try grant?.authorizeEvents(&request) }
-        catch { if grant?.expired == true { lease?.refuse() }; throw error }
+        catch {
+            if grant?.retentionLimited == true { lease?.pausePhoneRetention() }
+            else if grant?.expired == true { lease?.refuse() }
+            throw error
+        }
         try await access?.authorize(&request, replacing: rejected)
         return request
     }
@@ -182,7 +187,8 @@ package final class Hub {
             let write = request.httpMethod != "GET"
             do { try grant?.authorize(&request) }
             catch {
-                if grant?.expired == true { lease?.refuse() }
+                if grant?.retentionLimited == true { lease?.pausePhoneRetention() }
+                else if grant?.expired == true { lease?.refuse() }
                 if write && error as? HubError != .stale { throw HubError.response(401) }
                 throw error
             }

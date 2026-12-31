@@ -41,10 +41,13 @@ export function useSessionMentions({ sessions, ownerKey, text, available, announ
   // One that was renamed or closed since is no choice any more.
   const choices = shown ? matchingSessions(sessions, shown.query, shown.owner, shown.keys)
     .filter((session) => shown.keys.includes(sessionKey(session))) : []
-  // A menu that lost its place, as when another session is opened, or its last
-  // choice is over: it must not be there, taking Enter, when the reader comes back.
-  if (open && !choices.length) setOpen(undefined)
   const active = choices.find((session) => sessionKey(session) === shown?.active) ?? choices[0]
+  // A choice that went stays away until something is typed, and so does a menu
+  // without any, or without its place, as when another session is opened.
+  // Neither may be there again and take Enter without the reader's doing.
+  if (open && choices.length !== open.keys.length) {
+    setOpen(active && { ...open, keys: choices.map(sessionKey), active: sessionKey(active) })
+  }
 
   const mentionIn = (box: HTMLTextAreaElement) => available && box.selectionStart === box.selectionEnd
     ? mentionAt(box.value, box.selectionStart)

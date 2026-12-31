@@ -23669,6 +23669,10 @@ describe('App', () => {
       publish({ type: 'session.upserted', session: { ...second, title: 'Billing' } })
       expect(choices()).toEqual(['Course Platformworker-nodeWorking'])
       expect(active(box)).toContain('Course Platform')
+      // Named as before again, it takes neither its place nor Enter back.
+      publish({ type: 'session.upserted', session: second })
+      expect(choices()).toEqual(['Course Platformworker-nodeWorking'])
+      expect(active(box)).toContain('Course Platform')
       publish({ type: 'session.upserted', session: { ...course, title: 'Lessons' } })
       expect(menu()).toBeNull()
       publish({ type: 'session.upserted', session: course })

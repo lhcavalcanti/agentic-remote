@@ -59,7 +59,7 @@ struct TunnelAccess: View {
         let time = updated.formatted(date: Calendar.current.isDateInToday(updated) ? .omitted : .abbreviated,
                                      time: .shortened)
         let delivery = phone.deliveryWarning != nil
-        let title = phone.loggingIn ? "Signing in…" : "Sign-in expired"
+        let title = phone.tunnelNoticeTitle
         return HStack(spacing: 0) {
             Button { details = true } label: {
                 HStack(spacing: 7) {
@@ -85,11 +85,13 @@ struct TunnelAccess: View {
             .accessibilityLabel(delivery ? "\(title). Check delivery." : title)
             .accessibilityValue("As of \(time)")
             .accessibilityHint("Shows connection details and more options")
-            Rectangle().fill(theme.line).frame(width: 1, height: 18)
-            if phone.loggingIn {
-                Button("Cancel", action: phone.cancelLogin).padding(.horizontal, 10).frame(minHeight: 44)
-            } else {
-                signIn.fixedSize(horizontal: true, vertical: false)
+            if phone.space.origin == nil {
+                Rectangle().fill(theme.line).frame(width: 1, height: 18)
+                if phone.loggingIn {
+                    Button("Cancel", action: phone.cancelLogin).padding(.horizontal, 10).frame(minHeight: 44)
+                } else {
+                    signIn.fixedSize(horizontal: true, vertical: false)
+                }
             }
         }
         .background(theme.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
@@ -100,15 +102,20 @@ struct TunnelAccess: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let error = phone.space.error { Notice(text: error) }
-                    if let issue = issue ?? phone.current.problem { Notice(text: issue) }
-                    Text("Showing saved content. It may be out of date.")
+                    if let issue = issue ?? phone.issue { Notice(text: issue) }
+                    Text(phone.space.origin == nil ? "Showing saved content. It may be out of date." :
+                            "Your current sign-in is retained. Sign in only when it expires or is refused.")
                     Text("Last successful update: " + updated.formatted(date: .abbreviated, time: .standard))
                         .font(.footnote).foregroundStyle(theme.muted)
-                    TunnelOptions(phone: phone, entry: entry, pairing: pairing) {
-                        openWeb = true
-                        details = false
+                    if phone.space.origin == nil {
+                        TunnelOptions(phone: phone, entry: entry, pairing: pairing) {
+                            openWeb = true
+                            details = false
+                        }
+                        .disabled(reading || phone.loggingIn || phone.space.busy || phone.confirmingChange)
+                    } else {
+                        RememberTunnel(phone: phone, visit: phone.visit)
                     }
-                    .disabled(reading || phone.loggingIn || phone.space.busy || phone.confirmingChange)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
             }
             .background(theme.page).foregroundStyle(theme.ink)

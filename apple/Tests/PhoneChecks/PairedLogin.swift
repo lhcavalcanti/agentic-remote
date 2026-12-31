@@ -10,6 +10,7 @@ private let address = "https://test-work-4317.usw2.devtunnels.ms"
 @MainActor private final class FixtureBrowser: PhoneLoginBrowser {
     var cancelCount = 0
     var onReturn: (() -> Void)?
+    var onOpen: (() -> Void)?
     var replay: URL?
     var last: URL?
     var closed = false
@@ -20,6 +21,7 @@ private let address = "https://test-work-4317.usw2.devtunnels.ms"
         precondition(url.absoluteString.hasPrefix(address + "/api/phone-login/"))
         if closed { throw CancellationError() }
         if let replay { return replay }
+        onOpen?()
         let request = ["url": url.absoluteString, "proof": proof ?? ""]
         FileHandle.standardOutput.write(try JSONEncoder().encode(request) + Data([10]))
         guard let line = readLine(), let callback = URL(string: line) else { throw HubError.malformed }
@@ -27,6 +29,13 @@ private let address = "https://test-work-4317.usw2.devtunnels.ms"
         onReturn?()
         return callback
     }
+}
+
+@MainActor private final class ConnectionState: LoginVault {
+    var records = [UUID: Data]()
+    func load(_ id: UUID) throws -> Data? { records[id] }
+    func save(_ data: Data, id: UUID, paired: Bool) throws { records[id] = data }
+    func remove(_ id: UUID) throws { records[id] = nil }
 }
 
 private final class Roster: URLProtocol, @unchecked Sendable {
@@ -62,7 +71,8 @@ private final class Roster: URLProtocol, @unchecked Sendable {
     let suite = "local.phone-pairing." + UUID().uuidString
     let store = UserDefaults(suiteName: suite)!
     defer { store.removePersistentDomain(forName: suite) }
-    let phone = PhoneModel(store: store, transport: Roster.self)
+    let connectionState = ConnectionState()
+    let phone = PhoneModel(store: store, transport: Roster.self, phoneTunnelStorage: connectionState)
     let first = phone.profiles.active.id
     let second = phone.profiles.items[1].id
     let device = P256.KeyAgreement.PrivateKey()
@@ -93,6 +103,9 @@ private final class Roster: URLProtocol, @unchecked Sendable {
 
     let before = store.data(forKey: "profiles")
     let browser = FixtureBrowser()
+    browser.onOpen = {
+        precondition(connectionState.records[first] != nil, "the phone must save its attempt before opening system sign-in")
+    }
     await phone.login(device: device, issuer: issuer, browser: browser)
     precondition(phone.space.tunnelConnected && phone.safari == nil && phone.issue == nil)
     await phone.space.refresh()

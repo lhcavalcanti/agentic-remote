@@ -388,6 +388,7 @@ private struct ProfileSync: View {
                 while !Task.isCancelled, space.epoch == connection, space.origin != nil {
                     do { try await Task.sleep(for: .seconds(15)) } catch { return }
                     guard space.epoch == connection, space.origin != nil else { return }
+                    await runtime.maintainTunnel?()
                     if !space.refreshing && !space.busy { await space.refresh(automatic: true) }
                 }
             }

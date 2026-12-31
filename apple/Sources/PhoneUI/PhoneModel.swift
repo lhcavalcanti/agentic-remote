@@ -49,14 +49,20 @@ final class PhoneRuntime: Identifiable {
     var offline = OfflineCategories()
     var attention = AttentionTracker()
     var attentionBanner = false
+    var tunnel: PhoneTunnelRuntime?
+    var maintainTunnel: (@MainActor () async -> Void)?
 
     init() { space.inspector = [.oracle, .knowledge] }
 
     isolated deinit {
+        tunnel?.close()
         if space.address != nil { space.disconnect() }
     }
 
     func resetPresentation() {
+        tunnel?.close()
+        tunnel = nil
+        maintainTunnel = nil
         search = ""
         filter = .all
         offline = OfflineCategories()
@@ -65,9 +71,11 @@ final class PhoneRuntime: Identifiable {
     }
 
     func refreshConnection() async {
+        await maintainTunnel?()
         let checking = checkingSessions && !space.tunnelConnected
         guard !space.tunnelConnected, space.lastRefresh == nil || checking else {
             await space.refresh(checkingAccess: checking)
+            await maintainTunnel?()
             return
         }
         // MFA may temporarily background the app. The hub owns the initial
@@ -77,6 +85,7 @@ final class PhoneRuntime: Identifiable {
             guard space.epoch == epoch, !space.refreshing else { return }
             await space.refresh(checkingAccess: checking)
         }.value
+        await maintainTunnel?()
     }
 }
 
@@ -102,7 +111,7 @@ package final class PhoneModel {
     }
     /// Derive the resume prompt from the refusal so a profile switch cannot erase it.
     package var issue: String? {
-        problem ?? (logins?.needsSignIn(profiles.active.id) == true && space.origin == nil ?
+        problem ?? current.tunnel?.issue?.localizedDescription ?? (logins?.needsSignIn(profiles.active.id) == true && space.origin == nil ?
             "Sign in to resume. Your saved sign-in is no longer valid." : nil)
     }
     package struct SafariPage: Identifiable {
@@ -126,6 +135,7 @@ package final class PhoneModel {
     private var browser: (any PhoneLoginBrowser)?
     var loggingIn: Bool { loginAttempt != nil }
     private let transport: URLProtocol.Type?
+    private let phoneTunnelStorage: (any LoginVault)?
     package var managedBrowser: ManagedBrowser?
     private let removePairing: (UUID, URL) throws -> Void
     private let store: UserDefaults
@@ -206,10 +216,12 @@ package final class PhoneModel {
 
     package init(store: UserDefaults = .standard, transport: URLProtocol.Type? = nil,
                  logins: NativeLogins? = nil, pairing: NativeLogins.Pairing? = nil,
+                 phoneTunnelStorage: (any LoginVault)? = nil,
                  removePairing: ((UUID, URL) throws -> Void)? = nil) {
         self.store = store
         tunnelPreferences = PhoneTunnelPreferences(store)
         self.transport = transport
+        self.phoneTunnelStorage = phoneTunnelStorage
         self.logins = logins
         self.pairing = pairing ?? { profile, origin in
             #if os(iOS) && !targetEnvironment(simulator) && !targetEnvironment(macCatalyst)
@@ -291,6 +303,10 @@ package final class PhoneModel {
         try await change()
         guard changed else { return }
         if logins?.forget(entry.profile) == false { throw RemovalFailed() }
+        try tunnelRuntime(runtime, profile: entry.profile).forget()
+        runtime.tunnel?.close()
+        runtime.tunnel = nil
+        runtime.maintainTunnel = nil
     }
 
     package var browserURL: URL? {
@@ -304,8 +320,10 @@ package final class PhoneModel {
     }
 
     var pausedTunnel: TunnelEntry? {
-        guard space.lastRefresh != nil, loginRequired?.tunnel != nil else { return nil }
-        return tunnelEntry
+        guard space.lastRefresh != nil else { return nil }
+        if loginRequired?.tunnel != nil { return tunnelEntry }
+        guard current.tunnel?.issue != nil, let tunnel = profiles.active.origin?.tunnel else { return nil }
+        return TunnelEntry(tunnel: tunnel, profile: profiles.active.id, epoch: space.epoch, visit: visit)
     }
 
     package var deliveryWarning: String? {
@@ -381,13 +399,15 @@ package final class PhoneModel {
                 pendingChange == nil && ContinuousClock.now < deadline
         }
         do {
-            let grant = try await PhoneLogin.authorize(entry.tunnel, device: device, issuer: issuer,
+            let grant = try await tunnelRuntime(self.current, profile: entry.profile).authorize(entry.tunnel, device: device, issuer: issuer,
                 browser: browser, current: current,
                 rememberPhone: { [tunnelPreferences] in tunnelPreferences.remembers(entry.profile) })
             guard current(), !Task.isCancelled else { throw HubError.stale }
             beginNative(entry.tunnel.origin, grant: grant, afterLogin: !resumeInPlace)
         } catch is CancellationError {
             if loginAttempt == attempt { problem = "Login cancelled. No session was opened." }
+        } catch let issue as PhoneTunnelIssue {
+            if loginAttempt == attempt { problem = issue.localizedDescription }
         } catch {
             if loginAttempt == attempt {
                 problem = "Login could not be verified. Check that the hub supports native login and this phone is paired."
@@ -531,6 +551,11 @@ package final class PhoneModel {
             problem = nil
             if case .disconnect = change {
                 let removed = logins?.forget(profiles.active.id) != false
+                var stateError: String?
+                if removed, profiles.active.origin?.tunnel != nil {
+                    do { try tunnelRuntime(current, profile: profiles.active.id).forget() }
+                    catch { stateError = error.localizedDescription }
+                }
                 tabChosen = false
                 restoring = nil
                 reconnecting = false
@@ -539,6 +564,7 @@ package final class PhoneModel {
                 current.resetPresentation()
                 space.disconnect()
                 if !removed { problem = NativeLogins.removeFailed }
+                else if let stateError { problem = stateError }
                 return
             }
             if case .clearDrafts = change {
@@ -554,6 +580,10 @@ package final class PhoneModel {
                 // Keep the profile, so Disconnect can retry removing its saved login.
                 problem = NativeLogins.removeFailed
                 return
+            }
+            if profiles.active.origin?.tunnel != nil,
+               next.active.origin != profiles.active.origin || next.active.mode != profiles.active.mode {
+                try tunnelRuntime(current, profile: profiles.active.id).forget()
             }
             if let tunnel = profiles.active.origin?.tunnel, next.active.origin != tunnel.origin {
                 // Delete before saving so an interrupted replacement can't resurrect an old enrollment.
@@ -588,6 +618,13 @@ package final class PhoneModel {
         beginNative(origin, afterLogin: false, interactive: true)
     }
 
+    private func tunnelRuntime(_ runtime: PhoneRuntime, profile: UUID) -> PhoneTunnelRuntime {
+        if let tunnel = runtime.tunnel { return tunnel }
+        let tunnel = PhoneTunnelRuntime(profile: profile, transport: transport, storage: phoneTunnelStorage)
+        runtime.tunnel = tunnel
+        return tunnel
+    }
+
     private func beginNative(_ origin: Origin, grant: TunnelGrant? = nil, afterLogin: Bool = true,
                              interactive: Bool = false, restored: Hub? = nil) {
         restoring = nil
@@ -601,6 +638,22 @@ package final class PhoneModel {
         if interactive || grant != nil { logins?.remember(client, profile: profiles.active) }
         space.beginConnection(client: client, archive: archive, profile: profiles.active.id,
                               restoreFocus: !tabChosen)
+        if client.phoneGrant != nil {
+            do {
+                let runtime = current, profile = profiles.active, epoch = space.epoch
+                let service = tunnelRuntime(runtime, profile: profile.id)
+                try service.attach(client)
+                PhoneMaintenance.install(service, runtime: runtime, profile: profile, logins: logins,
+                    remember: { [tunnelPreferences] in tunnelPreferences.remembers(profile.id) },
+                    current: { [weak self, weak runtime] in
+                        guard let self, let runtime else { return false }
+                        return runtimes[profile.id] === runtime && runtime.space.epoch == epoch &&
+                            profiles.items.contains { $0.id == profile.id && $0.origin == profile.origin && $0.mode == profile.mode } &&
+                            !runtime.changingPairing
+                    })
+            }
+            catch { problem = error.localizedDescription }
+        }
         if interactive, let managedBrowser {
             let profile = profiles.active.id
             let epoch = space.epoch

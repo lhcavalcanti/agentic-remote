@@ -68,6 +68,7 @@ package final class Hub {
         guard !closed, policy == .phone, let grant, case .phone = grant.saved else { return nil }
         return grant
     }
+    var acceptedPhoneGrant: Bool { phoneGrant != nil && rosterAccepted }
 
     func replacePhoneGrant(_ next: TunnelGrant) {
         grant = next

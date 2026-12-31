@@ -286,7 +286,7 @@ extension View {
 private struct OrganizationAnchorModifier: ViewModifier {
     let anchor: OrganizationAnchor
     let drag: OrganizationDrag
-    @State private var owner = UUID()
+    @PhoneState private var owner = UUID()
 
     func body(content: Content) -> some View {
         content

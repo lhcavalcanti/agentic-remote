@@ -3,13 +3,22 @@ import CryptoKit
 import Foundation
 
 @MainActor private final class TunnelStateFixture: LoginVault {
+    enum Failure: Error { case clear }
     var data: Data?
     var saves = 0
+    var failClear = false
+    var afterSave: (() -> Void)?
     func load(_ id: UUID) throws -> Data? { data }
     func save(_ data: Data, id: UUID, paired: Bool) throws {
         precondition(paired)
+        if failClear, let state = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+           state["uncertain"] as? Bool == false {
+            failClear = false
+            throw Failure.clear
+        }
         self.data = data
         saves += 1
+        afterSave?()
     }
     func remove(_ id: UUID) throws { data = nil }
 }
@@ -195,7 +204,75 @@ import Foundation
     precondition(recoveredBrowser.rounds == 1)
     lost.close()
     maintenance.close()
+    let runtimeVault = TunnelStateFixture()
+    runtimeVault.data = initialState
+    let suite = "local.synthetic.phone-runtime.\(UUID())"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var profile = Profiles().active
+    profile.origin = origin
+    let logins = NativeLogins(defaults: defaults, vault: TunnelStateFixture())
+    let runtime = PhoneTunnelRuntime(profile: profile.id, storage: runtimeVault)
+    let runtimeBrowser = OneRoundFixture(host: host, device: device.publicKey, vault: runtimeVault)
+    let runtimeGrant = try await runtime.authorize(origin.tunnel!, device: device, issuer: issuer,
+        browser: runtimeBrowser, current: { true }, rememberPhone: { true })
+    let client = Hub(grant: runtimeGrant, policy: .phone, transport: TunnelRoster.self)
+    defer { client.close() }
+    logins.remember(client, profile: profile)
+    try runtime.attach(client)
+    let beforeRoster = try runtime.settle(profile: profile, logins: logins, device: device.publicKey, issuer: issuer)
+    precondition(!beforeRoster, "a browser callback alone must not clear uncertainty")
+    _ = try await client.computers()
+    let afterRoster = try runtime.settle(profile: profile, logins: logins, device: device.publicKey, issuer: issuer)
+    precondition(afterRoster, "a saved accepted runtime grant must finish sign-in")
+    let runtimeState = try PropertyListSerialization.propertyList(from: runtimeVault.data!, format: nil) as! [String: Any]
+    precondition(runtimeState["uncertain"] as? Bool == false)
+    await runtime.poll(profile: profile, logins: logins, device: P256.KeyAgreement.PrivateKey(), issuer: issuer,
+                       current: { true }, rememberPhone: { true })
+    guard case .phone(let held) = client.phoneGrant?.saved, case .phone(let received) = runtimeGrant.saved else {
+        throw HubError.malformed
+    }
+    precondition(runtime.issue?.code == "pairing-changed" && held == received,
+                 "a changed local pairing must be diagnosed without rotating or discarding its current grant")
+    runtime.close()
+    let unclear = PhoneTunnelRuntime(profile: profile.id, storage: runtimeVault)
+    let unclearBrowser = OneRoundFixture(host: host, device: device.publicKey, vault: runtimeVault)
+    unclearBrowser.fail = true
+    unclearBrowser.expectedSequence = 9
+    unclearBrowser.expectedSaves = runtimeVault.saves + 1
+    do {
+        _ = try await unclear.authorize(origin.tunnel!, device: device, issuer: issuer,
+            browser: unclearBrowser, current: { true }, rememberPhone: { true })
+        preconditionFailure("an interrupted runtime must not return a grant")
+    } catch is CancellationError {}
+    try unclear.attach(client)
+    let oldSaved = try unclear.settle(profile: profile, logins: logins, device: device.publicKey, issuer: issuer)
+    precondition(!oldSaved, "an earlier saved grant must not settle an unclear exchange")
+    let unclearState = try PropertyListSerialization.propertyList(from: runtimeVault.data!, format: nil) as! [String: Any]
+    precondition(unclearState["uncertain"] as? Bool == true)
+    try unclear.forget()
+    precondition(runtimeVault.data == nil && logins.hasLogin(profile.id),
+                 "forgetting exchange metadata must not remove the separately saved login")
+    unclear.close()
     print("PASS compact native browser, same-state legacy fallback, durable counter and no replay")
+}
+
+private final class TunnelRoster: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        guard request.url?.path == "/api/computers",
+              request.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel synthetic.fixture.only" else {
+            client?.urlProtocol(self, didFailWithError: HubError.access)
+            return
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                       headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"computers":[]}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
 }
 
 private struct PipeCall: Encodable {
@@ -254,23 +331,61 @@ private final class TunnelPipe: URLProtocol, @unchecked Sendable {
     let device = P256.KeyAgreement.PrivateKey()
     let publicKey = PhoneLoginKeys.encode(device.publicKey)
     FileHandle.standardOutput.write(Data((publicKey + "\n").utf8))
-    let profile = UUID(), vault = TunnelStateFixture()
+    var item = Profiles().active
+    item.origin = tunnel.origin
+    let profile = item.id, vault = TunnelStateFixture()
     let binding = TunnelGrant.PhoneAuthorization.binding(device: publicKey, issuer: issuer)
     let token = Data("synthetic.fixture.only".utf8)
     let initial = try TunnelGrant(tunnel, data: token, pairing: .init(data: token, binding: binding))
     let maintenance = PhoneTunnelMaintenance(profile: profile, transport: TunnelPipe.self, storage: vault)
     let status = try await maintenance.inspect(initial, device: device, issuer: issuer, current: { true })
     precondition(status == nil)
-    let authorized = try await maintenance.authorize(tunnel, device: device, issuer: issuer,
-        browser: BrowserPipe(), current: { true })
-    try maintenance.signedIn(authorized, device: device.publicKey, issuer: issuer)
-    var persisted = 0
-    let rotated = try await maintenance.renew(authorized, device: device, issuer: issuer, current: { true }, rememberPhone: { true }) { grant in
-        precondition(grant.saved != nil)
-        persisted += 1
-        return true
+    let runtime = PhoneTunnelRuntime(profile: profile, transport: TunnelPipe.self, storage: vault)
+    let authorized = try await runtime.authorize(tunnel, device: device, issuer: issuer,
+        browser: BrowserPipe(), current: { true }, rememberPhone: { true })
+    let suite = "local.synthetic.phone-pipe.\(UUID())"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let savedVault = TunnelStateFixture()
+    let logins = NativeLogins(defaults: defaults, vault: savedVault)
+    let client = Hub(grant: authorized, policy: .phone, transport: TunnelPipe.self)
+    defer { client.close() }
+    logins.remember(client, profile: item)
+    try runtime.attach(client)
+    _ = try await client.computers()
+    let optedOut = PhoneTunnelRuntime(profile: profile, transport: TunnelPipe.self, storage: vault)
+    try optedOut.attach(client)
+    await optedOut.poll(profile: item, logins: logins, device: device, issuer: issuer,
+                        current: { true }, rememberPhone: { false })
+    guard case .phone(let untouched) = client.phoneGrant?.saved, case .phone(let original) = authorized.saved else {
+        throw HubError.malformed
     }
-    precondition(persisted == 1 && !rotated.expired)
+    precondition(untouched == original, "remember-off maintenance must not rotate a grant")
+    optedOut.close()
+    let settled = try runtime.settle(profile: item, logins: logins, device: device.publicKey, issuer: issuer)
+    precondition(settled)
+    savedVault.afterSave = { vault.failClear = true }
+    await runtime.poll(profile: item, logins: logins, device: device, issuer: issuer,
+                             current: { true }, rememberPhone: { true })
+    guard let rotated = client.phoneGrant, case .phone(let before) = authorized.saved,
+          case .phone(let after) = rotated.saved else { throw HubError.malformed }
+    precondition(after.expires > before.expires, "foreground runtime must rotate the expiring grant")
+    let durable = try logins.phoneGrantSaved(client: client, profile: item)
+    precondition(durable && !rotated.expired && runtime.issue?.code == "maintenance-offline",
+                 "a metadata save failure must retain the conclusively saved rotated grant")
+    savedVault.afterSave = nil
+    _ = try await client.computers()
+    await runtime.poll(profile: item, logins: logins, device: device, issuer: issuer,
+                       current: { true }, rememberPhone: { true })
+    precondition(runtime.issue == nil, "the next foreground tick must not repeat a grant exchange")
+    _ = try await client.computers()
+    let ownerWarning = PhoneTunnelRuntime(profile: profile, transport: TunnelPipe.self, storage: vault)
+    try ownerWarning.attach(client)
+    await ownerWarning.poll(profile: item, logins: logins, device: device, issuer: issuer,
+                            current: { true }, rememberPhone: { true })
+    precondition(ownerWarning.issue?.code == "owner-login" && logins.hasLogin(item.id) && !rotated.expired,
+                 "the owner-login warning must arrive while the phone grant still works")
+    ownerWarning.close()
     do {
         _ = try await maintenance.renew(rotated, device: device, issuer: issuer, current: { true }, rememberPhone: { true }) { _ in
             preconditionFailure("failed renewal must not persist a token")
@@ -288,4 +403,5 @@ private final class TunnelPipe: URLProtocol, @unchecked Sendable {
     }
     maintenance.close()
     relaunched.close()
+    runtime.close()
 }

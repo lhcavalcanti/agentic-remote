@@ -22,6 +22,9 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
         case "unsupported": "This hub needs the earlier sign-in flow."
         case "busy": "The hub is connecting another phone. Try a new sign-in shortly."
         case "state": "The hub's sign-in state needs repair. Ask its owner to check the hub."
+        case "maintenance-offline": "Couldn't finish this connection check. No sign-in exchange will be repeated."
+        case "pairing-unavailable": "Couldn't read this iPhone's pairing. Unlock it and check its passcode. If the pairing was removed, disconnect before reviewing Device pairing."
+        case "unavailable": "The hub couldn't check its Dev Tunnels sign-in. Ask its owner to check the hub."
         default: "The hub could not complete sign-in. Try a new sign-in when the connection is stable."
         }
     }
@@ -64,6 +67,7 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
     private let session: URLSession
     private var exchanging = false
     private var closed = false
+    package private(set) var mayRenew = false
     private static let base = "/api/phone-login/v2"
     private static let maxSequence = PhoneStart.maximumSequence
 
@@ -226,6 +230,7 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
         let sealed = try JSONDecoder().decode(Sealed.self, from: data)
         let result = try issue(open(sealed.sealed, tunnel: grant.tunnel, device: device, issuer: issuer,
             purpose: "status", state: state, nonce: value.nonce))
+        mayRenew = value.renewal
         return result.code == "ok" ? nil : result
     }
 

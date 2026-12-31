@@ -125,16 +125,18 @@ describe('versioned private phone exchange', () => {
           }
           await ledger.record(selected.binding, clock + 86_400_000)
           app = Fastify()
+          app.get('/api/computers', async () => ({ computers: [] }))
           const nativeIssuer: PhoneLoginIssuer = {
             origin, deviceKey: key, issuerKey: host.privateKey, prepare: () => { throw new Error('Unexpected legacy flow') },
             v2: {
               ledger, device: async candidate => candidate === id ? selected : undefined, devices: async () => [selected],
-              inspect: async () => 'ok', ownerLoginCommand: '/usr/local/bin/devtunnel user login -d',
+              inspect: async () => minted >= 2 ? 'owner-login' : 'ok', ownerLoginCommand: '/usr/local/bin/devtunnel user login -d',
               prepare: (_device, trace) => ({ issue: async () => {
                 minted += 1
                 if (minted === 3) { trace('account', 1, 'mismatch'); throw new Error('Synthetic owner login expired') }
-                await ledger.record(selected.binding, clock + 86_400_000)
-                return { token: 'synthetic.fixture.only', expires: clock + 86_400_000 }
+                const expires = clock + (minted === 1 ? 120_000 : 86_400_000)
+                await ledger.record(selected.binding, expires)
+                return { token: 'synthetic.fixture.only', expires }
               } }),
             },
           }

@@ -228,7 +228,12 @@ describe('watchScrollBox', () => {
       expect(watch.movedByLayout(end)).toBe(false)
       grow(rows[2], 50)
       expect(watch.movedByLayout(end)).toBe(false)
-      grow(rows[0], -200)
+      // Without what the last one grew, 1 px still doesn't fit, and then all of it does.
+      grow(rows[0], -99)
+      expect(watch.movedByLayout(end)).toBe(false)
+      grow(rows[0], -1)
+      expect(watch.movedByLayout(end)).toBe(true)
+      grow(rows[1], -150)
       expect(watch.movedByLayout(end)).toBe(true)
       watch.stop()
     })

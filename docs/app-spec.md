@@ -1865,9 +1865,9 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   comes: only the reader's own does. The two are told apart by the last messages:
   a reader who goes up, by wheel, finger, key or scrollbar or by a jump, as to
   found text, moves them lower in the view, which the browser by itself never
-  does. Only a jump made just before a change is drawn can leave them no lower,
-  where that change took as much from above or from under them. Such a jump
-  counts as the browser's, and the end stays in view; the next one leaves it.
+  does. Only a jump made just before a change is drawn may count as the browser's:
+  where that change folds, removes or redraws messages, some of them can end up
+  no lower. The end then stays in view, and the next jump leaves it.
   While they scroll
   up, or a finger rests on the way, new content MUST NOT pull them back, also
   before they are 48px away; if they stop before that, the end comes into view. What the reader opens

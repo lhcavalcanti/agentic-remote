@@ -1489,7 +1489,10 @@ export function ManagerAssistant({
     if (moved) return
     const end = list.scrollHeight - list.clientHeight
     const atEnd = !nearby && end - list.scrollTop <= followThreshold
-    if (atEnd) endAtRef.current = end
+    if (atEnd) {
+      endAtRef.current = end
+      watch?.endInView()
+    }
     setFollowing(nearby || atEnd)
   }
 

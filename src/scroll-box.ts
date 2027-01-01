@@ -29,7 +29,7 @@ export interface ScrollBoxWatch {
    * the end.
    */
   movedByLayout(top: number): boolean
-  /** Says that the box's end was just put in view. */
+  /** Says that the reader is at the box's end now, or near enough to follow it. */
   endInView(): void
   /** Whether the view stays where the reader opened something, rather than at the end. */
   holdsOpened(): boolean

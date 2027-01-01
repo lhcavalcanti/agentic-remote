@@ -227,6 +227,13 @@ test.describe('layout changes', () => {
     })
     await page.waitForTimeout(200)
     await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeVisible()
+
+    // And again after they scrolled back down, past what came meanwhile.
+    await page.locator('.timeline').hover()
+    await page.mouse.wheel(0, 10_000)
+    await expect(page.getByRole('button', { name: 'Scroll to latest' })).toHaveCount(0)
+    await page.locator('.timeline').evaluate((element) => { element.scrollTop -= 400 })
+    await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeVisible()
     fixture.assertHealthy()
   })
 

@@ -2483,8 +2483,8 @@
     "src/scheduler/format.ts": "8d4ba4e8253658cfb274d171a3acfb343638e2d6800f53b4b03d28e55f1f246b",
     "src/scheduler/scheduler.css": "8d682fb8ab54b90f2c1ce45d3e28502c4b4a7f74da2fd0e2cdbaa6e0fa688a52",
     "src/scheduler/use-scheduler.ts": "019aecf3c2ac687ada09a4f306423959a1b00bc125ccd3ed229c66dd8f812d35",
-    "src/scroll-box.test.ts": "d06468c30f9259d5a00c003100649a2c2439b3d026c078dd93f2219e6ea3f189",
-    "src/scroll-box.ts": "ecba1bd025e168955993709db11a2698c84c283176ab9ed4a51eaf08a26a5df0",
+    "src/scroll-box.test.ts": "e0ef9e91004566f22f08d0d692e0985c0ef8b2ec668c020ae0bd8be861e66b32",
+    "src/scroll-box.ts": "c06cf1bd11cee06e8148c4bf9c96ee14169c3f2891436663042a95211c5ee69f",
     "src/sent-message.ts": "dae6a7760381979cd03fd55ede82c1ddd1b848ca85d65134e5c3589db6c546c0",
     "src/session-actions-focus.ts": "d16d055bcb0cd635747fe0a76f39b59ec05932ecadb8be70f0b00532e8635180",
     "src/session-fork-rows.css": "564873ef8cc25bf62fec43566ccf19f4acc2298af4570476523ad14694f33f47",
@@ -3051,15 +3051,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "67078548d8b6399e11c2e568473f10c090375c6351cd1a10d27d3287d32c21ea",
+    "GRAPH_REPORT.md": "8d36a2cbc4cd46b59c42d4f5bb8262c9d09e41b1ed85a2487b6f76d2c252a8de",
     "communities.json": "c395c696bf3273db7de27ae86dcb73efa0f7a6f20a29a493c612b6924fe526bd",
-    "graph.html": "cac0690190cb7932adc51d66de33a6059f753ddad54c9fe390a68ce82ebea79f",
-    "graph.json": "66b065805150d2577946d592f708a24f33b3614b3983bd7a5a729555372c7add"
+    "graph.html": "7e85895969cf59680cda5ce684448e170aae83bc64b4ed0ba0a6fd8eb77becbf",
+    "graph.json": "a617add538a8559f361c2f6c2232484d0168df87f8095888b2dfe5cb851695dd"
   },
   "schema_version": 1,
-  "source_commit": "370fbb6efd52c122d7da7a85ea29328eb0c24a70",
-  "source_fingerprint": "d0df4b0829daefdf17392c3e4f4395dadf745f79c87fc90feb46a4f15d5172a1",
+  "source_commit": "37ab4e098777deb38391924da0778df8bf6536c3",
+  "source_fingerprint": "d2e7d0155395071fa1961ab059e0564c741454a870ffa837ae58aad9bc14ef3a",
   "working_tree_changes": [
-    "docs/app-spec.md"
+    "src/scroll-box.test.ts",
+    "src/scroll-box.ts"
   ]
 }

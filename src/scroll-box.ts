@@ -153,7 +153,7 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
       if (box.contains(row)) {
         const higher = below(row) - (was - gone)
         // At the start, all of it may have fitted for that moment, with room to spare.
-        return higher > -1.5 && (higher < 1.5 || box.scrollTop <= 0)
+        return box.scrollTop <= 0 ? higher > -0.5 : Math.abs(higher) < 1.5
       }
       gone += (rows[index + 1]?.below ?? was) - was
       return false

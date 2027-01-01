@@ -10000,14 +10000,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     timeline.scrollTop = timeline.scrollHeight
     pinnedScrollTopRef.current = timelineEndRef.current = timeline.scrollTop
+    timelineWatch.current?.endInView()
   }, [])
   const pinTimelineIfFollowing = useCallback(() => {
     if (!autoScrollRef.current) return
     const timeline = timelineRef.current
     const pinnedAt = pinnedScrollTopRef.current
-    // Anything here shrinks the transcript from the bottom, so a view above
-    // where it was pinned, and away from the end, means the reader scrolled
-    // and their scroll event hasn't arrived yet.
+    // A view above where it was pinned, and away from the end, may be the
+    // reader's scroll, whose event hasn't arrived yet.
     if (
       timeline &&
       pinnedAt !== undefined &&
@@ -10159,6 +10159,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /** Returns to the end of the conversation and follows it again. */
   function followLatest() {
+    timelineWatch.current?.startOver()
     setFollowsLatest(true)
     bottomRef.current?.scrollIntoView({ block: 'end' })
     pinTimeline()

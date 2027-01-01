@@ -27,7 +27,10 @@ export type ComposerAttachment = {
   size: number
   file?: File
   /** The session it is about, instead of a file: the hub writes the file. */
-  reference?: SessionReferenceTarget
+  reference?: SessionReferenceTarget & {
+    /** Titles it was mentioned under before `name`, which the draft may still have. */
+    mentionedAs?: string[]
+  }
   /** Why the agent can read about that session, but not ask it. */
   summaryOnly?: string
   status: 'uploading' | 'attached' | 'failed'

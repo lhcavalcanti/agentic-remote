@@ -1,6 +1,7 @@
 import type { ManagedSession } from '../../shared/contracts'
 import { parseSessionReferenceFilename, type SessionReferenceTarget } from '../../shared/session-references'
 import { sessionKey, sortSessionView } from '../session-presentation'
+import type { ComposerAttachment } from './types'
 
 const MENTION_CHOICES = 8
 
@@ -32,12 +33,16 @@ export function mentionName(title: string): string {
   return title.replace(/\s+/g, ' ').trim()
 }
 
+/** The sessions the text has the line of a file about. */
+function attachedReferences(text: string): SessionReferenceTarget[] {
+  return [...text.matchAll(/^Attached file: `(?:[^`\n]*\/)?([^`/\n]+)`[ \t]*$/gm)]
+    .flatMap(([, name]) => parseSessionReferenceFilename(name!) ?? [])
+}
+
 /** Whether the text has the line of a file about this session. */
 export function attachesReference(text: string, target: SessionReferenceTarget): boolean {
-  return [...text.matchAll(/^Attached file: `(?:[^`\n]*\/)?([^`/\n]+)`[ \t]*$/gm)].some(([, name]) => {
-    const found = parseSessionReferenceFilename(name!)
-    return found?.computerId === target.computerId && found.sessionId === target.sessionId
-  })
+  return attachedReferences(text).some(({ computerId, sessionId }) =>
+    computerId === target.computerId && sessionId === target.sessionId)
 }
 
 /** Where the text has `@name` whole: neither `me@Plan` nor `@Planning` has "Plan", and `@Plan,` does. */
@@ -52,11 +57,35 @@ function mentionsOf(text: string, name: string): number[] {
   return found
 }
 
-/** Whether the text mentions a session by its name, and not only a longer one of `names` that starts with it. */
-export function namesSession(text: string, name: string, names: readonly string[] = []): boolean {
-  const longer = names.filter((other) => other.length > name.length && other.startsWith(name))
-    .flatMap((other) => mentionsOf(text, other))
-  return mentionsOf(text, name).some((at) => !longer.includes(at))
+/** Whether the text mentions a session by one of its names, and not only a longer one of `others` that starts with it. */
+export function namesSession(text: string, names: readonly string[], others: readonly string[] = []): boolean {
+  return names.some((name) => {
+    const longer = others.filter((other) => other.length > name.length && other.startsWith(name))
+      .flatMap((other) => mentionsOf(text, other))
+    return mentionsOf(text, name).some((at) => !longer.includes(at))
+  })
+}
+
+export type AttachmentRow = Pick<ComposerAttachment, 'name' | 'promptText' | 'reference'>
+/** The title a session has now, while it is listed. */
+export type TitleOf = (target: SessionReferenceTarget) => string | undefined
+
+/**
+ * Whether a text has an attachment of `rows`: its line or, until its file is
+ * stored, a name of its session. A session's names are the titles it was
+ * mentioned under and its title now, also for one the text has only a line of.
+ */
+export function textHasAttachment(
+  text: string,
+  attachment: AttachmentRow,
+  rows: readonly AttachmentRow[],
+  titleOf: TitleOf,
+): boolean {
+  if (attachment.promptText !== undefined) return text.includes(attachment.promptText)
+  const titled = (target: SessionReferenceTarget) => mentionName(titleOf(target) ?? '') || []
+  const namesOf = ({ name, reference }: AttachmentRow) => reference
+    ? [name, ...(reference.mentionedAs ?? []), titled(reference)].flat() : []
+  return namesSession(text, namesOf(attachment), [...rows.flatMap(namesOf), ...attachedReferences(text).flatMap(titled)])
 }
 
 /**

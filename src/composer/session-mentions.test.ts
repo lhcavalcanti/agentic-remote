@@ -104,15 +104,21 @@ describe('namesSession', () => {
     ['the Plan', false],
     ['', false],
   ])('for "Plan" in %j: %s', (text, named) => {
-    expect(namesSession(text, 'Plan')).toBe(named)
+    expect(namesSession(text, ['Plan'])).toBe(named)
   })
 
   it('leaves a mention to the longest title it holds', () => {
     const titles = ['Plan', 'Plan B', 'Plan B2']
-    expect(namesSession('ask @Plan B', 'Plan', titles)).toBe(false)
-    expect(namesSession('ask @Plan B', 'Plan B', titles)).toBe(true)
-    expect(namesSession('ask @Plan B2', 'Plan B', titles)).toBe(false)
-    expect(namesSession('ask @Plan B and @Plan', 'Plan', titles)).toBe(true)
-    expect(namesSession('ask @Plan Berlin', 'Plan', titles)).toBe(true)
+    expect(namesSession('ask @Plan B', ['Plan'], titles)).toBe(false)
+    expect(namesSession('ask @Plan B', ['Plan B'], titles)).toBe(true)
+    expect(namesSession('ask @Plan B2', ['Plan B'], titles)).toBe(false)
+    expect(namesSession('ask @Plan B and @Plan', ['Plan'], titles)).toBe(true)
+    expect(namesSession('ask @Plan Berlin', ['Plan'], titles)).toBe(true)
+  })
+
+  it('counts every name the session has had, also a longer one', () => {
+    expect(namesSession('ask @Plan B', ['Plan', 'Plan B'], ['Plan', 'Plan B'])).toBe(true)
+    expect(namesSession('ask @Old', ['New', 'Old'])).toBe(true)
+    expect(namesSession('ask @Other', ['New', 'Old'])).toBe(false)
   })
 })

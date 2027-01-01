@@ -2,7 +2,9 @@ import { Aes256Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from '@hpke/c
 import { createHash, createPublicKey, randomBytes } from 'node:crypto'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
-import type { PhoneLoginIssuer, PhoneLoginStep, PreparedDetailedPhoneGrant } from './phone-login-issuer.js'
+import {
+  phoneLoginProblem, type PhoneLoginFailedStep, type PhoneLoginIssuer, type PreparedDetailedPhoneGrant,
+} from './phone-login-issuer.js'
 import type { PhoneDeviceAuthority } from './phone-login-policy.js'
 import { phoneDeviceID } from './phone-login-policy.js'
 import { authenticatePhoneStart, decodePhoneStart, maximumPhoneSequence } from './phone-login-compact.js'
@@ -23,7 +25,7 @@ type Attempt = {
   device: PhoneDeviceAuthority; state: string; nonce: string; deadline: number; renewal: boolean
   elapsedDeadline: number
   claimed?: boolean; approval?: string; generation?: string; sequence?: number; prepared?: PreparedDetailedPhoneGrant
-  failure?: PhoneLoginStep
+  failure?: PhoneLoginFailedStep
   browserChallenge?: boolean
 }
 const script = `var form = document.querySelector('form');
@@ -99,7 +101,7 @@ export async function registerPhoneLoginV2(app: FastifyInstance, issuer?: PhoneL
   function browserPage(attempt: Attempt, reply: FastifyReply) {
     attempt.approval = random()
     attempt.prepared = v2.prepare(attempt.device, (step, _ms, outcome) => {
-      if (outcome !== 'ok') attempt.failure ??= step
+      if (outcome !== 'ok') attempt.failure ??= { step, category: outcome }
     }, () => live(attempt) &&
       (attempt.claimed === true || attempts.get(key(attempt.device.id, attempt.state)) === attempt), false)
     reply.headers({
@@ -290,7 +292,7 @@ export async function registerPhoneLoginV2(app: FastifyInstance, issuer?: PhoneL
           throw new Error('Unconfirmed phone browser attempt')
         }
         const prepared = attempt.prepared ?? v2.prepare(attempt.device, (step, _ms, outcome) => {
-          if (outcome !== 'ok') attempt.failure ??= step
+          if (outcome !== 'ok') attempt.failure ??= { step, category: outcome }
         }, () => live(attempt) && attempt.claimed === true, true)
         usedPrepared = prepared
         const grant = await prepared.issue(() => reply.raw.destroyed ? 'closed' : live(attempt) ? 'ok' : 'deadline')
@@ -303,12 +305,8 @@ export async function registerPhoneLoginV2(app: FastifyInstance, issuer?: PhoneL
           reply.code(303).header('location', `agenticremote-login://phone/v2-complete#${sealed}`).send()
       } catch {
         if (!authenticated) return refuse(reply, 403)
-        const failed = attempt.failure
-        const code = failed === 'account' || failed === 'recheck-account' ? 'owner-login' :
-          failed === 'cli' || failed === 'issue-cli' || failed === 'recheck-cli' ? 'executable' :
-          failed === 'acl' || failed === 'port-acl' || failed === 'tunnel' || failed === 'recheck-acl' ||
-            failed === 'recheck-port-acl' || failed === 'recheck-tunnel' ? 'tunnel-policy' :
-            failed === 'issue-state' ? 'state' : failure
+        const problem = attempt.failure ? phoneLoginProblem(attempt.failure) : 'unavailable'
+        const code = problem === 'unavailable' ? failure : problem
         const sealed = await seal(attempt, 'failure', {
           code, attempted: usedPrepared ? usedPrepared.attempted?.() ?? true : false,
           ...(code === 'owner-login' ? { command: v2.ownerLoginCommand } : {}),

@@ -28,6 +28,7 @@ struct TunnelAccess: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     if let issue { Notice(text: issue) }
+                    if phone.needsHubOwner { BrowserLink(phone: phone, title: "Open web", primary: true) }
                     signIn
                     TunnelOptions(phone: phone, entry: entry, pairing: pairing, openWeb: phone.openSafari)
                 }
@@ -59,7 +60,7 @@ struct TunnelAccess: View {
                 Text("Sign in").font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
                     .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
             } else {
-                ActionLabel(title: phone.tunnelSignInTitle, symbol: "person.badge.key", primary: true)
+                ActionLabel(title: phone.tunnelSignInTitle, symbol: "person.badge.key", primary: !phone.needsHubOwner)
             }
         }
         .background(LoginAnchor(reference: anchor))
@@ -113,16 +114,18 @@ struct TunnelAccess: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let error = phone.space.error { Notice(text: error) }
-                    if let issue = issue ?? phone.issue { Notice(text: issue) }
+                    if let issue = issue ?? phone.issue { Notice(text: issue).textSelection(.enabled) }
+                    if phone.needsHubOwner {
+                        Button(action: leaveForWeb) { ActionLabel(title: "Open web", symbol: "safari", primary: true) }
+                        Text("Open web stays in Safari. It doesn’t sign in to native Sessions.")
+                            .font(.footnote).foregroundStyle(theme.muted)
+                    }
                     Text(phone.space.origin == nil ? "Showing saved content. It may be out of date." :
                             "Your current sign-in is retained. Sign in only when it expires or is refused.")
                     Text("Last successful update: " + updated.formatted(date: .abbreviated, time: .standard))
                         .font(.footnote).foregroundStyle(theme.muted)
                     if phone.space.origin == nil {
-                        TunnelOptions(phone: phone, entry: entry, pairing: pairing) {
-                            openWeb = true
-                            details = false
-                        }
+                        TunnelOptions(phone: phone, entry: entry, pairing: pairing, openWeb: leaveForWeb)
                         .disabled(reading || phone.loggingIn || phone.space.busy || phone.confirmingChange)
                     } else {
                         RememberTunnel(phone: phone, visit: phone.visit)
@@ -134,6 +137,12 @@ struct TunnelAccess: View {
             .toolbar { Button("Done") { details = false } }
         }
         .tint(theme.accent)
+    }
+
+    /// Safari opens once the sheet is gone.
+    private func leaveForWeb() {
+        openWeb = true
+        details = false
     }
 
     private func login() {
@@ -184,8 +193,10 @@ private struct TunnelOptions: View {
             .foregroundStyle(theme.accent)
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             if expanded {
-                Button { if entry == phone.tunnelEntry { openWeb() } } label: {
-                    ActionLabel(title: "Open web", symbol: "safari")
+                if !phone.needsHubOwner {
+                    Button { if entry == phone.tunnelEntry { openWeb() } } label: {
+                        ActionLabel(title: "Open web", symbol: "safari")
+                    }
                 }
                 Button { showingPairing = true } label: {
                     Label("Device pairing", systemImage: "key").frame(minHeight: 44)

@@ -1,5 +1,6 @@
 import type { ExecFileOptions } from 'node:child_process'
 import { createHash, createPrivateKey, generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto'
+import { writeFileSync } from 'node:fs'
 import { mkdtemp, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
@@ -10,8 +11,9 @@ import Fastify from 'fastify'
 import { registerPhoneLogin } from './phone-login.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  checkPhoneCredentials, loadPhoneLoginIssuer, phoneLoginCategories, phoneLoginSteps, precheckPhoneGrant, preflightPhoneLogin,
+  checkPhoneCredentials, loadPhoneLoginIssuer, phoneLoginCategories, phoneLoginProblem, phoneLoginSteps, precheckPhoneGrant, preflightPhoneLogin,
   provisionPhoneLoginKey, verifiedPhoneGrant, verifiedPhoneGrantDetails, type PhoneGrantProfile, type PhoneLoginTrace,
+  type PhoneLoginV2Issuer,
 } from './phone-login-issuer.js'
 
 // Exercise real child processes, but never use a system Dev Tunnels installation,
@@ -447,6 +449,10 @@ describe('issuer step tracing and pre-checks', () => {
 
   it.each([
     ['account', reply({ ...user, username: 'other' }), 'mismatch'],
+    // What CLI 1.0.2214 prints without a sign-in, and once it can't renew one.
+    ['account', reply({ status: 'Not logged in' }), 'signed-out'],
+    ['account', reply({ ...user, status: 'Login token expired' }), 'signed-out'],
+    ['account', 'exit 3', 'exit'],
     ['tunnel', reply({ tunnel: { ...details, isPublic: true } }), 'mismatch'],
     ['acl', 'echo malformed', 'output'],
     ['port-acl', 'exit 3', 'exit'],
@@ -457,6 +463,29 @@ describe('issuer step tracing and pre-checks', () => {
     await expect(verifiedPhoneGrant(await fakeCli({ [field]: body }), () => 'ok', { trace })).rejects.toThrow()
     expect(steps.at(-1)).toEqual([step, category])
     expect(fixture.calls).not.toContainEqual(grant)
+  })
+
+  it.each([
+    ['account', 'signed-out', 'owner-login'],
+    ['recheck-account', 'signed-out', 'owner-login'],
+    // Signed in as someone else: the same command puts it right.
+    ['account', 'mismatch', 'owner-login'],
+    // Nothing known about the sign-in, so the owner isn't sent to repeat it.
+    ['account', 'timeout', 'unavailable'],
+    ['account', 'exit', 'unavailable'],
+    ['tunnel', 'mismatch', 'tunnel-policy'],
+    ['recheck-port-acl', 'mismatch', 'tunnel-policy'],
+    ['tunnel', 'exit', 'unavailable'],
+    ['acl', 'timeout', 'unavailable'],
+    ['cli', 'mismatch', 'executable'],
+    ['recheck-cli', 'io', 'executable'],
+    ['issue-state', 'internal', 'state'],
+    ['token', 'exit', 'unavailable'],
+    // The attempt ran out while a check waited its turn.
+    ['account', 'deadline', 'sign-in-needed'],
+    ['tunnel', 'deadline', 'sign-in-needed'],
+  ] as const)('names a failed %s step (%s) as %s', (step, category, problem) => {
+    expect(phoneLoginProblem({ step, category })).toBe(problem)
   })
 
   it.each(['deadline', 'closed'] as const)('stops before the token when the approval is %s', async (state) => {
@@ -588,6 +617,22 @@ describe('operator profile and host credentials', () => {
   it('reports the actual pinned executable in owner-login diagnostics', async () => {
     const loaded = (await configureV2())!
     expect(loaded.v2!.ownerLoginCommand).toBe(`${fixture.cli} user login -d -g`)
+  })
+
+  it.each([
+    [reply({ status: 'Login token expired' }), 'owner-login'],
+    [reply({ status: 'Not logged in' }), 'owner-login'],
+    ['exit 3', 'unavailable'],
+  ])('tells a phone whose grant still works about the owner sign-in only when that is known to be the problem (%#)', async (body, code) => {
+    const loaded = (await configureV2())!
+    const selected = (await loaded.v2!.devices!())[0]
+    expect(await loaded.v2!.inspect(selected)).toBe('ok')
+    await unlink(fixture.cli)
+    const config = { ...JSON.parse(fixture.json), ...await fakeCli({ account: body }) }
+    fixture.json = JSON.stringify(config)
+    const reloaded = (await loadPhoneLoginIssuer())!
+    expect(await reloaded.v2!.inspect(selected)).toBe(code)
+    expect(fixture.calls).not.toContainEqual(grant)
   })
 
   it('disables new authority but preserves startup and legacy sign-in with malformed or unsafe sidecar', async () => {
@@ -832,12 +877,13 @@ describe('operator profile and host credentials', () => {
 
 // Explicit Mac-only integration target. Neither a Swift toolchain nor a built
 // client is required by the hub's regular Linux test run.
-it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('returns from the paired CLI flow into the native Swift roster', async () => {
-  const profile = await fakeCli()
+it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('returns from the paired CLI flow into the native Swift roster, also after the owner had to sign in', async () => {
+  const profile = await fakeCli({ account: 'cat "$0.account"' })
+  const signIn = [{ status: 'Not logged in' }, user, { ...user, status: 'Login token expired' }, user]
   const issuer = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
   const app = Fastify()
   const phone = spawn(resolve('apple/.build/debug/PhoneChecks'), ['paired', point(issuer.publicKey)], {
-    stdio: ['pipe', 'pipe', 'inherit'], timeout: 12_000,
+    stdio: ['pipe', 'pipe', 'inherit'], timeout: 20_000,
   })
   const exit = once(phone, 'close')
   try {
@@ -847,7 +893,10 @@ it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('returns from the paired CLI fl
       if (!enrolled) {
         expect(line).toMatch(/^B[A-Za-z0-9_-]{86}$/)
         await registerPhoneLogin(app, {
-          origin, deviceKey: line, issuerKey: issuer.privateKey, prepare: (trace) => {
+          origin, deviceKey: line, issuerKey: issuer.privateKey,
+          v2: { ownerLoginCommand: '/usr/local/bin/devtunnel user login -d' } as PhoneLoginV2Issuer,
+          prepare: (trace) => {
+            writeFileSync(`${fixture.cli}.account`, JSON.stringify(signIn.shift()))
             const prechecked = precheckPhoneGrant(profile, trace)
             prechecked.catch(() => {})
             return { issue: current => verifiedPhoneGrant(profile, current, { trace, prechecked }) }
@@ -856,13 +905,13 @@ it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('returns from the paired CLI fl
         enrolled = true
         continue
       }
-      const { url, proof } = JSON.parse(line) as { url: string; proof: string }
+      const { url, headers } = JSON.parse(line) as { url: string; headers: Record<string, string> }
       const request = new URL(url)
       expect(request.origin).toBe(origin)
       const result = await app.inject({
-        url: request.pathname + request.search, headers: proof ? { 'x-agentic-phone-proof': proof } : {},
+        url: request.pathname + request.search, headers,
       })
-      if (!proof) {
+      if (!headers['X-Agentic-Phone-Proof']) {
         expect(result.statusCode).toBe(302)
         phone.stdin.write(`${result.headers.location}\n`)
         continue
@@ -878,9 +927,10 @@ it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('returns from the paired CLI fl
       phone.stdin.write(`${confirmed.headers.location}\n`)
     }
     expect((await exit)[0]).toBe(0)
-    expect(fixture.calls).toEqual([...checks, grant, ...checks])
+    expect(fixture.calls).toEqual([checks[0], ...checks, grant, ...checks, checks[0], ...checks, grant, ...checks])
   } finally {
     phone.stdin.end()
     await app.close()
+    await rm(`${fixture.cli}.account`, { force: true })
   }
-}, 15_000)
+}, 25_000)

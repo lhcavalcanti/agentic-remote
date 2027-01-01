@@ -12,7 +12,7 @@ import { PhoneGrantLedger } from './phone-login-ledger.js'
 import { registerPhoneLoginV2 } from './phone-login-v2.js'
 import { registerPhoneLogin } from './phone-login.js'
 import { encodePhoneStart } from './phone-login-compact.js'
-import type { PhoneLoginIssuer } from './phone-login-issuer.js'
+import type { PhoneLoginIssuer, PhoneLoginTrace } from './phone-login-issuer.js'
 import type { PhoneDeviceAuthority } from './phone-login-policy.js'
 
 const suite = new CipherSuite({ kem: new DhkemP256HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() })
@@ -39,6 +39,7 @@ let ledger: PhoneGrantLedger
 let minted: number
 let clock: number
 let failAtMint: boolean
+let failure: Parameters<PhoneLoginTrace>
 let issuer: PhoneLoginIssuer
 
 async function proof(purpose: string, state: string, nonce: string, body: unknown) {
@@ -65,6 +66,7 @@ beforeEach(async () => {
   clock = Date.now()
   minted = 0
   failAtMint = false
+  failure = ['account', 1, 'mismatch']
   authority = { id: deviceID, key: deviceKey, epoch: fresh(), renewal: true,
     binding: hash('synthetic binding'), revision: hash('root revision') }
   await ledger.record(authority.binding, clock + 86_400_000)
@@ -82,7 +84,7 @@ beforeEach(async () => {
           expect(await current()).toBe('ok')
           minted += 1
           if (failAtMint) {
-            trace('account', 1, 'mismatch')
+            trace(...failure)
             throw new Error('private CLI output must not reach the client')
           }
           await ledger.record(_device.binding, clock + 86_400_000)
@@ -270,6 +272,23 @@ describe('versioned private phone exchange', () => {
     expect(result.body).not.toContain('private CLI')
     expect((await opened('failure', state, body.nonce, result.json().sealed)).code).toBe('owner-login')
     expect(minted).toBe(1)
+  })
+
+  it.each([
+    [['recheck-account', 1, 'signed-out'], 'owner-login'],
+    [['account', 1, 'timeout'], 'unavailable'],
+    [['tunnel', 1, 'mismatch'], 'tunnel-policy'],
+    [['tunnel', 1, 'exit'], 'unavailable'],
+  ] as const)('names what the owner must do only as far as it is known (%j)', async (failed, code) => {
+    failure = [...failed]
+    failAtMint = true
+    const { state, body } = await challenge()
+    const result = await app.inject({ method: 'POST', url: `${base}/renew`, payload: {
+      device: deviceID, state, proof: await proof('renew-proof', state, body.nonce, { nonce: body.nonce }),
+    } })
+    const problem = await opened('failure', state, body.nonce, result.json().sealed)
+    expect(problem.code).toBe(code)
+    expect(problem.command).toBe(code === 'owner-login' ? '/usr/local/bin/devtunnel user login -d' : undefined)
   })
 
   it('authenticates a deterministic expiry refusal as not attempted, without minting', async () => {

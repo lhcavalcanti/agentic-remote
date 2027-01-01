@@ -31,6 +31,9 @@ extension PhoneModel {
     var tunnelNoticeTitle: String {
         if loggingIn { return "Signing in…" }
         if issue?.hasPrefix("Sign-in didn't finish.") == true { return "Sign-in didn't finish" }
+        if needsHubOwner {
+            return current.refusal?.code == "owner-login" ? "Hub sign-in needs attention" : "Hub needs attention"
+        }
         if space.origin == nil { return "Sign-in expired" }
         switch current.tunnel?.issue?.code {
         case "owner-login": return "Hub sign-in needs attention"

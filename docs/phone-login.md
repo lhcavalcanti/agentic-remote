@@ -344,13 +344,61 @@ Access a phone already has can last up to about a day. An older hub release
 does not understand the new permissions file: newly QR-paired phones need the
 updated hub, although access already granted may continue to work.
 
+## When the hub loses its owner's sign-in
+
+The hub asks Microsoft for a grant as the tunnel's owner, with the sign-in of
+the WSL hub account's own Dev Tunnels CLI. Microsoft ends that sign-in after
+[several days](https://learn.microsoft.com/azure/developer/dev-tunnels/cli-commands),
+or earlier. Then no phone can sign in, however well it is paired, until the
+owner runs this once on the hub computer, as the hub account:
+
+```sh
+/usr/local/bin/devtunnel user login -d    # add -g for GitHub
+```
+
+Nothing else needs repair. Pairing, drafts, queued messages and permissions
+stay, and a phone whose grant is still valid goes on working with it.
+
+| Who | What they see |
+|---|---|
+| A phone whose grant still works | **Hub sign-in needs attention** in the status row, with the command |
+| A phone that signs in, with this release's app | The same message in the app, and **Open web** right below it |
+| A phone that signs in, with an earlier app | The same message on the sign-in page, which stays open until it is closed |
+| The hub's log | `issuer-step` for `account` with `signed-out`, or `mismatch` for another account |
+
+**Open web** opens Safari, which has its own Microsoft sign-in. It neither
+needs the hub's nor signs the app in. Only a missing sign-in, or one for another
+account, asks for the owner's: a check that timed out or could not run says so
+instead, and a changed tunnel or program has its own message.
+
+### Can it renew without a person?
+
+Not for this tunnel, as far as Microsoft documents. Checked on 2026-12-31
+against CLI 1.0.2214:
+
+| Way | For this tunnel: owned by a person, no access entries |
+|---|---|
+| The owner's stored sign-in | The only way Microsoft documents. It ends after several days, or as soon as Entra wants the person |
+| Service principal, managed identity, federated token | The CLI can sign in with them, but each is another identity. A private tunnel admits [the account that created it](https://learn.microsoft.com/azure/developer/dev-tunnels/security), so each would need an access entry, which this setup refuses, or a tunnel of its own, which changes the host. Microsoft documents neither for them |
+| A `manage` tunnel token | Lasts 24 hours and can do everything to the tunnel. Microsoft says tokens [can only be refreshed by an actual user identity](https://learn.microsoft.com/azure/developer/dev-tunnels/security), not by such a token |
+| A sign-in broker in WSL | [MSAL supports one](https://learn.microsoft.com/entra/msal/dotnet/acquiring-tokens/desktop-mobile/linux-dotnet-sdk-wsl) for apps that opt in, with an unlocked keyring. The Linux CLI lists no such option, and Microsoft doesn't document one for Dev Tunnels |
+
+Entra asks for the person again when the sign-in is revoked or the password
+changes, when a Conditional Access policy sets a
+[sign-in frequency](https://learn.microsoft.com/entra/identity/conditional-access/concept-session-lifetime)
+or requires fresh MFA or a compliant device, and after
+[90 days](https://learn.microsoft.com/entra/identity-platform/refresh-tokens) without use. A policy can also
+[block device codes](https://learn.microsoft.com/entra/identity/conditional-access/policy-block-authentication-flows);
+then use `user login -b`, which needs a browser on that computer.
+
 ## What Connect does
 
 The legacy flow starts a system browser session at `/api/phone-login/start`
 on the exact private origin. Microsoft handles the browser sign-in. The
 hub returns an encrypted challenge to the native app. A second system
 session sends the phone's proof in an initial `X-Agentic-Phone-Proof`
-header. **Continue to Agentic Remote** submits a single-use confirmation
+header, and in `X-Agentic-Phone-Failure` that the app can read a sealed reason
+when the hub can't finish. Without that header the reason is on the page. **Continue to Agentic Remote** submits a single-use confirmation
 by POST. Neither GET issues a grant. The challenge expires after two
 minutes and restarting the hub drops all pending attempts.
 
@@ -468,7 +516,8 @@ attempt that expired stops before its next CLI call with `deadline`. A
 pre-check step's `ms` excludes its wait for the CLI, so an approval's
 `precheck-wait` can be longer than its own pre-check steps.
 `outcome` is `ok` or one category: `timeout`, `exit`, `output`, `mismatch`,
-`deadline`, `closed`, `io` or `internal`. `timeout` means the hub killed a CLI
+`signed-out`, `deadline`, `closed`, `io` or `internal`. `signed-out` means the
+CLI reports no sign-in, or one it can't renew. `timeout` means the hub killed a CLI
 call at its time limit. `output` covers CLI output the hub rejects, including
 output over its size limit. `exit` means the CLI exited with an error or was
 ended by a signal the hub did not send.

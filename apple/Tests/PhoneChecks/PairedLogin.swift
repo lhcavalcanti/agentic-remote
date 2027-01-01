@@ -2,12 +2,17 @@ import AgenticKit
 import CryptoKit
 import Foundation
 import PhoneUI
+import Synchronization
 
 private let address = "https://test-work-4317.usw2.devtunnels.ms"
 
 // Only the browser is substituted. Exchange real Fastify requests via the
 // test runner's pipes; no DNS, tunnel, application cookies or operator keys.
 @MainActor private final class FixtureBrowser: PhoneLoginBrowser {
+    private struct Request: Encodable {
+        let url: String
+        let headers: [String: String]
+    }
     var cancelCount = 0
     var onReturn: (() -> Void)?
     var onOpen: (() -> Void)?
@@ -22,7 +27,7 @@ private let address = "https://test-work-4317.usw2.devtunnels.ms"
         if closed { throw CancellationError() }
         if let replay { return replay }
         onOpen?()
-        let request = ["url": url.absoluteString, "proof": proof ?? ""]
+        let request = Request(url: url.absoluteString, headers: proof.map { PhoneLogin.headers(proof: $0) } ?? [:])
         FileHandle.standardOutput.write(try JSONEncoder().encode(request) + Data([10]))
         guard let line = readLine(), let callback = URL(string: line) else { throw HubError.malformed }
         last = callback
@@ -39,6 +44,7 @@ private let address = "https://test-work-4317.usw2.devtunnels.ms"
 }
 
 private final class Roster: URLProtocol, @unchecked Sendable {
+    static let refused = Mutex(false)
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
@@ -59,7 +65,7 @@ private final class Roster: URLProtocol, @unchecked Sendable {
         case "/api/manager": #"{"available":false,"status":"offline","messages":[],"queued":0,"managedSessions":[]}"#
         default: fatalError("Unexpected native endpoint")
         }
-        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+        let response = HTTPURLResponse(url: url, statusCode: Self.refused.withLock { $0 } ? 401 : 200, httpVersion: nil,
                                        headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(json.utf8))
@@ -102,12 +108,17 @@ private final class Roster: URLProtocol, @unchecked Sendable {
     precondition(phone.space.address == nil && phone.issue != nil)
 
     let before = store.data(forKey: "profiles")
+    // The hub lost its owner's Dev Tunnels sign-in. The phone says who must do what, and offers the web.
+    await phone.login(device: device, issuer: issuer, browser: FixtureBrowser())
+    precondition(phone.space.address == nil && phone.needsHubOwner && phone.browserURL != nil)
+    precondition(phone.issue?.contains("must run /usr/local/bin/devtunnel user login -d on that computer") == true)
+    precondition(store.data(forKey: "profiles") == before && connectionState.records[first] != nil)
     let browser = FixtureBrowser()
     browser.onOpen = {
         precondition(connectionState.records[first] != nil, "the phone must save its attempt before opening system sign-in")
     }
     await phone.login(device: device, issuer: issuer, browser: browser)
-    precondition(phone.space.tunnelConnected && phone.safari == nil && phone.issue == nil)
+    precondition(phone.space.tunnelConnected && phone.safari == nil && phone.issue == nil && !phone.needsHubOwner)
     await phone.space.refresh()
     precondition(phone.space.ready && phone.space.data.sessions.map(\.title) == ["North loop"])
     let events = try await phone.space.eventRequest()
@@ -115,6 +126,22 @@ private final class Roster: URLProtocol, @unchecked Sendable {
     precondition(events.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel synthetic.fixture.only")
     precondition(events.value(forHTTPHeaderField: "Authorization") == nil)
     precondition(store.data(forKey: "profiles") == before && PhoneModel(store: store).space.address == nil)
+
+    // Lost again once the phone's own sign-in has ended: what is on the phone stays, and it resumes in place.
+    phone.space.select(Key(computer: "forge", session: "one"))
+    let target = phone.space.selection!
+    phone.space.edit("Not sent yet", for: target)
+    Roster.refused.withLock { $0 = true }
+    await phone.space.refresh()
+    precondition(phone.space.origin == nil && !phone.needsHubOwner)
+    await phone.login(device: device, issuer: issuer, browser: FixtureBrowser(), resumeInPlace: true)
+    precondition(phone.needsHubOwner && phone.space.origin == nil && phone.space.selection == target)
+    precondition(phone.space.draft(target) == "Not sent yet" && phone.space.data.sessions.map(\.title) == ["North loop"])
+    Roster.refused.withLock { $0 = false }
+    await phone.login(device: device, issuer: issuer, browser: FixtureBrowser(), resumeInPlace: true)
+    precondition(phone.space.tunnelConnected && !phone.needsHubOwner && phone.issue == nil)
+    precondition(phone.space.selection == target && phone.space.draft(target) == "Not sent yet")
+    phone.space.edit("", for: target)
     phone.disconnect()
     precondition(!phone.space.tunnelConnected)
 }

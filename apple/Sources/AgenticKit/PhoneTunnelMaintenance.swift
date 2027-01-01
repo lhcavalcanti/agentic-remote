@@ -10,9 +10,38 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
         self.command = command
         self.attempted = attempted
     }
+
+    private struct Report: Decodable {
+        let code: String
+        let command: String?
+        let attempted: Bool?
+    }
+
+    /// What the hub sealed for this iPhone about a check or sign-in it could not finish.
+    package init(report data: Data) throws {
+        let value = try JSONDecoder().decode(Report.self, from: data)
+        if let command = value.command {
+            let suffix = command.hasSuffix(" user login -d -g") ? " user login -d -g" : " user login -d"
+            guard command.hasSuffix(suffix) else { throw HubError.malformed }
+            let executable = String(command.dropLast(suffix.count))
+            let bare = executable.range(of: #"^/[A-Za-z0-9/._-]+$"#, options: .regularExpression) != nil
+            let quoted = executable.range(of: #"^'/(?:[^'\x00-\x1f\x7f]|'\\'')*'$"#, options: .regularExpression) != nil
+            guard bare || quoted else { throw HubError.malformed }
+        }
+        let known = ["busy", "state", "owner-login", "pairing-changed", "sign-in-needed", "sign-in-incomplete",
+                     "executable", "tunnel-policy", "unavailable"]
+        self.init(code: value.code, command: value.command,
+                  attempted: known.contains(value.code) ? value.attempted : nil)
+    }
+
+    /// The cause is on the hub computer, so signing in again from here would fail the same way.
+    package var needsOwner: Bool {
+        ["owner-login", "executable", "tunnel-policy", "state", "unavailable"].contains(code)
+    }
+
     package var errorDescription: String? {
         switch code {
-        case "owner-login": "The hub computer's Dev Tunnels sign-in needs attention. Ask its owner to run \(command ?? "/usr/local/bin/devtunnel user login -d") on that computer."
+        case "owner-login": "The hub computer is no longer signed in to Dev Tunnels as this tunnel's owner. Its owner must run \(command ?? "/usr/local/bin/devtunnel user login -d") on that computer. This iPhone stays paired."
         case "pairing-changed": "This iPhone's pairing changed. Ask the hub owner to check it."
         case "executable": "The hub's trusted Dev Tunnels executable changed. Its owner must check the setup."
         case "tunnel-policy": "The hub's private tunnel or port settings changed. Its owner must check them."
@@ -25,7 +54,7 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
         case "maintenance-offline": "Couldn't check the connection. It will try again by itself."
         case "renewal-limited": "Connection renewal will try again later. Your current sign-in is still available."
         case "pairing-unavailable": "Couldn't read this iPhone's pairing. Unlock it and check its passcode. If the pairing was removed, disconnect before reviewing Device pairing."
-        case "unavailable": "The hub couldn't check its Dev Tunnels sign-in. Ask its owner to check the hub."
+        case "unavailable": "The hub couldn't check its Dev Tunnels sign-in and tunnel. Try again in a moment. If it keeps happening, ask its owner to check the hub. This iPhone stays paired."
         default: "The hub could not complete sign-in. Try a new sign-in when the connection is stable."
         }
     }
@@ -192,27 +221,12 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
     }
     package func receivedEnrollment(_ data: Data, tunnel: DevTunnel, device: String, issuer: String,
                                      failure: Bool, remember: @escaping @MainActor @Sendable () -> Bool) throws -> TunnelGrant {
-        if failure { throw try issue(data) }
+        if failure { throw try PhoneTunnelIssue(report: data) }
         return try received(data, tunnel: tunnel,
             binding: TunnelGrant.PhoneAuthorization.binding(device: device, issuer: issuer), remember: remember)
     }
-    private func issue(_ data: Data) throws -> PhoneTunnelIssue {
-        let value = try JSONDecoder().decode(Status.self, from: data)
-        if let command = value.command {
-            let suffix = command.hasSuffix(" user login -d -g") ? " user login -d -g" : " user login -d"
-            guard command.hasSuffix(suffix) else { throw HubError.malformed }
-            let executable = String(command.dropLast(suffix.count))
-            let bare = executable.range(of: #"^/[A-Za-z0-9/._-]+$"#, options: .regularExpression) != nil
-            let quoted = executable.range(of: #"^'/(?:[^'\x00-\x1f\x7f]|'\\'')*'$"#, options: .regularExpression) != nil
-            guard bare || quoted else { throw HubError.malformed }
-        }
-        let known = ["busy", "state", "owner-login", "pairing-changed", "sign-in-needed", "sign-in-incomplete",
-                     "executable", "tunnel-policy", "unavailable"]
-        return PhoneTunnelIssue(code: value.code, command: value.command,
-            attempted: known.contains(value.code) ? value.attempted : nil)
-    }
     private func failed(_ data: Data, state: inout State) throws -> PhoneTunnelIssue {
-        let problem = try issue(data)
+        let problem = try PhoneTunnelIssue(report: data)
         if problem.code == "sign-in-incomplete" {
             let value = try JSONDecoder().decode(Status.self, from: data)
             guard problem.attempted == true, let generation = value.generation, let epoch = value.epoch,
@@ -251,7 +265,7 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
         let (data, status) = try await call(grant, path: "/status", body: body, current: current)
         guard status == 200 else { throw HubError.access }
         let sealed = try JSONDecoder().decode(Sealed.self, from: data)
-        let result = try issue(open(sealed.sealed, tunnel: grant.tunnel, device: device, issuer: issuer,
+        let result = try PhoneTunnelIssue(report: open(sealed.sealed, tunnel: grant.tunnel, device: device, issuer: issuer,
             purpose: "status", state: state, nonce: value.nonce))
         mayRenew = value.renewal
         if result.code == "ok", value.renewal, value.generation != nil {

@@ -88,6 +88,7 @@ import Foundation
     let device: P256.KeyAgreement.PublicKey
     var rounds = 0
     var state: String?
+    var failure: String?
     let nonce = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).webValue }
     init(host: P256.KeyAgreement.PrivateKey, device: P256.KeyAgreement.PublicKey) {
         self.host = host
@@ -114,10 +115,10 @@ import Foundation
             let decoded = try recipient.open(box.dropFirst(65))
             precondition(decoded == Data("connect".utf8))
         }
-        let purpose = rounds == 1 ? "challenge" : "complete"
+        let purpose = rounds == 1 ? "challenge" : failure == nil ? "complete" : "failure"
         var sender = try HPKE.Sender(recipientKey: device, ciphersuite: .P256_SHA256_AES_GCM_256,
             info: info(purpose, rounds == 1 ? "" : nonce), authenticatedBy: host)
-        let box = try sender.encapsulatedKey + sender.seal(Data((rounds == 1 ? nonce : "synthetic.fixture.only").utf8))
+        let box = try sender.encapsulatedKey + sender.seal(Data((rounds == 1 ? nonce : failure ?? "synthetic.fixture.only").utf8))
         return URL(string: "agenticremote-login://phone/\(purpose)#\(box.webValue)")!
     }
 }
@@ -609,6 +610,23 @@ import Foundation
         browser: legacyBrowser, current: { true })
     precondition(legacyBrowser.rounds == 2 && !legacyGrant.expired)
     try legacy.signedIn(legacyGrant, device: device.publicKey, issuer: issuer)
+    precondition(PhoneLogin.headers(proof: "proof") == ["X-Agentic-Phone-Proof": "proof", "X-Agentic-Phone-Failure": "1"])
+    let ownerBrowser = LegacyRoundFixture(host: host, device: device.publicKey)
+    ownerBrowser.failure = #"{"code":"owner-login","command":"/usr/local/bin/devtunnel user login -d"}"#
+    do {
+        _ = try await legacy.authorize(origin.tunnel!, device: device, issuer: issuer, browser: ownerBrowser, current: { true })
+        preconditionFailure("a hub without its owner's sign-in must not return a grant")
+    } catch let issue as PhoneTunnelIssue {
+        precondition(issue.code == "owner-login" && issue.needsOwner &&
+                     issue.localizedDescription.contains("must run /usr/local/bin/devtunnel user login -d on that computer"))
+    }
+    let hostileBrowser = LegacyRoundFixture(host: host, device: device.publicKey)
+    hostileBrowser.failure = #"{"code":"owner-login","command":"/bin/sh -c evil"}"#
+    do {
+        _ = try await legacy.authorize(origin.tunnel!, device: device, issuer: issuer, browser: hostileBrowser, current: { true })
+        preconditionFailure("only the CLI's own sign-in command may be shown")
+    } catch HubError.malformed {}
+    precondition(!PhoneTunnelIssue(code: "busy", command: nil).needsOwner && !PhoneTunnelIssue(code: "sign-in-needed", command: nil).needsOwner)
     legacy.close()
     let interruptedVault = TunnelStateFixture()
     interruptedVault.data = initialState

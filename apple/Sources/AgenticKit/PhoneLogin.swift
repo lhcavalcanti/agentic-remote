@@ -48,6 +48,11 @@ package enum PhoneLoginKeys {
         return try receiver.open(box.dropFirst(65))
     }
 
+    /// The proof, and that this app can read why the hub could not finish. An older hub ignores the second.
+    package static func headers(proof: String) -> [String: String] {
+        ["X-Agentic-Phone-Proof": proof, "X-Agentic-Phone-Failure": "1"]
+    }
+
     package static func finish<Key: HPKEDiffieHellmanPrivateKey>(
         _ tunnel: DevTunnel, device: Key, issuer: String, browser: any PhoneLoginBrowser, current: () -> Bool,
         state: String, challenge: Data, rememberPhone: @escaping @MainActor @Sendable () -> Bool = { true }
@@ -66,6 +71,10 @@ package enum PhoneLoginKeys {
         let proof = try sender.encapsulatedKey + sender.seal(Data("connect".utf8))
         let reply = try await browser.authenticate(url, proof: proof.webValue)
         guard current(), !Task.isCancelled else { throw HubError.stale }
+        if reply.absoluteString.hasPrefix("agenticremote-login://phone/failure#") {
+            throw try PhoneTunnelIssue(report: open(reply, tunnel: tunnel, device: device, issuer: issuer,
+                                                    purpose: "failure", state: state, nonce: nonce))
+        }
         let result = try open(reply, tunnel: tunnel, device: device, issuer: issuer, purpose: "complete", state: state, nonce: nonce)
         let binding = TunnelGrant.PhoneAuthorization.binding(device: PhoneLoginKeys.encode(device.publicKey), issuer: issuer)
         return try TunnelGrant(tunnel, data: result, pairing: .init(data: result, binding: binding), rememberPhone: rememberPhone)

@@ -41,7 +41,9 @@ package struct AttentionTracker {
 final class PhoneRuntime: Identifiable {
     let id = UUID()
     let space = Workspace(sample: false)
-    var problem: String?
+    var problem: String? { didSet { refusal = nil } }
+    /// Why the hub could not finish the last sign-in, for as long as `problem` says so.
+    private(set) var refusal: PhoneTunnelIssue?
     var changingPairing = false
     var retryRetention = false
     var checkingSessions = false
@@ -58,6 +60,11 @@ final class PhoneRuntime: Identifiable {
     isolated deinit {
         tunnel?.close()
         if space.address != nil { space.disconnect() }
+    }
+
+    func refused(_ issue: PhoneTunnelIssue) {
+        problem = issue.localizedDescription
+        refusal = issue
     }
 
     func resetPresentation() {
@@ -118,6 +125,8 @@ package final class PhoneModel {
             (logins?.needsSignIn(profiles.active.id) == true && space.origin == nil ?
             "Sign in to resume. Your saved sign-in is no longer valid." : nil)
     }
+    /// The last sign-in failed for a reason on the hub computer. Until its owner acts, Open web is the way in.
+    package var needsHubOwner: Bool { space.origin == nil && current.refusal?.needsOwner == true }
     package struct SafariPage: Identifiable {
         package let id = UUID()
         package let url: URL
@@ -415,7 +424,7 @@ package final class PhoneModel {
         } catch is CancellationError {
             if loginAttempt == attempt { problem = "Login cancelled. No session was opened." }
         } catch let issue as PhoneTunnelIssue {
-            if loginAttempt == attempt { problem = issue.localizedDescription }
+            if loginAttempt == attempt { self.current.refused(issue) }
         } catch let issue as PhoneEnrollmentSession.Failure {
             if loginAttempt == attempt { problem = issue.localizedDescription }
         } catch {

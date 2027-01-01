@@ -84,7 +84,7 @@ final class PhoneSystemBrowser: NSObject, PhoneLoginBrowser, ASWebAuthentication
                 }
                 session.presentationContextProvider = self
                 session.prefersEphemeralWebBrowserSession = origin == nil
-                if let proof { session.additionalHeaderFields = ["X-Agentic-Phone-Proof": proof] }
+                if let proof { session.additionalHeaderFields = PhoneLogin.headers(proof: proof) }
                 pending = Pending(round: current, session: session, continuation: continuation)
                 if !session.start() { finish(current, .failure(Unavailable())) }
             }

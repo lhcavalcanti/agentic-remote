@@ -15,9 +15,31 @@ export const phoneLoginSteps = [
   'liveness', 'token', 'recheck-account', 'recheck-tunnel', 'recheck-acl', 'recheck-port-acl', 'recheck-cli',
   'final-liveness', 'issue-state',
 ] as const
-export const phoneLoginCategories = ['timeout', 'exit', 'output', 'mismatch', 'deadline', 'closed', 'io', 'internal'] as const
+export const phoneLoginCategories = [
+  'timeout', 'exit', 'output', 'mismatch', 'signed-out', 'deadline', 'closed', 'io', 'internal',
+] as const
 export type PhoneLoginStep = typeof phoneLoginSteps[number]
 export type PhoneLoginCategory = typeof phoneLoginCategories[number]
+export type PhoneLoginFailedStep = { step: PhoneLoginStep | 'unknown'; category: PhoneLoginCategory }
+export type PhoneLoginProblem = 'owner-login' | 'executable' | 'tunnel-policy' | 'state' | 'sign-in-needed' | 'unavailable'
+
+/** What a phone is told about the step that failed: no more than that step showed. */
+export function phoneLoginProblem({ step, category }: PhoneLoginFailedStep): PhoneLoginProblem {
+  if (category === 'deadline' || category === 'closed') return 'sign-in-needed'
+  switch (step) {
+    case 'account': case 'recheck-account':
+      // Signing in again helps when there is no sign-in or it is someone else's, not after a timeout.
+      return category === 'signed-out' || category === 'mismatch' ? 'owner-login' : 'unavailable'
+    case 'cli': case 'issue-cli': case 'recheck-cli':
+      return 'executable'
+    case 'tunnel': case 'acl': case 'port-acl': case 'recheck-tunnel': case 'recheck-acl': case 'recheck-port-acl':
+      return category === 'mismatch' ? 'tunnel-policy' : 'unavailable'
+    case 'issue-state':
+      return 'state'
+    default:
+      return 'unavailable'
+  }
+}
 // Receives only fixed names and a duration, never data from a step.
 export type PhoneLoginTrace = (step: PhoneLoginStep, ms: number, outcome: 'ok' | PhoneLoginCategory) => void
 export type PhoneLoginLiveness = 'ok' | 'deadline' | 'closed' | 'mismatch'
@@ -270,6 +292,8 @@ async function query(cli: string, args: string[], started?: () => void): Promise
 
 const denyOnly = z.array(z.object({ isDeny: z.literal(true) }))
 const account = z.object({ status: z.string().regex(/^logged in$/i), provider: z.string(), username: z.string() })
+// The CLI's own words (1.0.2214) for no sign-in, and for one it can't renew. It exits normally with either.
+const signedOut = z.object({ status: z.string().regex(/^(?:not logged in|login token expired)$/i) })
 // `devtunnel token --scopes connect --json`. Current CLIs (seen in 1.0.1435 and
 // 1.0.2214) also print the tunnel (spelled `tunneldId`), a port list, lifetime
 // and expiry; any it sends must name exactly the configured tunnel and port.
@@ -324,7 +348,9 @@ async function checkAccess(profile: PhoneGrantProfile, names = accessSteps, turn
   const { id, port, cluster, qualified } = tunnelFor(profile.origin)
   const run = (...args: string[]) => query(profile.cliPath, args)
   await turn(names.account, async () => {
-    const identity = account.parse(await run('user', 'show'))
+    const shown = await run('user', 'show')
+    requireValid(!signedOut.safeParse(shown).success, 'signed-out')
+    const identity = account.parse(shown)
     requireValid(identity.provider === profile.provider && identity.username === profile.username)
   })
   const metadata = {
@@ -604,16 +630,18 @@ export async function loadPhoneLoginIssuer(): Promise<PhoneLoginIssuer | undefin
         }),
         ownerLoginCommand: `${loginExecutable} user login -d${profile.provider.toLowerCase() === 'github' ? ' -g' : ''}`,
         inspect: async (selected: PhoneDeviceAuthority) => {
-          let failed: PhoneLoginStep | undefined
+          let failed: PhoneLoginFailedStep | undefined
           try {
             const before = await device(selected.id)
             requireValid(before?.revision === selected.revision && before.binding === selected.binding)
-            await precheckPhoneGrant(profile, (step, _ms, outcome) => { if (outcome !== 'ok') failed ??= step })
+            await precheckPhoneGrant(profile, (step, _ms, outcome) => {
+              if (outcome !== 'ok') failed ??= { step, category: outcome }
+            })
             const after = await device(selected.id)
             requireValid(after?.revision === selected.revision && after.binding === selected.binding)
             return 'ok' as const
           } catch {
-            return failed === 'account' ? 'owner-login' as const : 'unavailable' as const
+            return failed && phoneLoginProblem(failed) === 'owner-login' ? 'owner-login' as const : 'unavailable' as const
           }
         },
       },

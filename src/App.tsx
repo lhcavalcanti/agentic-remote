@@ -10081,7 +10081,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // back to the end takes it up again.
     const following = nearby || distanceFromBottom <= timelineBottomThreshold
     pinnedScrollTopRef.current = nearby ? pinnedAt : following ? timeline.scrollTop : undefined
-    if (following && !nearby) timelineEndRef.current = timeline.scrollTop + distanceFromBottom
+    if (following && !nearby) {
+      timelineEndRef.current = timeline.scrollTop + distanceFromBottom
+      timelineWatch.current?.endInView()
+    }
     setFollowsLatest(following)
   }
 

@@ -3321,11 +3321,12 @@ computer. See [the design](design/speech-to-text-models.md).
 - An attachment without its file MUST be dropped once the draft no longer
   mentions its session, whatever changed the draft, and a file that comes later
   is not added. A mention is `@Title` with no letter, combining mark, or digit
-  right before or after it, in any script. Where titles start alike, `@Plan B`
-  mentions "Plan B" alone if that one has an attachment in the draft too, and
-  otherwise also "Plan". Only attachments shown above the message box count, not
-  a line without one, as in a queued message being rewritten. Where that leaves
-  "Plan" attached as well, its attachment shows it, and **Remove** takes it away.
+  right before or after it, in any script, and the title is any the session was
+  mentioned under in this draft or the one it has now. Where titles start alike,
+  `@Plan B` mentions "Plan B" alone if the draft has an attachment about that
+  one too, and otherwise also "Plan". An `Attached file:` line without an
+  attachment above the message box, as in a queued message being rewritten,
+  counts by its session's title now, while that session is listed.
 - A reference that failed, or that a reload interrupted, MUST stay available
   for retry while the draft names it, after a reload too.
 - `POST /api/computers/:computerId/sessions/:sessionId/references` with the

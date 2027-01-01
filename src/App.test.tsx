@@ -23682,19 +23682,52 @@ describe('App', () => {
       expect(createSessionReference).not.toHaveBeenCalled()
     })
 
-    it('keeps a failed reference under the name its session has when it is chosen again', async () => {
+    it.each([
+      { gone: 'old', from: 0, to: '@Course Platform '.length, left: '@Lesson plans ' },
+      { gone: 'new', from: '@Course Platform '.length, to: '@Course Platform @Lesson plans '.length, left: '@Course Platform ' },
+    ])('keeps the reference of a renamed session when its $gone name is deleted, also after a reload', async ({ from, to, left }) => {
       vi.mocked(createSessionReference).mockReset().mockRejectedValue(new Error('The hub is restarting'))
       const user = userEvent.setup()
-      const box = await openBox()
+      const page = render(<App />)
+      await screen.findAllByText('Course Platform')
+      const box = screen.getByLabelText('Message')
       await user.type(box, '@cou{Enter}')
       await screen.findByRole('button', { name: 'Retry Course Platform' })
-      publish({ type: 'session.upserted', session: { ...course, title: 'Lesson plans' } })
+      const renamed = { ...course, title: 'Lesson plans' }
+      publish({ type: 'session.upserted', session: renamed })
       await user.type(box, '@lesson{Enter}')
       expect(await screen.findByRole('button', { name: 'Retry Lesson plans' })).toBeVisible()
-      await user.type(box, '{Backspace}', { initialSelectionStart: 0, initialSelectionEnd: '@Course Platform '.length })
-      expect(box).toHaveValue('@Lesson plans ')
+      await user.type(box, '{Backspace}', { initialSelectionStart: from, initialSelectionEnd: to })
+      expect(box).toHaveValue(left)
       expect(screen.getAllByRole('listitem', { name: /attachment$/ })).toHaveLength(1)
-      expect(screen.getByRole('button', { name: 'Retry Lesson plans' })).toBeVisible()
+      page.unmount()
+
+      vi.mocked(listSessions).mockResolvedValue([own, second, renamed])
+      render(<App />)
+      expect(await screen.findByRole('button', { name: 'Retry Lesson plans' })).toBeVisible()
+      await user.clear(screen.getByLabelText('Message'))
+      expect(screen.queryByRole('listitem', { name: /attachment$/ })).toBeNull()
+    })
+
+    it('leaves a mention to a longer title whose file is only a line in a queued message being rewritten', async () => {
+      const planB = '/up/00000000-0000-4000-8000-000000000000-session_computer-1_session-2.md'
+      const queued = {
+        ...own, status: 'running' as const, queuedCount: 1,
+        queuedPrompts: [{ id: 'q1', content: `Read @Plan B\n\nAttached file: \`${planB}\``, createdAt: own.updatedAt }],
+      }
+      vi.mocked(listSessions).mockResolvedValue([queued, { ...second, title: 'Plan B' }, { ...course, title: 'Plan' }])
+      vi.mocked(getSession).mockResolvedValue(queued)
+      vi.mocked(createSessionReference).mockReturnValueOnce(new Promise(() => undefined))
+      const user = userEvent.setup()
+      render(<App />)
+      await user.click(await screen.findByRole('button', { name: 'Edit queued prompt 1' }))
+      const box = screen.getByLabelText('Message')
+      await user.type(box, '@plan{Enter}', { initialSelectionStart: 0, initialSelectionEnd: 0 })
+      expect(box).toHaveValue(`@Plan Read @Plan B\n\nAttached file: \`${planB}\``)
+      expect(screen.getByRole('listitem', { name: 'Plan attachment' })).toBeVisible()
+      await user.type(box, '{Backspace}', { initialSelectionStart: 0, initialSelectionEnd: '@Plan '.length })
+      expect(box).toHaveValue(`Read @Plan B\n\nAttached file: \`${planB}\``)
+      expect(screen.queryByRole('listitem', { name: 'Plan attachment' })).toBeNull()
     })
 
     it('does not bring the menu back when the reader returns to a draft', async () => {

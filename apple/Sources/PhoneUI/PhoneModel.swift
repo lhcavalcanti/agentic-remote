@@ -358,7 +358,7 @@ package final class PhoneModel {
         return TunnelEntry(tunnel: tunnel, profile: profiles.active.id, epoch: space.epoch, visit: visit)
     }
 
-    func openSafari() {
+    package func openSafari() {
         cancelLogin()
         restoring = nil
         reconnecting = false

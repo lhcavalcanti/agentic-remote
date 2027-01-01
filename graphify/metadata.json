@@ -1311,7 +1311,7 @@
     "apple/Sources/PhoneUI/PhoneComposer.swift": "18e6d8781cf0aa13bce7151e7dfa279873a9bdd95e95d9e57557e67b8e7d4cd1",
     "apple/Sources/PhoneUI/PhoneDocument.swift": "02361b712e95e00eb96281ffb46e5685cc66be110b34c3f6188493d14cc87dd8",
     "apple/Sources/PhoneUI/PhoneMaintenance.swift": "7caadeef3088afe3415673523133f7ce4568c05cd99b130b651db3f749e507f2",
-    "apple/Sources/PhoneUI/PhoneModel.swift": "6baec6a3c29f4688c0c75a01da1beccc847050c570c7e0669c812ba6b7806cf8",
+    "apple/Sources/PhoneUI/PhoneModel.swift": "168c614f9e6f5b79cf587ad85a3e72f664104d131bb57de97351ec591ae584b9",
     "apple/Sources/PhoneUI/PhonePairing.swift": "6735ef0fe40e848284601f4eec2e4e98500103ec46ecb68f2bb5ce84d006319c",
     "apple/Sources/PhoneUI/PhoneQRPairing.swift": "69454f0f222008833fde0a2b3679c20295ed3b541bf6878dfab84bb8d242c869",
     "apple/Sources/PhoneUI/PhoneRoot.swift": "81f36485bad37d479bfcbeca6773aad72683c633fe669469ada922e583181ea6",
@@ -3139,26 +3139,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "e5548e3c468ab92263eb64245fa1ae70b8017823509216334a220a0a6c6ed9ff",
+    "GRAPH_REPORT.md": "c1ac1b76a6ec4160cf0342fd80fd8b49212d96c9d07e1a13c6b3177b68358eee",
     "communities.json": "b318cbe7eb13f459302cc3b3a6bbb1803f2da4b7f9cf04389f3f712cd71590c7",
-    "graph.html": "ea2e4b2a6af215a09930b60ebd3b778a41df362c84338b69f530636ff65005d2",
-    "graph.json": "2747d5bc10a0fa55a510de700775103c363c4a03a638222b9bcb36ac3aa244ad"
+    "graph.html": "7b7cb8517582178d934a56027e284c13025e07b4737eefea3d2e5b1252723251",
+    "graph.json": "c6ffafb20a0fd3ef1706e9e99ec030967c2e3a686851c3429733d051ab8d169f"
   },
   "schema_version": 1,
-  "source_commit": "90cb8298ca9e43a4a71f6ec5c11267b993fc048b",
-  "source_fingerprint": "cf660808f60e6d672ec77fe3d6c5e108819b479c5b2b262e8854770724928cc5",
+  "source_commit": "ed55ce4dc2ba01b728a17f7cc677626b5a51248a",
+  "source_fingerprint": "df4c048475df6479dbc65afd2316bdad10f259f00905034e4c8809630d7c70e4",
   "working_tree_changes": [
-    "apple/README.md",
-    "apple/Sources/AgenticKit/PhoneTunnelMaintenance.swift",
-    "apple/Sources/PhoneUI/PhoneModel.swift",
-    "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-    "apple/Tests/PhoneChecks/PairedLogin.swift",
-    "docs/phone-login.md",
-    "server/phone-enrollment-routes.test.ts",
-    "server/phone-enrollment-routes.ts",
-    "server/phone-login-issuer.test.ts",
-    "server/phone-login-issuer.ts",
-    "server/phone-login.test.ts",
-    "server/phone-login.ts"
+    "apple/Sources/PhoneUI/PhoneModel.swift"
   ]
 }

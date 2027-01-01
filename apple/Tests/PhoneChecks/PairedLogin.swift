@@ -174,6 +174,14 @@ private final class Roster: URLProtocol, @unchecked Sendable {
     await relaunched.space.refresh()
     precondition(relaunched.space.origin == nil && !relaunched.needsHubOwner)
     precondition(relaunched.issue?.hasPrefix("Sign in to resume.") == true)
+    // A reconnection that the tunnel refuses settles nothing: the hub still needs its owner.
+    let rejected = launch()
+    await rejected.login(device: device, issuer: issuer, browser: FixtureBrowser())
+    await rejected.restore()
+    precondition(rejected.space.tunnelConnected)
+    await rejected.space.refresh()
+    precondition(rejected.space.origin == nil && rejected.needsHubOwner)
+    precondition(rejected.issue?.contains("must run /usr/local/bin/devtunnel user login -d on that computer") == true)
     phone.disconnect()
     precondition(!phone.space.tunnelConnected)
 }

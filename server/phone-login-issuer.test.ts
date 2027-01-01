@@ -884,7 +884,7 @@ describe('operator profile and host credentials', () => {
 it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('returns from the paired CLI flow into the native Swift roster, also after the owner had to sign in', async () => {
   const profile = await fakeCli({ account: 'cat "$0.account"' })
   const signIn = [{ status: 'Not logged in' }, user, { ...user, status: 'Login token expired' }, user,
-    { status: 'Not logged in' }]
+    { status: 'Not logged in' }, { status: 'Not logged in' }]
   const issuer = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
   const app = Fastify()
   const phone = spawn(resolve('apple/.build/debug/PhoneChecks'), ['paired', point(issuer.publicKey)], {
@@ -933,7 +933,7 @@ it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('returns from the paired CLI fl
     }
     expect((await exit)[0]).toBe(0)
     expect(fixture.calls).toEqual([checks[0], ...checks, grant, ...checks, checks[0], ...checks, grant, ...checks,
-      checks[0]])
+      checks[0], checks[0]])
   } finally {
     phone.stdin.end()
     await app.close()

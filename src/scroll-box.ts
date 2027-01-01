@@ -20,10 +20,15 @@ export interface ScrollBoxWatch {
    * Whether a scroll is the browser's own, made as it laid the box out again
    * since its end was put in view at `top`: the box has a width `onLayout` has
    * not run for yet, or the view is past where the end then was, where no
-   * reader could have gone unless they opened something there. At another
-   * height alone it moves only to the end.
+   * reader could have gone unless they opened something there. Above that, it
+   * is the browser's if the conversation has changed since and the reader was
+   * not on their way up: as its oldest rows leave, the view moves to the end of
+   * that moment, which the next row then puts further down. At another height
+   * of the box alone it moves only to the end.
    */
   movedByLayout(top: number): boolean
+  /** Says that the box's end was just put in view. */
+  endInView(): void
   /** Whether the view stays where the reader opened something, rather than at the end. */
   holdsOpened(): boolean
   stop(): void
@@ -40,7 +45,8 @@ export interface ScrollBoxWatch {
  * that scroll event looks like the reader's. `movedByLayout` tells them apart.
  */
 export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBoxWatch {
-  let moved = { at: -Infinity, up: false }
+  // `wentUp`: this way, or earlier in the same scroll.
+  let moved = { at: -Infinity, up: false, wentUp: false }
   // From a finger's first move until it lets go, however long it rests.
   let held = false
   let waiting = false
@@ -53,7 +59,7 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
   const scrolling = () => held || performance.now() - moved.at < READER_SCROLL_GAP_MS
   const scrollingUp = () => moved.up && scrolling()
   const move = (up: boolean) => {
-    moved = { at: performance.now(), up }
+    moved = { at: performance.now(), up, wentUp: up || (moved.wentUp && scrolling()) }
     clearTimeout(still)
     still = setTimeout(stopped, READER_SCROLL_GAP_MS)
   }
@@ -63,7 +69,7 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
     if (!pressed?.opened) onLayout()
   }
   const startOver = () => {
-    moved = { at: -Infinity, up: false }
+    moved = { at: -Infinity, up: false, wentUp: false }
     held = waiting = false
     fingers.clear()
     clearTimeout(still)
@@ -130,6 +136,13 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
   let sizes: ResizeObserver | undefined
   let children: MutationObserver | undefined
   let width = box.clientWidth
+  // Its rows as well as its height: one can leave as another of its height comes.
+  const conversation = () => [box.scrollHeight, ...(box.querySelector('.message-stack') ?? box).children]
+  let seen = conversation()
+  const changed = () => {
+    const now = conversation()
+    return now.length !== seen.length || now.some((part, index) => part !== seen[index])
+  }
   if (typeof ResizeObserver === 'function') {
     sizes = new ResizeObserver(() => {
       const size = outerSize()
@@ -138,6 +151,7 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
       const opening = pressed?.opened && size === outer && height !== pressed.height
       if (pressed) pressed.height = height
       width = box.clientWidth
+      seen = conversation()
       outer = size
       if (!opening) onLayout()
     })
@@ -159,8 +173,11 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
       return true
     },
     startOver,
-    movedByLayout: (top) => Boolean(sizes) && !scrollingUp() && 
-      (box.clientWidth !== width || (box.scrollTop > top && !(pressed?.opened && scrolling()))),
+    movedByLayout: (top) => Boolean(sizes) && !scrollingUp() && (
+      box.clientWidth !== width ||
+      (box.scrollTop > top && !(pressed?.opened && scrolling())) ||
+      (box.scrollTop < top && !(moved.wentUp && scrolling()) && changed())),
+    endInView() { seen = conversation() },
     holdsOpened: () => Boolean(pressed?.opened),
     stop() {
       startOver()

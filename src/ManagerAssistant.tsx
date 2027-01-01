@@ -981,6 +981,7 @@ export function ManagerAssistant({
   const pinEnd = useCallback((list: HTMLElement) => {
     list.scrollTop = list.scrollHeight
     endAtRef.current = list.scrollTop
+    transcriptWatch.current?.endInView()
   }, [])
   /** Returns to the end of the conversation and follows it again. */
   const followLatest = useCallback(() => {

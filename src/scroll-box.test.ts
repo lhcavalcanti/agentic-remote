@@ -161,6 +161,36 @@ describe('watchScrollBox', () => {
     watch.stop()
   })
 
+  it('takes a view above the end for the browser\'s once the conversation changed, unless the reader went up', () => {
+    let height = 800
+    Object.defineProperty(box, 'scrollHeight', { get: () => height })
+    const watch = watchScrollBox(box, onLayout)
+    box.scrollTop = 170
+    expect(watch.movedByLayout(200)).toBe(false)
+    height = 900
+    expect(watch.movedByLayout(200)).toBe(true)
+    // Turning the wheel further down at the end is no way up, and a little back down is still one.
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: 40 }))
+    expect(watch.movedByLayout(200)).toBe(true)
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: -40 }))
+    expect(watch.movedByLayout(200)).toBe(false)
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: 10 }))
+    expect(watch.movedByLayout(200)).toBe(false)
+    vi.advanceTimersByTime(300)
+    expect(watch.movedByLayout(200)).toBe(true)
+    resized()
+    expect(watch.movedByLayout(200)).toBe(false)
+
+    // One row leaves as another of its height comes, which resizes nothing.
+    const rows = box.querySelector('.message-stack')!
+    rows.firstElementChild!.remove()
+    rows.append(document.createElement('article'))
+    expect(watch.movedByLayout(200)).toBe(true)
+    watch.endInView()
+    expect(watch.movedByLayout(200)).toBe(false)
+    watch.stop()
+  })
+
   it('reads a finger moving down, and the keys that go up, as scrolling up', () => {
     const watch = watchScrollBox(box, onLayout)
     touch('touchstart', [1, 300])

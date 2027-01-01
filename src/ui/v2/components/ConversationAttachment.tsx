@@ -1,22 +1,44 @@
 import { useContext, useState } from 'react'
 import type { ComponentPropsWithoutRef, MouseEvent } from 'react'
-import { Check, Copy, Paperclip } from 'lucide-react'
+import { Check, Copy, MessagesSquare, Paperclip } from 'lucide-react'
 import type { ExtraProps } from 'react-markdown'
+import { parseSessionReferenceFilename } from '../../../../shared/session-references'
+import { mentionName } from '../../../composer/session-mentions'
 import { copyText } from '../../../copy-text'
 import { RevealSentMessageContext } from '../../../sent-message'
-import { conversationAttachmentPrefix, isConversationAttachmentPath } from '../conversation-attachments'
+import {
+  conversationAttachmentPrefix, isConversationAttachmentPath, SessionReferencesContext,
+} from '../conversation-attachments'
 
 function AttachmentChip({ path }: { path: string }) {
   const name = path.slice(path.lastIndexOf('/') + 1)
     .replace(/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}-/i, '')
   const [result, setResult] = useState<'copied' | 'failed'>()
   const reveal = useContext(RevealSentMessageContext)
+  const references = useContext(SessionReferencesContext)
+  const target = parseSessionReferenceFilename(name)
+  const session = target && references?.find(target)
 
   async function copy({ currentTarget }: MouseEvent<HTMLButtonElement>) {
     const copied = await copyText(path)
     if (!currentTarget.isConnected) return
     if (!copied) reveal()
     setResult(copied ? 'copied' : 'failed')
+  }
+
+  if (session && references) {
+    const title = mentionName(session.title)
+    return (
+      <span className="conversation-attachment">
+        <button aria-label={`Open session ${title}`} className="conversation-attachment__copy"
+          onClick={() => references.open(session)} title={`Open ${title} on ${session.computerName}`} type="button">
+          <span className="conversation-attachment__chip">
+            <MessagesSquare aria-hidden="true" size={12} />
+            <span>{title}</span>
+          </span>
+        </button>
+      </span>
+    )
   }
 
   return (

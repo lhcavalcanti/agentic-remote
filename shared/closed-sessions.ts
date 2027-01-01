@@ -3,6 +3,7 @@ import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 import type { Nodes } from 'mdast'
 import type { ChatMessage, ClosedSessionContext, SessionDetail } from './contracts.js'
+import { parseSessionMessage } from './session-references.js'
 
 /** How long a closed session stays reopenable before it is deleted for good. */
 export const CLOSED_SESSION_RETENTION_DAYS = 14
@@ -162,7 +163,7 @@ function plainText(content: string): string {
 }
 
 function said(message: ChatMessage, role: ChatMessage['role']): boolean {
-  return message.role === role && message.content.trim().length > 0
+  return message.role === role && message.content.trim().length > 0 && !parseSessionMessage(message.content)
 }
 
 /**

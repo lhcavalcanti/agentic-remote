@@ -34,6 +34,7 @@ export function ComposerActions({
   cancelling,
   transcribing,
   uploadingFile,
+  onlyReferencePending,
   composer,
   expandedComposer,
   sending,
@@ -65,7 +66,7 @@ export function ComposerActions({
 }: Pick<ComposerProps,
   'selected' | 'selectedComputerOnline' | 'selectedQueueAvailable' | 'foregroundTurnActive' | 'supportsQueuedPromptDispatch' |
   'recording' | 'recordingSeconds' | 'dictation' | 'askingAside' | 'sideQuestionDraft' | 'sideQuestionPending' |
-  'cancelling' | 'transcribing' | 'uploadingFile' | 'composer' | 'expandedComposer' | 'sending' | 'queueActionId' |
+  'cancelling' | 'transcribing' | 'uploadingFile' | 'onlyReferencePending' | 'composer' | 'expandedComposer' | 'sending' | 'queueActionId' |
   'queuedEditUnconfirmed' | 'editingQueuedPromptId' | 'readonlyResourceCommand' |
   'recordingDuration' | 'compactTokens' | 'onStopRecording' | 'onStopDictation' | 'onCancelDictation' |
   'onSubmitSideQuestion' | 'onStopSession' |
@@ -92,6 +93,7 @@ export function ComposerActions({
       Boolean(selected.interruption || selected.archivedAt) ||
       Boolean(editingQueuedPromptId && supportsQueuedPromptDispatch &&
         (selected.status === 'running' || selected.status === 'waiting'))))
+  const attachmentsBusy = transcribing || (uploadingFile && !onlyReferencePending)
   const historyButton = (
     <button
       aria-haspopup="dialog" aria-label="Sent messages" className="composer-tool"
@@ -154,14 +156,14 @@ export function ComposerActions({
         aria-description={startingSession ? startingAttachmentReason : undefined}
         aria-label={transcribing
           ? 'Transcribing audio'
-          : uploadingFile ? 'Uploading file' : 'Attach file or audio recording'}
+          : attachmentsBusy ? 'Uploading file' : 'Attach file or audio recording'}
         className="send-button composer-attachment-button"
-        disabled={startingSession || transcribing || uploadingFile || Boolean(dictation)}
+        disabled={startingSession || attachmentsBusy || Boolean(dictation)}
         onClick={onOpenAttachmentInput}
         title={startingSession ? startingAttachmentReason : undefined}
         type="button"
       >
-        {transcribing || uploadingFile ? (
+        {attachmentsBusy ? (
           <LoaderCircle className="activity-message__spinner" size={17} />
         ) : <Plus size={19} />}
       </button>

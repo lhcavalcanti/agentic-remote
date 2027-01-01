@@ -31,6 +31,7 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
 } from '../shared/contracts'
+import { sessionMessage } from '../shared/session-references'
 import App from './App'
 import { openName } from './address-origin'
 import { defaultHubFeatureFlags } from '../shared/feature-flags'
@@ -134,6 +135,7 @@ import {
   transcribeAudio,
   getTranscriptionOwner,
   uploadSessionFile,
+  createSessionReference,
   fetchTranscriptionModels,
   manageTranscriptionModel,
 } from './api'
@@ -435,6 +437,7 @@ vi.mock('./api', async (importOriginal) => ({
   transcribeAudio: vi.fn(),
   getTranscriptionOwner: vi.fn(async () => undefined),
   uploadSessionFile: vi.fn(),
+  createSessionReference: vi.fn(),
 }))
 
 class MockWebSocket {
@@ -18763,6 +18766,69 @@ describe('App', () => {
       await waitFor(() => expect(screen.queryByRole('region', { name: 'Held messages' })).toBeNull())
     })
 
+    it('does not hold a message before the file it refers to is attached', async () => {
+      const creation = slowCreation()
+      answerAs(started())
+      vi.mocked(sendMessage).mockRejectedValueOnce(
+        new SubmissionError('The terminal is not ready yet', 409, undefined, { uncertainDelivery: false }),
+      )
+      let finish!: (reference: { file: { name: string; path: string; size: number } }) => void
+      vi.mocked(createSessionReference).mockReset()
+        .mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      render(<App />)
+      await screen.findAllByText('Project chat')
+      await startSession()
+      send('First message')
+      await creation.finish(started())
+      await waitFor(() => expect(screen.getByRole('region', { name: 'Held messages' }))
+        .toHaveTextContent('The terminal is not ready yet'))
+
+      write('@Project')
+      fireEvent.keyDown(message(), { key: 'Enter' })
+      expect(createSessionReference).toHaveBeenCalledOnce()
+      fireEvent.keyDown(message(), { key: 'Enter' })
+      expect(heldTexts()).toEqual(['First message'])
+      expect(message()).toHaveValue('@Project chat ')
+      await act(async () => finish({ file: { name: 'x', path: '/up/x.md', size: 1 } }))
+      fireEvent.keyDown(message(), { key: 'Enter' })
+      expect(heldTexts()).toHaveLength(2)
+      expect(heldTexts()[1]).toContain('/up/x.md')
+    })
+
+    it('does not hold a message while its failed file is asked for again', async () => {
+      const creation = slowCreation()
+      answerAs(started())
+      vi.mocked(sendMessage).mockRejectedValueOnce(
+        new SubmissionError('The terminal is not ready yet', 409, undefined, { uncertainDelivery: false }),
+      )
+      vi.mocked(createSessionReference).mockReset().mockRejectedValueOnce(new Error('The hub is restarting'))
+        .mockReturnValueOnce(new Promise(() => undefined))
+      vi.mocked(uploadSessionFile).mockReturnValueOnce(new Promise(() => undefined))
+      render(<App />)
+      await screen.findAllByText('Project chat')
+      await startSession()
+      send('First message')
+      await creation.finish(started())
+      await waitFor(() => expect(screen.getByRole('region', { name: 'Held messages' }))
+        .toHaveTextContent('The terminal is not ready yet'))
+      write('@Project')
+      fireEvent.keyDown(message(), { key: 'Enter' })
+      const row = await screen.findByRole('listitem', { name: 'Project chat attachment' })
+      await waitFor(() => expect(row).toHaveTextContent('The hub is restarting'))
+
+      fireEvent.click(screen.getByRole('button', { name: /^Project chat,/ }))
+      await waitFor(() => expect(message()).toHaveValue(''))
+      fireEvent.change(screen.getByLabelText('File attachment'), { target: { files: [new File(['x'], 'notes.md')] } })
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${started().title},`) }))
+      await waitFor(() => expect(message()).toHaveValue('@Project chat '))
+      write('@Project chat and @Project')
+      fireEvent.keyDown(message(), { key: 'Enter' })
+      expect(screen.getByRole('listitem', { name: 'Project chat attachment' })).toHaveTextContent('Uploading…')
+      fireEvent.keyDown(message(), { key: 'Enter' })
+      expect(heldTexts()).toEqual(['First message'])
+      expect(message()).toHaveValue('@Project chat and @Project chat ')
+    })
+
     it('keeps the draft and held messages when it cannot start, and Try again starts it the same way', async () => {
       const first = slowCreation()
       const second = slowCreation()
@@ -23135,6 +23201,719 @@ describe('App', () => {
       screen.queryByRole('option', { name: 'project' }),
     ).not.toBeInTheDocument()
     expect(screen.getByText(/The session will start in/)).toHaveTextContent('~')
+  })
+
+  describe('referring to another session with @', () => {
+    // The one with the latest activity is open at startup.
+    const own: ManagedSession = { ...session, updatedAt: '2026-07-26T00:00:00.000Z' }
+    const course: ManagedSession = {
+      ...session, id: 'course', computerId: secondComputer.id, computerName: secondComputer.name,
+      title: 'Course Platform', updatedAt: '2026-07-24T00:00:00.000Z', status: 'running', messages: [],
+    }
+    const second: ManagedSession = { ...secondSession, updatedAt: '2026-07-23T00:00:00.000Z' }
+    const stored = {
+      name: 'session_computer-2_course.md',
+      path: '/private/uploads/session-1/00000000-0000-4000-8000-000000000000-session_computer-2_course.md',
+      size: 3_000,
+    }
+    const line = `Attached file: \`${stored.path}\``
+    const menu = () => screen.queryByRole('listbox', { name: 'Sessions' })
+    const choices = () => within(menu()!).getAllByRole('option').map((option) => option.textContent)
+    const active = (box: HTMLElement) => document.getElementById(box.getAttribute('aria-activedescendant') ?? '')?.textContent
+    const publish = (event: unknown) => act(() =>
+      MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify(event) } as MessageEvent))
+
+    beforeEach(() => {
+      vi.mocked(listComputers).mockResolvedValue([computer, secondComputer])
+      vi.mocked(listSessions).mockResolvedValue([own, second, course])
+      vi.mocked(getSession).mockResolvedValue(own)
+      vi.mocked(createSessionReference).mockReset().mockResolvedValue({ file: stored })
+    })
+
+    async function openBoxFor(title: string) {
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await screen.findAllByText(title)
+      return screen.getByLabelText<HTMLTextAreaElement>('Message')
+    }
+    const openBox = () => openBoxFor('Course Platform')
+
+    it.each([false, true])('shows a message another session left as from that session, which opens it (v2: %s)', async (uiV2) => {
+      if (uiV2) seedHubSettings({ previewFeatures: { uiV2: true } })
+      const left = (sessionId: string, title: string, text: string) =>
+        sessionMessage({ computerId: secondComputer.id, sessionId, title }, text)
+      const prompt = (id: string, content: string) => ({ id, role: 'user' as const, content, createdAt: `2026-07-22T00:00:0${id}.000Z` })
+      const told: ManagedSession = {
+        ...own, queuedCount: 1, status: 'running',
+        queuedPrompts: [{ id: 'queued', content: left('course', 'Course', 'And port 4318.'), createdAt: '2026-07-22T00:00:05.000Z' }],
+        messages: [prompt('1', 'Hello agent'), prompt('2', left('course', 'Course', 'Port 4317 is taken.')), prompt('3', left('gone', 'Old work', 'Bye.'))],
+      }
+      // Paired again, that computer has another ID here than its own, which the message names.
+      vi.mocked(listComputers).mockResolvedValue([computer, { ...secondComputer, id: 'computer-2-again', nodeId: secondComputer.id }])
+      const listed = { ...course, computerId: 'computer-2-again' }
+      vi.mocked(listSessions).mockResolvedValue([told, second, listed])
+      vi.mocked(getSession).mockResolvedValue(told)
+      const user = userEvent.setup()
+      const box = await openBox()
+
+      const message = screen.getByText('Port 4317 is taken.').closest('article')!
+      expect(message).not.toHaveTextContent(/You|approves nothing/)
+      // By its title now, and by the one it had once it is not listed.
+      expect(within(message).getByRole('button', { name: 'From Course Platform' })).toBeVisible()
+      expect(screen.getByText('Bye.').closest('article')).toHaveTextContent('From Old work')
+      expect(screen.queryByRole('button', { name: 'From Old work' })).toBeNull()
+      const queued = screen.getByText('And port 4318.', { exact: false }).closest<HTMLElement>('.queued-prompt')!
+      expect(queued).toHaveTextContent(/^From Course And port 4318\.$/)
+      // The user can remove it, but not put words into that session's mouth.
+      expect(within(queued).queryByRole('button', { name: /^Edit/ })).toBeNull()
+      expect(within(queued).getByRole('button', { name: /^Remove/ })).toBeEnabled()
+
+      // It is not something the user wrote, so it is not offered as that.
+      await user.click(box)
+      await user.keyboard('{ArrowUp}')
+      expect(box).toHaveValue('Hello agent')
+
+      await user.click(within(message).getByRole('button', { name: 'From Course Platform' }))
+      await waitFor(() => expect(vi.mocked(getSession).mock.lastCall?.slice(0, 2)).toEqual(['computer-2-again', 'course']))
+      // Its button went with the conversation it was in.
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveFocus())
+    })
+
+    it('writes the chosen name where the @ was and attaches its file, while the reader types on', async () => {
+      let finish!: (reference: { file: typeof stored; summaryOnly?: string }) => void
+      vi.mocked(createSessionReference).mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, 'Ask @')
+      expect(choices()).toEqual(['Course Platformworker-nodeWorking', 'Second chatdevelopmentIdle'])
+      await user.keyboard('plat cou')
+      expect(choices()).toEqual(['Course Platformworker-nodeWorking'])
+      await user.keyboard('{Enter}')
+
+      expect(box).toHaveValue('Ask @Course Platform ')
+      expect(menu()).toBeNull()
+      expect(sendMessage).not.toHaveBeenCalled()
+      expect(createSessionReference).toHaveBeenCalledExactlyOnceWith(
+        'computer-1', 'session-1', { computerId: 'computer-2', sessionId: 'course' })
+      const row = screen.getByRole('listitem', { name: 'Course Platform attachment' })
+      expect(row).toHaveTextContent(/Uploading…$/)
+
+      await waitFor(() => expect(box.selectionStart).toBe(21))
+      await user.keyboard('what chan')
+      await act(async () => finish({ file: stored, summaryOnly: 'development cannot reach worker-node.' }))
+      await user.keyboard('ged?')
+      expect(box).toHaveValue(`Ask @Course Platform what changed?\n\n${line}`)
+      expect(row).toHaveTextContent(/Attached · 3 KiB ?Summary only\. development cannot reach worker-node\.$/)
+
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+      expect(vi.mocked(sendMessage).mock.calls[0]![2]).toMatchObject({
+        content: `Ask @Course Platform what changed?\n\n${line}`,
+      })
+      await waitFor(() => expect(box).toHaveValue(''))
+      expect(screen.queryByRole('listitem', { name: 'Course Platform attachment' })).toBeNull()
+    })
+
+    it('is worked with the keyboard, and says once that it opened', async () => {
+      const user = userEvent.setup()
+      const box = await openBox()
+      const said: string[] = []
+      const observer = new MutationObserver((changes) => {
+        for (const { target } of changes) if (target.textContent?.includes('sessions to refer to')) said.push(target.textContent)
+      })
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true })
+      onTestFinished(() => observer.disconnect())
+
+      await user.type(box, '@')
+      expect(active(box)).toContain('Course Platform')
+      expect(box).toHaveAttribute('aria-controls', menu()!.id)
+      await user.keyboard('{ArrowDown}')
+      expect(active(box)).toContain('Second chat')
+      expect(within(menu()!).getByRole('option', { selected: true })).toHaveTextContent('Second chat')
+      await user.keyboard('{ArrowDown}')
+      expect(active(box)).toContain('Course Platform')
+      await user.keyboard('{ArrowUp}')
+      expect(active(box)).toContain('Second chat')
+      // One that is working moves up the list; what is under the reader's finger does not.
+      publish({ type: 'session.upserted', session: { ...second, status: 'running', updatedAt: '2026-07-25T00:00:00.000Z' } })
+      expect(choices()).toEqual(['Course Platformworker-nodeWorking', 'Second chatdevelopmentWorking'])
+      expect(active(box)).toContain('Second chat')
+      // Nor does it while the reader types on.
+      await user.keyboard('c')
+      expect(choices()).toEqual(['Course Platformworker-nodeWorking', 'Second chatdevelopmentWorking'])
+      await user.keyboard('h')
+      await waitFor(() => expect(said).not.toHaveLength(0))
+      expect(new Set(said).size).toBe(1)
+      expect(said).toHaveLength(1)
+      await user.keyboard('{Tab}')
+      expect(box.value).toMatch(/^@Second chat \n/)
+      expect(box).toHaveFocus()
+      expect(box).not.toHaveAttribute('aria-activedescendant')
+      expect(box).not.toHaveAttribute('aria-controls')
+    })
+
+    it('stays away after Escape until the next @', async () => {
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, '@sec')
+      expect(menu()).not.toBeNull()
+      await user.keyboard('{Escape}')
+      expect(menu()).toBeNull()
+      await user.keyboard('ond')
+      expect(menu()).toBeNull()
+      await user.keyboard(' or @')
+      expect(menu()).not.toBeNull()
+      await user.keyboard('{Escape}{Backspace}@')
+      expect(menu()).not.toBeNull()
+      // Deleting what was typed after it leaves the same one; typing over it all makes another.
+      await user.keyboard('se{Escape}{Backspace>2/}')
+      expect(menu()).toBeNull()
+      const start = '@second or '.length
+      await user.type(box, 'sec', { initialSelectionStart: start + 1, initialSelectionEnd: start + 1 })
+      expect(menu()).toBeNull()
+      await user.type(box, '@', { initialSelectionStart: start, initialSelectionEnd: start + 4 })
+      expect(menu()).not.toBeNull()
+      await user.keyboard('{Escape}{Enter}')
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+      expect(vi.mocked(sendMessage).mock.calls[0]![2]).toMatchObject({ content: '@second or @' })
+      expect(createSessionReference).not.toHaveBeenCalled()
+    })
+
+    it('leaves every key alone when nothing matches, and when the caret only passes an @', async () => {
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, 'mail ana@second.example @nobody')
+      expect(menu()).toBeNull()
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+      await waitFor(() => expect(box).toHaveValue(''))
+      await user.keyboard('{ArrowUp}')
+      expect(box).toHaveValue('Hello agent')
+      await user.clear(box)
+      await user.type(box, 'ask @Second chat now{ArrowLeft>4/}')
+      expect(box.selectionStart).toBe('ask @Second chat'.length)
+      expect(menu()).toBeNull()
+    })
+
+    it.each([
+      { how: 'pasted', inputType: 'insertFromPaste', opens: false },
+      { how: 'pasted where the browser names no input type', inputType: undefined, opens: false },
+      { how: 'dropped', inputType: 'insertFromDrop', opens: false },
+      // Safari's name for what an input method commits.
+      { how: 'composed', inputType: 'insertFromComposition', opens: true },
+    ])('opens for a name that was $how: $opens', async ({ how, inputType, opens }) => {
+      const box = await openBox()
+      if (how.startsWith('pasted')) {
+        fireEvent.paste(box, { clipboardData: { files: [], items: [], getData: () => 'Please ask @course' } })
+      }
+      fireEvent.input(box, { target: { value: 'Please ask @course' }, ...(inputType ? { inputType } : {}) })
+      expect(Boolean(menu())).toBe(opens)
+      if (opens) return
+      fireEvent.keyDown(box, { key: 'Enter' })
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+      expect(vi.mocked(sendMessage).mock.calls[0]![2]).toMatchObject({ content: 'Please ask @course' })
+    })
+
+    it('leaves Enter and the arrows to an input method that is composing', async () => {
+      const box = await openBox()
+      await userEvent.setup().type(box, '@')
+      const first = active(box)
+      for (const composing of [{ isComposing: true }, { keyCode: 229 }]) {
+        fireEvent.keyDown(box, { key: 'ArrowDown', ...composing })
+        expect(active(box)).toBe(first)
+        expect(fireEvent.keyDown(box, { key: 'Enter', ...composing })).toBe(true)
+      }
+      expect(box).toHaveValue('@')
+      expect(sendMessage).not.toHaveBeenCalled()
+      expect(createSessionReference).not.toHaveBeenCalled()
+    })
+
+    it('does not open while asking aside', async () => {
+      vi.mocked(listComputers).mockResolvedValue([{
+        ...computer, providers: computer.providers?.map((provider) => ({ ...provider, supportsSideQuestions: true })),
+      }, secondComputer])
+      const user = userEvent.setup()
+      await user.type(await openBox(), '@sec')
+      expect(menu()).not.toBeNull()
+      await user.click(await screen.findByRole('button', { name: 'Ask a side question' }))
+      expect(menu()).toBeNull()
+      await user.type(screen.getByLabelText('Side question'), '@sec{Escape}')
+      expect(menu()).toBeNull()
+      expect(screen.getByLabelText('Message')).toHaveValue('@sec')
+      expect(menu()).toBeNull()
+    })
+
+    it('takes a tapped session without the box losing focus', async () => {
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, '@')
+      const blurred = vi.fn()
+      box.addEventListener('blur', blurred)
+      await user.click(within(menu()!).getByRole('option', { name: /Second chat/ }))
+      expect(box.value).toMatch(/^@Second chat \n/)
+      expect(blurred).not.toHaveBeenCalled()
+    })
+
+    it('adds a failed reference again, also after a reload, and keeps the name when it is removed', async () => {
+      vi.mocked(createSessionReference).mockRejectedValueOnce(new Error('worker-node is offline. Reconnect it and try again.'))
+      const user = userEvent.setup()
+      const page = render(<App />)
+      await screen.findAllByText('Course Platform')
+      await user.type(screen.getByLabelText('Message'), 'Ask @cou{Enter}')
+      expect(await screen.findByRole('listitem', { name: 'Course Platform attachment' }))
+        .toHaveTextContent('worker-node is offline')
+      page.unmount()
+
+      const box = await openBox()
+      expect(box).toHaveValue('Ask @Course Platform ')
+      vi.mocked(createSessionReference).mockClear()
+      await user.click(screen.getByRole('button', { name: 'Retry Course Platform' }))
+      // Its button is gone, and focus with it.
+      await waitFor(() => expect(box).toHaveFocus())
+      expect(createSessionReference).toHaveBeenCalledExactlyOnceWith(
+        'computer-1', 'session-1', { computerId: 'computer-2', sessionId: 'course' })
+      await waitFor(() => expect(box).toHaveValue(`Ask @Course Platform \n\n${line}`))
+      expect(uploadSessionFile).not.toHaveBeenCalled()
+
+      await user.click(screen.getByRole('button', { name: 'Remove Course Platform' }))
+      expect(box).toHaveValue('Ask @Course Platform ')
+      expect(screen.queryByRole('listitem', { name: 'Course Platform attachment' })).toBeNull()
+    })
+
+    it('still says after a reload why a session can only be read about', async () => {
+      vi.mocked(createSessionReference).mockResolvedValue({ file: stored, summaryOnly: 'development cannot reach worker-node.' })
+      const user = userEvent.setup()
+      const page = render(<App />)
+      await screen.findAllByText('Course Platform')
+      await user.type(screen.getByLabelText('Message'), 'Ask @cou{Enter}')
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(`Ask @Course Platform \n\n${line}`))
+      page.unmount()
+      await openBox()
+      expect(screen.getByRole('listitem', { name: 'Course Platform attachment' }))
+        .toHaveTextContent('Summary only. development cannot reach worker-node.')
+    })
+
+    it.each([false, true])('attaches one file for a session named twice in a draft, also after a reload (computer paired again: %s)', async (again) => {
+      if (again) {
+        vi.mocked(listComputers).mockResolvedValue([computer, { ...secondComputer, id: 'computer-2-again', nodeId: secondComputer.id }])
+        vi.mocked(listSessions).mockResolvedValue([own, second, { ...course, computerId: 'computer-2-again' }])
+      }
+      const user = userEvent.setup()
+      const page = render(<App />)
+      await screen.findAllByText('Course Platform')
+      await user.type(screen.getByLabelText('Message'), 'Ask @cou{Enter}')
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(`Ask @Course Platform \n\n${line}`))
+      await user.keyboard('and @cou{Enter}')
+      expect(screen.getByLabelText('Message')).toHaveValue(`Ask @Course Platform and @Course Platform \n\n${line}`)
+      page.unmount()
+
+      const box = await openBox()
+      await user.type(box, '@cou{Enter}', { initialSelectionStart: 0, initialSelectionEnd: 3 })
+      expect(box).toHaveValue(`@Course Platform  @Course Platform and @Course Platform \n\n${line}`)
+      expect(createSessionReference).toHaveBeenCalledOnce()
+      expect(screen.getAllByRole('listitem', { name: 'Course Platform attachment' })).toHaveLength(1)
+
+      // Once its line is gone, the next message needs a file of its own.
+      await user.clear(box)
+      await user.type(box, '@cou{Enter}')
+      await waitFor(() => expect(box).toHaveValue(`@Course Platform \n\n${line}`))
+      expect(createSessionReference).toHaveBeenCalledTimes(2)
+    })
+
+    it('tries a failed reference again when its session is chosen again', async () => {
+      vi.mocked(createSessionReference).mockRejectedValueOnce(new Error('worker-node is offline'))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, 'Ask @cou{Enter}')
+      expect(await screen.findByRole('button', { name: 'Retry Course Platform' })).toBeVisible()
+      await user.type(box, 'and @cou{Enter}')
+      await waitFor(() => expect(box).toHaveValue(`Ask @Course Platform and @Course Platform \n\n${line}`))
+      expect(createSessionReference).toHaveBeenCalledTimes(2)
+      expect(screen.getAllByRole('listitem', { name: 'Course Platform attachment' })).toHaveLength(1)
+      expect(screen.queryByRole('button', { name: 'Retry Course Platform' })).toBeNull()
+    })
+
+    it('attaches no second file when the draft already holds the line of one', async () => {
+      const user = userEvent.setup()
+      const box = await openBox()
+      // As a queued message opened for rewriting does.
+      fireEvent.change(box, { target: { value: `Ask @Course Platform\n\n${line}  \nand go on` } })
+      await user.type(box, '@cou{Enter} ', { initialSelectionStart: 0, initialSelectionEnd: 0 })
+      expect(box.value).toMatch(/^@Course Platform {2}Ask @Course Platform\n/)
+      expect(createSessionReference).not.toHaveBeenCalled()
+    })
+
+    it('retries a failed reference once, however often its session is chosen while it waits its turn', async () => {
+      vi.mocked(createSessionReference).mockRejectedValueOnce(new Error('worker-node is offline'))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, '@cou{Enter}')
+      await screen.findByRole('button', { name: 'Retry Course Platform' })
+      let finish!: (file: { name: string; path: string; size: number }) => void
+      vi.mocked(uploadSessionFile).mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      fireEvent.change(screen.getByLabelText('File attachment'), { target: { files: [new File(['x'], 'notes.md')] } })
+      await user.type(box, '@cou{Enter}@cou{Enter}')
+      await act(async () => finish({ name: 'notes.md', path: '/private/uploads/notes.md', size: 1 }))
+      await waitFor(() => expect(box.value).toContain(line))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(createSessionReference).toHaveBeenCalledTimes(2)
+      expect(box.value.split(line)).toHaveLength(2)
+    })
+
+    it.each([
+      { how: 'cleared', change: async (user: ReturnType<typeof userEvent.setup>, box: HTMLElement) => {
+        await user.clear(box)
+        await user.type(box, 'Something else')
+      }, left: 'Something else' },
+      { how: 'replaced by a long paste', change: async (_user: unknown, box: HTMLTextAreaElement) => {
+        box.setSelectionRange(0, box.value.length)
+        fireEvent.paste(box, { clipboardData: {
+          files: [], items: [], getData: () => Array.from({ length: 40 }, (_, row) => `row ${row}`).join('\n'),
+        } })
+      }, left: '[Paste #1 - 40 lines]' },
+      { how: 'made part of another word', change: async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.keyboard('{Backspace}s')
+      }, left: 'Ask @Course Platforms' },
+    ])('drops a file still on its way once its name is $how', async ({ change, left }) => {
+      const answer = vi.mocked(createSessionReference).getMockImplementation()!
+      let finish!: () => void
+      const written = new Promise<void>((resolve) => { finish = resolve })
+      vi.mocked(createSessionReference).mockImplementationOnce(async (...asked) => { await written; return answer(...asked) })
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, 'Ask @cou{Enter}')
+      expect(screen.getByRole('listitem', { name: 'Course Platform attachment' })).toHaveTextContent('Uploading…')
+      await change(user, box)
+      expect(box).toHaveValue(left)
+      expect(screen.queryByRole('listitem', { name: 'Course Platform attachment' })).toBeNull()
+      await act(async () => finish())
+      expect(box).toHaveValue(left)
+    })
+
+    it('lets a failed reference go with the message that was sent without it', async () => {
+      vi.mocked(createSessionReference).mockRejectedValueOnce(new Error('worker-node is offline'))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, 'Ask @cou{Enter}')
+      expect(await screen.findByRole('button', { name: 'Retry Course Platform' })).toBeVisible()
+      await user.type(box, 'anyway{Enter}')
+      await waitFor(() => expect(box).toHaveValue(''))
+      await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Course Platform attachment' })).toBeNull())
+    })
+
+    it('adds no late file to the message after the one being sent, and offers Retry again if that is refused', async () => {
+      vi.mocked(createSessionReference).mockRejectedValueOnce(new Error('worker-node is offline'))
+      let refuse!: (error: Error) => void
+      vi.mocked(sendMessage).mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject }))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, 'Ask @cou{Enter}')
+      const retry = await screen.findByRole('button', { name: 'Retry Course Platform' })
+      await user.type(box, 'anyway{Enter}')
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+      // Its file would belong to no draft now, so asking for one waits.
+      expect(retry).toBeDisabled()
+      const answer = vi.mocked(createSessionReference).getMockImplementation()!
+      let finish!: () => void
+      const written = new Promise<void>((resolve) => { finish = resolve })
+      vi.mocked(createSessionReference).mockImplementationOnce(async (...asked) => { await written; return answer(...asked) })
+      await user.type(box, '@cou{Enter}')
+      expect(createSessionReference).toHaveBeenCalledTimes(2)
+      await user.clear(box)
+      await act(async () => finish())
+      expect(box).toHaveValue('')
+      expect(screen.getByRole('button', { name: 'Retry Course Platform' })).toBeDisabled()
+      await act(async () => refuse(new SubmissionError('The session is busy', 409, undefined, { uncertainDelivery: false })))
+      await waitFor(() => expect(box).toHaveValue('Ask @Course Platform anyway'))
+      await user.click(screen.getByRole('button', { name: 'Retry Course Platform' }))
+      await waitFor(() => expect(box).toHaveValue(`Ask @Course Platform anyway\n\n${line}`))
+    })
+
+    it('tells a title from a longer one that starts with it', async () => {
+      const longer = { ...second, title: 'Course Platform v2' }
+      vi.mocked(listSessions).mockResolvedValue([own, longer, course])
+      vi.mocked(createSessionReference).mockReset().mockRejectedValue(new Error('The hub is restarting'))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, '@plat v2{Enter}and @cou{Enter}')
+      const rows = () => screen.queryAllByRole('listitem', { name: /attachment$/ }).map((row) => row.getAttribute('aria-label'))
+      const [first, last] = ['Course Platform v2 attachment', 'Course Platform attachment']
+      expect(rows()).toEqual([first, last])
+      // Without the shorter one's own mention, the longer one's does not stand for it.
+      await user.keyboard('{Backspace>17/}')
+      expect(rows()).toEqual([first])
+    })
+
+    it('opens again for an @ in the next message, where the last one had its mention', async () => {
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, '@cou{Enter}')
+      await waitFor(() => expect(box.value).toContain(line))
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(box).toHaveValue(''))
+      await user.keyboard('@')
+      expect(menu()).not.toBeNull()
+    })
+
+    it('does not save a queued message being rewritten before the file it refers to is attached', async () => {
+      const queued = {
+        ...own, status: 'running' as const, queuedCount: 1,
+        queuedPrompts: [{ id: 'q1', content: 'Then ask', createdAt: own.updatedAt }],
+      }
+      vi.mocked(listSessions).mockResolvedValue([queued, second, course])
+      vi.mocked(getSession).mockResolvedValue(queued)
+      vi.mocked(createSessionReference).mockReturnValueOnce(new Promise(() => undefined))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.click(await screen.findByRole('button', { name: 'Edit queued prompt 1' }))
+      await user.type(box, ' @cou{Enter}')
+      expect(screen.getByRole('button', { name: 'Save to queue' })).toBeDisabled()
+      await user.keyboard('{Enter}')
+      expect(updateQueuedPrompt).not.toHaveBeenCalled()
+      expect(box).toHaveValue('Then ask @Course Platform ')
+    })
+
+    it('holds nothing back once the mention of a file still on its way is deleted', async () => {
+      vi.mocked(createSessionReference).mockReturnValueOnce(new Promise(() => undefined))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, 'Ask @cou{Enter}')
+      expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
+      await user.clear(box)
+      await user.type(box, 'Something else')
+      expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled()
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+    })
+
+    it('holds back only the draft it is for, and lets an upload to it finish meanwhile', async () => {
+      const answer = vi.mocked(createSessionReference).getMockImplementation()!
+      let finish!: () => void
+      const written = new Promise<void>((resolve) => { finish = resolve })
+      vi.mocked(createSessionReference).mockImplementationOnce(async (...asked) => { await written; return answer(...asked) })
+      vi.mocked(uploadSessionFile).mockImplementation(async (_computerId, _sessionId, file) =>
+        ({ name: file.name, path: `/up/${file.name}`, size: 1 }))
+      vi.mocked(getSession).mockImplementation(async (_computerId, id) => id === second.id ? second : own)
+      const user = userEvent.setup()
+      const box = await openBox()
+      const send = () => screen.getByRole('button', { name: 'Send message' })
+      await user.type(box, 'Ask @cou{Enter}')
+      expect(send()).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Attach file or audio recording' })).toBeEnabled()
+      // Its line would land behind dictated words.
+      expect(screen.getByRole('button', { name: 'Start microphone recording' })).toBeDisabled()
+      fireEvent.change(screen.getByLabelText('File attachment'), {
+        target: { files: [new File(['1'], 'one.md'), new File(['2'], 'two.md')] },
+      })
+      const files = 'Ask @Course Platform \n\nAttached file: `/up/one.md`\n\nAttached file: `/up/two.md`'
+      await waitFor(() => expect(box).toHaveValue(files))
+      expect(send()).toBeDisabled()
+
+      await user.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      await waitFor(() => expect(box).toHaveValue(''))
+      await user.type(box, 'Not waiting')
+      expect(send()).toBeEnabled()
+
+      await act(async () => finish())
+      await user.click(screen.getByRole('button', { name: /^Project chat,/ }))
+      await waitFor(() => expect(box).toHaveValue(`${files}\n\n${line}`))
+      expect(send()).toBeEnabled()
+    })
+
+    it('stops offering a session whose new name does not match', async () => {
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, '@c')
+      await user.keyboard('{ArrowDown}')
+      expect(active(box)).toContain('Second chat')
+      publish({ type: 'session.upserted', session: { ...second, title: 'Billing' } })
+      expect(choices()).toEqual(['Course Platformworker-nodeWorking'])
+      expect(active(box)).toContain('Course Platform')
+      // Named as before again, it takes neither its place nor Enter back.
+      publish({ type: 'session.upserted', session: second })
+      expect(choices()).toEqual(['Course Platformworker-nodeWorking'])
+      expect(active(box)).toContain('Course Platform')
+      publish({ type: 'session.upserted', session: { ...course, title: 'Lessons' } })
+      expect(menu()).toBeNull()
+      publish({ type: 'session.upserted', session: course })
+      expect(menu()).toBeNull()
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+      expect(createSessionReference).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      { gone: 'old', from: 0, to: '@Course Platform '.length, left: '@Lesson plans ' },
+      { gone: 'new', from: '@Course Platform '.length, to: '@Course Platform @Lesson plans '.length, left: '@Course Platform ' },
+    ])('keeps the reference of a renamed session when its $gone name is deleted, also after a reload', async ({ from, to, left }) => {
+      vi.mocked(createSessionReference).mockReset().mockRejectedValue(new Error('The hub is restarting'))
+      const user = userEvent.setup()
+      const page = render(<App />)
+      await screen.findAllByText('Course Platform')
+      const box = screen.getByLabelText('Message')
+      await user.type(box, '@cou{Enter}')
+      await screen.findByRole('button', { name: 'Retry Course Platform' })
+      const renamed = { ...course, title: 'Lesson plans' }
+      publish({ type: 'session.upserted', session: renamed })
+      await user.type(box, '@lesson{Enter}')
+      expect(await screen.findByRole('button', { name: 'Retry Lesson plans' })).toBeVisible()
+      await user.type(box, '{Backspace}', { initialSelectionStart: from, initialSelectionEnd: to })
+      expect(box).toHaveValue(left)
+      expect(screen.getAllByRole('listitem', { name: /attachment$/ })).toHaveLength(1)
+      page.unmount()
+
+      vi.mocked(listSessions).mockResolvedValue([own, second, renamed])
+      render(<App />)
+      expect(await screen.findByRole('button', { name: 'Retry Lesson plans' })).toBeVisible()
+      await user.clear(screen.getByLabelText('Message'))
+      expect(screen.queryByRole('listitem', { name: /attachment$/ })).toBeNull()
+    })
+
+    it('keeps the reference of a renamed session its new name was typed for, also after a reload', async () => {
+      vi.mocked(createSessionReference).mockReset().mockRejectedValue(new Error('The hub is restarting'))
+      const user = userEvent.setup()
+      const page = render(<App />)
+      await screen.findAllByText('Course Platform')
+      const box = screen.getByLabelText('Message')
+      await user.type(box, '@cou{Enter}')
+      await screen.findByRole('button', { name: 'Retry Course Platform' })
+      const renamed = { ...course, title: 'Lesson plans' }
+      publish({ type: 'session.upserted', session: renamed })
+      await user.type(box, '@Lesson plans{Escape}')
+      await user.type(box, '{Backspace}', { initialSelectionStart: 0, initialSelectionEnd: '@Course Platform '.length })
+      expect(box).toHaveValue('@Lesson plans')
+      expect(screen.getByRole('button', { name: 'Retry Course Platform' })).toBeVisible()
+      page.unmount()
+
+      vi.mocked(listSessions).mockResolvedValue([own, second, renamed])
+      await openBoxFor('Lesson plans')
+      expect(screen.getByRole('button', { name: 'Retry Course Platform' })).toBeVisible()
+    })
+
+    it.each([false, true])('remembers a title a file was mentioned under when its session has yet another (file of a queued message: %s)', async (rewriting) => {
+      const path = '/up/00000000-0000-4000-8000-000000000000-session_computer-1_session-2.md'
+      const file = `Attached file: \`${path}\``
+      const mine = rewriting ? {
+        ...own, status: 'running' as const, queuedCount: 1,
+        queuedPrompts: [{ id: 'q1', content: `@Old\n\n${file}`, createdAt: own.updatedAt }],
+      } : own
+      const other = (title: string) => ({ ...second, title })
+      vi.mocked(listSessions).mockResolvedValue([mine, other('Old'), { ...course, title: 'Plan' }])
+      vi.mocked(getSession).mockResolvedValue(mine)
+      const user = userEvent.setup()
+      const box = await openBoxFor('Old')
+      const files = () => screen.queryAllByRole('listitem', { name: /attachment$/ }).map((row) => row.getAttribute('aria-label'))
+      if (rewriting) {
+        await user.click(await screen.findByRole('button', { name: 'Edit queued prompt 1' }))
+      } else {
+        const answer = vi.mocked(createSessionReference).getMockImplementation()!
+        vi.mocked(createSessionReference).mockImplementationOnce(async (...asked) =>
+          JSON.parse(JSON.stringify(await answer(...asked)).replaceAll(stored.path, path)))
+        await user.type(box, '@old{Enter}')
+        await waitFor(() => expect(box).toHaveValue(`@Old \n\n${file}`))
+      }
+      vi.mocked(createSessionReference).mockClear()
+      const at = '@Old'.length
+      publish({ type: 'session.upserted', session: other('Plan B') })
+      await user.type(box, ' @plan b{Enter}', { initialSelectionStart: at, initialSelectionEnd: at })
+      expect(createSessionReference).not.toHaveBeenCalled()
+      expect(files()).toEqual([rewriting ? 'Plan B attachment' : 'Old attachment'])
+      publish({ type: 'session.upserted', session: other('Done') })
+
+      vi.mocked(createSessionReference).mockReturnValueOnce(new Promise(() => undefined))
+      const end = '@Old @Plan B '.length
+      await user.type(box, '@plan{Enter}', { initialSelectionStart: end, initialSelectionEnd: end })
+      expect(files()).toContain('Plan attachment')
+      await user.type(box, '{Backspace}', { initialSelectionStart: end, initialSelectionEnd: end + '@Plan '.length })
+      expect((box as HTMLTextAreaElement).value).toMatch(/^@Old @Plan B /)
+      expect(files()).not.toContain('Plan attachment')
+    })
+
+    it.each(['computer-1', 'its-own-id'])('leaves a mention to a longer title whose file is only a line in a queued message being rewritten (named by %s)', async (nodeId) => {
+      vi.mocked(listComputers).mockResolvedValue([{ ...computer, nodeId }, secondComputer])
+      const planB = `/up/00000000-0000-4000-8000-000000000000-session_${nodeId}_session-2.md`
+      const queued = {
+        ...own, status: 'running' as const, queuedCount: 1,
+        queuedPrompts: [{ id: 'q1', content: `Read @Plan B\n\nAttached file: \`${planB}\``, createdAt: own.updatedAt }],
+      }
+      vi.mocked(listSessions).mockResolvedValue([queued, { ...second, title: 'Plan B' }, { ...course, title: 'Plan' }])
+      vi.mocked(getSession).mockResolvedValue(queued)
+      vi.mocked(createSessionReference).mockReturnValueOnce(new Promise(() => undefined))
+      const user = userEvent.setup()
+      render(<App />)
+      await user.click(await screen.findByRole('button', { name: 'Edit queued prompt 1' }))
+      const box = screen.getByLabelText('Message')
+      await user.type(box, '@plan{Enter}', { initialSelectionStart: 0, initialSelectionEnd: 0 })
+      expect(box).toHaveValue(`@Plan Read @Plan B\n\nAttached file: \`${planB}\``)
+      expect(screen.getByRole('listitem', { name: 'Plan attachment' })).toBeVisible()
+      await user.type(box, '{Backspace}', { initialSelectionStart: 0, initialSelectionEnd: '@Plan '.length })
+      expect(box).toHaveValue(`Read @Plan B\n\nAttached file: \`${planB}\``)
+      expect(screen.queryByRole('listitem', { name: 'Plan attachment' })).toBeNull()
+    })
+
+    it('does not bring the menu back when the reader returns to a draft', async () => {
+      const user = userEvent.setup()
+      vi.mocked(getSession).mockImplementation(async (_computerId, id) => id === second.id ? second : own)
+      const box = await openBox()
+      await user.type(box, 'Ask @')
+      expect(menu()).not.toBeNull()
+      await user.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      await waitFor(() => expect(box).toHaveValue(''))
+      await user.click(screen.getByRole('button', { name: /^Project chat,/ }))
+      await waitFor(() => expect(box).toHaveValue('Ask @'))
+      expect(menu()).toBeNull()
+    })
+
+    it('leaves focus and the caret alone when the reader has gone elsewhere meanwhile', async () => {
+      let finish!: (reference: { file: typeof stored }) => void
+      vi.mocked(createSessionReference).mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      const user = userEvent.setup()
+      const box = await openBox()
+      await user.type(box, 'Ask @cou{Enter}')
+      const search = screen.getByRole('searchbox', { name: 'Search sessions' })
+      await user.click(search)
+      await act(async () => finish({ file: stored }))
+      await waitFor(() => expect(box).toHaveValue(`Ask @Course Platform \n\n${line}`))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(search).toHaveFocus()
+      expect(box.selectionStart).toBe('Ask @Course Platform '.length)
+    })
+
+    it('words a session that waits on background work as the v2 Sessions list does', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      const box = await openBox()
+      publish({
+        type: 'session.tasks.updated', computerId: second.computerId, sessionId: second.id,
+        supported: true, runningCount: 1, hasRunningBackgroundAgent: true, tasks: [],
+      })
+      await userEvent.setup().type(box, '@sec')
+      expect(choices()).toEqual(['Second chatdevelopmentWorking'])
+    })
+
+    it('opens the session from its chip in v2, and copies the path once it is not listed', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      const asked = {
+        ...own,
+        messages: [{ id: 'asked', role: 'user' as const, content: `Ask @Course\n\n${line}`, createdAt: '2026-07-22T00:00:00.000Z' }],
+      }
+      vi.mocked(listSessions).mockResolvedValue([asked, second, course])
+      vi.mocked(getSession).mockImplementation(async (_computerId, id) => id === 'course' ? course : asked)
+      render(<App />)
+      const chip = await screen.findByRole('button', { name: 'Open session Course Platform' })
+      publish({ type: 'session.upserted', session: { ...course, title: 'Course <b>v2</b>' } })
+      expect(chip).toHaveAccessibleName('Open session Course <b>v2</b>')
+      await userEvent.setup().click(chip)
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveAttribute('placeholder', 'Message agent on worker-node…'))
+
+      cleanup()
+      vi.mocked(listSessions).mockResolvedValue([asked, second])
+      localStorage.clear()
+      sessionStorage.clear()
+      window.history.replaceState(null, '', '/')
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      render(<App />)
+      expect(await screen.findByRole('button', { name: `Copy path for ${stored.name}` })).toHaveAttribute('title', stored.path)
+    })
   })
 
   describe('side questions', () => {
@@ -38159,6 +38938,10 @@ describe('App', () => {
       await fork.fail(new TypeError('Failed to fetch'))
       await waitFor(() => expect(row()).toHaveAccessibleName(expect.stringContaining('Check fork')))
       expect(forkStatus()).toBeNull()
+      // The menu of sessions to refer to words it as the row does.
+      fireEvent.change(screen.getByLabelText('Message'), { target: { value: '@second' } })
+      expect(screen.getByRole('option', { name: /Second chat/ })).toHaveTextContent(/Check fork$/)
+      fireEvent.change(screen.getByLabelText('Message'), { target: { value: '' } })
       // Anything asking for the reader wins.
       emit({ type: 'session.upserted', session: { ...sibling, status: 'waiting' } })
       await waitFor(() => expect(row()).toHaveAccessibleName(expect.stringContaining('Waiting')))

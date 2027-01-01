@@ -1,6 +1,8 @@
 import type { DirectoryScope } from './directory-browser.js'
 import { SKILL_SETTINGS_CAPABILITY, skillSettingsSchema } from '../shared/skill-settings.js'
 import type { SkillToggle } from '../shared/skill-settings.js'
+import { SESSION_REFERENCES_VERSION } from '../shared/session-references.js'
+import type { StoredSessionReference, StoreSessionReferenceInput } from '../shared/session-references.js'
 import { SkillSettingsError } from './skill-settings.js'
 import type { SkillSettingsTarget } from './skill-settings-routes.js'
 import {
@@ -641,6 +643,23 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   ): Promise<ProviderRuntimeOptions> {
     return this.request<ProviderRuntimeOptions>(
       `/node-api/providers/${encodeURIComponent(provider)}/runtime`,
+    )
+  }
+
+  async supportsSessionReferences(): Promise<boolean> {
+    return (await this.getInfo()).sessionReferences?.version === SESSION_REFERENCES_VERSION
+  }
+
+  async storeSessionReference(sessionId: string, input: StoreSessionReferenceInput): Promise<StoredSessionReference> {
+    if (!await this.supportsSessionReferences()) {
+      return {
+        file: await this.uploadFile(sessionId, input.name, Buffer.from(input.text)),
+        summaryOnly: `Update ${this.computer.name} so that its sessions can ask others.`,
+      }
+    }
+    return this.request<StoredSessionReference>(
+      `/node-api/sessions/${encodeURIComponent(sessionId)}/references`,
+      { method: 'POST', body: JSON.stringify(input) },
     )
   }
 

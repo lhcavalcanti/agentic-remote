@@ -256,7 +256,7 @@ describe('speech model routes', () => {
     })
     expect(replaced.statusCode).toBe(200)
     const current = (replaced.body as { computer: ComputerSummary }).computer
-    expect(current).toMatchObject({ name: original.name, requiresExplicitAudioSelection: true })
+    expect(current).toMatchObject({ name: original.name, requiresExplicitAudioSelection: true, nodeId: expect.any(String) })
     expect(current.id).not.toBe(original.id)
     expect((await models(hub)).body).toMatchObject({
       computerName: original.name, unavailable: `${original.name} is no longer paired. Choose a computer again.`,

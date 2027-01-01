@@ -8,6 +8,7 @@ import { JournalRecorder, recordScheduleProposals } from './manager-journal.js'
 import { SchedulerStore } from './scheduler-store.js'
 import { ManagerStore } from './manager-store.js'
 import { recordScheduleReplacement } from './schedule-launcher.js'
+import { sessionMessage } from '../shared/session-references.js'
 
 const proposalInput: ScheduleProposalInput = {
   operation: 'create', payload: {
@@ -295,7 +296,11 @@ describe('JournalRecorder', () => {
       type: 'session.upserted',
       session: session('n', {
         status: 'running',
-        messages: [{ id: 'm', role: 'user', content: 'Fix the login bug', createdAt: 't' }],
+        messages: [
+          // What another session left is not what it was started for.
+          { id: 'l', role: 'user', content: sessionMessage({ computerId: 'hub', sessionId: 'a', title: 'A' }, 'Port 4317.'), createdAt: 't' },
+          { id: 'm', role: 'user', content: 'Fix the login bug', createdAt: 't' },
+        ],
       }),
     })
     recorder.handle({ type: 'session.upserted', session: session('n', { status: 'running' }) })

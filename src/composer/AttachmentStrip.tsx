@@ -1,9 +1,10 @@
-import { FileText, RefreshCw, X } from 'lucide-react'
+import { FileText, MessagesSquare, RefreshCw, X } from 'lucide-react'
 import type { ComposerProps } from './types'
 
 export function AttachmentStrip({
   selectedAttachments,
   uploadingFile,
+  onlyReferencePending,
   transcribing,
   sending,
   queueActionId,
@@ -11,7 +12,7 @@ export function AttachmentStrip({
   onRetryAttachment,
   onRemoveAttachment,
 }: Pick<ComposerProps,
-  'selectedAttachments' | 'uploadingFile' | 'transcribing' | 'sending' |
+  'selectedAttachments' | 'uploadingFile' | 'onlyReferencePending' | 'transcribing' | 'sending' |
   'queueActionId' | 'attachmentSize' | 'onRetryAttachment' | 'onRemoveAttachment'
 >) {
   return (
@@ -22,21 +23,25 @@ export function AttachmentStrip({
           className={`composer-attachment composer-attachment--${attachment.status}`}
           key={attachment.id}
         >
-          <FileText aria-hidden="true" size={18} />
+          {attachment.reference
+            ? <MessagesSquare aria-hidden="true" size={18} />
+            : <FileText aria-hidden="true" size={18} />}
           <span className="composer-attachment__details">
             <strong>{attachment.name}</strong>
             <small>
               {attachment.error ||
                 (attachment.status === 'uploading' ? 'Uploading…' : 'Attached')}
-              {' · '}
-              {attachmentSize(attachment.size)}
+              {/* The hub writes a reference's file, so its size is known only then. */}
+              {attachment.reference && !attachment.size ? null : ` · ${attachmentSize(attachment.size)}`}
             </small>
+            {attachment.summaryOnly
+              ? <small className="composer-attachment__reason">Summary only. {attachment.summaryOnly}</small> : null}
           </span>
           {attachment.status === 'failed' && attachment.retryable ? (
             <button
               aria-label={`Retry ${attachment.name}`}
               className="composer-attachment__action"
-              disabled={uploadingFile || transcribing}
+              disabled={(uploadingFile && !onlyReferencePending) || transcribing || sending}
               onClick={() => onRetryAttachment(attachment)}
               type="button"
             >

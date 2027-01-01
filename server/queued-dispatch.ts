@@ -6,6 +6,7 @@ import type {
   SessionDetail,
 } from '../shared/contracts.js'
 import { assertSessionNotRetained, type SessionStore } from './session-store.js'
+import { nameAfterFirstPrompt } from './session-title.js'
 
 export interface QueuedDispatchTarget {
   promptId: string
@@ -144,10 +145,7 @@ export async function preparePrompt(
     session.updatedAt = createdAt
     session.status = 'running'
     session.activity = 'Thinking'
-    if (!delivery && session.messages.filter((message) => message.role === 'user').length === 1) {
-      const title = content.trim()
-      session.title = title.length > 52 ? `${title.slice(0, 52)}…` : title
-    }
+    if (!delivery) nameAfterFirstPrompt(session, content)
   })
 }
 

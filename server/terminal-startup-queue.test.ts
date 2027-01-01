@@ -950,6 +950,19 @@ describe('Persisted native queue startup', () => {
     expect((await native.receipt()).submits).toEqual([])
   }, 15_000)
 
+  it('does not hold a live owner behind Reopen for a message queued under an identity', async () => {
+    const { native, runtime } = await discoveredOwner()
+    await runtime.service.sendMessage(native.id, 'Left by another session', true, undefined, false, 'reference:one')
+    await runtime.service.refreshDiscovery()
+    expect(runtime.service.getSession(native.id)?.interruption).toBeUndefined()
+    expect(runtime.store.isManagedOpen(native.id)).toBe(true)
+    expect((await native.receipt()).submits).toEqual([])
+
+    await native.control('idle')
+    await runtime.service.refreshDiscovery()
+    await vi.waitFor(async () => expect((await native.receipt()).submits).toEqual(['Left by another session']), { timeout: 10_000 })
+  }, 15_000)
+
   it('holds an owner discovery lost before the admitted write landed', async () => {
     const { native, runtime } = await discoveredOwner()
     const write = delayQueueWrite(runtime.store)

@@ -33,16 +33,18 @@ export function mentionName(title: string): string {
   return title.replace(/\s+/g, ' ').trim()
 }
 
-/** The sessions the text has the line of a file about. */
-function attachedReferences(text: string): SessionReferenceTarget[] {
-  return [...text.matchAll(/^Attached file: `(?:[^`\n]*\/)?([^`/\n]+)`[ \t]*$/gm)]
-    .flatMap(([, name]) => parseSessionReferenceFilename(name!) ?? [])
+/** The sessions the text has the line of a file about, each with that line. */
+function attachedReferences(text: string): (SessionReferenceTarget & { line: string })[] {
+  return [...text.matchAll(/^(Attached file: `(?:[^`\n]*\/)?([^`/\n]+)`)[ \t]*$/gm)].flatMap(([, line, name]) => {
+    const target = parseSessionReferenceFilename(name!)
+    return target ? { ...target, line: line! } : []
+  })
 }
 
-/** Whether the text has the line of a file about this session. */
-export function attachesReference(text: string, target: SessionReferenceTarget): boolean {
-  return attachedReferences(text).some(({ computerId, sessionId }) =>
-    computerId === target.computerId && sessionId === target.sessionId)
+/** The line in the text of a file about this session, if it has one. */
+export function attachesReference(text: string, target: SessionReferenceTarget): string | undefined {
+  return attachedReferences(text).find(({ computerId, sessionId }) =>
+    computerId === target.computerId && sessionId === target.sessionId)?.line
 }
 
 /** Where the text has `@name` whole: neither `me@Plan` nor `@Planning` has "Plan", and `@Plan,` does. */
@@ -72,8 +74,8 @@ export type TitleOf = (target: SessionReferenceTarget) => string | undefined
 
 /**
  * Whether a text has an attachment of `rows`: its line or, until its file is
- * stored, a name of its session. A session's names are the titles it was
- * mentioned under and its title now, also for one the text has only a line of.
+ * stored, a name of its session. A session's names are the titles it has had
+ * since it got its row; one the text has only a line of has its title now.
  */
 export function textHasAttachment(
   text: string,

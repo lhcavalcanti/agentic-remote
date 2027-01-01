@@ -1357,7 +1357,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "86cfce19996974630dac1541a731ddd2cee5a7fb194c911d2b393598c8f9712f",
+    "docs/app-spec.md": "aaff82a5653cd89a4244c010a53d5e339167fc3ae8a9f1101b8874f3dc8318e9",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -2271,8 +2271,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "19db4fc1b61f4b1bb8495b5d7eee942e24dc038dad01e3e0a23db485936f11e4",
-    "src/App.tsx": "a415affa16532c49402df54474d72a9284c34f22740908a0ae37b15f8df5736d",
+    "src/App.test.tsx": "00e6f27e94196233a50d41825dfd31f06f1dbe99e2bf2a9cec160e62456c86db",
+    "src/App.tsx": "74d3f47efa84d832c1e8143e7410c800c5267d97d18e283d2019f3638653d19b",
     "src/ConnectionNotice.tsx": "0cff470a4b325fb02f813597b1ec2f046d8afe56fbf26e63825e9075f5d073b1",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2368,8 +2368,8 @@
     "src/composer/composer-state.ts": "d9b9d2b0aa6260e3c1898da05bf50ee168d002e557484f7c732f29da078e54da",
     "src/composer/keeping-caret.ts": "e150c43136ecd51b55832acee889cadd3efeff5aa13e37367e925c656fc86484",
     "src/composer/session-mentions.test.ts": "c04e751f8351a2c55e787a7e520e2b9623af365de6db0d45c490c6aefd11b983",
-    "src/composer/session-mentions.ts": "42995c27ff03413c56ec6d839a46da0f3aaf5ecd7601d579f46454581dc1c8d1",
-    "src/composer/types.ts": "5dd2005b5a291b968c586b20303983138c906dbefd0a6a2243cfe3054b62e66c",
+    "src/composer/session-mentions.ts": "3dfd6dca859eeb56868c1f06ff19a94d1719f10cc9883dcd27a7fb699c0c6f23",
+    "src/composer/types.ts": "be2e03d460e6a6519ea62b6732c6ace04d404a0228e3f3829b8794e0fe2145c2",
     "src/composer/use-foreground-handoff.test.tsx": "ea3ae6826b313171d8220983b5f13de5d5d611167cd22d7f2966c627cc06e0f6",
     "src/composer/use-foreground-handoff.ts": "944fa6360a152fef019b1137d592589de7516948404529b3ba8c845c726e5022",
     "src/composer/use-session-mentions.ts": "d52a3248e5ed79894fd193ad6093d7d899b4871c36b62f7068a811d79299e895",
@@ -3077,19 +3077,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "3bc3b97b9f1fe945a524244ddffd64b89183883a56237c60b44c6dbb7d3d5324",
-    "communities.json": "84c93bf54336829cdca553b6499d92bee8c2917095556857480ed9ddb4e4cc06",
-    "graph.html": "e7bdb1db4abfb40d0a35bfa817a8fe1be964d7263c0617c5e3fd2f5a0f3be01b",
-    "graph.json": "6bb58a5153df1ba646ff48682b714f13b25548ab7ac38e0566d5d23f7939f1c1"
+    "GRAPH_REPORT.md": "e6c5dde7c9fd58eacb74a4fe3cc2b8f8bbb156e5487174e89acf5ac82e3ef62e",
+    "communities.json": "a2a43ec9ac4145636e6aebf63a54a726edba2fb7243ae3afa455f28baefa7f1d",
+    "graph.html": "14fc4308520ba4cfb7a674edeae94bf500b825f25649c2512506046ce7b42e4c",
+    "graph.json": "b3ef7d16550c020008af8d4e54803328be3e4351ba8f7efa2303149db332c59e"
   },
   "schema_version": 1,
-  "source_commit": "a8d16bd6e0c4ac191cac5cd602d44eec84783637",
-  "source_fingerprint": "385b7611ee2acb4a6cad3dd2d856585c2cd1507d7f70fb17c92450bca00235e2",
+  "source_commit": "95dc0138692fd2baec489f4ea25cb77fe9bfc193",
+  "source_fingerprint": "e24f11eeb7e73371858e7a118d6c254e5701d83517ef8f63f24d921b207bf85c",
   "working_tree_changes": [
     "docs/app-spec.md",
     "src/App.test.tsx",
     "src/App.tsx",
-    "src/composer/session-mentions.test.ts",
     "src/composer/session-mentions.ts",
     "src/composer/types.ts"
   ]

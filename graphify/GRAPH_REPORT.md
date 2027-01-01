@@ -1,8 +1,8 @@
 # Agentic Remote - Graphify code map
 
-Snapshot: `385b7611ee2acb4a6cad3dd2d856585c2cd1507d7f70fb17c92450bca00235e2`
+Snapshot: `e24f11eeb7e73371858e7a118d6c254e5701d83517ef8f63f24d921b207bf85c`
 
-Source checkout: `a8d16bd6e0c4ac191cac5cd602d44eec84783637`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
+Source checkout: `95dc0138692fd2baec489f4ea25cb77fe9bfc193`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
 
 Run `python3 graphify/manage.py check` before querying and `python3 graphify/manage.py update` after source changes.
 
@@ -12,12 +12,12 @@ Documentation, styles, images, and other non-code files are inventoried but **no
 
 
 ## Corpus Check
-- 1093 files · ~1,918,002 words
+- 1093 files · ~1,918,475 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
 - 16548 nodes · 48687 edges · 382 communities (323 shown, 41 thin omitted)
-- Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 3685 edges (avg confidence: 0.82)
+- Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 3684 edges (avg confidence: 0.82)
 - Token cost: 0 input · 0 output
 
 ## Community Hubs (Navigation)
@@ -1721,8 +1721,8 @@ _Questions this graph is uniquely positioned to answer:_
   _High betweenness centrality (0.001) - this node is a cross-community bridge._
 - **Why does `Hub` connect `Hub` to `NativeLogins`, `Data`, `Workspace`, `.action`, `KnowledgeBrowser`, `String`, `Binding`, `HubSignal`, `HubSchedule`, `ManagedAccess`?**
   _High betweenness centrality (0.000) - this node is a cross-community bridge._
-- **Are the 14 inferred relationships involving `AppWorkspace()` (e.g. with `readTabMemory()` and `listedTitle()`) actually correct?**
-  _`AppWorkspace()` has 14 INFERRED edges - model-reasoned connections that need verification._
+- **Are the 13 inferred relationships involving `AppWorkspace()` (e.g. with `readTabMemory()` and `referToSession()`) actually correct?**
+  _`AppWorkspace()` has 13 INFERRED edges - model-reasoned connections that need verification._
 - **Are the 2 inferred relationships involving `Workspace` (e.g. with `OracleConversation` and `Snapshot`) actually correct?**
   _`Workspace` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `$schema`, `graphify/vendor/**`, `graphify/.venv/**` to the rest of the system?**

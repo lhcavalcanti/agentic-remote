@@ -221,7 +221,7 @@ import { useSessionCategories, type FailureReport } from './use-session-categori
 import { discardRecordings, keepAudio, UNSAVED, type KeptAudio, type Origin } from './dictation/kept-audio'
 import { UnfinishedRecording } from './dictation/UnfinishedRecording'
 import { useLiveDictation } from './dictation/use-live-dictation'
-import { type ScrollBoxWatch, watchScrollBox } from './scroll-box'
+import { scrollToEnd, type ScrollBoxWatch, watchScrollBox } from './scroll-box'
 import { sessionListCollisions } from './session-list-collisions'
 import { openName, readAddressOrigin, readTabMemory, rememberInTab } from './address-origin'
 import { sessionListAnnouncements } from './session-list-announcements'
@@ -9936,7 +9936,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!timeline) {
       return
     }
-    timeline.scrollTop = timeline.scrollHeight
+    scrollToEnd(timeline, pinnedScrollTopRef.current)
     pinnedScrollTopRef.current = timelineEndRef.current = timeline.scrollTop
     timelineWatch.current?.endInView()
   }, [])

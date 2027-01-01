@@ -23,10 +23,9 @@ export interface ScrollBoxWatch {
    * since its end was put in view at `top`: the box has a width `onLayout` has
    * not run for yet, or the view is past where the end then was, where no
    * reader could have gone unless they opened something there. Above that, it
-   * is the browser's unless the last rows are lower in the view than they were:
-   * as the oldest ones leave, the view moves to the end of that moment, and what
-   * comes next is below it. At another height of the box alone it moves only to
-   * the end.
+   * is the browser's if the last rows then are at the view's end: as the oldest
+   * ones leave, it moves the view to the end of that moment, and what comes next
+   * is below it. At another height of the box alone it moves only to the end.
    */
   movedByLayout(top: number): boolean
   /** Says that the reader is at the box's end now, or near enough to follow it. */
@@ -34,6 +33,18 @@ export interface ScrollBoxWatch {
   /** Whether the view stays where the reader opened something, rather than at the end. */
   holdsOpened(): boolean
   stop(): void
+}
+
+/**
+ * Puts the end of a conversation's scroll box in view, which was last at `was`.
+ *
+ * As what is in view gets shorter, the browser moves the view up to the new
+ * end. It goes back down by as much once there is room, unless something else
+ * has moved the view since. So the app does, also where it is at the end.
+ */
+export function scrollToEnd(box: HTMLElement, was = 0): void {
+  if (box.scrollTop < was) box.scrollTop -= 1
+  box.scrollTop = box.scrollHeight
 }
 
 /**
@@ -137,32 +148,36 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
   let sizes: ResizeObserver | undefined
   let children: MutationObserver | undefined
   let width = box.clientWidth
-  // The last rows as the end was put in view, and how far up from the view's end each began and ended.
+  // How far from the conversation's end each of its last rows began and ended, when the reader was last there.
   let tail: { row: Element; top: number; bottom: number }[] = []
-  const place = (row: Element) => {
-    const end = box.getBoundingClientRect().top + box.clientTop + box.clientHeight
+  const place = (row: Element, end: number) => {
+    const from = box.getBoundingClientRect().top + box.clientTop + end
     const { top, bottom } = row.getBoundingClientRect()
-    return { top: end - top, bottom: end - bottom }
+    return { top: from - top, bottom: from - bottom }
   }
   const endInView = () => {
     if (!sizes) return
     tail = [...box.querySelectorAll<HTMLElement>(ROW)].slice(-TAIL_ROWS)
-      .filter((row) => row.offsetHeight && !row.matches('.message-stack')).map((row) => ({ row, ...place(row) }))
+      .filter((row) => row.offsetHeight && !row.matches('.message-stack'))
+      .map((row) => ({ row, ...place(row, box.scrollHeight - box.scrollTop) }))
   }
-  /** A reader who goes up moves the last rows lower in the view, which the browser by itself never does. */
-  const tailWentLower = () => {
+  /** Whether the last rows are as far from the view's end as they were from the conversation's: it was there for a moment. */
+  const tailAtViewEnd = () => {
     // All of it drawn anew says nothing of the reader.
-    if (tail.length && !tail.some(({ row }) => box.contains(row))) return false
-    // What left from under a row before the view moved brought it lower too.
+    if (tail.length && !tail.some(({ row }) => box.contains(row))) return true
+    // What left from under a row before the view moved brought it closer to the
+    // end. What another took the place of left it where it was.
     let gone = 0
-    return tail.toReversed().every((was, index, rows) => {
+    return tail.toReversed().some((was, index, rows) => {
       if (!box.contains(was.row)) {
         gone += (rows[index + 1]?.bottom ?? was.bottom) - was.bottom
-        return true
+        return false
       }
-      const now = place(was.row)
+      const now = place(was.row, box.clientHeight)
       // A reply grows below where it began, and a fold shrinks above where it ended.
-      return Math.max(now.top - was.top, now.bottom - was.bottom) + gone <= -1
+      const higher = [now.top - was.top, now.bottom - was.bottom].flatMap((by) => [by, by + gone])
+      // At the start, all of it may have fitted for that moment, with room to spare.
+      return box.scrollTop <= 0 ? Math.max(...higher) > -0.5 : higher.some((by) => Math.abs(by) < 1.5)
     })
   }
   if (typeof ResizeObserver === 'function') {
@@ -197,7 +212,7 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
     movedByLayout: (top) => Boolean(sizes) && !scrollingUp() && (
       box.clientWidth !== width ||
       (box.scrollTop > top && !(pressed?.opened && scrolling())) ||
-      (box.scrollTop < top && !tailWentLower())),
+      (box.scrollTop < top && tailAtViewEnd())),
     endInView,
     holdsOpened: () => Boolean(pressed?.opened),
     stop() {

@@ -883,7 +883,8 @@ describe('operator profile and host credentials', () => {
 // client is required by the hub's regular Linux test run.
 it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('returns from the paired CLI flow into the native Swift roster, also after the owner had to sign in', async () => {
   const profile = await fakeCli({ account: 'cat "$0.account"' })
-  const signIn = [{ status: 'Not logged in' }, user, { ...user, status: 'Login token expired' }, user]
+  const signIn = [{ status: 'Not logged in' }, user, { ...user, status: 'Login token expired' }, user,
+    { status: 'Not logged in' }]
   const issuer = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
   const app = Fastify()
   const phone = spawn(resolve('apple/.build/debug/PhoneChecks'), ['paired', point(issuer.publicKey)], {
@@ -931,7 +932,8 @@ it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('returns from the paired CLI fl
       phone.stdin.write(`${confirmed.headers.location}\n`)
     }
     expect((await exit)[0]).toBe(0)
-    expect(fixture.calls).toEqual([checks[0], ...checks, grant, ...checks, checks[0], ...checks, grant, ...checks])
+    expect(fixture.calls).toEqual([checks[0], ...checks, grant, ...checks, checks[0], ...checks, grant, ...checks,
+      checks[0]])
   } finally {
     phone.stdin.end()
     await app.close()

@@ -78,10 +78,16 @@ private final class Roster: URLProtocol, @unchecked Sendable {
     let store = UserDefaults(suiteName: suite)!
     defer { store.removePersistentDomain(forName: suite) }
     let connectionState = ConnectionState()
-    let phone = PhoneModel(store: store, transport: Roster.self, phoneTunnelStorage: connectionState)
+    let device = P256.KeyAgreement.PrivateKey()
+    let binding = TunnelGrant.PhoneAuthorization.binding(device: PhoneLoginKeys.encode(device.publicKey), issuer: issuer)
+    let saved = ConnectionState()
+    func launch() -> PhoneModel {
+        PhoneModel(store: store, transport: Roster.self, logins: NativeLogins(defaults: store, vault: saved),
+                   pairing: { _, _ in binding }, phoneTunnelStorage: connectionState)
+    }
+    let phone = launch()
     let first = phone.profiles.active.id
     let second = phone.profiles.items[1].id
-    let device = P256.KeyAgreement.PrivateKey()
     let other = P256.KeyAgreement.PrivateKey()
     FileHandle.standardOutput.write(Data((PhoneLoginKeys.encode(device.publicKey) + "\n").utf8))
     phone.saveTunnel(address)
@@ -152,6 +158,20 @@ private final class Roster: URLProtocol, @unchecked Sendable {
     precondition(phone.space.tunnelConnected && !phone.needsHubOwner && phone.issue == nil)
     precondition(phone.space.selection == target && phone.space.draft(target) == "Not sent yet")
     phone.space.edit("", for: target)
+
+    // A reason the hub gave before the phone reconnected by itself is old news when that sign-in ends later.
+    await phone.space.refresh()
+    precondition(saved.records[first] != nil)
+    let relaunched = launch()
+    await relaunched.login(device: device, issuer: issuer, browser: FixtureBrowser())
+    precondition(relaunched.needsHubOwner)
+    await relaunched.restore()
+    precondition(relaunched.space.tunnelConnected && !relaunched.needsHubOwner && relaunched.issue == nil)
+    await relaunched.space.refresh()
+    Roster.refused.withLock { $0 = true }
+    await relaunched.space.refresh()
+    precondition(relaunched.space.origin == nil && !relaunched.needsHubOwner)
+    precondition(relaunched.issue?.hasPrefix("Sign in to resume.") == true)
     phone.disconnect()
     precondition(!phone.space.tunnelConnected)
 }

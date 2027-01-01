@@ -1125,9 +1125,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 377,
+  "communities": 382,
   "community_algorithm": "louvain-seed-42",
-  "edges": 51079,
+  "edges": 51075,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1361,7 +1361,7 @@
     "apple/Tests/PhoneChecks/DeliveryStatusChecks.swift": "4e2ee2de79b448efc31a62473b3c086a74a1e9f611229be4482000f13d69150f",
     "apple/Tests/PhoneChecks/FilePreviewChecks.swift": "4ef03345f2115c05062bd80b21fae674f9c3339d7ff059eef15b7e8338e75fc1",
     "apple/Tests/PhoneChecks/OrganizationChecks.swift": "7dabe13e1de62234729603e3613d9cd6148c5011fb7805410fd10b34e133b1ab",
-    "apple/Tests/PhoneChecks/PairedLogin.swift": "938fa6b43b751838e5a4aa929bc48560862390a813a3a4010bf204696fc18719",
+    "apple/Tests/PhoneChecks/PairedLogin.swift": "1e12662140974455085de74b6f3ab7104efbf9b9dc249c493ce638bc9b528912",
     "apple/Tests/PhoneChecks/PhoneChecks.swift": "83d0a425c394235e4729aab8e0ecb210f7e12e231a6a0d6ef81af71537f3bfb2",
     "apple/Tests/PhoneComposition/AgenticPhoneApp.swift": "f7d9a58964f15f555e51f0754acbe5cb54916bee9966273670fe64e2b8e82ad2",
     "apple/Tests/PhoneComposition/PhoneUITests.swift": "94069abcbb15b38bf7cf3dfb308892a6ec09a53d40f9626ff70edc623aaa40cd",
@@ -2072,7 +2072,7 @@
     "server/phone-enrollment.ts": "0ec2ce9ad475ee35db29bf968c83fe0f71ff948a75f65b097d75a9de6d5dfdac",
     "server/phone-login-compact.test.ts": "833f0f8f3aed817aa40406394ed4aa150e922fa297c167e0867302a8fedfbf88",
     "server/phone-login-compact.ts": "fe1b78d76627c48e8382b1ad04f8c8426229b6a69d52dfbca937a75ea0c42eee",
-    "server/phone-login-issuer.test.ts": "a7e32b70cfed0d6832dcaff495b0ebade8d8ee37ebcccaaad9e781ba0f35c15b",
+    "server/phone-login-issuer.test.ts": "4b89f6ffb4067c4f19d11a3c025ccb3fe05341f28782c62845640c51d12d1bdd",
     "server/phone-login-issuer.ts": "661b909a6303fe137f969151b84ee4b7cf003f77352a767f6bb4d7d251b20e6f",
     "server/phone-login-ledger.test.ts": "a1c50a6a8b988c690c8d90ab559242025e4a524e362a3e71d3abecd3a695c0fe",
     "server/phone-login-ledger.ts": "c977e1893987ea36d007c4239413fd94928d00aa4b340636727907e4cdab43c6",
@@ -3139,15 +3139,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c1ac1b76a6ec4160cf0342fd80fd8b49212d96c9d07e1a13c6b3177b68358eee",
-    "communities.json": "b318cbe7eb13f459302cc3b3a6bbb1803f2da4b7f9cf04389f3f712cd71590c7",
-    "graph.html": "7b7cb8517582178d934a56027e284c13025e07b4737eefea3d2e5b1252723251",
-    "graph.json": "c6ffafb20a0fd3ef1706e9e99ec030967c2e3a686851c3429733d051ab8d169f"
+    "GRAPH_REPORT.md": "09f3208ed9b3272c36ed1f1ecb40ce9e636f61b25ebf27af69d3cec1ffd5df86",
+    "communities.json": "6c97d16997a2bd1118e29a8ebd462650184eb8ffbcf7e0172dea7c503f4695b0",
+    "graph.html": "21c6f136ea2d1efcf7fa4b74425789ba8ed9efa2b8fcce3bb81a7b29778ba2fc",
+    "graph.json": "9e177037e3609292837c8deb79a395ef6ce98da2ec0c850d5ebe7ec410e47d6a"
   },
   "schema_version": 1,
-  "source_commit": "ed55ce4dc2ba01b728a17f7cc677626b5a51248a",
-  "source_fingerprint": "df4c048475df6479dbc65afd2316bdad10f259f00905034e4c8809630d7c70e4",
+  "source_commit": "8e47ba91be0ff92a1531bb79b696be35565f4c7d",
+  "source_fingerprint": "6ef685b04f765267bcc5ff267b606ba1565d72bdd3034a8c190bc1d2995a5098",
   "working_tree_changes": [
-    "apple/Sources/PhoneUI/PhoneModel.swift"
+    "apple/Tests/PhoneChecks/PairedLogin.swift",
+    "server/phone-login-issuer.test.ts"
   ]
 }

@@ -161,24 +161,32 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
       .filter((row) => row.offsetHeight && !row.matches('.message-stack'))
       .map((row) => ({ row, ...place(row, box.scrollHeight - box.scrollTop) }))
   }
-  /** Whether the last rows are as far from the view's end as they were from the conversation's: it was there for a moment. */
-  const tailAtViewEnd = () => {
-    // All of it drawn anew says nothing of the reader.
-    if (tail.length && !tail.some(({ row }) => box.contains(row))) return true
+  /**
+   * Whether the view is where the browser moved it, to what was the end for a
+   * moment: one of the last rows is as far from the view's end as it was from
+   * the conversation's, or none is lower in the view, as what left above since
+   * brought them all higher. A reader who goes up moves them lower.
+   */
+  const movedToAnEnd = () => {
+    const now = new Map(tail.filter(({ row }) => box.contains(row)).map((was) => {
+      const { top, bottom } = place(was.row, box.clientHeight)
+      // A reply grows below where it began, and a fold shrinks above where it ended.
+      return [was, [top - was.top, bottom - was.bottom]]
+    }))
     // What left from under a row before the view moved brought it closer to the
     // end. What another took the place of left it where it was.
     let gone = 0
-    return tail.toReversed().some((was, index, rows) => {
-      if (!box.contains(was.row)) {
-        gone += (rows[index + 1]?.bottom ?? was.bottom) - was.bottom
-        return false
-      }
-      const now = place(was.row, box.clientHeight)
-      // A reply grows below where it began, and a fold shrinks above where it ended.
-      const higher = [now.top - was.top, now.bottom - was.bottom].flatMap((by) => [by, by + gone])
-      // At the start, all of it may have fitted for that moment, with room to spare.
-      return box.scrollTop <= 0 ? Math.max(...higher) > -0.5 : higher.some((by) => Math.abs(by) < 1.5)
-    })
+    return tail.length > 0 && (![...now.values()].some((higher) => Math.max(...higher) <= -1) ||
+      tail.toReversed().some((was, index, rows) => {
+        const edges = now.get(was)
+        if (!edges) {
+          gone += (rows[index + 1]?.bottom ?? was.bottom) - was.bottom
+          return false
+        }
+        const higher = edges.flatMap((by) => [by, by + gone])
+        // At the start, all of it may have fitted for that moment, with room to spare.
+        return box.scrollTop <= 0 ? Math.max(...higher) > -0.5 : higher.some((by) => Math.abs(by) < 1.5)
+      }))
   }
   if (typeof ResizeObserver === 'function') {
     sizes = new ResizeObserver(() => {
@@ -212,7 +220,7 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
     movedByLayout: (top) => Boolean(sizes) && !scrollingUp() && (
       box.clientWidth !== width ||
       (box.scrollTop > top && !(pressed?.opened && scrolling())) ||
-      (box.scrollTop < top && tailAtViewEnd())),
+      (box.scrollTop < top && movedToAnEnd())),
     endInView,
     holdsOpened: () => Boolean(pressed?.opened),
     stop() {

@@ -42,7 +42,7 @@ async function freshComputer(environment: string[] = []) {
   const sources = path.join(root, 'sources')
   const calls = path.join(root, 'calls')
   await Promise.all([
-    ...['bin', 'config', 'dist', 'server', 'shared', 'node_modules'].map((name) =>
+    ...['bin', 'config', 'dist', 'server', 'shared', 'phone-pair', 'node_modules'].map((name) =>
       mkdir(path.join(repository, name), { recursive: true })),
     mkdir(path.join(home, '.config/agentic-remote'), { recursive: true }),
     mkdir(bin, { recursive: true }),

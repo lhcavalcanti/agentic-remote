@@ -1598,6 +1598,7 @@ describe('promotion monitor', () => {
         ['dist/index.html', 'candidate'],
         ['server/fixture.ts', 'export {}'],
         ['shared/fixture.ts', 'export {}'],
+        ['phone-pair/agentic-remote-phone-pair', 'synthetic root tool'],
         ['node_modules/fixture.txt', 'synthetic dependency'],
         ['tsconfig.json', '{}'],
         ['tsconfig.server.json', '{}'],
@@ -1608,7 +1609,7 @@ describe('promotion monitor', () => {
         await writeFile(file, content)
       }
       await git(context.dev, 'add', '-f', 'bin/agentic-remote', 'dist', 'server', 'shared',
-        'node_modules', 'tsconfig.json', 'tsconfig.server.json')
+        'phone-pair', 'node_modules', 'tsconfig.json', 'tsconfig.server.json')
       await git(context.dev, 'commit', '-m', 'exercise actual publication CLI')
       await git(context.dev, 'push', 'origin', 'main')
       const bin = path.join(context.root, 'bin')

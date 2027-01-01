@@ -2109,7 +2109,7 @@
     "server/phone-login.ts": "97588f3ae055cfea91da8e88f55aa2f363d3c9e9abd61cc8eb7fbab1c58ba86e",
     "server/plan-approval.ts": "38cbb1ea0361fb449961a43395c9632b56f15868226c1476fcd3e7905996ca40",
     "server/projection-test-helpers.ts": "9a6fb93727a17adf5fe42592bcf2cc5a5df0f15785b4589d63a3367ac8a2c1b3",
-    "server/promotion-monitor.test.ts": "22faddab46cd6c40cd0cfd1bc6bf1bc3c1487685fb8127145966151eaac489ce",
+    "server/promotion-monitor.test.ts": "8ea32b876eee679cfabff7d76ec357f4373b3d406e79a95a1d4b90ef843d3d34",
     "server/promotion-setup-execution.test.ts": "1ad58247e5311d1e4f3621361dbd93f73f8dc2fc230cdc93c57a548381affdaf",
     "server/promotion-setup.test.ts": "7c1b6c1ec33faaded0ff8e3d42d60c60bfe6b5801b0bf6b66cf8d8442655fc43",
     "server/prompt-form-layout.test.ts": "74ae644b07a6a745c1541c4106492b27b24729dffdbe9d90f111125b06373ce6",
@@ -2295,7 +2295,7 @@
     "server/user-input-form.ts": "7585c98a3ddc2dbbf8f99ab91f5a7cf00277592267748612088f7ceeadd044e9",
     "server/user-input-reply.ts": "73bbbf18ee812002508d4986a4f4a79ba44d103db0027df1554047697b52fd49",
     "server/version-policy.test.ts": "6af180a50f0dc5f2967153c4324ba64e4de77b732226cd76dfe390a33b567e77",
-    "server/voice-model-setup.test.ts": "fd9ef99b5ee59740c26854871440bb6c70a9fd8bec3f3fc11c2d2d0e73e71210",
+    "server/voice-model-setup.test.ts": "6841b7cfd0360aad29f4fb007e9ae26252afc3088ede66092c135aa07093d48a",
     "server/word-error-rate.test.ts": "1155d1b95c7c4ef1d8206b84a47a73519ac725feb2a91b48b83d8ffb8d8ccca0",
     "server/word-error-rate.ts": "b71df5dfc180222db6b1259958e564e2144ecd5522f33289f5d6e64148c9df9e",
     "server/worker-environment.ts": "0181ee50d47e7143c39f5e1ee1b56bd83ae82a07113b7e5a455cba035d498ac6",
@@ -3183,18 +3183,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "84f555db10a78fd595c5603802bc732d59e786ca65485e7136de4acd8d76186e",
+    "GRAPH_REPORT.md": "98ae349b58908a9c5ba2d52dffa57e2252612a9e415a70ee26f1209a56e63d44",
     "communities.json": "dc989c1126a08d3efe3fc08e1177b56ab92d74b7d7f27ec55665c586cab6f4b5",
-    "graph.html": "641dd9d7f98568680b1382c33b9631270da93363c36cbcbf83e40c3bc4a9dffb",
-    "graph.json": "cab3daaacf79e8f651399b8ca6f3a102d9f8cbefb56fac99570bae9a6f3c2104"
+    "graph.html": "28e8872686daf4c68fccfea5a9a256a885796ce850ffa689b627eaf23266bb43",
+    "graph.json": "95a7cfe78a8c9718be5c2268a775bcc655a6bda59208e63b4d099186742a502f"
   },
   "schema_version": 1,
-  "source_commit": "95163f171e3ba6c46165b83c6eba9e965c761962",
-  "source_fingerprint": "feda12b0f506e2f6c4236e1569c657ec2d98cb95deeb91c29651e0b44d4579e4",
+  "source_commit": "bd4ecc13039fe4153f9ae080418b67c02947b032",
+  "source_fingerprint": "ccd0d49a0eab67701d2934fe0687a205349fa24d3d63463acc80ebd8eff3e139",
   "working_tree_changes": [
-    "config/phone-pair-owner-setup.sh.example",
-    "docs/phone-login.md",
-    "server/phone-enrollment-command.test.ts",
-    "server/phone-enrollment-command.ts"
+    "server/promotion-monitor.test.ts",
+    "server/voice-model-setup.test.ts"
   ]
 }

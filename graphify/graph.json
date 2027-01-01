@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "95163f171e3ba6c46165b83c6eba9e965c761962",
+  "built_at_commit": "bd4ecc13039fe4153f9ae080418b67c02947b032",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -379883,7 +379883,7 @@
       "relation": "contains",
       "source": "server_promotion_monitor_test",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L1941",
+      "source_location": "L1942",
       "target": "server_promotion_monitor_test_canaryruns",
       "weight": 1.0
     },
@@ -379960,7 +379960,7 @@
       "relation": "contains",
       "source": "server_promotion_monitor_test",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2078",
+      "source_location": "L2079",
       "target": "server_promotion_monitor_test_interruptedatlocalverified",
       "weight": 1.0
     },
@@ -379993,7 +379993,7 @@
       "relation": "contains",
       "source": "server_promotion_monitor_test",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2279",
+      "source_location": "L2280",
       "target": "server_promotion_monitor_test_pause",
       "weight": 1.0
     },
@@ -380050,7 +380050,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_canaryruns",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L1942",
+      "source_location": "L1943",
       "target": "server_promotion_monitor_test_calls",
       "weight": 1.0
     },
@@ -380158,7 +380158,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_interruptedatlocalverified",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2081",
+      "source_location": "L2082",
       "target": "server_promotion_monitor_test_adddownstream",
       "weight": 1.0
     },
@@ -380170,7 +380170,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_interruptedatlocalverified",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2103",
+      "source_location": "L2104",
       "target": "server_promotion_monitor_test_calls",
       "weight": 1.0
     },
@@ -380182,7 +380182,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_interruptedatlocalverified",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2095",
+      "source_location": "L2096",
       "target": "server_promotion_monitor_test_git",
       "weight": 1.0
     },
@@ -380194,7 +380194,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_interruptedatlocalverified",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2079",
+      "source_location": "L2080",
       "target": "server_promotion_monitor_test_healthyreleasefixture",
       "weight": 1.0
     },
@@ -380206,7 +380206,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_interruptedatlocalverified",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2098",
+      "source_location": "L2099",
       "target": "server_promotion_monitor_test_monitor",
       "weight": 1.0
     },
@@ -380218,7 +380218,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_interruptedatlocalverified",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2086",
+      "source_location": "L2087",
       "target": "server_promotion_monitor_test_stub",
       "weight": 1.0
     },
@@ -738023,7 +738023,7 @@
       "label": "canaryRuns()",
       "norm_label": "canaryruns()",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L1941"
+      "source_location": "L1942"
     },
     {
       "_callable": true,
@@ -738107,7 +738107,7 @@
       "label": "interruptedAtLocalVerified()",
       "norm_label": "interruptedatlocalverified()",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2078"
+      "source_location": "L2079"
     },
     {
       "_callable": true,
@@ -738143,7 +738143,7 @@
       "label": "pause()",
       "norm_label": "pause()",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2279"
+      "source_location": "L2280"
     },
     {
       "_callable": true,

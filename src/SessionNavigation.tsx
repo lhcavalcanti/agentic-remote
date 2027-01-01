@@ -43,6 +43,7 @@ import {
   sessionActivityTime,
   sessionKey,
   sessionPresentation,
+  listedSessionPresentation,
   sessionSortFrom,
   shortPath,
   taskSnapshot,
@@ -317,17 +318,11 @@ function SortableSessionItem({
   // Hub-owned too, and shared by every browser on it.
   const unread = unreadSessions.has(sessionKey(session))
   const markingUnread = markingUnreadSessions.has(sessionKey(session))
-  // Anything asking for the reader wins over a fork in flight.
-  const forking = Boolean(forkingSessions?.has(sessionKey(session))) && !presentation.needsAttention
-  const forkProblem = forking || presentation.needsAttention ? undefined : forkProblems?.get(sessionKey(session))
-  const rowPresentation: SessionPresentation = forking
-    ? { ...presentation, state: 'running', label: 'Forking…', description: 'Forking…' }
-    : forkProblem
-      ? { ...presentation, state: forkProblem.retry ? 'error' : 'unconfirmed',
-          label: forkProblem.retry ? 'Fork failed' : 'Check fork', description: forkProblem.message }
-    : uiV2 && presentation.state === 'tasks'
-      ? { ...presentation, state: 'running', label: 'Working', description: 'Working' }
-      : presentation
+  const rowPresentation = listedSessionPresentation(presentation, {
+    uiV2,
+    forking: forkingSessions?.has(sessionKey(session)),
+    forkProblem: forkProblems?.get(sessionKey(session)),
+  })
   const state = rowPresentation === presentation && !uiV2 && presentation.state === 'tasks' && runningBackgroundTasks > 0
     ? null
     : <SessionState presentation={rowPresentation} activityTitle={uiV2 ? activity.title : undefined} />

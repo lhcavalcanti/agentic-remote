@@ -59,6 +59,9 @@ import { HUB_EVENT_KEEPALIVE } from '../shared/event-socket.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { sessionReadOptions, transcriptPageQuerySchema, transcriptWindowParam } from './transcript-window-query.js'
 import { windowSession } from '../shared/transcript-window.js'
+import { sessionReferenceFilename, type SessionReferenceTarget } from '../shared/session-references.js'
+import { renderSessionReference } from './session-reference.js'
+import { onlineComputer, referableComputer, type SessionReferences } from './session-references.js'
 import { sessionRetentionPatchSchema } from './session-retention.js'
 import {
   registerOracleVoiceRoutes,
@@ -83,6 +86,8 @@ const sessionOrderEntryParamsSchema = z.object({
   computerId: z.string().min(1).max(200),
   sessionId: z.string().min(1).max(200),
 })
+
+const sessionReferenceSchema: z.ZodType<SessionReferenceTarget> = sessionOrderEntryParamsSchema
 
 // One change per request: hiding a session, or marking it read or unread.
 const sessionOrderEntrySchema = z
@@ -434,6 +439,7 @@ export async function registerHubRoutes(
   provenance?: Pick<ManagerStore, 'sessionProvenance'> & Partial<Pick<ManagerStore, 'recordUserSession' | 'recordSessionReplacement'>>,
   sessionCategories?: SessionCategoryStore,
   lastOpenedSession?: LastOpenedSessionStore,
+  references?: Pick<SessionReferences, 'store'>,
 ): Promise<void> {
   const projection = sessionProvenanceProjection(provenance, scheduler)
   function requestPairingGuard(computerId: string, generationHeader: string | string[] | undefined) {
@@ -825,6 +831,38 @@ export async function registerHubRoutes(
         await markSessionNotificationsRead(computerId, sessionId)
       }
       return { session }
+    },
+  )
+
+  // A file about another session, kept with this one as an upload. The target
+  // is read as `?passive=1` reads it, so referring to it changes nothing there.
+  app.post<{ Params: SessionParams }>(
+    '/api/computers/:computerId/sessions/:sessionId/references',
+    async (request, reply) => {
+      const { computerId, sessionId } = request.params
+      const target = sessionReferenceSchema.parse(request.body)
+      const sameComputer = target.computerId === computerId
+      if (sameComputer && target.sessionId === sessionId) {
+        throw Object.assign(new Error('A session cannot refer to itself.'), { statusCode: 400 })
+      }
+      onlineComputer(manager.listComputers(), computerId)
+      const computer = referableComputer(manager.listComputers(), target.computerId)
+      // Whole, as Oracle reads one: any number of tool calls can follow the latest prompt.
+      const session = await manager.readSession(target.computerId, target.sessionId)
+      const text = renderSessionReference({ session, computerName: computer.name, sameComputer, madeAt: new Date() })
+      const identity = manager.computerIdentity(target.computerId)
+      const name = sessionReferenceFilename(identity, target.sessionId)
+      return reply.code(201).send(await manager.storeSessionReference(computerId, sessionId, {
+        name,
+        text,
+        target: {
+          computerId: identity,
+          sessionId: target.sessionId,
+          computerName: computer.name,
+          title: session.title.replace(/\s+/g, ' ').trim().slice(0, 200),
+          provider: session.provider ?? 'copilot',
+        },
+      }, references!))
     },
   )
 

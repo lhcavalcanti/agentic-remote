@@ -176,6 +176,77 @@ test.describe('layout changes', () => {
     fixture.assertHealthy()
   })
 
+  for (const anchoring of [true, false]) test(`a reader at the end stays there as the conversation gets shorter and longer in one go (scroll anchoring: ${anchoring})`, async ({ page }, testInfo) => {
+    const { fixture } = await open(page, testInfo.project.use.baseURL!)
+    // As in Safari, which has none.
+    if (!anchoring) await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' })
+    for (const box of ['.timeline', '.manager-transcript']) {
+      // As when the oldest messages leave just before the next one comes: in
+      // between, the browser moves the view up to where the end is for that
+      // moment. It says so before the app hears of the new layout, which on a
+      // page as still as this one is otherwise the other way around.
+      const change = (first: number, last: number) => page.locator(box).evaluate((element, [first, last]) => {
+        const rows = element.querySelectorAll<HTMLElement>('.message-stack > *, :scope > li')
+        const before = element.scrollTop
+        rows[0].style.paddingBottom = `${first}px`
+        const moved = element.scrollTop - before
+        rows[rows.length - 1].style.paddingBottom = `${last}px`
+        element.dispatchEvent(new Event('scroll'))
+        return moved
+      }, [first, last])
+      await change(100, 0)
+      await expect.poll(() => belowView(page, box)).toBeLessThanOrEqual(1)
+      // Tools in view fold before that. The browser moves up for it, and would go back down by as much once it can.
+      for (const height of [60, 40]) {
+        await page.locator(box).evaluate((element, height) => {
+          const rows = element.querySelectorAll<HTMLElement>('.message-stack > *, :scope > li')
+          rows[rows.length - 3].style.paddingBottom = `${height}px`
+        }, height)
+        await page.waitForTimeout(200)
+        expect(await belowView(page, box)).toBeLessThanOrEqual(1)
+      }
+      for (const [first, last] of [[70, 300], [40, 600]]) {
+        expect(await change(first, last)).toBe(-30)
+        await page.waitForTimeout(200)
+        expect(await belowView(page, box)).toBeLessThanOrEqual(1)
+      }
+      // A row of the same height comes as the oldest leaves.
+      expect(await page.locator(box).evaluate((element) => {
+        const rows = element.querySelectorAll<HTMLElement>('.message-stack > *, :scope > li')
+        const [height, before] = [element.scrollHeight, element.scrollTop]
+        const row = rows[0].cloneNode(true) as HTMLElement
+        rows[0].style.display = 'none'
+        const moved = element.scrollTop - before
+        rows[0].parentElement!.append(row)
+        element.dispatchEvent(new Event('scroll'))
+        return [moved < -48, element.scrollHeight - height]
+      })).toEqual([true, 0])
+      await page.waitForTimeout(200)
+      expect(await belowView(page, box)).toBeLessThanOrEqual(1)
+      await expect(page.getByRole('button', { name: 'Scroll to latest' })).toHaveCount(0)
+    }
+
+    // Going somewhere else in it, as finding text does, still leaves the end,
+    // also as the oldest that is left goes and the reply grows.
+    await page.locator('.timeline').evaluate((element) => {
+      element.scrollTop -= 400
+      void element.scrollHeight
+      element.querySelectorAll<HTMLElement>('.message-stack > *')[1].style.display = 'none'
+      element.querySelector<HTMLElement>('.message-stack')!.lastElementChild!.append('More. '.repeat(400))
+      element.dispatchEvent(new Event('scroll'))
+    })
+    await page.waitForTimeout(200)
+    await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeVisible()
+
+    // And again after they scrolled back down, past what came meanwhile.
+    await page.locator('.timeline').hover()
+    await page.mouse.wheel(0, 10_000)
+    await expect(page.getByRole('button', { name: 'Scroll to latest' })).toHaveCount(0)
+    await page.locator('.timeline').evaluate((element) => { element.scrollTop -= 400 })
+    await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeVisible()
+    fixture.assertHealthy()
+  })
+
   test('what a button opens in the conversation stays under the pointer', async ({ page }, testInfo) => {
     const { fixture } = await open(page, testInfo.project.use.baseURL!)
     const timeline = page.locator('.timeline')

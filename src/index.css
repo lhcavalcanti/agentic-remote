@@ -4471,6 +4471,45 @@ button {
   text-transform: uppercase;
 }
 
+/* The session that left a prompt, in the place of "You". */
+.message__from {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+button.message__from {
+  position: relative;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-transform: inherit;
+}
+
+.message__label .message__from {
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+/* Only upward: a tap on the text under it is for the text. */
+@media (pointer: coarse) {
+  button.message__from::after {
+    position: absolute;
+    inset: -14px 0 0 -8px;
+    content: "";
+  }
+
+  .message__metadata:has(.message__from) {
+    margin-bottom: 8px;
+  }
+}
+
 .message__timestamp {
   flex: 0 0 auto;
   color: var(--muted);
@@ -5378,6 +5417,18 @@ button {
 
 .queued-prompt:last-child {
   border-bottom: 0;
+}
+
+/* Another session's message can't be edited; its Remove stays in line. */
+.queued-prompt--from > .icon-button--danger {
+  grid-column: -2;
+}
+
+.queued-prompt__from {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Waiting for its session, in the order it will be sent; there is nothing
@@ -7476,6 +7527,12 @@ button {
   overflow-y: auto;
 }
 
+/* A short window puts the menu behind the conversation's header. Level with it,
+   the menu shows, yet Knowledge stays above; Session actions opens over both. */
+.conversation:not(:has(.session-actions__panel)) > .composer-area:has(.command-menu) {
+  z-index: 6;
+}
+
 .command-menu__item {
   display: grid;
   width: 100%;
@@ -7505,7 +7562,12 @@ button {
 }
 
 .command-menu__item strong {
+  display: -webkit-box;
+  overflow: hidden;
   font-size: 12px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .command-menu__item small,
@@ -7662,6 +7724,11 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.composer-attachment__details .composer-attachment__reason {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .composer-attachment__details strong {

@@ -22,6 +22,7 @@ import type {
 import { resolveDataDirectory } from './paths.js'
 import { isNativeTerminalApproval, permissionActivity } from './terminal-approval-events.js'
 import { canArchiveSession, mergeSessionRetention, sessionRetentionSchema } from './session-retention.js'
+import { nameAfterFirstPrompt } from './session-title.js'
 import { closedSessionContext, isClosedSessionContext } from '../shared/closed-sessions.js'
 import { skippedMessageNotice, skippedMessageNoticePrefix } from '../shared/skipped-message.js'
 import {
@@ -2720,12 +2721,7 @@ export class SessionStore {
       session.updatedAt = createdAt
       session.status = 'running'
       session.activity = 'Thinking'
-      if (
-        !options.preserveTitle &&
-        session.messages.filter((message) => message.role === 'user').length === 1
-      ) {
-        session.title = content.length > 52 ? `${content.slice(0, 52)}…` : content
-      }
+      if (!options.preserveTitle) nameAfterFirstPrompt(session, content)
     })
   }
 

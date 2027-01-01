@@ -600,6 +600,8 @@ export interface SessionDetail extends SessionSummary {
 
 export interface ComputerSummary {
   id: string
+  /** Its own identity, where this hub routes to it by another ID since it was paired again. */
+  nodeId?: string
   name: string
   isLocal: boolean
   online: boolean
@@ -672,6 +674,8 @@ export interface NodeInfo {
   version: string
   eventSocketIdentity?: 1
   skillSettings?: { version: number }
+  /** Stores mentions of other sessions with the permission to ask them. */
+  sessionReferences?: { version: number }
   providers?: AgentProviderCapability[]
   voice?: VoiceBackendCapability
   hostTelemetry?: import('./host-telemetry.js').HostTelemetryCapability

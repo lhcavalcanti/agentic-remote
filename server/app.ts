@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readFile, realpath } from 'node:fs/promises'
@@ -44,6 +45,9 @@ import {
 import { KnowledgeStore } from './knowledge-store.js'
 import { NodeIdentityStore } from './node-identity.js'
 import { registerNodeRoutes } from './node-routes.js'
+import { SessionReferenceGrants } from './session-reference-grants.js'
+import { registerSessionReferenceRoutes } from './session-reference-routes.js'
+import { referableComputer, SessionReferences } from './session-references.js'
 import { registerResponseCompression } from './response-compression.js'
 import { registerStaticFiles } from './static-files.js'
 import { resolveDataDirectory } from './paths.js'
@@ -149,6 +153,8 @@ export interface BuildAppOptions {
   serveStatic?: boolean
   role?: ServerRole
   dataDirectory?: string
+  /** Where the `agentic-remote` command is, for sessions to ask the ones mentioned to them. */
+  referenceCommand?: () => Promise<string | undefined>
   pushService?: PushNotificationService
   transcriptionService?: TranscriptionService
   knowledgeStore?: KnowledgeStore
@@ -579,6 +585,44 @@ export async function buildApp(
     snapshot: () => localModels.snapshot(),
     ...(speechManager ? { actions: speechManager } : {}),
   }
+  let manager: ComputerManager | undefined
+  // A hub reaches its own sessions and its paired computers', a node its own.
+  const referenceGrants = new SessionReferenceGrants([
+    path.join(dataDirectory, 'uploads'), path.join(dataDirectory, 'claude', 'uploads'),
+  ])
+  const references = new SessionReferences(service, referenceGrants, {
+    route: (id) => manager ? manager.routeTo(id) : id === identity.info.id ? id : undefined,
+    read: async (computerId, sessionId, use) => {
+      if (!manager) return service.getSession(sessionId, { window: 1 })
+      const { name } = referableComputer(manager.listComputers(), computerId)
+      if (use === 'tells' && !await manager.takesSessionMessages(computerId)) {
+        throw Object.assign(new Error(`Update ${name} to leave its sessions a message. Nothing was sent.`), { statusCode: 409 })
+      }
+      return manager.readSession(computerId, sessionId, { window: 1 })
+    },
+    ask: async (computerId, sessionId, question) => {
+      if (manager) return manager.askSession(computerId, sessionId, question)
+      if (service.askSession) return service.askSession(sessionId, question)
+      throw Object.assign(new Error('Side questions are not available on this computer.'), { statusCode: 501 })
+    },
+    send: (computerId, sessionId, content) => {
+      // Accepted under an ID, a message waits in the saved queue whatever the session is doing. It never touches a terminal.
+      const deliveryId = `reference:${randomUUID()}`
+      return manager ? manager.sendMessage(computerId, sessionId, { content, enqueue: true, deliveryId })
+        : service.sendMessage(sessionId, content, true, undefined, false, deliveryId)
+    },
+    self: (ownerId) => {
+      // A recovery keeps the uploads under the ID the session had before.
+      const session = service.getSession(ownerId, { window: 1 }) ??
+        service.listSessions().find(({ replacedSessionIds }) => replacedSessionIds?.includes(ownerId))
+      const sessionId = session?.id ?? ownerId
+      return {
+        computerId: identity.info.id, sessionId, title: session?.title ?? 'Another session',
+        lineage: session?.replacedSessionIds?.[0] ?? sessionId,
+      }
+    },
+  }, () => identity.info.name, app.log, options.referenceCommand)
+  registerSessionReferenceRoutes(app, references)
   await registerNodeRoutes(
     app,
     service,
@@ -591,9 +635,9 @@ export async function buildApp(
     skillSettings,
     liveDictation,
     transcriptionModels,
+    references,
   )
 
-  let manager: ComputerManager | undefined
   let pushService: PushNotificationService | undefined
   let notificationCenter: NotificationCenterService | undefined
   let hostAlerts: HostAlertMonitor | undefined
@@ -1080,6 +1124,7 @@ export async function buildApp(
       managerStoreReady ? managerStore : undefined,
       sessionCategoryStore,
       lastOpenedSessionStore,
+      references,
     )
     await registerPhoneLogin(app, options.phoneLogin)
     if (!notificationCenter && managerAgent) pushService.attachOracle(managerAgent)

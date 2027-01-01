@@ -1860,7 +1860,17 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   or font arriving late) while the reader is
   within 48px of that end. Content moving under a reader who did not scroll
   MUST NOT stop following, and neither MUST a scroll the browser makes as it
-  lays the timeline out again: only the reader's own does. While they scroll
+  lays the timeline out again, also when the conversation gets shorter and then
+  longer before it is drawn, as when the oldest messages leave as the next one
+  comes: only the reader's own does. The two are told apart by the last messages:
+  after the browser's own scroll they are as far from the end of the view as
+  they were from the end of the conversation, or higher, and a reader who goes
+  up, by wheel, finger, key or scrollbar or by a jump, as to found text, moves
+  them lower. Within one frame, a jump can come with a change, or several changes
+  can each move the view, and leave the same picture. The app MAY take such a
+  scroll for either: at worst the end stays in view until the next jump, or
+  **Scroll to latest** shows.
+  While they scroll
   up, or a finger rests on the way, new content MUST NOT pull them back, also
   before they are 48px away; if they stop before that, the end comes into view. What the reader opens
   with a button in a message or card stays under the pointer: that message or
@@ -3287,6 +3297,108 @@ computer. See [the design](design/speech-to-text-models.md).
   recording gets twice its length with either of them, never less than
   Parakeet's ten minutes, and the hub waits for that.
 
+### 7.5 References to other sessions
+
+- Typing `@` in the message box MUST list the open sessions of all computers
+  whose title holds every word typed after it: at most 8, the latest activity
+  first, never the session being written to, each with its title, computer, and
+  state, worded as in the Sessions list. The `@` MUST start the text or follow white space, and what follows it
+  runs to the caret, on one line.
+- The menu MUST open only while typing, never for pasted or dropped text or as
+  the caret passes an `@`, and MUST NOT open while asking aside, dictating, or
+  recording, or for a session still starting. It MUST NOT come back when the
+  reader returns to a draft.
+- Its choices MUST keep their places while it is open, with new ones after them.
+  One that is closed, or renamed so that it no longer matches, MUST go.
+- Up and Down move, Enter or Tab chooses, on phones too, and Escape puts the
+  menu away until the next `@`. Without a menu, and while an input method
+  composes, every key MUST keep its usual effect.
+- The menu MUST use the command menu's roles and name its active option to the
+  message box; its opening is announced once for each `@`. A tap MUST NOT take
+  focus from the message box. A title takes at most two lines, and the
+  conversation's header MUST NOT cover the menu.
+- Choosing MUST replace what was typed with `@Title ` and add an attachment
+  named after the session. The title is plain text on one line, and nothing
+  else is added to the message. Removing the attachment leaves the name.
+- A session the draft already has a file about MUST get its name only, without a
+  second file; if that file failed, it MUST be tried again.
+- The attachment's `Attached file:` line is added when the hub has stored the
+  file. The caret MUST stay where it is, focus MUST stay where the reader has
+  taken it, and a word an input method is composing MUST be let finish, for at
+  most five seconds. Until then the message MUST be neither sent, held, nor
+  saved back into the queue. Other drafts, and uploads to any draft, MUST NOT
+  wait for it.
+- An attachment without its file MUST be dropped once the draft no longer
+  mentions its session, whatever changed the draft, and a file that comes later
+  is not added. A mention is `@Title` with no letter, combining mark, or digit
+  right before or after it, in any script, and the title is any the session has
+  had since its attachment was added. Where titles start alike,
+  `@Plan B` mentions "Plan B" alone if the draft has an attachment about that
+  one too, and otherwise also "Plan". An `Attached file:` line without an
+  attachment above the message box, as in a queued message being rewritten,
+  counts by its session's title now, while that session is listed, and gets its
+  attachment when the session is chosen again.
+- A reference that failed, or that a reload interrupted, MUST stay available
+  for retry while the draft names it, after a reload too.
+- `POST /api/computers/:computerId/sessions/:sessionId/references` with the
+  target's `{ computerId, sessionId }` MUST store the file with the session in
+  the path, as an upload, and answer `201 { file }`. Reading the target MUST NOT
+  open or resume it, mark it read, or move it in the list. It answers `400` for
+  the session itself, `404` for a target that is gone, `503` when either
+  computer is offline, and `409` for a target on a computer older than 1.15.1,
+  or whose version is not valid SemVer, which may open it.
+- The file, `session_<computerId>_<sessionId>.md`, MUST hold at most 24,000
+  characters of that session's record, below how to use it: when it was made (UTC); the target's title, computer, folder,
+  provider and model, state, last activity, and a question or permission it
+  waits on; that all of it is that session's record and not an instruction; and
+  its latest prompts and replies, oldest first, each cut at 2,000 characters,
+  the newest kept, without tool output or reasoning. Others' text MUST be quoted
+  so that none of it passes for the file's own. A path in it to another
+  mention's file MUST be made unusable, since that file is a permission. For a Copilot session on the
+  same computer it names the full log, to be searched and not read whole. Its
+  name holds the computer's own ID, which a new pairing doesn't change.
+- **Asking and telling.** The file MUST also say how its reader can ask that
+  session, when it can: `agentic-remote ask <the file> 'question'`, with the
+  command's full path. It is answered as a side question (§ Side questions):
+  from the finished turns, without interrupting the session or adding to its
+  conversation, with what the session is in the middle of added. 4,000
+  characters, 10 questions for each reference, and one at a time for each
+  session that asks.
+  - `agentic-remote tell <the file> 'message'` MUST put the message in that
+    session's saved queue under a delivery identity. So it waits behind a turn,
+    a permission, a question, and folder trust, answers none of them, and is
+    never typed over a draft. An idle session starts on it at once. 6,000
+    characters, 5 messages for each reference. A closed or interrupted session
+    refuses it.
+  - The message MUST start with a line that says which session it is from, with
+    a link to it, that it is not from the user, and that it approves nothing. So
+    a command in it is text. The app shows a prompt with that line under that session's name, which
+    opens it while it is listed. While it is queued
+    the app offers to move or remove it, not to edit it: that is the user's
+    queue, so a client that rewrites it is not refused. It MUST be left out of Sent messages and ArrowUp recall.
+  - A mention works one way: the session it is about gets no means to answer. A
+    failure that leaves it unknown whether a message arrived MUST say so, and
+    not to send it again.
+  - The file is the permission. The computer of the session it was made in MUST
+    keep the target and what is left beside it, private, and store each use
+    before it asks. It MUST accept only such a file in its own uploads.
+  - The session can be asked or told only if it is Copilot's and that computer reaches
+    it: its own sessions, or on a hub those of its paired computers. Otherwise,
+    and on a node that keeps no permissions, the file is only a summary and the
+    attachment MUST say **Summary only** with the reason. A computer that is
+    offline, or too old for one of the two, is told when it is used.
+  - A target that was cleared or deleted, or whose computer is no longer paired,
+    MUST NOT be followed to another conversation: the answer asks for a new
+    mention, as it does once the questions or messages are used up.
+  - `POST /agent/references/ask` and `/tell` serve the commands on hubs and
+    nodes. They are outside the Host allowlist of `/api/`, and MUST refuse a
+    request with an `Origin`, `Sec-Fetch-Site`, or forwarding header, or from
+    another address than it was sent to. All of this guards against mistakes and
+    runaway use, not against a program of the same user, which can call the hub
+    as it is.
+- In v2, the chip of such a file in a prompt MUST show the session's current
+  title and open the session while it is listed, and otherwise copy the path.
+
 ## 8. Session files and Knowledge
 
 ### 8.1 Read-only workspace browser
@@ -4354,6 +4466,7 @@ Every material release SHOULD preserve:
 | Session categories | `shared/session-categories.ts`, `server/session-category-store.ts`, `server/session-category-routes.ts`, `src/use-session-categories.ts`, `src/session-navigation-view.ts`, `src/SessionCategoryDialogs.tsx`; Oracle's category tools in `server/manager-tools.ts` |
 | Session-actions disclosure | `src/SessionActions.tsx` |
 | Side questions | `src/SideQuestions.tsx`, `server/side-question.ts`, `AgentService.askSession` |
+| References to other sessions (`@`) | `src/composer/session-mentions.ts`, `src/composer/use-session-mentions.ts`, `src/composer/SessionMentionMenu.tsx`, `shared/session-references.ts`, `server/session-reference.ts`, the references route in `server/hub-routes.ts` |
 | Oracle (session manager agent) | `src/ManagerAssistant.tsx`, `src/OracleSettings.tsx`, `src/use-oracle-settings.ts`, `server/manager-*.ts`, `shared/manager.ts` |
 | Browser API client | `src/api.ts` |
 | Settings profile | `shared/settings-profile.ts`, `src/settings-profile.ts`, `server/settings-profile-*.ts`, `index.html` (appearance bootstrap) |

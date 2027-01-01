@@ -16,6 +16,9 @@ import { SessionStatusline } from './composer/SessionStatusline'
 import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
+import { compositionOver, keepingCaret } from './composer/keeping-caret'
+import { attachesReference, mentionName, referredSession, textHasAttachment, type AttachmentRow, type TitleOf } from './composer/session-mentions'
+import { useSessionMentions } from './composer/use-session-mentions'
 import type { QueueHoldAction } from './composer/QueueHoldLine'
 import { deliveryWait, queueHold, stoppedQueue } from './queue-hold'
 import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
@@ -82,9 +85,10 @@ import { readScheduleLink } from './notifications/schedule-link'
 import { HostMonitorView } from './host-monitor/HostMonitorView'
 import { SchedulerView } from './scheduler/SchedulerView'
 import { usePreviewFeature } from './preview-features'
+import { SessionMessageFrom } from './SessionMessageFrom'
 import { ConversationByline, ConversationResponding } from './ui/v2/components/ConversationByline'
 import { ConversationAttachmentParagraph } from './ui/v2/components/ConversationAttachment'
-import { remarkConversationAttachmentLines } from './ui/v2/conversation-attachments'
+import { remarkConversationAttachmentLines, SessionReferencesContext } from './ui/v2/conversation-attachments'
 import { ConversationPermission } from './ui/v2/components/ConversationPermission'
 import { emptyRuntimeSelection } from './settings/runtime-defaults'
 import { StatuslineControls } from './settings/StatuslineControls'
@@ -221,7 +225,7 @@ import { useSessionCategories, type FailureReport } from './use-session-categori
 import { discardRecordings, keepAudio, UNSAVED, type KeptAudio, type Origin } from './dictation/kept-audio'
 import { UnfinishedRecording } from './dictation/UnfinishedRecording'
 import { useLiveDictation } from './dictation/use-live-dictation'
-import { type ScrollBoxWatch, watchScrollBox } from './scroll-box'
+import { scrollToEnd, type ScrollBoxWatch, watchScrollBox } from './scroll-box'
 import { sessionListCollisions } from './session-list-collisions'
 import { openName, readAddressOrigin, readTabMemory, rememberInTab } from './address-origin'
 import { sessionListAnnouncements } from './session-list-announcements'
@@ -250,6 +254,7 @@ import {
   retainedSessionNotice,
   sessionKey,
   sessionPresentation,
+  listedSessionPresentation,
   shortPath,
   taskSnapshot,
 } from './session-presentation'
@@ -300,6 +305,7 @@ import type {
   WorkspaceListing,
   WorkspaceSearchResult,
 } from '../shared/contracts'
+import { parseSessionMessage, type SessionReferenceTarget } from '../shared/session-references'
 import {
   hasActiveBackgroundTasks,
   hasForegroundTurn,
@@ -387,6 +393,7 @@ import {
   transcribeAudio,
   getTranscriptionOwner,
   uploadSessionFile,
+  createSessionReference,
   skipFailedPrompt,
   probeHubConnection,
 } from './api'
@@ -1164,24 +1171,30 @@ function readComposerAttachments(
             attachment.migratedFrom.length > 0
           )
         ) &&
-        typeof attachment.promptText === 'string' &&
-        attachment.promptText.length > 0,
+        (
+          (typeof attachment.promptText === 'string' && attachment.promptText.length > 0) ||
+          (attachment.promptText === undefined && attachment.reference !== undefined)
+        ) &&
+        (
+          attachment.reference === undefined ||
+          (
+            isComposerObject(attachment.reference) &&
+            [attachment.reference.mentionedAs ?? []].flat().every((title) => typeof title === 'string') &&
+            typeof attachment.reference.computerId === 'string' &&
+            typeof attachment.reference.sessionId === 'string'
+          )
+        ) &&
+        (attachment.summaryOnly === undefined || typeof attachment.summaryOnly === 'string'),
       ))) {
       return {}
     }
     return Object.fromEntries(
-      Object.entries(parsed as Record<string, Array<{
-        id: string
-        name: string
-        size: number
-        migratedFrom?: string
-        promptText: string
-      }>>).flatMap(([ownerKey, attachments]) => {
+      Object.entries(parsed as Record<string, Array<Pick<
+        ComposerAttachment, 'id' | 'name' | 'size' | 'migratedFrom' | 'promptText' | 'reference' | 'summaryOnly'
+      >>>).flatMap(([ownerKey, attachments]) => {
         const draft = drafts[ownerKey]
         const restored = attachments
-          .filter((attachment) =>
-            composerDraftContainsAttachment(draft, attachment.promptText),
-          )
+          .filter((attachment) => composerDraftContainsAttachment(draft, attachment, attachments))
           .map((attachment) => {
             const separator = ownerKey.indexOf(':')
             return {
@@ -1189,7 +1202,9 @@ function readComposerAttachments(
               ownerKey,
               computerId: ownerKey.slice(0, separator),
               sessionId: ownerKey.slice(separator + 1),
-              status: 'attached' as const,
+              ...(attachment.promptText === undefined
+                ? notAddedYet
+                : { status: 'attached' as const }),
             }
           })
         return restored.length > 0 ? [[ownerKey, restored]] : []
@@ -1200,16 +1215,18 @@ function readComposerAttachments(
   }
 }
 
+/** A reference whose file is not in its draft, which can still be asked for. */
+const notAddedYet = { status: 'failed', error: 'Not added yet. Retry to add it.', retryable: true } as const
+
 function composerDraftContainsAttachment(
   draft: ComposerDraft | undefined,
-  promptText: string,
+  attachment: AttachmentRow,
+  rows: readonly AttachmentRow[],
+  titleOf: TitleOf = () => undefined,
 ): boolean {
-  return Boolean(
-    draft?.text.includes(promptText) ||
-    (
-      draft?.pendingSubmission?.accepted !== true &&
-      draft?.pendingSubmission?.text.includes(promptText)
-    ),
+  return textHasAttachment(draft?.text ?? '', attachment, rows, titleOf) || (
+    draft?.pendingSubmission?.accepted !== true &&
+    textHasAttachment(draft?.pendingSubmission?.text ?? '', attachment, rows, titleOf)
   )
 }
 
@@ -1983,12 +2000,14 @@ const TranscriptMessage = memo(function TranscriptMessage({
   uiV2: boolean
 }) {
   const compactPrompt = uiV2 && message.role === 'user'
-  const body = message.content ? (
+  const from = message.role === 'user' ? parseSessionMessage(message.content) : undefined
+  const content = from?.text ?? message.content
+  const body = content ? (
     <ReactMarkdown
       components={compactPrompt ? conversationPromptMarkdownComponents : mermaidComponents}
       remarkPlugins={compactPrompt ? conversationPromptMarkdownPlugins : [remarkGfm, remarkSafeBreaks]}
     >
-      {message.content}
+      {content}
     </ReactMarkdown>
   ) : uiV2 ? null : (
     <span className="typing-indicator">
@@ -2001,11 +2020,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
     <article className={`message message--${message.role}`} key={message.id}>
       <div className={compactPrompt ? 'message__metadata message__metadata--compact' : 'message__metadata'}>
         {uiV2 ? (
-          <ConversationByline role={message.role} provider={provider} />
+          <ConversationByline from={from} role={message.role} provider={provider} />
         ) : (
           <span className="message__label">
             {message.role === 'user'
-              ? 'You'
+              ? from ? <SessionMessageFrom from={from} /> : 'You'
               : message.role === 'notice'
                 ? 'Command'
                 : 'Agent'}
@@ -2015,7 +2034,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
         {uiV2 && message.role === 'assistant' && message.streaming ? <ConversationResponding /> : null}
       </div>
       {message.role === 'user' ? (
-        <SentMessageContent className="message__content" content={message.content} compact={compactPrompt}>
+        <SentMessageContent className="message__content" content={content} compact={compactPrompt}>
           {body}
         </SentMessageContent>
       ) : (
@@ -2031,14 +2050,17 @@ const TranscriptMessage = memo(function TranscriptMessage({
  * is mid-response, Copilot holds it as pending and logs it only when the turn
  * reaches it, so it is shown here, sent, until the transcript has it.
  */
-const PendingEchoMessage = memo(function PendingEchoMessage({ content, uiV2 }: { content: string; uiV2: boolean }) {
+const PendingEchoMessage = memo(function PendingEchoMessage({ content: sent, uiV2 }: { content: string; uiV2: boolean }) {
+  const from = parseSessionMessage(sent)
+  const content = from?.text ?? sent
   return (
     <article
-      aria-label="Your message was sent to the terminal and is waiting for the agent"
+      aria-label={`${from ? 'The' : 'Your'} message was sent to the terminal and is waiting for the agent`}
       className="message message--user message--pending"
     >
       <div className={uiV2 ? 'message__metadata message__metadata--compact' : 'message__metadata'}>
-        {uiV2 ? <ConversationByline role="user" /> : <span className="message__label">You</span>}
+        {uiV2 ? <ConversationByline from={from} role="user" />
+          : <span className="message__label">{from ? <SessionMessageFrom from={from} /> : 'You'}</span>}
         <span
           className="message__pending"
           title="Sent to the terminal. Copilot takes it in when the current step finishes."
@@ -6891,6 +6913,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     else void submitMessage(dictationSend.action === 'queue')
   }, [dictationSend, dictationHere, selectedKey, sending, submitMessage, saveQueuedPromptEdit])
 
+  // Until its file is stored, a reference is in its draft by name only. It goes
+  // once the draft has none of its session's names, whatever it was that changed
+  // it. So each title is kept as it is seen, for after a reload or a new one.
+  useEffect(() => {
+    const titleOf: TitleOf = (target) => referredSession(sessions, computers, target)?.title
+    for (const [key, rows] of Object.entries(composerAttachments)) {
+      for (const { id, name, reference } of rows) {
+        const title = reference && mentionName(titleOf(reference) ?? '')
+        if (title && title !== name && !reference.mentionedAs?.includes(title)) {
+          updateAttachment(key, id, { reference: { ...reference, mentionedAs: [...(reference.mentionedAs ?? []), title] } })
+        }
+      }
+      const draft = composerDrafts[key] && durableComposerDraft(key, composerDrafts[key])
+      retireAttachments(rows.filter((row) =>
+        row.reference && !row.promptText && !composerDraftContainsAttachment(draft, row, rows, titleOf)))
+    }
+  }, [composerDrafts, composerAttachments, computers, sessions])
+
   const selectedAttachments = selectedKey
     ? composerAttachments[selectedKey] || []
     : []
@@ -7130,6 +7170,27 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     !hasRunningTool &&
     (!selectedSupportsBackgroundTasks || selectedBackgroundTasks !== undefined) &&
     !selectedHasActiveBackgroundTasks
+  const mentions = useSessionMentions({
+    sessions,
+    ownerKey: selectedKey,
+    text: composer,
+    // A file about a session is stored with this one, as attachments are.
+    available: Boolean(selected) && !askingAside && !dictationHere && !recording,
+    announce: announceCategory,
+    onChoose: referToSession,
+  })
+  const openReferredSessionRef = useRef<(session: ManagedSession) => void>(undefined)
+  openReferredSessionRef.current = (session) => {
+    selectSession(session)
+    settleForkFocus(sessionKey(session))
+  }
+  const sessionReferences = useMemo(
+    () => ({
+      find: (target: SessionReferenceTarget) => referredSession(sessions, computers, target),
+      open: (session: ManagedSession) => openReferredSessionRef.current?.(session),
+    }),
+    [computers, sessions],
+  )
   const commandQuery = composer.startsWith('/')
     ? composer.slice(1).split(/\s/, 1)[0].toLowerCase()
     : ''
@@ -7164,6 +7225,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const showCommandMenu =
     !askingAside &&
     commandSuggestions.length > 0 &&
+    !mentions.active &&
     !composer.slice(1).includes(' ') &&
     !commandMenuDismissed
   const defaultComputerId =
@@ -9936,16 +9998,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!timeline) {
       return
     }
-    timeline.scrollTop = timeline.scrollHeight
+    scrollToEnd(timeline, pinnedScrollTopRef.current)
     pinnedScrollTopRef.current = timelineEndRef.current = timeline.scrollTop
+    timelineWatch.current?.endInView()
   }, [])
   const pinTimelineIfFollowing = useCallback(() => {
     if (!autoScrollRef.current) return
     const timeline = timelineRef.current
     const pinnedAt = pinnedScrollTopRef.current
-    // Anything here shrinks the transcript from the bottom, so a view above
-    // where it was pinned, and away from the end, means the reader scrolled
-    // and their scroll event hasn't arrived yet.
+    // A view above where it was pinned, and away from the end, may be the
+    // reader's scroll, whose event hasn't arrived yet.
     if (
       timeline &&
       pinnedAt !== undefined &&
@@ -10081,7 +10143,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // back to the end takes it up again.
     const following = nearby || distanceFromBottom <= timelineBottomThreshold
     pinnedScrollTopRef.current = nearby ? pinnedAt : following ? timeline.scrollTop : undefined
-    if (following && !nearby) timelineEndRef.current = timeline.scrollTop + distanceFromBottom
+    if (following && !nearby) {
+      timelineEndRef.current = timeline.scrollTop + distanceFromBottom
+      timelineWatch.current?.endInView()
+    }
     setFollowsLatest(following)
   }
 
@@ -10097,6 +10162,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /** Returns to the end of the conversation and follows it again. */
   function followLatest() {
+    timelineWatch.current?.startOver()
     setFollowsLatest(true)
     bottomRef.current?.scrollIntoView({ block: 'end' })
     pinTimeline()
@@ -10698,7 +10764,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return false
     }
     const userTurns = selected.messages
-      .filter((message) => message.role === 'user' && !message.appGenerated && message.content.trim())
+      .filter((message) => message.role === 'user' && !message.appGenerated && message.content.trim() &&
+        !parseSessionMessage(message.content))
     const messages = userTurns.map((message) => message.content)
     if (messages.length === 0) {
       return false
@@ -10871,17 +10938,27 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return undefined
   }
 
+  /** Whether a file is on its way to this draft, also behind others: sent, held or saved, a message waits for it. */
+  function awaitsFile(ownerKey: string): boolean {
+    return composerAttachmentsRef.current[ownerKey]?.some(({ status }) => status === 'uploading') === true
+  }
+
+  function listedTitle(target: Parameters<TitleOf>[0]): string | undefined {
+    return referredSession(sessionsRef.current, computersRef.current, target)?.title
+  }
+
   function reconcileComposerAttachmentRows(ownerKey: string) {
     const storedDraft = composerDraftsRef.current[ownerKey]
     const draft = storedDraft
       ? durableComposerDraft(ownerKey, storedDraft)
       : undefined
+    const rows = composerAttachmentsRef.current[ownerKey] || []
     retireAttachments(
-      (composerAttachmentsRef.current[ownerKey] || []).filter(
+      rows.filter(
         (attachment) =>
           attachment.status === 'attached' &&
           attachment.promptText !== undefined &&
-          !composerDraftContainsAttachment(draft, attachment.promptText),
+          !composerDraftContainsAttachment(draft, attachment, rows),
       ),
     )
   }
@@ -10907,16 +10984,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             : undefined
           const durable = attachments
             .filter((attachment) =>
-              attachment.status === 'attached' &&
-              attachment.promptText !== undefined &&
-              composerDraftContainsAttachment(draft, attachment.promptText),
+              composerDraftContainsAttachment(draft, attachment, attachments, listedTitle),
             )
-            .map(({ id, name, size, migratedFrom, promptText }) => ({
+            .map(({ id, name, size, migratedFrom, promptText, reference, summaryOnly }) => ({
               id,
               name,
               size,
               ...(migratedFrom ? { migratedFrom } : {}),
-              promptText: promptText!,
+              ...(promptText ? { promptText } : {}),
+              ...(reference ? { reference } : {}),
+              ...(summaryOnly ? { summaryOnly } : {}),
             }))
           return durable.length > 0 ? [[ownerKey, durable]] : []
         }),
@@ -13566,6 +13643,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return undefined
     }
     const composeKey = selectedKey && followReplacementsRef.current(selectedKey)
+    if (!held && composeKey && awaitsFile(composeKey)) return undefined
     if (
       !held &&
       composeKey &&
@@ -14284,7 +14362,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     attachment: ComposerAttachment,
     reportError: (message: string) => void = setError,
   ) {
-    if (!attachment.file) {
+    const { file, reference } = attachment
+    if (!file && !reference) {
       updateAttachment(attachment.ownerKey, attachment.id, {
         status: 'failed',
         error: 'Select the file again before retrying this upload.',
@@ -14292,33 +14371,46 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       })
       return
     }
-    setUploadingFile(true)
+    // Only its own draft waits for a reference (awaitsFile), and only while it names it.
+    if (file) setUploadingFile(true)
     updateAttachment(attachment.ownerKey, attachment.id, {
       status: 'uploading',
       error: undefined,
       retryable: undefined,
     })
     try {
-      const uploaded = await uploadSessionFile(
-        attachment.computerId,
-        attachment.sessionId,
-        attachment.file,
-      )
+      const { file: uploaded, summaryOnly } = reference
+        ? await createSessionReference(attachment.computerId, attachment.sessionId, reference)
+        : { file: await uploadSessionFile(attachment.computerId, attachment.sessionId, file!) }
+      // The reader types on while the hub writes a reference's file.
+      if (reference) await compositionOver(composerRef.current)
       const promptText = `Attached file: \`${uploaded.path}\``
       const liveAttachment = currentAttachment(attachment.id)
       if (!liveAttachment) {
         return
       }
-      appendComposerForKey(
-        liveAttachment.ownerKey,
-        promptText,
-        false,
-      )
+      const draft = composerDraftsRef.current[liveAttachment.ownerKey]
+      if (reference && !(draft && textHasAttachment(
+        durableComposerDraft(liveAttachment.ownerKey, draft).text, liveAttachment,
+        composerAttachmentsRef.current[liveAttachment.ownerKey] || [], listedTitle,
+      ))) {
+        // Only a message on its way may still name it, and can come back refused.
+        updateAttachment(liveAttachment.ownerKey, liveAttachment.id, notAddedYet)
+        return
+      }
+      const append = () => appendComposerForKey(liveAttachment.ownerKey, promptText, false)
+      if (reference && composerRef.current && selectedKeyStateRef.current === liveAttachment.ownerKey) {
+        keepingCaret(composerRef.current, append)
+      } else {
+        append()
+      }
       updateAttachment(liveAttachment.ownerKey, attachment.id, {
         status: 'attached',
         promptText,
+        ...(reference ? { size: uploaded.size, summaryOnly } : {}),
       })
       if (
+        !reference &&
         selectedRef.current &&
         sessionKey(selectedRef.current) === liveAttachment.ownerKey
       ) {
@@ -14336,9 +14428,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         reportError(message)
       }
     } finally {
-      setUploadingFile(false)
-      if (audioInputRef.current) {
-        audioInputRef.current.value = ''
+      if (file) {
+        setUploadingFile(false)
+        if (audioInputRef.current) {
+          audioInputRef.current.value = ''
+        }
       }
     }
   }
@@ -14591,11 +14685,65 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return work
   }
 
+  /** Writes a chosen session's name where its `@` was typed, and attaches a file about it. */
+  function referToSession(target: ManagedSession, start: number, end: number) {
+    if (!selected) return
+    const name = mentionName(target.title)
+    const written = `@${name} `
+    const box = composerRef.current
+    if (!box) return
+    box.focus({ preventScroll: true })
+    keepingCaret(box, () => replaceComposerRange(start, end, written), start + written.length)
+    const ownerKey = sessionKey(selected)
+    const reference = { computerId: target.computerId, sessionId: target.id }
+    // One file serves every mention of the session in this draft. One that came
+    // with a queued message has no row yet, which keeps the name it is under.
+    const line = attachesReference(composerDraftsRef.current[ownerKey]?.text ?? '', target, computersRef.current)
+    const rows = composerAttachmentsRef.current[ownerKey] || []
+    if (line && rows.some(({ promptText }) => promptText === line)) return
+    const unfinished = rows.find((attachment) =>
+      !line && attachment.status !== 'attached' && attachment.reference?.computerId === target.computerId &&
+      attachment.reference.sessionId === target.id)
+    if (unfinished) {
+      // Its session may have a new name since; the draft can have it under either.
+      if (unfinished.name !== name) {
+        updateAttachment(ownerKey, unfinished.id, { name, reference: {
+          ...reference, mentionedAs: [...(unfinished.reference?.mentionedAs ?? []), unfinished.name],
+        } })
+      }
+      if (unfinished.status === 'failed') void retryAttachment(unfinished)
+      return
+    }
+    const attachment: ComposerAttachment = {
+      id: attachmentId(),
+      ownerKey,
+      computerId: selected.computerId,
+      sessionId: selected.id,
+      name,
+      size: 0,
+      reference,
+      ...(line ? { status: 'attached', promptText: line } : { status: 'uploading' }),
+    }
+    updateComposerAttachments((current) => ({
+      ...current,
+      [ownerKey]: [...(current[ownerKey] || []), attachment],
+    }))
+    if (!line) void uploadFile(attachment)
+  }
+
   function retryAttachment(attachment: ComposerAttachment): Promise<void> {
-    return queueAttachmentWork(() => {
-      if (attachment.file) setError(undefined)
-      return uploadFile(attachment)
-    })
+    // On its way from here on, also while it waits behind other uploads: a
+    // message waits for it, and asked for twice, it is tried once.
+    const asked = currentAttachment(attachment.id)
+    if (asked?.status !== 'failed') return Promise.resolve()
+    updateAttachment(asked.ownerKey, asked.id, { status: 'uploading', error: undefined, retryable: undefined })
+    const retry = async () => {
+      const live = currentAttachment(attachment.id)
+      if (!live) return
+      if (live.file || live.reference) setError(undefined)
+      await uploadFile(live)
+    }
+    return asked.reference ? retry() : queueAttachmentWork(retry)
   }
 
   function audioFileChanged(event: ChangeEvent<HTMLInputElement>) {
@@ -14944,7 +15092,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // The draft is only cleared if it is still exactly this, so a newline
     // typed while the request was in flight is not thrown away.
     if (!selected || !promptId || queueActionId || uploadingFile || transcribing ||
-      submissionsInFlight.current.has(sessionKey(selected))) {
+      submissionsInFlight.current.has(sessionKey(selected)) || awaitsFile(sessionKey(selected))) {
       return false
     }
     const key = sessionKey(selected)
@@ -15807,27 +15955,37 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const textarea = composerRef.current
     const start = textarea?.selectionStart ?? composer.length
-    const end = textarea?.selectionEnd ?? start
+    const cursor = replaceComposerRange(start, textarea?.selectionEnd ?? start, '\n')
+    focusComposer(followReplacementsRef.current(selectedKey), cursor)
+  }
+
+  /** Replaces part of what the message box shows; answers where in the draft the new text ends. */
+  function replaceComposerRange(start: number, end: number, text: string): number | undefined {
+    if (!selectedKey) {
+      return
+    }
     const targetKey = followReplacementsRef.current(selectedKey)
-    let cursor = start + 1
+    let cursor = start + text.length
     updateComposerDrafts([targetKey], (current) => {
       const existing = current[targetKey] || { text: '', pastes: [] }
       const edited = applyComposerEdit(
         existing,
         composerTextPosition(existing.text, start),
         composerTextPosition(existing.text, end),
-        { text: '\n', pastes: [] },
+        { text, pastes: [] },
       )
       cursor = edited.cursor
       return writeComposerContent(current, targetKey, edited.content)
     })
-    focusComposer(targetKey, cursor)
+    return cursor
   }
 
   function composerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.nativeEvent.isComposing) {
+    // Safari's Enter that ends a composition says so only by its key code.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
       return
     }
+    if (mentions.keyDown(event)) return
     if (dictationHere) {
       // Enter, or Ctrl/⌘+Enter, stops listening, and the final words are then
       // sent, or queued; nothing else of the composer's keys applies, since the
@@ -18032,7 +18190,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               </p>
             </div>
           ) : (
-            <PauseFollowingContext.Provider value={pauseFollowing}>
+            <PauseFollowingContext.Provider value={pauseFollowing}><SessionReferencesContext value={sessionReferences}>
               <ConversationMessages
                 activityFolds={activityFolds[sessionKey(selected)]}
                 activityRows={activityRows[sessionKey(selected)]}
@@ -18058,7 +18216,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 provider={uiV2 ? selected.provider : undefined}
                 uiV2={uiV2}
               />
-            </PauseFollowingContext.Provider>
+            </SessionReferencesContext></PauseFollowingContext.Provider>
           )}
           {/* A stopped session's line names the request; the card comes with Reopen, when its button works. */}
           {selectedHasStaleInteraction && selectedShowsRecovery && sessionLine !== 'stopped' ? (
@@ -18245,7 +18403,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             queuedEditUnconfirmed={queuedEditUnconfirmed}
             composer={composerShown}
             expandedComposer={terminalDraftExpandedContent}
-            uploadingFile={uploadingFile}
+            uploadingFile={uploadingFile || selectedAttachments.some(({ status }) => status === 'uploading')}
+            onlyReferencePending={!uploadingFile}
             transcribing={transcribing}
             // A held queue's line says its copy in the box may not have
             // arrived; while the keyboard hides the line, this note does, for
@@ -18296,6 +18455,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   : `Reconnect ${selected.computerName} to ask about this session.`}
               />
             ) : null}
+            mentions={{ ...mentions, stateLabel: (session) => {
+              const presentation = sessionPresentation(
+                session, taskSnapshot(backgroundTaskSnapshots, session),
+                computers.some((computer) => computer.id === session.computerId && computer.online),
+              )
+              return listedSessionPresentation(presentation, {
+                uiV2,
+                forking: listedForkingSessions.has(sessionKey(session)),
+                forkProblem: listedForkProblems.get(sessionKey(session)),
+              }).label
+            } }}
             showCommandMenu={showCommandMenu}
             commandSuggestions={commandSuggestions}
             selectedCommandIndex={selectedCommandIndex}
@@ -18346,7 +18516,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 setError(`${startingAttachmentReason}.`)
               }}
             onSelectCommand={selectCommand}
-            onRetryAttachment={(attachment) => void retryAttachment(attachment)}
+            onRetryAttachment={(attachment) => {
+              void retryAttachment(attachment)
+              // A reference's file takes no focus when it arrives, and Retry goes away with it.
+              if (attachment.reference) focusComposer(attachment.ownerKey)
+            }}
             onRemoveAttachment={removeAttachment}
             onBeforeInput={composerBeforeInput}
             onCut={composerCut}
@@ -18360,7 +18534,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 liveDictation.onUserEdit(liveDictation.draft, event.target.value)
                 return
               }
-              composerChanged(event.target.value, (event.nativeEvent as InputEvent).inputType)
+              const { inputType } = event.nativeEvent as InputEvent
+              // Only typing opens the menu; without an input type, the paste event said what this is.
+              const inserted = /^insertFrom(?:Paste|Drop|Yank)/.test(inputType || composerEditRef.current?.inputType || '')
+              composerChanged(event.target.value, inputType)
+              if (inserted) mentions.moved(event.target)
+              else mentions.typed(event.target, inputType)
             }}
             onKeyDown={askingAside ? sideQuestionKeyDown : composerKeyDown}
             onPaste={composerPasted}

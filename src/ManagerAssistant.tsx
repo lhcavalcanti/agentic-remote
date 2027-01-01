@@ -58,7 +58,7 @@ import { remarkSafeBreaks } from './remark-safe-breaks'
 import { newTab } from './external-link'
 import { useOracleConversation } from './use-oracle-conversation'
 import type { OracleConversation } from './use-oracle-conversation'
-import { type ScrollBoxWatch, watchScrollBox } from './scroll-box'
+import { scrollToEnd, type ScrollBoxWatch, watchScrollBox } from './scroll-box'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
 import { DictationStatus } from './dictation/DictationStatus'
 import { ORACLE } from './dictation/kept-audio'
@@ -979,11 +979,13 @@ export function ManagerAssistant({
   // Where the transcript's end was when it last was in view, or near enough to follow.
   const endAtRef = useRef(0)
   const pinEnd = useCallback((list: HTMLElement) => {
-    list.scrollTop = list.scrollHeight
+    scrollToEnd(list, endAtRef.current)
     endAtRef.current = list.scrollTop
+    transcriptWatch.current?.endInView()
   }, [])
   /** Returns to the end of the conversation and follows it again. */
   const followLatest = useCallback(() => {
+    transcriptWatch.current?.startOver()
     setFollowing(true)
     const list = listRef.current
     if (list) pinEnd(list)
@@ -1468,7 +1470,9 @@ export function ManagerAssistant({
     const list = listRef.current
     if (!list) return
     const watch = transcriptWatch.current
-    const moved = followingRef.current && watch?.movedByLayout(endAtRef.current)
+    // Still where the end was put in view, or moved by the browser: what came is below it.
+    const moved = followingRef.current &&
+      (Math.abs(list.scrollTop - endAtRef.current) < 1 || watch?.movedByLayout(endAtRef.current))
     if (moved && !watch?.holdsOpened()) pinEnd(list)
     pausedOffset.current = list.scrollTop
     const anchoredAt = anchoredAtRef.current
@@ -1487,7 +1491,10 @@ export function ManagerAssistant({
     if (moved) return
     const end = list.scrollHeight - list.clientHeight
     const atEnd = !nearby && end - list.scrollTop <= followThreshold
-    if (atEnd) endAtRef.current = end
+    if (atEnd) {
+      endAtRef.current = end
+      watch?.endInView()
+    }
     setFollowing(nearby || atEnd)
   }
 

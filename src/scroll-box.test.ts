@@ -161,6 +161,150 @@ describe('watchScrollBox', () => {
     watch.stop()
   })
 
+  describe('with a view above the end', () => {
+    /** A message as tall as given, where the ones before it and the box's scroll put it. */
+    function message(height: number) {
+      const row = document.createElement('article')
+      let tall = height
+      Object.defineProperties(row, {
+        offsetHeight: { get: () => tall, set: (next: number) => { tall = next } },
+        getBoundingClientRect: { value: () => {
+          const rows = [...row.parentElement!.children] as HTMLElement[]
+          const bottom = rows.slice(0, rows.indexOf(row) + 1).reduce((sum, { offsetHeight }) => sum + offsetHeight, 0) - box.scrollTop
+          return { top: bottom - tall, bottom }
+        } },
+      })
+      return row
+    }
+    const grow = (row: Element, by: number) => { (row as unknown as { offsetHeight: number }).offsetHeight += by }
+
+    /** Messages of these heights with their end in view, of which the last 600 show. */
+    function following(heights: number[]) {
+      const stack = box.querySelector('.message-stack')!
+      stack.replaceChildren(...heights.map(message))
+      Object.defineProperty(box, 'scrollHeight', {
+        configurable: true,
+        get: () => ([...stack.children] as HTMLElement[]).reduce((sum, { offsetHeight }) => sum + offsetHeight, 0),
+      })
+      const watch = watchScrollBox(box, onLayout)
+      const end = heights.reduce((sum, height) => sum + height, 0) - client.height
+      box.scrollTop = end
+      watch.endInView()
+      return { watch, end, stack, rows: [...stack.children] }
+    }
+
+    it.each<[string, (rows: Element[], stack: Element) => number]>([
+      ['the oldest leaves and another of its height comes', ([first], stack) => {
+        first.remove()
+        stack.append(message(200))
+        return 200
+      }],
+      ['tools in view fold and the reply grows as much', ([, , , tools, , reply]) => {
+        grow(tools, -150)
+        grow(reply, 150)
+        return 150
+      }],
+      ['the activity at the end goes and a message comes', ([, , , , , last], stack) => {
+        last.remove()
+        stack.append(message(500))
+        return 200
+      }],
+      ['the last one folds and the next comes', ([, , , , , last], stack) => {
+        grow(last, -120)
+        stack.append(message(500))
+        return 120
+      }],
+      ['tools above the reply are drawn anew, and the reply grows, once the oldest left', ([first, , , , tools, reply]) => {
+        first.remove()
+        tools.replaceWith(message(180))
+        grow(reply, 90)
+        return 200
+      }],
+      ['tools above the reply fold into a new row as the oldest leaves, and the reply grows', ([first, , , , tools, reply]) => {
+        first.remove()
+        tools.replaceWith(message(140))
+        grow(reply, 90)
+        return 260
+      }],
+      ['one more leaves once the reply has grown', ([first, second, , , , reply]) => {
+        first.remove()
+        grow(reply, 500)
+        second.remove()
+        return 200
+      }],
+      ['the box gets taller once the reply has grown', ([first, , , , , reply]) => {
+        first.remove()
+        grow(reply, 500)
+        client.height += 150
+        return 200
+      }],
+      ['all of it is replaced', (_rows, stack) => {
+        stack.replaceChildren(message(5000))
+        return 300
+      }],
+    ])('takes it for the browser\'s when %s', (_what, change) => {
+      const { watch, end, stack, rows } = following([200, 200, 200, 200, 200, 200])
+      // The browser moves the view by as much as the conversation got shorter in between.
+      box.scrollTop = end - change(rows, stack)
+      expect(watch.movedByLayout(end)).toBe(true)
+      watch.stop()
+    })
+
+    it('takes the start for the browser\'s when all of it fitted for a moment, and else for the reader\'s', () => {
+      const { watch, end, rows } = following([200, 200, 300])
+      box.scrollTop = 0
+      expect(watch.movedByLayout(end)).toBe(false)
+      grow(rows[2], 50)
+      expect(watch.movedByLayout(end)).toBe(false)
+      // Without what the last one grew, 1 px still doesn't fit, and then all of it does.
+      grow(rows[0], -99)
+      expect(watch.movedByLayout(end)).toBe(false)
+      grow(rows[0], -1)
+      expect(watch.movedByLayout(end)).toBe(true)
+      grow(rows[1], -150)
+      expect(watch.movedByLayout(end)).toBe(true)
+      watch.stop()
+    })
+
+    it('takes it for the reader\'s when they went there, also as the conversation changes', () => {
+      const { watch, end, stack, rows } = following([200, 200, 200, 200, 200, 200])
+      // As finding text does, without a wheel, a finger or a key.
+      box.scrollTop = end - 300
+      expect(watch.movedByLayout(end)).toBe(false)
+      grow(rows[5], 90)
+      expect(watch.movedByLayout(end)).toBe(false)
+      // Tools below fold by more than the way up.
+      grow(rows[4], -195)
+      box.scrollTop = end - 100
+      expect(watch.movedByLayout(end)).toBe(false)
+      rows[0].remove()
+      stack.append(message(200))
+      box.scrollTop -= 200
+      expect(watch.movedByLayout(end)).toBe(false)
+      watch.stop()
+    })
+
+    it('takes it for the reader\'s when the last one is drawn anew as they go', () => {
+      const { watch, end, rows } = following([200, 200, 200, 200, 200, 200])
+      rows[5].replaceWith(message(200))
+      box.scrollTop = end - 100
+      expect(watch.movedByLayout(end)).toBe(false)
+      watch.stop()
+    })
+
+    it('leaves it to a reader on their way up until they start over', () => {
+      const { watch, end, stack, rows } = following([200, 200, 200, 200, 200, 200])
+      box.dispatchEvent(new WheelEvent('wheel', { deltaY: -40 }))
+      rows[0].remove()
+      stack.append(message(200))
+      box.scrollTop = end - 200
+      expect(watch.movedByLayout(end)).toBe(false)
+      watch.startOver()
+      expect(watch.movedByLayout(end)).toBe(true)
+      watch.stop()
+    })
+  })
+
   it('reads a finger moving down, and the keys that go up, as scrolling up', () => {
     const watch = watchScrollBox(box, onLayout)
     touch('touchstart', [1, 300])

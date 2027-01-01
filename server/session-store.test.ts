@@ -83,6 +83,21 @@ describe('SessionStore', () => {
     await reopened.close()
   })
 
+  it('names a session after its first prompt, but keeps the name it was given before that', async () => {
+    const { directory, store } = await createStore()
+    const create = (id: string) => store.create({
+      id, cwd: directory, title: 'app', status: 'idle', updatedAt: new Date().toISOString(), messages: [],
+    })
+    await create('unnamed')
+    await create('named')
+    await store.renameSession('named', 'Billing')
+    const prompt = `Look at the invoices ${'x'.repeat(60)}`
+    for (const id of ['unnamed', 'named']) await store.beginPrompt(id, prompt, `${id}-reply`, () => true)
+    expect(store.get('unnamed')?.title).toBe(`${prompt.slice(0, 52)}…`)
+    expect(store.get('named')?.title).toBe('Billing')
+    await store.close()
+  })
+
   describe('prompt delivery confirmation', () => {
     it('does not confirm a provider-start refusal and persists only the acknowledged turn', async () => {
       const { directory, store } = await createStore()

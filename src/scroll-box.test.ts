@@ -182,6 +182,10 @@ describe('watchScrollBox', () => {
     function following(heights: number[]) {
       const stack = box.querySelector('.message-stack')!
       stack.replaceChildren(...heights.map(message))
+      Object.defineProperty(box, 'scrollHeight', {
+        configurable: true,
+        get: () => ([...stack.children] as HTMLElement[]).reduce((sum, { offsetHeight }) => sum + offsetHeight, 0),
+      })
       const watch = watchScrollBox(box, onLayout)
       const end = heights.reduce((sum, height) => sum + height, 0) - client.height
       box.scrollTop = end
@@ -222,12 +226,6 @@ describe('watchScrollBox', () => {
         grow(reply, 90)
         return 260
       }],
-      // Chromium goes back down by what an earlier end kept it from.
-      ['the oldest leaves, and the browser goes some of the way back as the reply grows', ([first, , , , , reply]) => {
-        first.remove()
-        grow(reply, 300)
-        return 182
-      }],
       ['all of it is replaced', (_rows, stack) => {
         stack.replaceChildren(message(5000))
         return 300
@@ -263,9 +261,21 @@ describe('watchScrollBox', () => {
       expect(watch.movedByLayout(end)).toBe(false)
       grow(rows[5], 90)
       expect(watch.movedByLayout(end)).toBe(false)
+      // Tools below fold by more than the way up.
+      grow(rows[4], -195)
+      box.scrollTop = end - 100
+      expect(watch.movedByLayout(end)).toBe(false)
       rows[0].remove()
       stack.append(message(200))
       box.scrollTop -= 200
+      expect(watch.movedByLayout(end)).toBe(false)
+      watch.stop()
+    })
+
+    it('takes it for the reader\'s when the last one is drawn anew as they go', () => {
+      const { watch, end, rows } = following([200, 200, 200, 200, 200, 200])
+      rows[5].replaceWith(message(200))
+      box.scrollTop = end - 100
       expect(watch.movedByLayout(end)).toBe(false)
       watch.stop()
     })

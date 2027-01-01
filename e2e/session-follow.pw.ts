@@ -176,8 +176,10 @@ test.describe('layout changes', () => {
     fixture.assertHealthy()
   })
 
-  test('a reader at the end stays there as the conversation gets shorter and longer in one go', async ({ page }, testInfo) => {
+  for (const anchoring of [true, false]) test(`a reader at the end stays there as the conversation gets shorter and longer in one go (scroll anchoring: ${anchoring})`, async ({ page }, testInfo) => {
     const { fixture } = await open(page, testInfo.project.use.baseURL!)
+    // As in Safari, which has none.
+    if (!anchoring) await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' })
     for (const box of ['.timeline', '.manager-transcript']) {
       // As when the oldest messages leave just before the next one comes: in
       // between, the browser moves the view up to where the end is for that
@@ -194,6 +196,15 @@ test.describe('layout changes', () => {
       }, [first, last])
       await change(100, 0)
       await expect.poll(() => belowView(page, box)).toBeLessThanOrEqual(1)
+      // Tools in view fold before that. The browser moves up for it, and would go back down by as much once it can.
+      for (const height of [60, 40]) {
+        await page.locator(box).evaluate((element, height) => {
+          const rows = element.querySelectorAll<HTMLElement>('.message-stack > *, :scope > li')
+          rows[rows.length - 3].style.paddingBottom = `${height}px`
+        }, height)
+        await page.waitForTimeout(200)
+        expect(await belowView(page, box)).toBeLessThanOrEqual(1)
+      }
       for (const [first, last] of [[70, 300], [40, 600]]) {
         expect(await change(first, last)).toBe(-30)
         await page.waitForTimeout(200)
@@ -216,12 +227,11 @@ test.describe('layout changes', () => {
     }
 
     // Going somewhere else in it, as finding text does, still leaves the end,
-    // also as the oldest that is left goes, as tall as the way there, and the reply grows.
+    // also as the oldest that is left goes and the reply grows.
     await page.locator('.timeline').evaluate((element) => {
-      const [, oldest, next] = element.querySelectorAll<HTMLElement>('.message-stack > *')
-      element.scrollTop -= next.offsetTop - oldest.offsetTop
+      element.scrollTop -= 400
       void element.scrollHeight
-      oldest.style.display = 'none'
+      element.querySelectorAll<HTMLElement>('.message-stack > *')[1].style.display = 'none'
       element.querySelector<HTMLElement>('.message-stack')!.lastElementChild!.append('More. '.repeat(400))
       element.dispatchEvent(new Event('scroll'))
     })

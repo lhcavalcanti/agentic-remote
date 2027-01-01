@@ -1863,12 +1863,13 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   lays the timeline out again, also when the conversation gets shorter and then
   longer before it is drawn, as when the oldest messages leave as the next one
   comes: only the reader's own does. The two are told apart by the last messages:
-  a reader who goes up, by wheel, finger, key or scrollbar or by a jump, as to
-  found text, moves them lower in the view, which the browser by itself never
-  does. Only a jump made just before a change is drawn may count as the browser's:
-  where that change folds, removes or redraws messages, some of them can end up
-  no lower. The end then stays in view, and the next jump leaves it.
-  While they scroll
+  after the browser's own scroll they are as far from the end of the view as
+  they were from the end of the conversation, and a reader who goes up, by wheel,
+  finger, key or scrollbar or by a jump, as to found text, moves them lower. Only a jump made before a change is drawn can leave everything
+  exactly where the browser's own scroll would: one as long as what left above or
+  under the last messages, or one to the start of a conversation that, without
+  what came with the change, fits its view. Such a tie counts as the browser's,
+  and the end stays in view; the next jump leaves it. While they scroll
   up, or a finger rests on the way, new content MUST NOT pull them back, also
   before they are 48px away; if they stop before that, the end comes into view. What the reader opens
   with a button in a message or card stays under the pointer: that message or

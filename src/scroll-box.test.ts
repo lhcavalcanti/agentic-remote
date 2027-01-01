@@ -222,6 +222,17 @@ describe('watchScrollBox', () => {
       watch.stop()
     })
 
+    it('takes the start for the browser\'s when all of it fitted for a moment, and else for the reader\'s', () => {
+      const { watch, end, rows } = following([200, 200, 300])
+      box.scrollTop = 0
+      expect(watch.movedByLayout(end)).toBe(false)
+      grow(rows[2], 50)
+      expect(watch.movedByLayout(end)).toBe(false)
+      grow(rows[0], -200)
+      expect(watch.movedByLayout(end)).toBe(true)
+      watch.stop()
+    })
+
     it('takes it for the reader\'s when they went there, also as the conversation changes', () => {
       const { watch, end, stack, rows } = following([200, 200, 200, 200, 200, 200])
       // As finding text does, without a wheel, a finger or a key.

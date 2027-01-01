@@ -216,9 +216,12 @@ test.describe('layout changes', () => {
     }
 
     // Going somewhere else in it, as finding text does, still leaves the end,
-    // also as the reply grows.
+    // also as the oldest that is left goes, as tall as the way there, and the reply grows.
     await page.locator('.timeline').evaluate((element) => {
-      element.scrollTop -= 400
+      const [, oldest, next] = element.querySelectorAll<HTMLElement>('.message-stack > *')
+      element.scrollTop -= next.offsetTop - oldest.offsetTop
+      void element.scrollHeight
+      oldest.style.display = 'none'
       element.querySelector<HTMLElement>('.message-stack')!.lastElementChild!.append('More. '.repeat(400))
       element.dispatchEvent(new Event('scroll'))
     })

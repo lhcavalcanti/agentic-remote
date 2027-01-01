@@ -150,7 +150,11 @@ export function watchScrollBox(box: HTMLElement, onLayout: () => void): ScrollBo
     // What left from under a row moved its end closer to the view's.
     let gone = 0
     const kept = tail.toReversed().some(({ row, below: was }, index, rows) => {
-      if (box.contains(row)) return Math.abs(below(row) - (was - gone)) < 1.5
+      if (box.contains(row)) {
+        const higher = below(row) - (was - gone)
+        // At the start, all of it may have fitted for that moment, with room to spare.
+        return higher > -1.5 && (higher < 1.5 || box.scrollTop <= 0)
+      }
       gone += (rows[index + 1]?.below ?? was) - was
       return false
     })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ManagedSession } from '../../shared/contracts'
-import { matchingSessions, mentionAt, mentionName, namesSession } from './session-mentions'
+import { attachesReference, matchingSessions, mentionAt, mentionName, namesSession } from './session-mentions'
 
 /** The mention at the `|` in the text. */
 const at = (marked: string) => mentionAt(marked.replace('|', ''), marked.indexOf('|'))
@@ -104,15 +104,35 @@ describe('namesSession', () => {
     ['the Plan', false],
     ['', false],
   ])('for "Plan" in %j: %s', (text, named) => {
-    expect(namesSession(text, 'Plan')).toBe(named)
+    expect(namesSession(text, ['Plan'])).toBe(named)
   })
 
   it('leaves a mention to the longest title it holds', () => {
     const titles = ['Plan', 'Plan B', 'Plan B2']
-    expect(namesSession('ask @Plan B', 'Plan', titles)).toBe(false)
-    expect(namesSession('ask @Plan B', 'Plan B', titles)).toBe(true)
-    expect(namesSession('ask @Plan B2', 'Plan B', titles)).toBe(false)
-    expect(namesSession('ask @Plan B and @Plan', 'Plan', titles)).toBe(true)
-    expect(namesSession('ask @Plan Berlin', 'Plan', titles)).toBe(true)
+    expect(namesSession('ask @Plan B', ['Plan'], titles)).toBe(false)
+    expect(namesSession('ask @Plan B', ['Plan B'], titles)).toBe(true)
+    expect(namesSession('ask @Plan B2', ['Plan B'], titles)).toBe(false)
+    expect(namesSession('ask @Plan B and @Plan', ['Plan'], titles)).toBe(true)
+    expect(namesSession('ask @Plan Berlin', ['Plan'], titles)).toBe(true)
+  })
+
+  it('counts every name the session has had, also a longer one', () => {
+    expect(namesSession('ask @Plan B', ['Plan', 'Plan B'], ['Plan', 'Plan B'])).toBe(true)
+    expect(namesSession('ask @Old', ['New', 'Old'])).toBe(true)
+    expect(namesSession('ask @Other', ['New', 'Old'])).toBe(false)
+  })
+})
+
+describe('attachesReference', () => {
+  const session = { computerId: 'routed', id: 'course' } as ManagedSession
+
+  it.each([
+    ['routed', 'course', true],
+    ['its-own-id', 'course', true],
+    ['another', 'course', false],
+    ['its-own-id', 'other', false],
+  ])('for a file named by %s and %s: %s', (computerId, sessionId, attached) => {
+    const line = `Attached file: \`/up/00000000-0000-4000-8000-000000000000-session_${computerId}_${sessionId}.md\``
+    expect(attachesReference(`Ask @Course\n\n${line}`, session, [{ id: 'routed', nodeId: 'its-own-id' }, { id: 'another' }])).toBe(attached ? line : undefined)
   })
 })

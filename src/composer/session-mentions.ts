@@ -1,6 +1,7 @@
-import type { ManagedSession } from '../../shared/contracts'
+import type { ComputerSummary, ManagedSession } from '../../shared/contracts'
 import { parseSessionReferenceFilename, type SessionReferenceTarget } from '../../shared/session-references'
 import { sessionKey, sortSessionView } from '../session-presentation'
+import type { ComposerAttachment } from './types'
 
 const MENTION_CHOICES = 8
 
@@ -32,12 +33,35 @@ export function mentionName(title: string): string {
   return title.replace(/\s+/g, ' ').trim()
 }
 
-/** Whether the text has the line of a file about this session. */
-export function attachesReference(text: string, target: SessionReferenceTarget): boolean {
-  return [...text.matchAll(/^Attached file: `(?:[^`\n]*\/)?([^`/\n]+)`[ \t]*$/gm)].some(([, name]) => {
-    const found = parseSessionReferenceFilename(name!)
-    return found?.computerId === target.computerId && found.sessionId === target.sessionId
+/** The sessions the text has the line of a file about, each with that line. */
+function attachedReferences(text: string): (SessionReferenceTarget & { line: string })[] {
+  return [...text.matchAll(/^(Attached file: `(?:[^`\n]*\/)?([^`/\n]+)`)[ \t]*$/gm)].flatMap(([, line, name]) => {
+    const target = parseSessionReferenceFilename(name!)
+    return target ? { ...target, line: line! } : []
   })
+}
+
+/**
+ * The listed session that a file or a message is about. Files have the
+ * computer's own ID. Another hub, or this one before a new pairing, can know
+ * that computer by another one.
+ */
+export function referredSession(
+  sessions: readonly ManagedSession[],
+  computers: readonly Pick<ComputerSummary, 'id' | 'nodeId'>[],
+  { computerId, sessionId }: SessionReferenceTarget,
+): ManagedSession | undefined {
+  return sessions.find((session) => session.id === sessionId && (session.computerId === computerId ||
+    computers.some(({ id, nodeId }) => id === session.computerId && nodeId === computerId)))
+}
+
+/** The line in the text of a file about this session, if it has one. */
+export function attachesReference(
+  text: string,
+  session: ManagedSession,
+  computers: Parameters<typeof referredSession>[1],
+): string | undefined {
+  return attachedReferences(text).find((target) => referredSession([session], computers, target))?.line
 }
 
 /** Where the text has `@name` whole: neither `me@Plan` nor `@Planning` has "Plan", and `@Plan,` does. */
@@ -52,11 +76,35 @@ function mentionsOf(text: string, name: string): number[] {
   return found
 }
 
-/** Whether the text mentions a session by its name, and not only a longer one of `names` that starts with it. */
-export function namesSession(text: string, name: string, names: readonly string[] = []): boolean {
-  const longer = names.filter((other) => other.length > name.length && other.startsWith(name))
-    .flatMap((other) => mentionsOf(text, other))
-  return mentionsOf(text, name).some((at) => !longer.includes(at))
+/** Whether the text mentions a session by one of its names, and not only a longer one of `others` that starts with it. */
+export function namesSession(text: string, names: readonly string[], others: readonly string[] = []): boolean {
+  return names.some((name) => {
+    const longer = others.filter((other) => other.length > name.length && other.startsWith(name))
+      .flatMap((other) => mentionsOf(text, other))
+    return mentionsOf(text, name).some((at) => !longer.includes(at))
+  })
+}
+
+export type AttachmentRow = Pick<ComposerAttachment, 'name' | 'promptText' | 'reference'>
+/** The title a session has now, while it is listed. */
+export type TitleOf = (target: SessionReferenceTarget) => string | undefined
+
+/**
+ * Whether a text has an attachment of `rows`: its line or, until its file is
+ * stored, a name of its session. A session's names are the titles it has had
+ * since it got its row; one the text has only a line of has its title now.
+ */
+export function textHasAttachment(
+  text: string,
+  attachment: AttachmentRow,
+  rows: readonly AttachmentRow[],
+  titleOf: TitleOf,
+): boolean {
+  if (attachment.promptText !== undefined) return text.includes(attachment.promptText)
+  const titled = (target: SessionReferenceTarget) => mentionName(titleOf(target) ?? '') || []
+  const namesOf = ({ name, reference }: AttachmentRow) => reference
+    ? [name, ...(reference.mentionedAs ?? []), titled(reference)].flat() : []
+  return namesSession(text, namesOf(attachment), [...rows.flatMap(namesOf), ...attachedReferences(text).flatMap(titled)])
 }
 
 /**

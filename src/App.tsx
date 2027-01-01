@@ -17,7 +17,7 @@ import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
 import { compositionOver, keepingCaret } from './composer/keeping-caret'
-import { attachesReference, mentionName, namesSession } from './composer/session-mentions'
+import { attachesReference, mentionName, referredSession, textHasAttachment, type AttachmentRow, type TitleOf } from './composer/session-mentions'
 import { useSessionMentions } from './composer/use-session-mentions'
 import type { QueueHoldAction } from './composer/QueueHoldLine'
 import { deliveryWait, queueHold, stoppedQueue } from './queue-hold'
@@ -1179,6 +1179,7 @@ function readComposerAttachments(
           attachment.reference === undefined ||
           (
             isComposerObject(attachment.reference) &&
+            [attachment.reference.mentionedAs ?? []].flat().every((title) => typeof title === 'string') &&
             typeof attachment.reference.computerId === 'string' &&
             typeof attachment.reference.sessionId === 'string'
           )
@@ -1217,22 +1218,15 @@ function readComposerAttachments(
 /** A reference whose file is not in its draft, which can still be asked for. */
 const notAddedYet = { status: 'failed', error: 'Not added yet. Retry to add it.', retryable: true } as const
 
-type AttachmentRow = Pick<ComposerAttachment, 'name' | 'promptText' | 'reference'>
-
-/** Whether a text has an attachment of `rows`: its line or, until its file is stored, the name of its session. */
-function textHasAttachment(text: string, { name, promptText, reference }: AttachmentRow, rows: readonly AttachmentRow[]): boolean {
-  return promptText !== undefined ? text.includes(promptText)
-    : reference !== undefined && namesSession(text, name, rows.flatMap((row) => row.reference ? [row.name] : []))
-}
-
 function composerDraftContainsAttachment(
   draft: ComposerDraft | undefined,
   attachment: AttachmentRow,
   rows: readonly AttachmentRow[],
+  titleOf: TitleOf = () => undefined,
 ): boolean {
-  return textHasAttachment(draft?.text ?? '', attachment, rows) || (
+  return textHasAttachment(draft?.text ?? '', attachment, rows, titleOf) || (
     draft?.pendingSubmission?.accepted !== true &&
-    textHasAttachment(draft?.pendingSubmission?.text ?? '', attachment, rows)
+    textHasAttachment(draft?.pendingSubmission?.text ?? '', attachment, rows, titleOf)
   )
 }
 
@@ -6920,14 +6914,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }, [dictationSend, dictationHere, selectedKey, sending, submitMessage, saveQueuedPromptEdit])
 
   // Until its file is stored, a reference is in its draft by name only. It goes
-  // once the draft does not have that name, whatever it was that changed it.
+  // once the draft has none of its session's names, whatever it was that changed
+  // it. So each title is kept as it is seen, for after a reload or a new one.
   useEffect(() => {
+    const titleOf: TitleOf = (target) => referredSession(sessions, computers, target)?.title
     for (const [key, rows] of Object.entries(composerAttachments)) {
+      for (const { id, name, reference } of rows) {
+        const title = reference && mentionName(titleOf(reference) ?? '')
+        if (title && title !== name && !reference.mentionedAs?.includes(title)) {
+          updateAttachment(key, id, { reference: { ...reference, mentionedAs: [...(reference.mentionedAs ?? []), title] } })
+        }
+      }
       const draft = composerDrafts[key] && durableComposerDraft(key, composerDrafts[key])
       retireAttachments(rows.filter((row) =>
-        row.reference && !row.promptText && !composerDraftContainsAttachment(draft, row, rows)))
+        row.reference && !row.promptText && !composerDraftContainsAttachment(draft, row, rows, titleOf)))
     }
-  }, [composerDrafts, composerAttachments])
+  }, [composerDrafts, composerAttachments, computers, sessions])
 
   const selectedAttachments = selectedKey
     ? composerAttachments[selectedKey] || []
@@ -7184,10 +7186,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
   const sessionReferences = useMemo(
     () => ({
-      // Another hub, or this one before a new pairing, can know the computer by another ID.
-      find: ({ computerId, sessionId }: SessionReferenceTarget) => sessions.find((session) =>
-        session.id === sessionId && (session.computerId === computerId ||
-          computers.some(({ id, nodeId }) => id === session.computerId && nodeId === computerId))),
+      find: (target: SessionReferenceTarget) => referredSession(sessions, computers, target),
       open: (session: ManagedSession) => openReferredSessionRef.current?.(session),
     }),
     [computers, sessions],
@@ -10940,6 +10939,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return composerAttachmentsRef.current[ownerKey]?.some(({ status }) => status === 'uploading') === true
   }
 
+  function listedTitle(target: Parameters<TitleOf>[0]): string | undefined {
+    return referredSession(sessionsRef.current, computersRef.current, target)?.title
+  }
+
   function reconcileComposerAttachmentRows(ownerKey: string) {
     const storedDraft = composerDraftsRef.current[ownerKey]
     const draft = storedDraft
@@ -10977,7 +10980,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             : undefined
           const durable = attachments
             .filter((attachment) =>
-              composerDraftContainsAttachment(draft, attachment, attachments),
+              composerDraftContainsAttachment(draft, attachment, attachments, listedTitle),
             )
             .map(({ id, name, size, migratedFrom, promptText, reference, summaryOnly }) => ({
               id,
@@ -14385,7 +14388,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const draft = composerDraftsRef.current[liveAttachment.ownerKey]
       if (reference && !(draft && textHasAttachment(
         durableComposerDraft(liveAttachment.ownerKey, draft).text, liveAttachment,
-        composerAttachmentsRef.current[liveAttachment.ownerKey] || [],
+        composerAttachmentsRef.current[liveAttachment.ownerKey] || [], listedTitle,
       ))) {
         // Only a message on its way may still name it, and can come back refused.
         updateAttachment(liveAttachment.ownerKey, liveAttachment.id, notAddedYet)
@@ -14689,16 +14692,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     keepingCaret(box, () => replaceComposerRange(start, end, written), start + written.length)
     const ownerKey = sessionKey(selected)
     const reference = { computerId: target.computerId, sessionId: target.id }
-    // One file serves every mention of the session in this draft.
-    // The hub names the file by the computer's own ID.
-    const nodeId = computersRef.current.find(({ id }) => id === reference.computerId)?.nodeId ?? reference.computerId
-    if (attachesReference(composerDraftsRef.current[ownerKey]?.text ?? '', { ...reference, computerId: nodeId })) return
-    const unfinished = composerAttachmentsRef.current[ownerKey]?.find((attachment) =>
-      attachment.status !== 'attached' && attachment.reference?.computerId === target.computerId &&
+    // One file serves every mention of the session in this draft. One that came
+    // with a queued message has no row yet, which keeps the name it is under.
+    const line = attachesReference(composerDraftsRef.current[ownerKey]?.text ?? '', target, computersRef.current)
+    const rows = composerAttachmentsRef.current[ownerKey] || []
+    if (line && rows.some(({ promptText }) => promptText === line)) return
+    const unfinished = rows.find((attachment) =>
+      !line && attachment.status !== 'attached' && attachment.reference?.computerId === target.computerId &&
       attachment.reference.sessionId === target.id)
     if (unfinished) {
-      // The session may have a new name since, which is the one in the draft now.
-      updateAttachment(ownerKey, unfinished.id, { name })
+      // Its session may have a new name since; the draft can have it under either.
+      if (unfinished.name !== name) {
+        updateAttachment(ownerKey, unfinished.id, { name, reference: {
+          ...reference, mentionedAs: [...(unfinished.reference?.mentionedAs ?? []), unfinished.name],
+        } })
+      }
       if (unfinished.status === 'failed') void retryAttachment(unfinished)
       return
     }
@@ -14710,13 +14718,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       name,
       size: 0,
       reference,
-      status: 'uploading',
+      ...(line ? { status: 'attached', promptText: line } : { status: 'uploading' }),
     }
     updateComposerAttachments((current) => ({
       ...current,
       [ownerKey]: [...(current[ownerKey] || []), attachment],
     }))
-    void uploadFile(attachment)
+    if (!line) void uploadFile(attachment)
   }
 
   function retryAttachment(attachment: ComposerAttachment): Promise<void> {

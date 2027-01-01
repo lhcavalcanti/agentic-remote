@@ -226,6 +226,18 @@ describe('watchScrollBox', () => {
         grow(reply, 90)
         return 260
       }],
+      ['one more leaves once the reply has grown', ([first, second, , , , reply]) => {
+        first.remove()
+        grow(reply, 500)
+        second.remove()
+        return 200
+      }],
+      ['the box gets taller once the reply has grown', ([first, , , , , reply]) => {
+        first.remove()
+        grow(reply, 500)
+        client.height += 150
+        return 200
+      }],
       ['all of it is replaced', (_rows, stack) => {
         stack.replaceChildren(message(5000))
         return 300

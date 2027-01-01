@@ -1864,12 +1864,13 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   longer before it is drawn, as when the oldest messages leave as the next one
   comes: only the reader's own does. The two are told apart by the last messages:
   after the browser's own scroll they are as far from the end of the view as
-  they were from the end of the conversation, and a reader who goes up, by wheel,
-  finger, key or scrollbar or by a jump, as to found text, moves them lower. Only a jump made before a change is drawn can leave everything
-  exactly where the browser's own scroll would: one as long as what left above or
-  under the last messages, or one to the start of a conversation that, without
-  what came with the change, fits its view. Such a tie counts as the browser's,
-  and the end stays in view; the next jump leaves it. While they scroll
+  they were from the end of the conversation, or higher, and a reader who goes
+  up, by wheel, finger, key or scrollbar or by a jump, as to found text, moves
+  them lower. Within one frame, a jump can come with a change, or several changes
+  can each move the view, and leave the same picture. The app MAY take such a
+  scroll for either: at worst the end stays in view until the next jump, or
+  **Scroll to latest** shows.
+  While they scroll
   up, or a finger rests on the way, new content MUST NOT pull them back, also
   before they are 48px away; if they stop before that, the end comes into view. What the reader opens
   with a button in a message or card stays under the pointer: that message or

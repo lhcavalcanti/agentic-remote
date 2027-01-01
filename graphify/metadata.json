@@ -1426,7 +1426,7 @@
     "bin/agentic-remote-promotion-setup": "a98d649946727ac53fe1df94ceea5a8dfe3bae83a0ea1f30da343e0699e220aa",
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
-    "config/phone-pair-owner-setup.sh.example": "d11a1ec94f0a861e44d44d2a8ca00d3518f0fa749dc8d41e810e723de3b31f2b",
+    "config/phone-pair-owner-setup.sh.example": "058620d2235cb315f580c5c5beff11f0d2e06af8a5907a09832417df79860b02",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
     "docs/app-spec.md": "3456fe3f87313c633512e6d4969bb154117ddc846cdb652013561b7425cecf9d",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
@@ -1472,7 +1472,7 @@
     "docs/operations.md": "cd6a5b2e9e40307a277ee909dfdd913d3a14270f9caeccf2a8baf83b4335eada",
     "docs/oracle-conversation.md": "515ad95c5efb896dbe6ce909c79425a473026bb2135f40f685451d179a94974b",
     "docs/oracle.md": "b1efe7581350c9c29befa9540fc65b971496aec096bdb9ebf6fbf3dec3acfc78",
-    "docs/phone-login.md": "f62afa7b672af83c2ea7c862e45205dc9fb582491405b9e810d8e145ae61c8d0",
+    "docs/phone-login.md": "fea318cdc548759332444269a7c6775f4facd53bfc2b3098b5cc03f776cc301f",
     "docs/provider-compatibility.md": "51d51583c8860661a236a12161ebcf6d8a0654bf6cd5e92301c7ac896a6d788e",
     "docs/sdk-architecture-roadmap.md": "e6e3fa7e2112fcb65cbea5ab8cb431f267fcad276bb36dd38b31e15927a9af1e",
     "docs/session-knowledge-api.md": "63b93377e1b385100bad2cbf5ddc063ed0e549100d04119b50b73989f8376bcc",
@@ -2081,8 +2081,8 @@
     "server/parakeet-worker.test.ts": "4fbeffdc5f3160d7d1ca7af70334e53a690c9be1de431267587cb4dd44beb2f4",
     "server/parakeet-worker.ts": "5aa456019261bf29a6716f31b2f3b79fd63b55edfa49b5e5bcb6d1d3d56d6b64",
     "server/paths.ts": "11789bf5288ae72e1ce71a17f75b02c1432912d9dc5c5b859f0d1855100b2c14",
-    "server/phone-enrollment-command.test.ts": "964f8711b9cd4020556da6a9baee67b83196d8ae9aa6b0ddbe719a4fe280d3e1",
-    "server/phone-enrollment-command.ts": "a5a8ac6195f2b42efce96c69ce37412db2c3900ea69d2bfe4b876ccbc6d71c59",
+    "server/phone-enrollment-command.test.ts": "d48dcc7753544d4816b86dcc8d58cb1e7245bb0cd3b110bd2d9aeb89e3f14247",
+    "server/phone-enrollment-command.ts": "48412e2f04cd0edbebe470dbf3d16154cad5e52ec94bf9e50ee5756c7cce277f",
     "server/phone-enrollment-native.test.ts": "a4a0b51abdc9e6ad9fc326112f832be534958aa3933fc84725cc1617a9bdefb0",
     "server/phone-enrollment-policy.integration.test.ts": "58349a57c6ac0ac019033b9551714b7476034feb0b04d7d67a35f20657408997",
     "server/phone-enrollment-request-native.test.ts": "d3fe583251e286740238734ca44c2e4e1f8205a4b3dcc11dd9e75619066fba4d",
@@ -3183,19 +3183,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "6c35df1ae632ce9ce8ba3768e851448de8546f1a605ab86ffbad6726c9b623e4",
+    "GRAPH_REPORT.md": "84f555db10a78fd595c5603802bc732d59e786ca65485e7136de4acd8d76186e",
     "communities.json": "dc989c1126a08d3efe3fc08e1177b56ab92d74b7d7f27ec55665c586cab6f4b5",
-    "graph.html": "2e1fa50e33d2e174f1b418538a7dfed592a603cd9b9ec8c6f89a8bf8a054cf3b",
-    "graph.json": "f81f0efc2783e3a49f77d9931f0fd3a596e102decce75f221cc8dc2a0ef3170f"
+    "graph.html": "641dd9d7f98568680b1382c33b9631270da93363c36cbcbf83e40c3bc4a9dffb",
+    "graph.json": "cab3daaacf79e8f651399b8ca6f3a102d9f8cbefb56fac99570bae9a6f3c2104"
   },
   "schema_version": 1,
-  "source_commit": "93ee3a07f953c2195c39ebcfd1dbd70b0296f493",
-  "source_fingerprint": "7d1dd8f92bd6595dfc140bab366568fdcb738b7245ab2ed84a5ef5e13f49c819",
+  "source_commit": "95163f171e3ba6c46165b83c6eba9e965c761962",
+  "source_fingerprint": "feda12b0f506e2f6c4236e1569c657ec2d98cb95deeb91c29651e0b44d4579e4",
   "working_tree_changes": [
-    "apple/README.md",
-    "apple/Sources/AgenticKit/PhoneEnrollmentSession.swift",
-    "apple/Sources/PhoneUI/PhoneRoot.swift",
-    "apple/Sources/PhoneUI/TunnelAccess.swift",
-    "server/phone-enrollment-routes.ts"
+    "config/phone-pair-owner-setup.sh.example",
+    "docs/phone-login.md",
+    "server/phone-enrollment-command.test.ts",
+    "server/phone-enrollment-command.ts"
   ]
 }

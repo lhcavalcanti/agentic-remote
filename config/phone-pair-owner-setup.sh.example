@@ -7,5 +7,5 @@ timeout -k 2 15 dd if="$2" of="$d/tool" bs=65536 count=257 iflag=nofollow,nonblo
 printf "%s  %s\n" "$1" "$d/tool" | sha256sum -c -
 install -o root -g root -m 0755 "$d/tool" "$d/ready"
 mv -T -- "$d/ready" /usr/local/bin/agentic-remote-phone-pair
-' sh 2032d86a987ef6ced74d817ecf1cf55ac7870f5d6342f10ae640e594051fdc4b \
+' sh b4d47b719f65e8d78be85df7ef9079b786855761cdd55c7d4ece06e985101383 \
 "$HOME/.config/agentic-remote/releases/current/phone-pair/agentic-remote-phone-pair"

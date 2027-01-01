@@ -25,7 +25,7 @@ timeout -k 2 15 dd if="$2" of="$d/tool" bs=65536 count=257 iflag=nofollow,nonblo
 printf "%s  %s\n" "$1" "$d/tool" | sha256sum -c -
 install -o root -g root -m 0755 "$d/tool" "$d/ready"
 mv -T -- "$d/ready" /usr/local/bin/agentic-remote-phone-pair
-' sh 2032d86a987ef6ced74d817ecf1cf55ac7870f5d6342f10ae640e594051fdc4b \
+' sh b4d47b719f65e8d78be85df7ef9079b786855761cdd55c7d4ece06e985101383 \
 "$HOME/.config/agentic-remote/releases/current/phone-pair/agentic-remote-phone-pair"
 ```
 
@@ -308,7 +308,7 @@ An explicit decline or expiry publishes a root-owned terminal outcome so the
 browser can stop polling; neither outcome approves a phone.
 
 If the page closes after computer confirmation, the saved device pairing
-remains. Tap Connect for a **fresh** sign-in, without rescanning; the unclear
+remains. Start a **fresh** sign-in, without rescanning; the unclear
 attempt is not replayed. A code for the same address with a different issuer
 is refused: forget the old pairing first, then scan again. Denied camera
 access has an explicit Settings instruction; manual public-key pairing stays
@@ -412,7 +412,7 @@ device-only Keychain item. It is bound to the profile, exact origin, device
 public key and trusted issuer key. The app sends it only to that tunnel's
 native API and event stream. **Open web**
 does not perform this exchange. On an old hub, a missing header or an
-expired attempt, close the browser and start a fresh Connect after correcting
+expired attempt, close the browser and start a fresh sign-in after correcting
 the setup. Do not enable request/response header or body tracing.
 
 The hub checks account, tunnel, port, ACLs and executable before and after
@@ -481,7 +481,7 @@ approval is running. The page allows only its own hash-pinned script: on submit 
 disables the button and shows **Connecting…**, so a second tap cannot cancel
 the first request. Without the script the form still submits once. Keep the
 page open; a closed request never delivers a grant and the approval stays
-spent, so start a fresh Connect. The one-round page explains the same
+spent, so start a fresh sign-in. The one-round page explains the same
 roughly fifteen-second checking delay rather than presenting an unexplained wait.
 
 ## Tracing a failed approval

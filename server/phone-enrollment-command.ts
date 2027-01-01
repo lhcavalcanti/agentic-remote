@@ -195,7 +195,7 @@ export async function runPhoneEnrollmentCommand(args: string[], suppliedIO?: Pho
         const renewal = confirmed && await yesNo(io, 'Let this phone renew its sign-in by itself, without opening a browser?')
         return { confirmed, renewal, name }
       })
-      io.write("Paired. Your phone should open Sessions in a few seconds. If it doesn't, tap Connect on the phone.\n")
+      io.write("Paired. Your phone should open Sessions in a few seconds. If it doesn't, start a new sign-in on the phone.\n")
     } catch (error) {
       if (!(error instanceof PhoneEnrollmentPartialSuccessError) && !(error instanceof PhoneEnrollmentTerminalError) &&
         (controller.signal.aborted || Date.now() >= invitation.metadata.expires)) {

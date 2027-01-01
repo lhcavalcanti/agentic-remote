@@ -110,7 +110,7 @@ it('uses human pairing prompts and records the name chosen by the owner', async 
   expect(prompts[1]).toMatch(/^Your phone should show [\da-f-]+\. Does it match\?/i)
   expect(prompts[2]).toContain('[iPhone]')
   expect(prompts[3]).toContain('Let this phone renew its sign-in by itself, without opening a browser?')
-  expect(output.join('')).toContain("Paired. Your phone should open Sessions in a few seconds. If it doesn't, tap Connect on the phone.")
+  expect(output.join('')).toContain("Paired. Your phone should open Sessions in a few seconds. If it doesn't, start a new sign-in on the phone.")
   const record = JSON.parse(await fs.readFile(store.devicesPath, 'utf8')).devices[0]
   expect(record).toMatchObject({ name: 'Work iPhone', renewal: true })
   expect(new Date(record.pairedAt).toISOString()).toBe(record.pairedAt)

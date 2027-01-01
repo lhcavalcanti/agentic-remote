@@ -389,7 +389,9 @@ differs is refused without replacing the pairing: forget the old pairing
 first. Camera denial gives a Settings instruction, not a silent fallback.
 **Disconnect** removes the saved grant but
 keeps pairing. **Open web** stays in Safari and never signs
-the native client in. A missing, older or disabled issuer cannot authorize a
+the native client in. It is under **More options**, or right below the message
+when sign-in fails for a reason on the hub computer, such as its owner's
+[lost Dev Tunnels sign-in](../docs/phone-login.md#when-the-hub-loses-its-owners-sign-in). A missing, older or disabled issuer cannot authorize a
 phone. Close the browser and check pairing rather than entering a token.
 Entering a direct HTTPS hub from a tunnel profile creates a separate
 profile and preserves its pairing. Replacing a saved tunnel with a different

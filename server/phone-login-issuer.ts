@@ -350,8 +350,9 @@ async function checkAccess(profile: PhoneGrantProfile, names = accessSteps, turn
   await turn(names.account, async () => {
     const shown = await run('user', 'show')
     requireValid(!signedOut.safeParse(shown).success, 'signed-out')
-    const identity = account.parse(shown)
-    requireValid(identity.provider === profile.provider && identity.username === profile.username)
+    const identity = account.safeParse(shown)
+    requireValid(identity.success, 'output')
+    requireValid(identity.data.provider === profile.provider && identity.data.username === profile.username)
   })
   const metadata = {
     clusterId: z.literal(cluster).optional(),

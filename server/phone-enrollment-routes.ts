@@ -2,7 +2,9 @@ import { Aes256Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from '@hpke/c
 import { createHash, createPublicKey, randomBytes } from 'node:crypto'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
-import type { PhoneLoginIssuer } from './phone-login-issuer.js'
+import {
+  phoneLoginProblem, type PhoneLoginFailedStep, type PhoneLoginIssuer, type PhoneLoginTrace,
+} from './phone-login-issuer.js'
 import type { PhoneDeviceAuthority } from './phone-login-policy.js'
 import { phoneDeviceID } from './phone-login-policy.js'
 import { phonePairingProposalDigest, phonePairingProposalSchema, type PhonePairingProposal } from './phone-enrollment.js'
@@ -18,6 +20,7 @@ type Attempt = {
   proposal: PhonePairingProposal; state: string; sequence: number; approval: string
   deadline: number; elapsedDeadline: number; invitationExpires: number
   prechecked?: Promise<void>; preparing?: Promise<void>; proposed?: boolean; claimed?: boolean; device?: PhoneDeviceAuthority
+  failure?: PhoneLoginFailedStep
 }
 const base = '/api/phone-login/pair'
 const identifier = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
@@ -94,11 +97,14 @@ export async function registerPhoneEnrollment(
 <script>${script}</script>` :
       '<p>Ask the computer owner to run the pairing command again, then return to the app and scan the new code.</p>'}</html>`)
   }
+  const traced = (attempt: Attempt): PhoneLoginTrace => (step, _ms, outcome) => {
+    if (outcome !== 'ok') attempt.failure ??= { step, category: outcome }
+  }
   async function prepare(attempt: Attempt) {
     attempt.preparing ??= (async () => {
       attempt.proposed = true
       await store.propose(attempt.proposal)
-      attempt.prechecked = v2!.precheck!(() => {}, () => live(attempt), () => attempt.claimed === true)
+      attempt.prechecked = v2!.precheck!(traced(attempt), () => live(attempt), () => attempt.claimed === true)
       // Retain the rejection for issue() while the owner reads the comparison.
       attempt.prechecked.catch(() => {})
     })()
@@ -134,7 +140,7 @@ export async function registerPhoneEnrollment(
       const record = await v2!.ledger.ensure(device.binding)
       await v2!.ledger.consume(device.binding, record.generation, attempt.sequence)
       consumed = true
-      const prepared = v2!.prepare(device, () => {}, () => live(attempt), false, attempt.prechecked)
+      const prepared = v2!.prepare(device, traced(attempt), () => live(attempt), false, attempt.prechecked)
       const grant = await prepared.issue(async () => reply.raw.destroyed ? 'closed' :
         !live(attempt) ? 'deadline' : await unchanged(attempt) ? 'ok' : 'mismatch')
       if (!live(attempt) || reply.raw.destroyed || !await unchanged(attempt)) throw new Error('Phone pairing changed')
@@ -143,7 +149,11 @@ export async function registerPhoneEnrollment(
         sequence: current?.sequence, epoch: device.epoch })
     } catch {
       const record = await v2!.ledger.snapshot(device.binding)
-      return await callback(attempt, reply, 'failure', { code: 'sign-in-incomplete',
+      // Only the owner can put these right, so trying again from the phone would not help.
+      const problem = attempt.failure && phoneLoginProblem(attempt.failure)
+      const code = problem === 'owner-login' || problem === 'executable' || problem === 'tunnel-policy' ? problem : 'sign-in-incomplete'
+      return await callback(attempt, reply, 'failure', { code,
+        ...(code === 'owner-login' ? { command: v2!.ownerLoginCommand } : {}),
         attempted: consumed || (record?.sequence ?? 0) >= attempt.sequence, generation: record?.generation,
         sequence: record?.sequence, epoch: device.epoch })
     } finally { release() }

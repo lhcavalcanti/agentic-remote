@@ -626,7 +626,12 @@ import Foundation
         _ = try await legacy.authorize(origin.tunnel!, device: device, issuer: issuer, browser: hostileBrowser, current: { true })
         preconditionFailure("only the CLI's own sign-in command may be shown")
     } catch HubError.malformed {}
-    precondition(!PhoneTunnelIssue(code: "busy", command: nil).needsOwner && !PhoneTunnelIssue(code: "sign-in-needed", command: nil).needsOwner)
+    for code in ["owner-login", "executable", "tunnel-policy", "state"] {
+        let issue = PhoneTunnelIssue(code: code, command: nil)
+        precondition(issue.needsOwner && issue.localizedDescription.contains("This iPhone stays paired."))
+    }
+    // A check that only timed out is worth another try before anyone goes to the hub computer.
+    for code in ["busy", "sign-in-needed", "unavailable"] { precondition(!PhoneTunnelIssue(code: code, command: nil).needsOwner) }
     legacy.close()
     let interruptedVault = TunnelStateFixture()
     interruptedVault.data = initialState

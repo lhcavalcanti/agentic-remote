@@ -230,7 +230,9 @@ describe('paired phone login', () => {
       expect(failed.body).toContain("<code>'/opt/dev &lt;tools&gt;/devtunnel' user login -d</code>")
       expect(failed.body).toContain('still paired')
       // Safari has its own sign-in, so this page doesn't lead there: the app does.
+      // Some versions of the app keep it under More options.
       expect(failed.body).toContain('Open web in the app')
+      expect(failed.body).toContain('More options')
       expect(failed.body).not.toMatch(/<a |<form|<script|private-cli-output/)
     })
 
@@ -243,6 +245,17 @@ describe('paired phone login', () => {
       expect(failed.body).not.toContain('user login')
       expect(failed.body).toContain('still paired')
       expect(failed.body).toContain('Open web in the app')
+    })
+
+    it('only asks for a new sign-in when this one ran out of time', async () => {
+      const f = await fixture()
+      const approval = await f.consent(await f.proof(await f.challenge()))
+      f.issue.mockImplementationOnce(fails('account', 1, 'deadline'))
+      const failed = await f.approve(approval)
+      expect(failed.statusCode).toBe(503)
+      expect(failed.body).toContain('Start a new one in the app')
+      expect(failed.body).toContain('still paired')
+      expect(failed.body).not.toContain('Open web')
     })
 
     it('gives an app that can read it the sealed reason, once', async () => {

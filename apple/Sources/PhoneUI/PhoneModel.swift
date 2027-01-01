@@ -41,9 +41,9 @@ package struct AttentionTracker {
 final class PhoneRuntime: Identifiable {
     let id = UUID()
     let space = Workspace(sample: false)
-    var problem: String? { didSet { refusal = nil } }
-    /// Why the hub could not finish the last sign-in, for as long as `problem` says so.
-    private(set) var refusal: PhoneTunnelIssue?
+    var problem: String?
+    /// Why the hub could not finish the last sign-in, until another one starts.
+    fileprivate(set) var refusal: PhoneTunnelIssue?
     var changingPairing = false
     var retryRetention = false
     var checkingSessions = false
@@ -70,6 +70,7 @@ final class PhoneRuntime: Identifiable {
     func resetPresentation() {
         tunnel?.close()
         tunnel = nil
+        refusal = nil
         maintainTunnel = nil
         retryRetention = false
         search = ""
@@ -121,7 +122,8 @@ package final class PhoneModel {
     }
     /// Derive the resume prompt from the refusal so a profile switch cannot erase it.
     package var issue: String? {
-        problem ?? (space.origin != nil ? current.tunnel?.issue?.localizedDescription : nil) ??
+        problem ?? (needsHubOwner ? current.refusal?.localizedDescription : nil) ??
+            (space.origin != nil ? current.tunnel?.issue?.localizedDescription : nil) ??
             (logins?.needsSignIn(profiles.active.id) == true && space.origin == nil ?
             "Sign in to resume. Your saved sign-in is no longer valid." : nil)
     }
@@ -398,6 +400,7 @@ package final class PhoneModel {
         loginAttempt = attempt
         self.browser = browser
         problem = nil
+        self.current.refusal = nil
         let timer = Task { [weak self] in
             do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
             guard let self, self.loginAttempt == attempt else { return }

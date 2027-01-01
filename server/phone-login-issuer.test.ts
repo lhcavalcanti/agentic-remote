@@ -453,6 +453,9 @@ describe('issuer step tracing and pre-checks', () => {
     ['account', reply({ status: 'Not logged in' }), 'signed-out'],
     ['account', reply({ ...user, status: 'Login token expired' }), 'signed-out'],
     ['account', 'exit 3', 'exit'],
+    // An answer the hub doesn't know says nothing about whose account it is.
+    ['account', reply({ ...user, status: 'Renewing' }), 'output'],
+    ['account', reply({ status: 'Logged in', provider: 'GitHub' }), 'output'],
     ['tunnel', reply({ tunnel: { ...details, isPublic: true } }), 'mismatch'],
     ['acl', 'echo malformed', 'output'],
     ['port-acl', 'exit 3', 'exit'],
@@ -473,6 +476,7 @@ describe('issuer step tracing and pre-checks', () => {
     // Nothing known about the sign-in, so the owner isn't sent to repeat it.
     ['account', 'timeout', 'unavailable'],
     ['account', 'exit', 'unavailable'],
+    ['account', 'output', 'unavailable'],
     ['tunnel', 'mismatch', 'tunnel-policy'],
     ['recheck-port-acl', 'mismatch', 'tunnel-policy'],
     ['tunnel', 'exit', 'unavailable'],

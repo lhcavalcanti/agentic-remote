@@ -36,21 +36,21 @@ package struct PhoneTunnelIssue: Error, LocalizedError, Sendable {
 
     /// The cause is on the hub computer, so signing in again from here would fail the same way.
     package var needsOwner: Bool {
-        ["owner-login", "executable", "tunnel-policy", "state", "unavailable"].contains(code)
+        ["owner-login", "executable", "tunnel-policy", "state"].contains(code)
     }
 
     package var errorDescription: String? {
         switch code {
         case "owner-login": "The hub computer is no longer signed in to Dev Tunnels as this tunnel's owner. Its owner must run \(command ?? "/usr/local/bin/devtunnel user login -d") on that computer. This iPhone stays paired."
         case "pairing-changed": "This iPhone's pairing changed. Ask the hub owner to check it."
-        case "executable": "The hub's trusted Dev Tunnels executable changed. Its owner must check the setup."
-        case "tunnel-policy": "The hub's private tunnel or port settings changed. Its owner must check them."
+        case "executable": "The hub's trusted Dev Tunnels executable changed. Its owner must check the setup. This iPhone stays paired."
+        case "tunnel-policy": "The hub's private tunnel or port settings changed. Its owner must check them. This iPhone stays paired."
         case "sign-in-needed": "Sign in to resume."
         case "sign-in-incomplete": "Sign-in didn't finish. Tap to try again."
         case "uncertain": "Couldn't confirm the last sign-in. Sign in again."
         case "unsupported": "This hub needs the earlier sign-in flow."
         case "busy": "The hub is connecting another phone. Try a new sign-in shortly."
-        case "state": "The hub's sign-in state needs repair. Ask its owner to check the hub."
+        case "state": "The hub's sign-in state needs repair. Ask its owner to check the hub. This iPhone stays paired."
         case "maintenance-offline": "Couldn't check the connection. It will try again by itself."
         case "renewal-limited": "Connection renewal will try again later. Your current sign-in is still available."
         case "pairing-unavailable": "Couldn't read this iPhone's pairing. Unlock it and check its passcode. If the pairing was removed, disconnect before reviewing Device pairing."

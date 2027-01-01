@@ -113,6 +113,16 @@ private final class Roster: URLProtocol, @unchecked Sendable {
     precondition(phone.space.address == nil && phone.needsHubOwner && phone.browserURL != nil)
     precondition(phone.issue?.contains("must run /usr/local/bin/devtunnel user login -d on that computer") == true)
     precondition(store.data(forKey: "profiles") == before && connectionState.records[first] != nil)
+    // Safari signs in nobody here, so the hub still needs its owner when the person comes back.
+    phone.openSafari()
+    precondition(phone.needsHubOwner && phone.safari != nil)
+    phone.finishSafari(phone.safari!)
+    precondition(phone.safari == nil && phone.space.address == nil && phone.needsHubOwner)
+    precondition(phone.issue?.contains("must run /usr/local/bin/devtunnel user login -d on that computer") == true)
+    phone.pick(second)
+    precondition(!phone.needsHubOwner && phone.issue == nil)
+    phone.pick(first)
+    precondition(phone.needsHubOwner)
     let browser = FixtureBrowser()
     browser.onOpen = {
         precondition(connectionState.records[first] != nil, "the phone must save its attempt before opening system sign-in")

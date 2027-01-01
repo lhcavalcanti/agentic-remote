@@ -67,7 +67,8 @@ function failurePage(reply: FastifyReply, problem: PhoneLoginProblem, command: s
 <p>${problems[problem]}</p>${owner ? `
 <p>On that computer, run:</p><p><code>${escaped(command)}</code></p>
 <p>Then start a new sign-in in the app.</p>` : ''}
-<p>This iPhone is still paired. To go on now, close this page and choose Open web in the app.</p></main></body></html>`)
+<p>This iPhone is still paired.${problem === 'sign-in-needed' ? '' :
+    ' Meanwhile, you can close this page and choose Open web in the app. It may be under More options.'}</p></main></body></html>`)
 }
 
 /**

@@ -16,7 +16,8 @@ const allowedOrigins = [origin, 'http://localhost', 'http://localhost:4318']
 const cases = [
   ...[...allowedOrigins, 'https://localhost', 'https://localhost:4318', 'http://localhost:4319', 'https://localhost:4319']
     .flatMap(browserOrigin => (['finish', 'continue'] as const).map(completionRoute => ({ mode: 'normal' as const, browserOrigin, completionRoute }))),
-  ...(['last-moment', 'late', 'proposal-changed', 'epoch-changed', 'declined', 'expired'] as const)
+  ...(['last-moment', 'late', 'proposal-changed', 'epoch-changed', 'declined', 'expired',
+    'owner-signed-out', 'check-timed-out'] as const)
     .map(mode => ({ mode, browserOrigin: origin, completionRoute: 'finish' as const })),
 ]
 it.each(cases)('root confirmation $mode ($browserOrigin; $completionRoute): bounded completion and durable no-replay', async ({ mode, browserOrigin, completionRoute }) => {
@@ -56,8 +57,9 @@ it.each(cases)('root confirmation $mode ($browserOrigin; $completionRoute): boun
     v2: {
       ledger, device: async id => confirmedAt !== undefined && id === selected.id ? selected : undefined,
       ownerLoginCommand: '/usr/local/bin/devtunnel user login -d', inspect: async () => 'ok',
-      prepare: (_authority, _trace, _pending, _renewal) => ({
+      prepare: (_authority, _trace, _pending, _renewal, prechecked) => ({
         issue: async current => {
+          await prechecked
           expect(await current()).toBe('ok')
           expect((await ledger.snapshot(selected.binding))?.sequence).toBe(1)
           minted++
@@ -68,7 +70,13 @@ it.each(cases)('root confirmation $mode ($browserOrigin; $completionRoute): boun
     },
   }
   // Read-only enrollment checks run while the operator considers confirmation.
-  Object.assign(fixture.v2!, { precheck: async () => { checked++ } })
+  const failedCheck = mode === 'owner-signed-out' ? 'signed-out' : mode === 'check-timed-out' ? 'timeout' : undefined
+  fixture.v2!.precheck = async trace => {
+    checked++
+    if (!failedCheck) return
+    trace('account', 1, failedCheck)
+    throw new Error('private-cli-output')
+  }
   const suite = new CipherSuite({ kem: new DhkemP256HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() })
   const state = randomBytes(32).toString('base64url')
   const info = (purpose: string) => new TextEncoder().encode(
@@ -149,8 +157,8 @@ it.each(cases)('root confirmation $mode ($browserOrigin; $completionRoute): boun
     }
     expect(waiting.json().status).toBe('pending')
     expect(minted).toBe(0)
-    confirmedAt = mode === 'normal' ? clock : invitation.expires + (mode === 'late' ? 1 : -100)
-    if (mode !== 'normal') clock = invitation.expires + 500
+    confirmedAt = mode === 'normal' || failedCheck ? clock : invitation.expires + (mode === 'late' ? 1 : -100)
+    if (mode !== 'normal' && !failedCheck) clock = invitation.expires + 500
     if (mode === 'last-moment') {
       extraInvite = { ...invitation, id: randomBytes(32).toString('base64url'), issued: clock, expires: clock + 300_000 }
       const next = phonePairingProposal('agenticremote-pair://invite#' +
@@ -176,14 +184,22 @@ it.each(cases)('root confirmation $mode ($browserOrigin; $completionRoute): boun
     const result = await app.inject({ method: 'POST', url: `/api/phone-login/pair/${completionRoute}`, headers, payload: { approval } })
     expect(result.statusCode).toBe(302)
     const callback = new URL(result.headers.location!)
-    expect(callback.hostname + callback.pathname).toBe('phone/v2-complete')
+    expect(callback.hostname + callback.pathname).toBe(failedCheck ? 'phone/v2-failure' : 'phone/v2-complete')
     const box = Buffer.from(callback.hash.slice(1), 'base64url')
     const receiver = await suite.createRecipientContext({
       recipientKey: await suite.kem.importKey('jwk', device.privateKey.export({ format: 'jwk' }), false),
       senderPublicKey: await suite.kem.importKey('jwk', issuer.publicKey.export({ format: 'jwk' })),
-      enc: box.subarray(0, 65), info: info('complete'),
+      enc: box.subarray(0, 65), info: info(failedCheck ? 'failure' : 'complete'),
     })
     const received = JSON.parse(Buffer.from(await receiver.open(box.subarray(65))).toString())
+    if (failedCheck) {
+      // The phone is paired now. It hears what the hub needs, or else only that this try didn't finish.
+      expect(received).toMatchObject({ sequence: 1, epoch: selected.epoch, ...(failedCheck === 'signed-out'
+        ? { code: 'owner-login', command: '/usr/local/bin/devtunnel user login -d' } : { code: 'sign-in-incomplete', attempted: true }) })
+      expect('command' in received).toBe(failedCheck === 'signed-out')
+      expect(minted).toBe(0)
+      return
+    }
     expect(received).toMatchObject({ token: 'synthetic-connect-grant', sequence: 1, epoch: selected.epoch })
     expect(minted).toBe(1)
     expect((await app.inject({ method: 'POST', url: `/api/phone-login/pair/${completionRoute}`, headers, payload: { approval } })).statusCode).toBe(403)

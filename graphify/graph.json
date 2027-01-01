@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "3a0b024e2c580e291d97b68d82526ea17dd08c0c",
+  "built_at_commit": "86f2796c458f97aa1c00b6f294c198ab2545deab",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -64832,7 +64832,7 @@
       "relation": "method",
       "source": "apple_sources_agentickit_workspace_workspace",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L743",
+      "source_location": "L744",
       "target": "apple_sources_phoneui_phonemodel_workspace_resolvedelivery",
       "weight": 1.0
     },
@@ -133968,7 +133968,7 @@
       "relation": "contains",
       "source": "apple_sources_phoneui_phonemodel",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L742",
+      "source_location": "L743",
       "target": "apple_sources_agentickit_workspace_workspace",
       "weight": 1.0
     },
@@ -134023,7 +134023,7 @@
       "relation": "contains",
       "source": "apple_sources_phoneui_phonemodel",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L749",
+      "source_location": "L750",
       "target": "apple_sources_phoneui_phonemodel_removalfailed",
       "weight": 1.0
     },
@@ -134740,7 +134740,7 @@
       "relation": "method",
       "source": "apple_sources_phoneui_phonemodel_phonemodel",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L719",
+      "source_location": "L720",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_endreading",
       "weight": 1.0
     },
@@ -134784,7 +134784,7 @@
       "relation": "method",
       "source": "apple_sources_phoneui_phonemodel_phonemodel",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L692",
+      "source_location": "L693",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_groups",
       "weight": 1.0
     },
@@ -134872,7 +134872,7 @@
       "relation": "method",
       "source": "apple_sources_phoneui_phonemodel_phonemodel",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L696",
+      "source_location": "L697",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_navigation",
       "weight": 1.0
     },
@@ -134905,7 +134905,7 @@
       "relation": "method",
       "source": "apple_sources_phoneui_phonemodel_phonemodel",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L731",
+      "source_location": "L732",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_path",
       "weight": 1.0
     },
@@ -134938,7 +134938,7 @@
       "relation": "method",
       "source": "apple_sources_phoneui_phonemodel_phonemodel",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L714",
+      "source_location": "L715",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_pop",
       "weight": 1.0
     },
@@ -135070,7 +135070,7 @@
       "relation": "method",
       "source": "apple_sources_phoneui_phonemodel_phonemodel",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L708",
+      "source_location": "L709",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_show",
       "weight": 1.0
     },
@@ -135103,7 +135103,7 @@
       "relation": "method",
       "source": "apple_sources_phoneui_phonemodel_phonemodel",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L703",
+      "source_location": "L704",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_today",
       "weight": 1.0
     },
@@ -135114,7 +135114,7 @@
       "relation": "method",
       "source": "apple_sources_phoneui_phonemodel_phonemodel",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L725",
+      "source_location": "L726",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_transcriptid",
       "weight": 1.0
     },
@@ -135240,7 +135240,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_phonemodel",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L731",
+      "source_location": "L732",
       "target": "apple_sources_phoneui_phonemodel_swift_target",
       "weight": 1.0
     },
@@ -135371,7 +135371,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_beginnative",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L658",
+      "source_location": "L659",
       "target": "apple_sources_agentickit_draftarchive_draftarchive",
       "weight": 1.0
     },
@@ -135383,7 +135383,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_beginnative",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L659",
+      "source_location": "L660",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -135395,7 +135395,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_beginnative",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L661",
+      "source_location": "L662",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_remember",
       "weight": 1.0
     },
@@ -135407,7 +135407,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_beginnative",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L669",
+      "source_location": "L670",
       "target": "apple_sources_phoneui_phonemaintenance_phonemaintenance_install",
       "weight": 1.0
     },
@@ -135419,7 +135419,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_beginnative",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L662",
+      "source_location": "L663",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_beginconnection",
       "weight": 1.0
     },
@@ -135431,7 +135431,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_beginnative",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L667",
+      "source_location": "L668",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_tunnelruntime",
       "weight": 1.0
     },
@@ -135467,7 +135467,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_beginnative",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L670",
+      "source_location": "L671",
       "target": "apple_sources_phoneui_phonetunnelpreferences_phonetunnelpreferences_remembers",
       "weight": 1.0
     },
@@ -135731,7 +135731,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_endreading",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L719",
+      "source_location": "L720",
       "target": "apple_sources_phoneui_phonemodel_swift_target",
       "weight": 1.0
     },
@@ -135743,7 +135743,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_endreading",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L719",
+      "source_location": "L720",
       "target": "apple_sources_phoneui_phonemodel_swift_uuid",
       "weight": 1.0
     },
@@ -135803,7 +135803,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_groups",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L692",
+      "source_location": "L693",
       "target": "agentickit",
       "weight": 1.0
     },
@@ -135815,7 +135815,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_groups",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L692",
+      "source_location": "L693",
       "target": "apple_sources_agentickit_computeradminvoice_string",
       "weight": 1.0
     },
@@ -135827,7 +135827,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_groups",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L693",
+      "source_location": "L694",
       "target": "apple_sources_phoneui_phonemodel_group",
       "weight": 1.0
     },
@@ -135839,7 +135839,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_groups",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L693",
+      "source_location": "L694",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_navigation",
       "weight": 1.0
     },
@@ -136163,7 +136163,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_navigation",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L696",
+      "source_location": "L697",
       "target": "agentickit",
       "weight": 1.0
     },
@@ -136175,7 +136175,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_navigation",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L696",
+      "source_location": "L697",
       "target": "apple_sources_agentickit_computeradminvoice_string",
       "weight": 1.0
     },
@@ -136187,7 +136187,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_navigation",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L698",
+      "source_location": "L699",
       "target": "apple_sources_agentickit_sidebarrows_sidebarrows",
       "weight": 1.0
     },
@@ -136199,7 +136199,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_navigation",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L698",
+      "source_location": "L699",
       "target": "apple_sources_agentickit_workspace_workspace_filtered",
       "weight": 1.0
     },
@@ -136211,7 +136211,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_navigation",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L696",
+      "source_location": "L697",
       "target": "apple_sources_phoneui_phonemodel_offlinecategories",
       "weight": 1.0
     },
@@ -136223,7 +136223,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_navigation",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L700",
+      "source_location": "L701",
       "target": "apple_sources_phoneui_phonemodel_offlinecategories_expanded",
       "weight": 1.0
     },
@@ -136271,7 +136271,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_path",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L735",
+      "source_location": "L736",
       "target": "apple_sources_agentickit_workspace_workspace",
       "weight": 1.0
     },
@@ -136283,7 +136283,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_path",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L736",
+      "source_location": "L737",
       "target": "apple_sources_agentickit_workspace_workspace_returntolist",
       "weight": 1.0
     },
@@ -136331,7 +136331,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_pop",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L714",
+      "source_location": "L715",
       "target": "apple_sources_phoneui_phonemodel_swift_target",
       "weight": 1.0
     },
@@ -136343,7 +136343,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_pop",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L714",
+      "source_location": "L715",
       "target": "apple_sources_phoneui_phonemodel_swift_uuid",
       "weight": 1.0
     },
@@ -136778,7 +136778,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_show",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L709",
+      "source_location": "L710",
       "target": "apple_sources_agentickit_workspace_workspace",
       "weight": 1.0
     },
@@ -136790,7 +136790,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_show",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L710",
+      "source_location": "L711",
       "target": "apple_sources_agentickit_workspace_workspace_acknowledgeaction",
       "weight": 1.0
     },
@@ -136802,7 +136802,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_show",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L711",
+      "source_location": "L712",
       "target": "apple_sources_agentickit_workspace_workspace_select",
       "weight": 1.0
     },
@@ -136814,7 +136814,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_show",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L708",
+      "source_location": "L709",
       "target": "apple_sources_phoneui_phonemodel_swift_key",
       "weight": 1.0
     },
@@ -136898,7 +136898,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_today",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L703",
+      "source_location": "L704",
       "target": "agentickit",
       "weight": 1.0
     },
@@ -136910,7 +136910,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_today",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L705",
+      "source_location": "L706",
       "target": "apple_sources_agentickit_workspace_workspace",
       "weight": 1.0
     },
@@ -136922,7 +136922,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_today",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L705",
+      "source_location": "L706",
       "target": "apple_sources_agentickit_workspace_workspace_filtered",
       "weight": 1.0
     },
@@ -136934,7 +136934,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_phonemodel_today",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L703",
+      "source_location": "L704",
       "target": "apple_sources_phoneui_phonemodel_swift_session",
       "weight": 1.0
     },
@@ -137240,7 +137240,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_removalfailed",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L750",
+      "source_location": "L751",
       "target": "apple_sources_agentickit_computeradminvoice_string",
       "weight": 1.0
     },
@@ -137251,7 +137251,7 @@
       "relation": "method",
       "source": "apple_sources_phoneui_phonemodel_removalfailed",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L750",
+      "source_location": "L751",
       "target": "apple_sources_phoneui_phonemodel_removalfailed_errordescription",
       "weight": 1.0
     },
@@ -137262,7 +137262,7 @@
       "relation": "implements",
       "source": "apple_sources_phoneui_phonemodel_removalfailed",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L749",
+      "source_location": "L750",
       "target": "localizederror",
       "weight": 1.0
     },
@@ -137344,7 +137344,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_workspace_resolvedelivery",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L745",
+      "source_location": "L746",
       "target": "apple_sources_agentickit_workspace_workspace_acknowledge",
       "weight": 1.0
     },
@@ -137356,7 +137356,7 @@
       "relation": "calls",
       "source": "apple_sources_phoneui_phonemodel_workspace_resolvedelivery",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L744",
+      "source_location": "L745",
       "target": "apple_sources_agentickit_workspace_workspace_blocked",
       "weight": 1.0
     },
@@ -137368,7 +137368,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_workspace_resolvedelivery",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L743",
+      "source_location": "L744",
       "target": "apple_sources_phoneui_phonemodel_swift_bool",
       "weight": 1.0
     },
@@ -137380,7 +137380,7 @@
       "relation": "references",
       "source": "apple_sources_phoneui_phonemodel_workspace_resolvedelivery",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L743",
+      "source_location": "L744",
       "target": "apple_sources_phoneui_phonemodel_swift_target",
       "weight": 1.0
     },
@@ -649787,7 +649787,7 @@
       "label": ".endReading()",
       "norm_label": ".endreading()",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L719"
+      "source_location": "L720"
     },
     {
       "_callable": true,
@@ -649835,7 +649835,7 @@
       "label": ".groups()",
       "norm_label": ".groups()",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L692"
+      "source_location": "L693"
     },
     {
       "_callable": true,
@@ -649942,7 +649942,7 @@
       "label": ".navigation()",
       "norm_label": ".navigation()",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L696"
+      "source_location": "L697"
     },
     {
       "_origin": "ast",
@@ -649976,7 +649976,7 @@
       "label": ".path",
       "norm_label": ".path",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L731"
+      "source_location": "L732"
     },
     {
       "_origin": "ast",
@@ -650011,7 +650011,7 @@
       "label": ".pop()",
       "norm_label": ".pop()",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L714"
+      "source_location": "L715"
     },
     {
       "_origin": "ast",
@@ -650153,7 +650153,7 @@
       "label": ".show()",
       "norm_label": ".show()",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L708"
+      "source_location": "L709"
     },
     {
       "_origin": "ast",
@@ -650188,7 +650188,7 @@
       "label": ".today()",
       "norm_label": ".today()",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L703"
+      "source_location": "L704"
     },
     {
       "_origin": "ast",
@@ -650199,7 +650199,7 @@
       "label": ".transcriptID",
       "norm_label": ".transcriptid",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L725"
+      "source_location": "L726"
     },
     {
       "_origin": "ast",
@@ -650340,7 +650340,7 @@
       "label": "RemovalFailed",
       "norm_label": "removalfailed",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L749"
+      "source_location": "L750"
     },
     {
       "_origin": "ast",
@@ -650351,7 +650351,7 @@
       "label": ".errorDescription",
       "norm_label": ".errordescription",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L750"
+      "source_location": "L751"
     },
     {
       "_callable": true,
@@ -650554,7 +650554,7 @@
       "label": ".resolveDelivery()",
       "norm_label": ".resolvedelivery()",
       "source_file": "apple/Sources/PhoneUI/PhoneModel.swift",
-      "source_location": "L743"
+      "source_location": "L744"
     },
     {
       "_origin": "ast",

@@ -1311,7 +1311,7 @@
     "apple/Sources/PhoneUI/PhoneComposer.swift": "18e6d8781cf0aa13bce7151e7dfa279873a9bdd95e95d9e57557e67b8e7d4cd1",
     "apple/Sources/PhoneUI/PhoneDocument.swift": "02361b712e95e00eb96281ffb46e5685cc66be110b34c3f6188493d14cc87dd8",
     "apple/Sources/PhoneUI/PhoneMaintenance.swift": "7caadeef3088afe3415673523133f7ce4568c05cd99b130b651db3f749e507f2",
-    "apple/Sources/PhoneUI/PhoneModel.swift": "168c614f9e6f5b79cf587ad85a3e72f664104d131bb57de97351ec591ae584b9",
+    "apple/Sources/PhoneUI/PhoneModel.swift": "2e42f765d4ff43b78a14fb72ead89adb915a943587b6b94ee262b791356e833a",
     "apple/Sources/PhoneUI/PhonePairing.swift": "6735ef0fe40e848284601f4eec2e4e98500103ec46ecb68f2bb5ce84d006319c",
     "apple/Sources/PhoneUI/PhoneQRPairing.swift": "69454f0f222008833fde0a2b3679c20295ed3b541bf6878dfab84bb8d242c869",
     "apple/Sources/PhoneUI/PhoneRoot.swift": "81f36485bad37d479bfcbeca6773aad72683c633fe669469ada922e583181ea6",
@@ -1451,7 +1451,7 @@
     "docs/operations.md": "cd6a5b2e9e40307a277ee909dfdd913d3a14270f9caeccf2a8baf83b4335eada",
     "docs/oracle-conversation.md": "515ad95c5efb896dbe6ce909c79425a473026bb2135f40f685451d179a94974b",
     "docs/oracle.md": "b1efe7581350c9c29befa9540fc65b971496aec096bdb9ebf6fbf3dec3acfc78",
-    "docs/phone-login.md": "c8d7c15f9e26c48d710553a6d612189c480069ba723dafa2a7d97fc2edfb4a38",
+    "docs/phone-login.md": "e30b329550a7a18e13e2efaeb3d8f07f8ef19f99f559b0a88d626c16173cad50",
     "docs/provider-compatibility.md": "51d51583c8860661a236a12161ebcf6d8a0654bf6cd5e92301c7ac896a6d788e",
     "docs/sdk-architecture-roadmap.md": "e6e3fa7e2112fcb65cbea5ab8cb431f267fcad276bb36dd38b31e15927a9af1e",
     "docs/session-knowledge-api.md": "63b93377e1b385100bad2cbf5ddc063ed0e549100d04119b50b73989f8376bcc",
@@ -3139,15 +3139,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "3b9c9e50d1c4249ead5cbdf26f46b2fa18ba840e3fbaa6824a8630bd3ce42a12",
+    "GRAPH_REPORT.md": "2f163dd2fa9b524b8b367b93b0d158fba0689b32ba2528d9f5c0aa732e928511",
     "communities.json": "6c97d16997a2bd1118e29a8ebd462650184eb8ffbcf7e0172dea7c503f4695b0",
-    "graph.html": "46291917d42c1a2093953e128ad4cf99c22fc61b9540ac40f1318c0ebc1e5e23",
-    "graph.json": "e1ab52ff2d68f54c60aec51f4562d3de26f9e1e00bea8bd262e091fdf185907d"
+    "graph.html": "783aefa6b4e208e5a61a58c7fc8a7d9fcd07efa2990e314b58d319b486d35581",
+    "graph.json": "0cc6e057269dbb616f811641e0498d516242b578c78752b0ba1e1d81334a22f4"
   },
   "schema_version": 1,
-  "source_commit": "3a0b024e2c580e291d97b68d82526ea17dd08c0c",
-  "source_fingerprint": "4775666b20cd34879636d97d2007e6a864881e3ecbba9515af465c8102db2223",
+  "source_commit": "86f2796c458f97aa1c00b6f294c198ab2545deab",
+  "source_fingerprint": "b5a665357ffa31971902e4c2cd8c507c0206c6dfd0cd14ff24c32d7b72e3c9a2",
   "working_tree_changes": [
-    "apple/Tests/PhoneChecks/PairedLogin.swift"
+    "apple/Sources/PhoneUI/PhoneModel.swift",
+    "docs/phone-login.md"
   ]
 }

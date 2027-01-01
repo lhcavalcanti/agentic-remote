@@ -42,7 +42,7 @@ final class PhoneRuntime: Identifiable {
     let id = UUID()
     let space = Workspace(sample: false)
     var problem: String?
-    /// Why the hub could not finish the last sign-in, until another one starts.
+    /// Why the hub could not finish the last sign-in, until another one starts or the phone connects.
     fileprivate(set) var refusal: PhoneTunnelIssue?
     var changingPairing = false
     var retryRetention = false
@@ -653,6 +653,7 @@ package final class PhoneModel {
         restoring = nil
         reconnecting = false
         problem = nil
+        current.refusal = nil
         checkingSessions = afterLogin
         if restored == nil { tabChosen = false }
         let archive = usesEncryptedDrafts ? DraftArchive(profile: profiles.active.id, origin: origin.url) : nil

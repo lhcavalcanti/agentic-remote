@@ -362,7 +362,7 @@ stay, and a phone whose grant is still valid goes on working with it.
 | Who | What they see |
 |---|---|
 | A phone whose grant still works | **Hub sign-in needs attention** in the status row, with the command |
-| A phone that signs in or has just paired, with this release's app | The same message in the app, and **Open web** right below it, until the next sign-in |
+| A phone that signs in or has just paired, with this release's app | The same message in the app, and **Open web** right below it, until the next sign-in or until the phone connects again |
 | A phone that signs in, with an earlier app | The same message on the sign-in page, which stays open until it is closed |
 | The hub's log | `issuer-step` for `account` with `signed-out`, or `mismatch` for another account |
 

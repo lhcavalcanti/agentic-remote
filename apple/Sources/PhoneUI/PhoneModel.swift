@@ -42,8 +42,16 @@ final class PhoneRuntime: Identifiable {
     let id = UUID()
     let space = Workspace(sample: false)
     var problem: String?
-    /// Why the hub could not finish the last sign-in, until another one starts or the phone connects.
-    fileprivate(set) var refusal: PhoneTunnelIssue?
+    /// Why the hub could not finish the last sign-in, until another one starts.
+    fileprivate var refusal: PhoneTunnelIssue?
+    private var loadedBeforeRefusal: Date?
+    /// A refusal only the hub's owner can settle. Content that loaded since shows that it is settled:
+    /// trying to reconnect with the saved sign-in does not.
+    var hubProblem: PhoneTunnelIssue? {
+        guard let refusal, refusal.needsOwner,
+              space.lastRefresh == nil || space.lastRefresh == loadedBeforeRefusal else { return nil }
+        return refusal
+    }
     var changingPairing = false
     var retryRetention = false
     var checkingSessions = false
@@ -65,6 +73,7 @@ final class PhoneRuntime: Identifiable {
     func refused(_ issue: PhoneTunnelIssue) {
         problem = issue.localizedDescription
         refusal = issue
+        loadedBeforeRefusal = space.lastRefresh
     }
 
     func resetPresentation() {
@@ -122,13 +131,13 @@ package final class PhoneModel {
     }
     /// Derive the resume prompt from the refusal so a profile switch cannot erase it.
     package var issue: String? {
-        problem ?? (needsHubOwner ? current.refusal?.localizedDescription : nil) ??
+        problem ?? (needsHubOwner ? current.hubProblem?.localizedDescription : nil) ??
             (space.origin != nil ? current.tunnel?.issue?.localizedDescription : nil) ??
             (logins?.needsSignIn(profiles.active.id) == true && space.origin == nil ?
             "Sign in to resume. Your saved sign-in is no longer valid." : nil)
     }
     /// The last sign-in failed for a reason on the hub computer. Until its owner acts, Open web is the way in.
-    package var needsHubOwner: Bool { space.origin == nil && current.refusal?.needsOwner == true }
+    package var needsHubOwner: Bool { space.origin == nil && current.hubProblem != nil }
     package struct SafariPage: Identifiable {
         package let id = UUID()
         package let url: URL
@@ -653,7 +662,6 @@ package final class PhoneModel {
         restoring = nil
         reconnecting = false
         problem = nil
-        current.refusal = nil
         checkingSessions = afterLogin
         if restored == nil { tabChosen = false }
         let archive = usesEncryptedDrafts ? DraftArchive(profile: profiles.active.id, origin: origin.url) : nil

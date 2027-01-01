@@ -1345,7 +1345,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "59b348ecc1422e0da62635a7b9ed73218f43ccb02f8f9b1687188629954fdb79",
+    "docs/app-spec.md": "ac0e71f96e6a82e8bbfcce3744af6d862792ae497d98c92ff0113590c7ba2e1a",
     "docs/architecture.md": "cac4c7da83bcfbbbcd07ea3572c72f54ca115d084de320b73823ae1a8c52c19f",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -2483,8 +2483,8 @@
     "src/scheduler/format.ts": "8d4ba4e8253658cfb274d171a3acfb343638e2d6800f53b4b03d28e55f1f246b",
     "src/scheduler/scheduler.css": "8d682fb8ab54b90f2c1ce45d3e28502c4b4a7f74da2fd0e2cdbaa6e0fa688a52",
     "src/scheduler/use-scheduler.ts": "019aecf3c2ac687ada09a4f306423959a1b00bc125ccd3ed229c66dd8f812d35",
-    "src/scroll-box.test.ts": "e0ef9e91004566f22f08d0d692e0985c0ef8b2ec668c020ae0bd8be861e66b32",
-    "src/scroll-box.ts": "c06cf1bd11cee06e8148c4bf9c96ee14169c3f2891436663042a95211c5ee69f",
+    "src/scroll-box.test.ts": "ab2ebd6919db016561d735d9243c747ada5fc4a9787c2fa8ad0a30cd5ee62719",
+    "src/scroll-box.ts": "3793fc0951c4b39703e23199f228265831e8541d9aa61f5b91ac6a3ccc9150ed",
     "src/sent-message.ts": "dae6a7760381979cd03fd55ede82c1ddd1b848ca85d65134e5c3589db6c546c0",
     "src/session-actions-focus.ts": "d16d055bcb0cd635747fe0a76f39b59ec05932ecadb8be70f0b00532e8635180",
     "src/session-fork-rows.css": "564873ef8cc25bf62fec43566ccf19f4acc2298af4570476523ad14694f33f47",
@@ -3051,15 +3051,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "8d36a2cbc4cd46b59c42d4f5bb8262c9d09e41b1ed85a2487b6f76d2c252a8de",
+    "GRAPH_REPORT.md": "72436af28ea460b33c75730da76576d254af5beab960409b29d7483947e05d9d",
     "communities.json": "c395c696bf3273db7de27ae86dcb73efa0f7a6f20a29a493c612b6924fe526bd",
-    "graph.html": "7e85895969cf59680cda5ce684448e170aae83bc64b4ed0ba0a6fd8eb77becbf",
-    "graph.json": "a617add538a8559f361c2f6c2232484d0168df87f8095888b2dfe5cb851695dd"
+    "graph.html": "d72b1680fc58aa8789f84ec557e0746210282fae56366ef3c7b33fc16ae0f0a8",
+    "graph.json": "0ebe636421c909c1a64de92bcc0c29a1f3a045ed8cd97e9667128cb8b0b4e35a"
   },
   "schema_version": 1,
-  "source_commit": "37ab4e098777deb38391924da0778df8bf6536c3",
-  "source_fingerprint": "d2e7d0155395071fa1961ab059e0564c741454a870ffa837ae58aad9bc14ef3a",
+  "source_commit": "1fcfa82e1687df28fb9899decd7b77e5a72ff020",
+  "source_fingerprint": "e3b2d35d3bb1b70c9bebf85d1096852d6d2b7503af2167969b5bd3f87c119e2b",
   "working_tree_changes": [
+    "docs/app-spec.md",
     "src/scroll-box.test.ts",
     "src/scroll-box.ts"
   ]

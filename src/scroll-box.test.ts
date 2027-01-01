@@ -210,6 +210,24 @@ describe('watchScrollBox', () => {
         stack.append(message(500))
         return 120
       }],
+      ['tools above the reply are drawn anew, and the reply grows, once the oldest left', ([first, , , , tools, reply]) => {
+        first.remove()
+        tools.replaceWith(message(180))
+        grow(reply, 90)
+        return 200
+      }],
+      ['tools above the reply fold into a new row as the oldest leaves, and the reply grows', ([first, , , , tools, reply]) => {
+        first.remove()
+        tools.replaceWith(message(140))
+        grow(reply, 90)
+        return 260
+      }],
+      // Chromium goes back down by what an earlier end kept it from.
+      ['the oldest leaves, and the browser goes some of the way back as the reply grows', ([first, , , , , reply]) => {
+        first.remove()
+        grow(reply, 300)
+        return 182
+      }],
       ['all of it is replaced', (_rows, stack) => {
         stack.replaceChildren(message(5000))
         return 300

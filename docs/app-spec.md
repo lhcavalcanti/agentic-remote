@@ -1862,14 +1862,13 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   MUST NOT stop following, and neither MUST a scroll the browser makes as it
   lays the timeline out again, also when the conversation gets shorter and then
   longer before it is drawn, as when the oldest messages leave as the next one
-  comes: only the reader's own does. The two are told apart by where the last
-  messages are in the view: a reader who goes up by wheel, finger, key or
-  scrollbar, or jumps, as to found text, moves them lower. A jump made before a
-  change is drawn can leave everything exactly where the browser's own scroll
-  would: a jump as long as what left above, in a browser without scroll
-  anchoring, or one to the start of a conversation that, without what came with
-  the change, fits its view. Such a tie counts as the browser's, and the end
-  stays in view; the next jump leaves it. While they scroll
+  comes: only the reader's own does. The two are told apart by the last messages:
+  a reader who goes up, by wheel, finger, key or scrollbar or by a jump, as to
+  found text, moves them lower in the view, which the browser by itself never
+  does. Only a jump made just before a change is drawn can leave them no lower,
+  where that change took as much from above or from under them. Such a jump
+  counts as the browser's, and the end stays in view; the next one leaves it.
+  While they scroll
   up, or a finger rests on the way, new content MUST NOT pull them back, also
   before they are 48px away; if they stop before that, the end comes into view. What the reader opens
   with a button in a message or card stays under the pointer: that message or

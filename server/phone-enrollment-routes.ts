@@ -49,7 +49,7 @@ async function run(){
   await new Promise(function(resolve){setTimeout(resolve,1000);});
  }
 }
-run().catch(function(){statusElement.textContent="Pairing didn't finish. Return to the app and tap Connect for a new sign-in. This attempt will not be repeated.";});`
+run().catch(function(){statusElement.textContent="Pairing didn't finish. Return to the app and start a new sign-in. This attempt will not be repeated.";});`
 const scriptHash = createHash('sha256').update(script).digest('base64')
 const refuse = (reply: FastifyReply, status: number) => reply.code(status).type('text/plain').send(
   'Pairing could not be confirmed. Return to the app and start a fresh sign-in; never repeat an unclear attempt.')

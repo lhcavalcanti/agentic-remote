@@ -9,7 +9,7 @@ import Foundation
             case .issuerChanged: "The computer's pairing key has changed. Forget the old pairing first, then scan again."
             case .pairingChanged: "This pairing code doesn't match the selected profile and device. Keep the existing pairing or forget it before scanning again."
             case .storage: "Couldn't save this pairing attempt securely. Unlock this iPhone and check its passcode."
-            case .incomplete: "Pairing didn't finish. Tap Connect to try a new sign-in; this attempt won't be repeated."
+            case .incomplete: "Pairing didn't finish. Start a new sign-in; this attempt won't be repeated."
             }
         }
     }

@@ -285,7 +285,7 @@ private struct PairingSheet: View {
                         Label("Device key saved on this iPhone", systemImage: "key").font(.headline)
                         publicKey("iPhone public key", saved.device)
                         publicKey("Trusted issuer public key", saved.issuer)
-                        Text("Choose Connect to sign in. To change the trusted issuer, forget this pairing first.")
+                        Text("Tap Close, then sign in. To change the trusted issuer, forget this pairing first.")
                         Button("Scan another pairing code") { scanning = true }.frame(minHeight: 44)
                     } else if !unreadable {
                         enrollment

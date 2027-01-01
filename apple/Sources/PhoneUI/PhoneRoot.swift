@@ -587,7 +587,7 @@ private struct Welcome<Header: View>: View {
 private struct ConnectionIssue: View {
     let phone: PhoneModel
     var body: some View {
-        if let issue = phone.storageError ?? (phone.pausedTunnel == nil ? phone.issue : phone.current.problem) {
+        if let issue = phone.storageError ?? (phone.pausedTunnel == nil || phone.needsHubOwner ? phone.issue : phone.current.problem) {
             Notice(text: issue).textSelection(.enabled)
         }
         if let error = phone.space.error { Notice(text: error) }

@@ -383,8 +383,8 @@ update the hub, paste the populated root-tool block directly from the
 then run `sudo agentic-remote-phone-pair allow-renewal`, without another QR or
 key copy. A pre-v2 grant may need one fresh browser sign-in to initialize the
 hub's recorded deadline. This is not a promise of provider or background availability.
-If the pairing page closes after the computer confirmed, tap Connect for a
-new sign-in; no second scan is needed. A QR whose address matches but issuer
+If the pairing page closes after the computer confirmed, start a new
+sign-in; no second scan is needed. A QR whose address matches but issuer
 differs is refused without replacing the pairing: forget the old pairing
 first. Camera denial gives a Settings instruction, not a silent fallback.
 **Disconnect** removes the saved grant but

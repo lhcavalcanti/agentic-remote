@@ -132,7 +132,7 @@ describe('attachesReference', () => {
     ['another', 'course', false],
     ['its-own-id', 'other', false],
   ])('for a file named by %s and %s: %s', (computerId, sessionId, attached) => {
-    const text = `Ask @Course\n\nAttached file: \`/up/00000000-0000-4000-8000-000000000000-session_${computerId}_${sessionId}.md\``
-    expect(attachesReference(text, session, [{ id: 'routed', nodeId: 'its-own-id' }, { id: 'another' }])).toBe(attached)
+    const line = `Attached file: \`/up/00000000-0000-4000-8000-000000000000-session_${computerId}_${sessionId}.md\``
+    expect(attachesReference(`Ask @Course\n\n${line}`, session, [{ id: 'routed', nodeId: 'its-own-id' }, { id: 'another' }])).toBe(attached ? line : undefined)
   })
 })

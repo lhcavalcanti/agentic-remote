@@ -6914,10 +6914,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }, [dictationSend, dictationHere, selectedKey, sending, submitMessage, saveQueuedPromptEdit])
 
   // Until its file is stored, a reference is in its draft by name only. It goes
-  // once the draft does not have that name, whatever it was that changed it.
+  // once the draft has none of its session's names, whatever it was that changed
+  // it. So each title is kept as it is seen, for after a reload or a new one.
   useEffect(() => {
     const titleOf: TitleOf = (target) => referredSession(sessions, computers, target)?.title
     for (const [key, rows] of Object.entries(composerAttachments)) {
+      for (const { id, name, reference } of rows) {
+        const title = reference && mentionName(titleOf(reference) ?? '')
+        if (title && title !== name && !reference.mentionedAs?.includes(title)) {
+          updateAttachment(key, id, { reference: { ...reference, mentionedAs: [...(reference.mentionedAs ?? []), title] } })
+        }
+      }
       const draft = composerDrafts[key] && durableComposerDraft(key, composerDrafts[key])
       retireAttachments(rows.filter((row) =>
         row.reference && !row.promptText && !composerDraftContainsAttachment(draft, row, rows, titleOf)))
@@ -14685,10 +14692,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     keepingCaret(box, () => replaceComposerRange(start, end, written), start + written.length)
     const ownerKey = sessionKey(selected)
     const reference = { computerId: target.computerId, sessionId: target.id }
-    // One file serves every mention of the session in this draft.
-    if (attachesReference(composerDraftsRef.current[ownerKey]?.text ?? '', target, computersRef.current)) return
-    const unfinished = composerAttachmentsRef.current[ownerKey]?.find((attachment) =>
-      attachment.status !== 'attached' && attachment.reference?.computerId === target.computerId &&
+    // One file serves every mention of the session in this draft. One that came
+    // with a queued message has no row yet, which keeps the name it is under.
+    const line = attachesReference(composerDraftsRef.current[ownerKey]?.text ?? '', target, computersRef.current)
+    const rows = composerAttachmentsRef.current[ownerKey] || []
+    if (line && rows.some(({ promptText }) => promptText === line)) return
+    const unfinished = rows.find((attachment) =>
+      !line && attachment.status !== 'attached' && attachment.reference?.computerId === target.computerId &&
       attachment.reference.sessionId === target.id)
     if (unfinished) {
       // Its session may have a new name since; the draft can have it under either.
@@ -14708,13 +14718,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       name,
       size: 0,
       reference,
-      status: 'uploading',
+      ...(line ? { status: 'attached', promptText: line } : { status: 'uploading' }),
     }
     updateComposerAttachments((current) => ({
       ...current,
       [ownerKey]: [...(current[ownerKey] || []), attachment],
     }))
-    void uploadFile(attachment)
+    if (!line) void uploadFile(attachment)
   }
 
   function retryAttachment(attachment: ComposerAttachment): Promise<void> {

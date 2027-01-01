@@ -23230,12 +23230,13 @@ describe('App', () => {
       vi.mocked(createSessionReference).mockReset().mockResolvedValue({ file: stored })
     })
 
-    async function openBox() {
+    async function openBoxFor(title: string) {
       render(<App />)
       await screen.findByText('Hello agent')
-      await screen.findAllByText('Course Platform')
+      await screen.findAllByText(title)
       return screen.getByLabelText<HTMLTextAreaElement>('Message')
     }
+    const openBox = () => openBoxFor('Course Platform')
 
     it.each([false, true])('shows a message another session left as from that session, which opens it (v2: %s)', async (uiV2) => {
       if (uiV2) seedHubSettings({ previewFeatures: { uiV2: true } })
@@ -23766,6 +23767,66 @@ describe('App', () => {
       expect(await screen.findByRole('button', { name: 'Retry Lesson plans' })).toBeVisible()
       await user.clear(screen.getByLabelText('Message'))
       expect(screen.queryByRole('listitem', { name: /attachment$/ })).toBeNull()
+    })
+
+    it('keeps the reference of a renamed session its new name was typed for, also after a reload', async () => {
+      vi.mocked(createSessionReference).mockReset().mockRejectedValue(new Error('The hub is restarting'))
+      const user = userEvent.setup()
+      const page = render(<App />)
+      await screen.findAllByText('Course Platform')
+      const box = screen.getByLabelText('Message')
+      await user.type(box, '@cou{Enter}')
+      await screen.findByRole('button', { name: 'Retry Course Platform' })
+      const renamed = { ...course, title: 'Lesson plans' }
+      publish({ type: 'session.upserted', session: renamed })
+      await user.type(box, '@Lesson plans{Escape}')
+      await user.type(box, '{Backspace}', { initialSelectionStart: 0, initialSelectionEnd: '@Course Platform '.length })
+      expect(box).toHaveValue('@Lesson plans')
+      expect(screen.getByRole('button', { name: 'Retry Course Platform' })).toBeVisible()
+      page.unmount()
+
+      vi.mocked(listSessions).mockResolvedValue([own, second, renamed])
+      await openBoxFor('Lesson plans')
+      expect(screen.getByRole('button', { name: 'Retry Course Platform' })).toBeVisible()
+    })
+
+    it.each([false, true])('remembers a title a file was mentioned under when its session has yet another (file of a queued message: %s)', async (rewriting) => {
+      const path = '/up/00000000-0000-4000-8000-000000000000-session_computer-1_session-2.md'
+      const file = `Attached file: \`${path}\``
+      const mine = rewriting ? {
+        ...own, status: 'running' as const, queuedCount: 1,
+        queuedPrompts: [{ id: 'q1', content: `@Old\n\n${file}`, createdAt: own.updatedAt }],
+      } : own
+      const other = (title: string) => ({ ...second, title })
+      vi.mocked(listSessions).mockResolvedValue([mine, other('Old'), { ...course, title: 'Plan' }])
+      vi.mocked(getSession).mockResolvedValue(mine)
+      const user = userEvent.setup()
+      const box = await openBoxFor('Old')
+      const files = () => screen.queryAllByRole('listitem', { name: /attachment$/ }).map((row) => row.getAttribute('aria-label'))
+      if (rewriting) {
+        await user.click(await screen.findByRole('button', { name: 'Edit queued prompt 1' }))
+      } else {
+        const answer = vi.mocked(createSessionReference).getMockImplementation()!
+        vi.mocked(createSessionReference).mockImplementationOnce(async (...asked) =>
+          JSON.parse(JSON.stringify(await answer(...asked)).replaceAll(stored.path, path)))
+        await user.type(box, '@old{Enter}')
+        await waitFor(() => expect(box).toHaveValue(`@Old \n\n${file}`))
+      }
+      vi.mocked(createSessionReference).mockClear()
+      const at = '@Old'.length
+      publish({ type: 'session.upserted', session: other('Plan B') })
+      await user.type(box, ' @plan b{Enter}', { initialSelectionStart: at, initialSelectionEnd: at })
+      expect(createSessionReference).not.toHaveBeenCalled()
+      expect(files()).toEqual([rewriting ? 'Plan B attachment' : 'Old attachment'])
+      publish({ type: 'session.upserted', session: other('Done') })
+
+      vi.mocked(createSessionReference).mockReturnValueOnce(new Promise(() => undefined))
+      const end = '@Old @Plan B '.length
+      await user.type(box, '@plan{Enter}', { initialSelectionStart: end, initialSelectionEnd: end })
+      expect(files()).toContain('Plan attachment')
+      await user.type(box, '{Backspace}', { initialSelectionStart: end, initialSelectionEnd: end + '@Plan '.length })
+      expect((box as HTMLTextAreaElement).value).toMatch(/^@Old @Plan B /)
+      expect(files()).not.toContain('Plan attachment')
     })
 
     it.each(['computer-1', 'its-own-id'])('leaves a mention to a longer title whose file is only a line in a queued message being rewritten (named by %s)', async (nodeId) => {

@@ -17,7 +17,7 @@ import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
 import { compositionOver, keepingCaret } from './composer/keeping-caret'
-import { attachesReference, mentionName, textHasAttachment, type AttachmentRow, type TitleOf } from './composer/session-mentions'
+import { attachesReference, mentionName, referredSession, textHasAttachment, type AttachmentRow, type TitleOf } from './composer/session-mentions'
 import { useSessionMentions } from './composer/use-session-mentions'
 import type { QueueHoldAction } from './composer/QueueHoldLine'
 import { deliveryWait, queueHold, stoppedQueue } from './queue-hold'
@@ -6916,12 +6916,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Until its file is stored, a reference is in its draft by name only. It goes
   // once the draft does not have that name, whatever it was that changed it.
   useEffect(() => {
+    const titleOf: TitleOf = (target) => referredSession(sessions, computers, target)?.title
     for (const [key, rows] of Object.entries(composerAttachments)) {
       const draft = composerDrafts[key] && durableComposerDraft(key, composerDrafts[key])
       retireAttachments(rows.filter((row) =>
-        row.reference && !row.promptText && !composerDraftContainsAttachment(draft, row, rows, listedTitle)))
+        row.reference && !row.promptText && !composerDraftContainsAttachment(draft, row, rows, titleOf)))
     }
-  }, [composerDrafts, composerAttachments, sessions])
+  }, [composerDrafts, composerAttachments, computers, sessions])
 
   const selectedAttachments = selectedKey
     ? composerAttachments[selectedKey] || []
@@ -7178,10 +7179,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
   const sessionReferences = useMemo(
     () => ({
-      // Another hub, or this one before a new pairing, can know the computer by another ID.
-      find: ({ computerId, sessionId }: SessionReferenceTarget) => sessions.find((session) =>
-        session.id === sessionId && (session.computerId === computerId ||
-          computers.some(({ id, nodeId }) => id === session.computerId && nodeId === computerId))),
+      find: (target: SessionReferenceTarget) => referredSession(sessions, computers, target),
       open: (session: ManagedSession) => openReferredSessionRef.current?.(session),
     }),
     [computers, sessions],
@@ -10934,8 +10932,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return composerAttachmentsRef.current[ownerKey]?.some(({ status }) => status === 'uploading') === true
   }
 
-  function listedTitle({ computerId, sessionId }: Parameters<TitleOf>[0]): string | undefined {
-    return sessionsRef.current.find((session) => session.computerId === computerId && session.id === sessionId)?.title
+  function listedTitle(target: Parameters<TitleOf>[0]): string | undefined {
+    return referredSession(sessionsRef.current, computersRef.current, target)?.title
   }
 
   function reconcileComposerAttachmentRows(ownerKey: string) {
@@ -14688,9 +14686,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const ownerKey = sessionKey(selected)
     const reference = { computerId: target.computerId, sessionId: target.id }
     // One file serves every mention of the session in this draft.
-    // The hub names the file by the computer's own ID.
-    const nodeId = computersRef.current.find(({ id }) => id === reference.computerId)?.nodeId ?? reference.computerId
-    if (attachesReference(composerDraftsRef.current[ownerKey]?.text ?? '', { ...reference, computerId: nodeId })) return
+    if (attachesReference(composerDraftsRef.current[ownerKey]?.text ?? '', target, computersRef.current)) return
     const unfinished = composerAttachmentsRef.current[ownerKey]?.find((attachment) =>
       attachment.status !== 'attached' && attachment.reference?.computerId === target.computerId &&
       attachment.reference.sessionId === target.id)

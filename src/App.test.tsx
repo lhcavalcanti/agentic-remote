@@ -23768,8 +23768,9 @@ describe('App', () => {
       expect(screen.queryByRole('listitem', { name: /attachment$/ })).toBeNull()
     })
 
-    it('leaves a mention to a longer title whose file is only a line in a queued message being rewritten', async () => {
-      const planB = '/up/00000000-0000-4000-8000-000000000000-session_computer-1_session-2.md'
+    it.each(['computer-1', 'its-own-id'])('leaves a mention to a longer title whose file is only a line in a queued message being rewritten (named by %s)', async (nodeId) => {
+      vi.mocked(listComputers).mockResolvedValue([{ ...computer, nodeId }, secondComputer])
+      const planB = `/up/00000000-0000-4000-8000-000000000000-session_${nodeId}_session-2.md`
       const queued = {
         ...own, status: 'running' as const, queuedCount: 1,
         queuedPrompts: [{ id: 'q1', content: `Read @Plan B\n\nAttached file: \`${planB}\``, createdAt: own.updatedAt }],

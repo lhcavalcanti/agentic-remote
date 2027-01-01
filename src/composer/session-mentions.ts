@@ -1,4 +1,4 @@
-import type { ManagedSession } from '../../shared/contracts'
+import type { ComputerSummary, ManagedSession } from '../../shared/contracts'
 import { parseSessionReferenceFilename, type SessionReferenceTarget } from '../../shared/session-references'
 import { sessionKey, sortSessionView } from '../session-presentation'
 import type { ComposerAttachment } from './types'
@@ -39,10 +39,23 @@ function attachedReferences(text: string): SessionReferenceTarget[] {
     .flatMap(([, name]) => parseSessionReferenceFilename(name!) ?? [])
 }
 
+/**
+ * The listed session that a file or a message is about. Files have the
+ * computer's own ID. Another hub, or this one before a new pairing, can know
+ * that computer by another one.
+ */
+export function referredSession(
+  sessions: readonly ManagedSession[],
+  computers: readonly Pick<ComputerSummary, 'id' | 'nodeId'>[],
+  { computerId, sessionId }: SessionReferenceTarget,
+): ManagedSession | undefined {
+  return sessions.find((session) => session.id === sessionId && (session.computerId === computerId ||
+    computers.some(({ id, nodeId }) => id === session.computerId && nodeId === computerId)))
+}
+
 /** Whether the text has the line of a file about this session. */
-export function attachesReference(text: string, target: SessionReferenceTarget): boolean {
-  return attachedReferences(text).some(({ computerId, sessionId }) =>
-    computerId === target.computerId && sessionId === target.sessionId)
+export function attachesReference(text: string, session: ManagedSession, computers: Parameters<typeof referredSession>[1]): boolean {
+  return attachedReferences(text).some((target) => referredSession([session], computers, target))
 }
 
 /** Where the text has `@name` whole: neither `me@Plan` nor `@Planning` has "Plan", and `@Plan,` does. */

@@ -10097,6 +10097,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /** Returns to the end of the conversation and follows it again. */
   function followLatest() {
+    timelineWatch.current?.startOver()
     setFollowsLatest(true)
     bottomRef.current?.scrollIntoView({ block: 'end' })
     pinTimeline()

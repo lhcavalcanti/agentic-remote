@@ -985,6 +985,7 @@ export function ManagerAssistant({
   }, [])
   /** Returns to the end of the conversation and follows it again. */
   const followLatest = useCallback(() => {
+    transcriptWatch.current?.startOver()
     setFollowing(true)
     const list = listRef.current
     if (list) pinEnd(list)

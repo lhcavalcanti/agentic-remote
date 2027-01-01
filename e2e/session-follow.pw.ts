@@ -215,8 +215,14 @@ test.describe('layout changes', () => {
       await expect(page.getByRole('button', { name: 'Scroll to latest' })).toHaveCount(0)
     }
 
-    // Going somewhere else in it, as finding text does, still leaves the end.
-    await page.locator('.timeline').evaluate((element) => { element.scrollTop -= 400 })
+    // Going somewhere else in it, as finding text does, still leaves the end,
+    // also as the reply grows.
+    await page.locator('.timeline').evaluate((element) => {
+      element.scrollTop -= 400
+      element.querySelector<HTMLElement>('.message-stack')!.lastElementChild!.append('More. '.repeat(400))
+      element.dispatchEvent(new Event('scroll'))
+    })
+    await page.waitForTimeout(200)
     await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeVisible()
     fixture.assertHealthy()
   })

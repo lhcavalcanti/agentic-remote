@@ -129,6 +129,8 @@ private final class Roster: URLProtocol, @unchecked Sendable {
     precondition(!phone.needsHubOwner && phone.issue == nil)
     phone.pick(first)
     precondition(phone.needsHubOwner)
+    // Each switch saves the profiles again, with their JSON keys in any order.
+    let switched = store.data(forKey: "profiles")
     let browser = FixtureBrowser()
     browser.onOpen = {
         precondition(connectionState.records[first] != nil, "the phone must save its attempt before opening system sign-in")
@@ -141,7 +143,7 @@ private final class Roster: URLProtocol, @unchecked Sendable {
     precondition(events.url?.host == URL(string: address)?.host && events.url?.scheme == "wss" && events.url?.path == "/api/events")
     precondition(events.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel synthetic.fixture.only")
     precondition(events.value(forHTTPHeaderField: "Authorization") == nil)
-    precondition(store.data(forKey: "profiles") == before && PhoneModel(store: store).space.address == nil)
+    precondition(store.data(forKey: "profiles") == switched && PhoneModel(store: store).space.address == nil)
 
     // Lost again once the phone's own sign-in has ended: what is on the phone stays, and it resumes in place.
     phone.space.select(Key(computer: "forge", session: "one"))

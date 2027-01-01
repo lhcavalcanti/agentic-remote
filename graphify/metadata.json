@@ -1361,7 +1361,7 @@
     "apple/Tests/PhoneChecks/DeliveryStatusChecks.swift": "4e2ee2de79b448efc31a62473b3c086a74a1e9f611229be4482000f13d69150f",
     "apple/Tests/PhoneChecks/FilePreviewChecks.swift": "4ef03345f2115c05062bd80b21fae674f9c3339d7ff059eef15b7e8338e75fc1",
     "apple/Tests/PhoneChecks/OrganizationChecks.swift": "7dabe13e1de62234729603e3613d9cd6148c5011fb7805410fd10b34e133b1ab",
-    "apple/Tests/PhoneChecks/PairedLogin.swift": "1e12662140974455085de74b6f3ab7104efbf9b9dc249c493ce638bc9b528912",
+    "apple/Tests/PhoneChecks/PairedLogin.swift": "6c5d4eb7d739b6e7f9bfa81183dea61c0be5fecd20d48dba0cf36a0508cdedbd",
     "apple/Tests/PhoneChecks/PhoneChecks.swift": "83d0a425c394235e4729aab8e0ecb210f7e12e231a6a0d6ef81af71537f3bfb2",
     "apple/Tests/PhoneComposition/AgenticPhoneApp.swift": "f7d9a58964f15f555e51f0754acbe5cb54916bee9966273670fe64e2b8e82ad2",
     "apple/Tests/PhoneComposition/PhoneUITests.swift": "94069abcbb15b38bf7cf3dfb308892a6ec09a53d40f9626ff70edc623aaa40cd",
@@ -3139,16 +3139,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "09f3208ed9b3272c36ed1f1ecb40ce9e636f61b25ebf27af69d3cec1ffd5df86",
+    "GRAPH_REPORT.md": "3b9c9e50d1c4249ead5cbdf26f46b2fa18ba840e3fbaa6824a8630bd3ce42a12",
     "communities.json": "6c97d16997a2bd1118e29a8ebd462650184eb8ffbcf7e0172dea7c503f4695b0",
-    "graph.html": "21c6f136ea2d1efcf7fa4b74425789ba8ed9efa2b8fcce3bb81a7b29778ba2fc",
-    "graph.json": "9e177037e3609292837c8deb79a395ef6ce98da2ec0c850d5ebe7ec410e47d6a"
+    "graph.html": "46291917d42c1a2093953e128ad4cf99c22fc61b9540ac40f1318c0ebc1e5e23",
+    "graph.json": "e1ab52ff2d68f54c60aec51f4562d3de26f9e1e00bea8bd262e091fdf185907d"
   },
   "schema_version": 1,
-  "source_commit": "8e47ba91be0ff92a1531bb79b696be35565f4c7d",
-  "source_fingerprint": "6ef685b04f765267bcc5ff267b606ba1565d72bdd3034a8c190bc1d2995a5098",
+  "source_commit": "3a0b024e2c580e291d97b68d82526ea17dd08c0c",
+  "source_fingerprint": "4775666b20cd34879636d97d2007e6a864881e3ecbba9515af465c8102db2223",
   "working_tree_changes": [
-    "apple/Tests/PhoneChecks/PairedLogin.swift",
-    "server/phone-login-issuer.test.ts"
+    "apple/Tests/PhoneChecks/PairedLogin.swift"
   ]
 }

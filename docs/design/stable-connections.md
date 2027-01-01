@@ -79,6 +79,8 @@ These come from the providers and browsers, so the design works around them.
    lifetime still needs a real-tunnel check.
    Bounded continuation can finish an existing exchange, never replay an
    uncertain/spent one. Fresh attempts are capped at three in a rolling hour.
+   Inactive visits settle an accepted sign-in but send no connection checks
+   or challenges and do not delay the next active visit.
    Foreground state is checked again immediately before renewal submission:
    locking the phone cannot start a new renewal, but a submitted renewal
    may finish in the background. A skipped renewal retries on the next

@@ -45,15 +45,17 @@ beforeEach(async () => {
   vi.spyOn(fs, 'chown').mockResolvedValue(undefined)
   const owner = (path: string) => path.includes('/proposals/') ? hubUid : 0
   const group = (path: string, gid: number) => path.includes('/run/') || path.startsWith(devicesPath) ? hubGid : gid
+  // Only external ancestors are synthetic; intentional fixture modes are real.
+  const modeFor = (path: PathLike, mode: number) => String(systemPath(path)) === directory || String(systemPath(path)).startsWith(`${directory}/`) ? mode : mode & ~0o022
   vi.spyOn(fs, 'lstat').mockImplementation((async (path: PathLike) => {
     const stat = await realLstat(systemPath(path))
-    return Object.assign(stat, { uid: owner(String(path)), gid: group(String(path), stat.gid) })
+    return Object.assign(stat, { uid: owner(String(path)), gid: group(String(path), stat.gid), mode: modeFor(path, stat.mode) })
   }) as typeof fs.lstat)
   vi.spyOn(fs, 'open').mockImplementation((async (path: PathLike, flags: string | number, mode?: number) => {
     const handle = await realOpen(systemPath(path), flags, mode), stat = handle.stat.bind(handle)
     vi.spyOn(handle, 'stat').mockImplementation((async () => {
       const result = await stat()
-      return Object.assign(result, { uid: owner(String(path)), gid: group(String(path), result.gid) })
+      return Object.assign(result, { uid: owner(String(path)), gid: group(String(path), result.gid), mode: modeFor(path, result.mode) })
     }) as typeof handle.stat)
     vi.spyOn(handle, 'chown').mockResolvedValue(undefined)
     return handle

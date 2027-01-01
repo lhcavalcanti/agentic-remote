@@ -191,9 +191,11 @@ import Foundation
         var rosterStatus = 200
         var responseDelay = 0.0
         var receivedWrites = 0
+        var receivedRequests = 0
 
         func reply(_ request: URLRequest, body: Data?) throws -> Data {
             try lock.withLock {
+                receivedRequests += 1
                 let url = request.url!
                 if url.path == "/api/receipt" {
                     receivedWrites += 1
@@ -450,6 +452,15 @@ import Foundation
         let foregroundRuntime = PhoneTunnelRuntime(profile: profile.id, transport: RenewalTransport.self,
             storage: TunnelStateFixture(), foreground: { foreground.enabled })
         try foregroundRuntime.attach(foregroundClient)
+        foreground.enabled = false
+        let beforeInactiveVisit = server.receivedRequests
+        for _ in 0..<5 {
+            await foregroundRuntime.poll(profile: profile, logins: foregroundLogins, device: server.device, issuer: issuer,
+                                         current: { true }, rememberPhone: { true })
+        }
+        precondition(server.receivedRequests == beforeInactiveVisit && foregroundRuntime.issue == nil,
+                     "inactive visits must not send checks or consume unanswered challenges")
+        foreground.enabled = true
         let beforeSkippedVisit = server.renewals.count
         server.delayChallenge = true
         server.challengeSubmitted = { Task { @MainActor in foreground.enabled = false } }
@@ -646,7 +657,8 @@ import Foundation
     var profile = Profiles().active
     profile.origin = origin
     let logins = NativeLogins(defaults: defaults, vault: TunnelStateFixture())
-    let runtime = PhoneTunnelRuntime(profile: profile.id, storage: runtimeVault)
+    var runtimeActive = false
+    let runtime = PhoneTunnelRuntime(profile: profile.id, storage: runtimeVault, foreground: { runtimeActive })
     let runtimeBrowser = OneRoundFixture(host: host, device: device.publicKey, vault: runtimeVault)
     let runtimeGrant = try await runtime.authorize(origin.tunnel!, device: device, issuer: issuer,
         browser: runtimeBrowser, current: { true }, rememberPhone: { true })
@@ -657,10 +669,13 @@ import Foundation
     let beforeRoster = try runtime.settle(profile: profile, logins: logins, device: device.publicKey, issuer: issuer)
     precondition(!beforeRoster, "a browser callback alone must not clear uncertainty")
     _ = try await client.computers()
+    await runtime.poll(profile: profile, logins: logins, device: device, issuer: issuer,
+                       current: { true }, rememberPhone: { true })
     let afterRoster = try runtime.settle(profile: profile, logins: logins, device: device.publicKey, issuer: issuer)
-    precondition(afterRoster, "a saved accepted runtime grant must finish sign-in")
+    precondition(!afterRoster, "an inactive poll must already settle a saved accepted sign-in")
     let runtimeState = try PropertyListSerialization.propertyList(from: runtimeVault.data!, format: nil) as! [String: Any]
     precondition(runtimeState["uncertain"] as? Bool == false)
+    runtimeActive = true
     await runtime.poll(profile: profile, logins: logins, device: P256.KeyAgreement.PrivateKey(), issuer: issuer,
                        current: { true }, rememberPhone: { true })
     guard case .phone(let held) = client.phoneGrant?.saved, case .phone(let received) = runtimeGrant.saved else {

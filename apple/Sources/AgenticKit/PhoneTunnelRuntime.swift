@@ -122,6 +122,7 @@ import UIKit
         do {
             if client.lease?.unsaved != nil { logins.retryStorage() }
             _ = try settle(profile: profile, logins: logins, device: device.publicKey, issuer: issuer)
+            guard foreground() else { return }
             let now = ContinuousClock.now
             guard lastChecked.map({ $0.duration(to: now) >= .seconds(300) }) ?? true else { return }
             lastChecked = now

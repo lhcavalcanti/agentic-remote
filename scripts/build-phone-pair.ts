@@ -21,7 +21,8 @@ export function phonePairNodeTrustShell(nodePath = '/usr/bin/node'): string {
     mode=$((0x$2)); identity=$3
     if [ $((mode & 61440)) -eq 40960 ]; then
       links=$((links+1)); [ "$links" -le 32 ] || return 1
-      target=$(/usr/bin/readlink -- "$p") || return 1
+      target=$(/usr/bin/readlink -n -- "$p" && printf x) || return 1
+      target=\${target%x}
       [ -n "$target" ] || return 1
       [ "$data" = "$(/usr/bin/stat -c '%u %f %d:%i' -- "$p")" ] || return 1
       case "$target" in /*) p=/; target=\${target#/};; *) p=\${p%/*}; [ -n "$p" ] || p=/;; esac

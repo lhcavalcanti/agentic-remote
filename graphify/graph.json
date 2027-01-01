@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "4eb91db6e5b501a0150847cdfff55d0550a5293d",
+  "built_at_commit": "d8a075b155bcffabf75c2ee37587f0b0387a60cb",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -46341,7 +46341,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_check",
       "source_file": "apple/Sources/AgenticKit/PhoneTunnelRuntime.swift",
-      "source_location": "L139",
+      "source_location": "L140",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -46353,7 +46353,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_check",
       "source_file": "apple/Sources/AgenticKit/PhoneTunnelRuntime.swift",
-      "source_location": "L135",
+      "source_location": "L125",
       "target": "apple_sources_agentickit_models_session_foreground",
       "weight": 1.0
     },
@@ -46389,7 +46389,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_check",
       "source_file": "apple/Sources/AgenticKit/PhoneTunnelRuntime.swift",
-      "source_location": "L145",
+      "source_location": "L146",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_persistphone",
       "weight": 1.0
     },
@@ -46437,7 +46437,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_check",
       "source_file": "apple/Sources/AgenticKit/PhoneTunnelRuntime.swift",
-      "source_location": "L128",
+      "source_location": "L129",
       "target": "apple_sources_agentickit_phonetunnelmaintenance_phonetunnelmaintenance_inspect",
       "weight": 1.0
     },
@@ -46449,7 +46449,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_check",
       "source_file": "apple/Sources/AgenticKit/PhoneTunnelRuntime.swift",
-      "source_location": "L133",
+      "source_location": "L134",
       "target": "apple_sources_agentickit_phonetunnelmaintenance_phonetunnelmaintenance_renew",
       "weight": 1.0
     },
@@ -46461,7 +46461,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_check",
       "source_file": "apple/Sources/AgenticKit/PhoneTunnelRuntime.swift",
-      "source_location": "L140",
+      "source_location": "L141",
       "target": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_close",
       "weight": 1.0
     },
@@ -161951,7 +161951,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L753",
+      "source_location": "L768",
       "target": "apple_tests_loginchecks_phonetunnelchecks_browserpipe",
       "weight": 1.0
     },
@@ -161995,7 +161995,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L763",
+      "source_location": "L778",
       "target": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "weight": 1.0
     },
@@ -162006,7 +162006,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L712",
+      "source_location": "L727",
       "target": "apple_tests_loginchecks_phonetunnelchecks_pipecall",
       "weight": 1.0
     },
@@ -162017,7 +162017,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L718",
+      "source_location": "L733",
       "target": "apple_tests_loginchecks_phonetunnelchecks_pipereply",
       "weight": 1.0
     },
@@ -162028,7 +162028,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L719",
+      "source_location": "L734",
       "target": "apple_tests_loginchecks_phonetunnelchecks_tunnelpipe",
       "weight": 1.0
     },
@@ -162039,7 +162039,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L694",
+      "source_location": "L709",
       "target": "apple_tests_loginchecks_phonetunnelchecks_tunnelroster",
       "weight": 1.0
     },
@@ -162097,7 +162097,7 @@
       "relation": "inherits",
       "source": "apple_tests_loginchecks_phonetunnelchecks_browserpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L753",
+      "source_location": "L768",
       "target": "apple_sources_agentickit_phonelogin_phoneloginbrowser",
       "weight": 1.0
     },
@@ -162108,7 +162108,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_phonetunnelchecks_browserpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L755",
+      "source_location": "L770",
       "target": "apple_tests_loginchecks_phonetunnelchecks_browserpipe_authenticate",
       "weight": 1.0
     },
@@ -162119,7 +162119,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_phonetunnelchecks_browserpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L754",
+      "source_location": "L769",
       "target": "apple_tests_loginchecks_phonetunnelchecks_browserpipe_cancel",
       "weight": 1.0
     },
@@ -162131,7 +162131,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_phonetunnelchecks_browserpipe_authenticate",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L755",
+      "source_location": "L770",
       "target": "apple_sources_agentickit_computeradminvoice_string",
       "weight": 1.0
     },
@@ -162146,7 +162146,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_phonetunnelchecks_browserpipe_authenticate",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L755",
+      "source_location": "L770",
       "target": "apple_tests_loginchecks_phonetunnelchecks_swift_url",
       "weight": 1.0
     },
@@ -162454,7 +162454,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L653",
+      "source_location": "L665",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -162466,7 +162466,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L648",
+      "source_location": "L659",
       "target": "apple_sources_agentickit_nativelogins_nativelogins",
       "weight": 1.0
     },
@@ -162478,7 +162478,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L688",
+      "source_location": "L703",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_haslogin",
       "weight": 1.0
     },
@@ -162490,7 +162490,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L655",
+      "source_location": "L667",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_remember",
       "weight": 1.0
     },
@@ -162550,7 +162550,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L592",
+      "source_location": "L603",
       "target": "apple_sources_agentickit_phonetunnelmaintenance_phonetunnelmaintenance_close",
       "weight": 1.0
     },
@@ -162574,7 +162574,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L649",
+      "source_location": "L661",
       "target": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime",
       "weight": 1.0
     },
@@ -162586,7 +162586,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L656",
+      "source_location": "L668",
       "target": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_attach",
       "weight": 1.0
     },
@@ -162598,7 +162598,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L651",
+      "source_location": "L663",
       "target": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_authorize",
       "weight": 1.0
     },
@@ -162610,7 +162610,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L671",
+      "source_location": "L686",
       "target": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_close",
       "weight": 1.0
     },
@@ -162622,7 +162622,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L687",
+      "source_location": "L702",
       "target": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_forget",
       "weight": 1.0
     },
@@ -162634,7 +162634,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L664",
+      "source_location": "L672",
       "target": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_poll",
       "weight": 1.0
     },
@@ -162646,7 +162646,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L657",
+      "source_location": "L669",
       "target": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_settle",
       "weight": 1.0
     },
@@ -162658,7 +162658,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L646",
+      "source_location": "L657",
       "target": "apple_sources_agentickit_profiles_profiles",
       "weight": 1.0
     },
@@ -162694,7 +162694,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelchecks",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L596",
+      "source_location": "L607",
       "target": "apple_tests_loginchecks_phonetunnelchecks_legacyroundfixture",
       "weight": 1.0
     },
@@ -162742,7 +162742,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L763",
+      "source_location": "L778",
       "target": "apple_sources_agentickit_computeradminvoice_string",
       "weight": 1.0
     },
@@ -162754,7 +162754,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L773",
+      "source_location": "L788",
       "target": "apple_sources_agentickit_devtunnel_tunnelgrant",
       "weight": 1.0
     },
@@ -162766,7 +162766,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L785",
+      "source_location": "L800",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -162778,7 +162778,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L784",
+      "source_location": "L799",
       "target": "apple_sources_agentickit_nativelogins_nativelogins",
       "weight": 1.0
     },
@@ -162790,7 +162790,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L829",
+      "source_location": "L844",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_haslogin",
       "weight": 1.0
     },
@@ -162802,7 +162802,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L804",
+      "source_location": "L819",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_persistphone",
       "weight": 1.0
     },
@@ -162814,7 +162814,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L816",
+      "source_location": "L831",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_phonegrantsaved",
       "weight": 1.0
     },
@@ -162826,7 +162826,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L787",
+      "source_location": "L802",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_remember",
       "weight": 1.0
     },
@@ -162838,7 +162838,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L764",
+      "source_location": "L779",
       "target": "apple_sources_agentickit_origin_origin",
       "weight": 1.0
     },
@@ -162850,7 +162850,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L766",
+      "source_location": "L781",
       "target": "apple_sources_agentickit_phonelogin_phoneloginkeys_encode",
       "weight": 1.0
     },
@@ -162862,7 +162862,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L774",
+      "source_location": "L789",
       "target": "apple_sources_agentickit_phonetunnelmaintenance_phonetunnelmaintenance",
       "weight": 1.0
     },
@@ -162874,7 +162874,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L847",
+      "source_location": "L862",
       "target": "apple_sources_agentickit_phonetunnelmaintenance_phonetunnelmaintenance_close",
       "weight": 1.0
     },
@@ -162886,7 +162886,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L775",
+      "source_location": "L790",
       "target": "apple_sources_agentickit_phonetunnelmaintenance_phonetunnelmaintenance_inspect",
       "weight": 1.0
     },
@@ -162898,7 +162898,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L833",
+      "source_location": "L848",
       "target": "apple_sources_agentickit_phonetunnelmaintenance_phonetunnelmaintenance_renew",
       "weight": 1.0
     },
@@ -162910,7 +162910,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L777",
+      "source_location": "L792",
       "target": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime",
       "weight": 1.0
     },
@@ -162922,7 +162922,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L788",
+      "source_location": "L803",
       "target": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_attach",
       "weight": 1.0
     },
@@ -162934,7 +162934,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L778",
+      "source_location": "L793",
       "target": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_authorize",
       "weight": 1.0
     },
@@ -162946,7 +162946,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L798",
+      "source_location": "L813",
       "target": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_close",
       "weight": 1.0
     },
@@ -162958,7 +162958,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L792",
+      "source_location": "L807",
       "target": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_poll",
       "weight": 1.0
     },
@@ -162970,7 +162970,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L799",
+      "source_location": "L814",
       "target": "apple_sources_agentickit_phonetunnelruntime_phonetunnelruntime_settle",
       "weight": 1.0
     },
@@ -162982,7 +162982,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L768",
+      "source_location": "L783",
       "target": "apple_sources_agentickit_profiles_profiles",
       "weight": 1.0
     },
@@ -162994,7 +162994,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L779",
+      "source_location": "L794",
       "target": "apple_tests_loginchecks_phonetunnelchecks_browserpipe",
       "weight": 1.0
     },
@@ -163006,7 +163006,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_phonetunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L770",
+      "source_location": "L785",
       "target": "apple_tests_loginchecks_phonetunnelchecks_tunnelstatefixture",
       "weight": 1.0
     },
@@ -163018,7 +163018,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_phonetunnelchecks_pipecall",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L716",
+      "source_location": "L731",
       "target": "apple_sources_agentickit_computeradminvoice_string",
       "weight": 1.0
     },
@@ -163029,7 +163029,7 @@
       "relation": "implements",
       "source": "apple_tests_loginchecks_phonetunnelchecks_pipecall",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L712",
+      "source_location": "L727",
       "target": "encodable",
       "weight": 1.0
     },
@@ -163041,7 +163041,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_phonetunnelchecks_pipereply",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L718",
+      "source_location": "L733",
       "target": "apple_sources_agentickit_computeradminvoice_string",
       "weight": 1.0
     },
@@ -163053,7 +163053,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_phonetunnelchecks_pipereply",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L718",
+      "source_location": "L733",
       "target": "apple_tests_loginchecks_phonetunnelchecks_swift_int",
       "weight": 1.0
     },
@@ -163064,7 +163064,7 @@
       "relation": "implements",
       "source": "apple_tests_loginchecks_phonetunnelchecks_pipereply",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L718",
+      "source_location": "L733",
       "target": "decodable",
       "weight": 1.0
     },
@@ -163075,7 +163075,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L720",
+      "source_location": "L735",
       "target": "apple_tests_loginchecks_phonetunnelchecks_tunnelpipe_caninit",
       "weight": 1.0
     },
@@ -163086,7 +163086,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L721",
+      "source_location": "L736",
       "target": "apple_tests_loginchecks_phonetunnelchecks_tunnelpipe_canonicalrequest",
       "weight": 1.0
     },
@@ -163097,7 +163097,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L723",
+      "source_location": "L738",
       "target": "apple_tests_loginchecks_phonetunnelchecks_tunnelpipe_startloading",
       "weight": 1.0
     },
@@ -163108,7 +163108,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L722",
+      "source_location": "L737",
       "target": "apple_tests_loginchecks_phonetunnelchecks_tunnelpipe_stoploading",
       "weight": 1.0
     },
@@ -163119,7 +163119,7 @@
       "relation": "implements",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L719",
+      "source_location": "L734",
       "target": "sendable",
       "weight": 1.0
     },
@@ -163130,7 +163130,7 @@
       "relation": "inherits",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L719",
+      "source_location": "L734",
       "target": "urlprotocol",
       "weight": 1.0
     },
@@ -163145,7 +163145,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelpipe_caninit",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L720",
+      "source_location": "L735",
       "target": "apple_tests_loginchecks_phonetunnelchecks_swift_bool",
       "weight": 1.0
     },
@@ -163157,7 +163157,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelpipe_caninit",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L720",
+      "source_location": "L735",
       "target": "apple_tests_loginchecks_phonetunnelchecks_swift_urlrequest",
       "weight": 1.0
     },
@@ -163172,7 +163172,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelpipe_canonicalrequest",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L721",
+      "source_location": "L736",
       "target": "apple_tests_loginchecks_phonetunnelchecks_swift_urlrequest",
       "weight": 1.0
     },
@@ -163184,7 +163184,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelpipe_startloading",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L738",
+      "source_location": "L753",
       "target": "apple_tests_loginchecks_phonetunnelchecks_pipecall",
       "weight": 1.0
     },
@@ -163195,7 +163195,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelroster",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L695",
+      "source_location": "L710",
       "target": "apple_tests_loginchecks_phonetunnelchecks_tunnelroster_caninit",
       "weight": 1.0
     },
@@ -163206,7 +163206,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelroster",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L696",
+      "source_location": "L711",
       "target": "apple_tests_loginchecks_phonetunnelchecks_tunnelroster_canonicalrequest",
       "weight": 1.0
     },
@@ -163217,7 +163217,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelroster",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L698",
+      "source_location": "L713",
       "target": "apple_tests_loginchecks_phonetunnelchecks_tunnelroster_startloading",
       "weight": 1.0
     },
@@ -163228,7 +163228,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelroster",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L697",
+      "source_location": "L712",
       "target": "apple_tests_loginchecks_phonetunnelchecks_tunnelroster_stoploading",
       "weight": 1.0
     },
@@ -163239,7 +163239,7 @@
       "relation": "implements",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelroster",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L694",
+      "source_location": "L709",
       "target": "sendable",
       "weight": 1.0
     },
@@ -163250,7 +163250,7 @@
       "relation": "inherits",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelroster",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L694",
+      "source_location": "L709",
       "target": "urlprotocol",
       "weight": 1.0
     },
@@ -163265,7 +163265,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelroster_caninit",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L695",
+      "source_location": "L710",
       "target": "apple_tests_loginchecks_phonetunnelchecks_swift_bool",
       "weight": 1.0
     },
@@ -163277,7 +163277,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelroster_caninit",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L695",
+      "source_location": "L710",
       "target": "apple_tests_loginchecks_phonetunnelchecks_swift_urlrequest",
       "weight": 1.0
     },
@@ -163292,7 +163292,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_phonetunnelchecks_tunnelroster_canonicalrequest",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L696",
+      "source_location": "L711",
       "target": "apple_tests_loginchecks_phonetunnelchecks_swift_urlrequest",
       "weight": 1.0
     },
@@ -197238,7 +197238,7 @@
       "relation": "contains",
       "source": "scripts_build_phone_pair",
       "source_file": "scripts/build-phone-pair.ts",
-      "source_location": "L104",
+      "source_location": "L105",
       "target": "scripts_build_phone_pair_buildphonepairartifact",
       "weight": 1.0
     },
@@ -197249,7 +197249,7 @@
       "relation": "contains",
       "source": "scripts_build_phone_pair",
       "source_file": "scripts/build-phone-pair.ts",
-      "source_location": "L72",
+      "source_location": "L73",
       "target": "scripts_build_phone_pair_bundled",
       "weight": 1.0
     },
@@ -197260,7 +197260,7 @@
       "relation": "contains",
       "source": "scripts_build_phone_pair",
       "source_file": "scripts/build-phone-pair.ts",
-      "source_location": "L58",
+      "source_location": "L59",
       "target": "scripts_build_phone_pair_bundleitem",
       "weight": 1.0
     },
@@ -197271,7 +197271,7 @@
       "relation": "contains",
       "source": "scripts_build_phone_pair",
       "source_file": "scripts/build-phone-pair.ts",
-      "source_location": "L45",
+      "source_location": "L46",
       "target": "scripts_build_phone_pair_launcher",
       "weight": 1.0
     },
@@ -197304,7 +197304,7 @@
       "relation": "contains",
       "source": "scripts_build_phone_pair",
       "source_file": "scripts/build-phone-pair.ts",
-      "source_location": "L59",
+      "source_location": "L60",
       "target": "scripts_build_phone_pair_verifyphonepairbundle",
       "weight": 1.0
     },
@@ -197340,7 +197340,7 @@
       "relation": "calls",
       "source": "scripts_build_phone_pair_buildphonepairartifact",
       "source_file": "scripts/build-phone-pair.ts",
-      "source_location": "L110",
+      "source_location": "L111",
       "target": "scripts_build_phone_pair_bundled",
       "weight": 1.0
     },
@@ -197352,7 +197352,7 @@
       "relation": "calls",
       "source": "scripts_build_phone_pair_buildphonepairartifact",
       "source_file": "scripts/build-phone-pair.ts",
-      "source_location": "L117",
+      "source_location": "L118",
       "target": "scripts_build_phone_pair_launcher",
       "weight": 1.0
     },
@@ -197364,7 +197364,7 @@
       "relation": "calls",
       "source": "scripts_build_phone_pair_bundled",
       "source_file": "scripts/build-phone-pair.ts",
-      "source_location": "L87",
+      "source_location": "L88",
       "target": "scripts_build_phone_pair_verifyphonepairbundle",
       "weight": 1.0
     },
@@ -197376,7 +197376,7 @@
       "relation": "calls",
       "source": "scripts_build_phone_pair_launcher",
       "source_file": "scripts/build-phone-pair.ts",
-      "source_location": "L48",
+      "source_location": "L49",
       "target": "scripts_build_phone_pair_phonepairnodetrustshell",
       "weight": 1.0
     },
@@ -366813,7 +366813,7 @@
       "relation": "contains",
       "source": "server_phone_enrollment_command_test",
       "source_file": "server/phone-enrollment-command.test.ts",
-      "source_location": "L71",
+      "source_location": "L73",
       "target": "server_phone_enrollment_command_test_operator",
       "weight": 1.0
     },
@@ -366919,7 +366919,7 @@
       "relation": "calls",
       "source": "server_phone_enrollment_command_test_operator",
       "source_file": "server/phone-enrollment-command.test.ts",
-      "source_location": "L77",
+      "source_location": "L79",
       "target": "server_phone_enrollment_phonepairingproposal",
       "weight": 1.0
     },
@@ -366931,7 +366931,7 @@
       "relation": "indirect_call",
       "source": "server_phone_enrollment_command_test_operator",
       "source_file": "server/phone-enrollment-command.test.ts",
-      "source_location": "L78",
+      "source_location": "L80",
       "target": "src_dictation_capture_test_process",
       "weight": 1.0
     },
@@ -372201,7 +372201,7 @@
       "relation": "contains",
       "source": "server_phone_enrollment_store_test",
       "source_file": "server/phone-enrollment-store.test.ts",
-      "source_location": "L78",
+      "source_location": "L81",
       "target": "server_phone_enrollment_store_test_approve",
       "weight": 1.0
     },
@@ -372234,7 +372234,7 @@
       "relation": "contains",
       "source": "server_phone_enrollment_store_test",
       "source_file": "server/phone-enrollment-store.test.ts",
-      "source_location": "L64",
+      "source_location": "L67",
       "target": "server_phone_enrollment_store_test_invitation",
       "weight": 1.0
     },
@@ -372289,7 +372289,7 @@
       "relation": "contains",
       "source": "server_phone_enrollment_store_test",
       "source_file": "server/phone-enrollment-store.test.ts",
-      "source_location": "L69",
+      "source_location": "L72",
       "target": "server_phone_enrollment_store_test_propose",
       "weight": 1.0
     },
@@ -372386,7 +372386,7 @@
       "relation": "calls",
       "source": "server_phone_enrollment_store_test_invitation",
       "source_file": "server/phone-enrollment-store.test.ts",
-      "source_location": "L65",
+      "source_location": "L68",
       "target": "server_phone_enrollment_phonepairinginvitation",
       "weight": 1.0
     },
@@ -372398,7 +372398,7 @@
       "relation": "calls",
       "source": "server_phone_enrollment_store_test_propose",
       "source_file": "server/phone-enrollment-store.test.ts",
-      "source_location": "L70",
+      "source_location": "L73",
       "target": "server_phone_enrollment_phonepairinginvitation_qrtext",
       "weight": 1.0
     },
@@ -372410,7 +372410,7 @@
       "relation": "calls",
       "source": "server_phone_enrollment_store_test_propose",
       "source_file": "server/phone-enrollment-store.test.ts",
-      "source_location": "L70",
+      "source_location": "L73",
       "target": "server_phone_enrollment_phonepairingproposal",
       "weight": 1.0
     },
@@ -372422,7 +372422,7 @@
       "relation": "indirect_call",
       "source": "server_phone_enrollment_store_test_propose",
       "source_file": "server/phone-enrollment-store.test.ts",
-      "source_location": "L71",
+      "source_location": "L74",
       "target": "src_dictation_capture_test_process",
       "weight": 1.0
     },
@@ -658285,7 +658285,7 @@
       "label": "BrowserPipe",
       "norm_label": "browserpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L753"
+      "source_location": "L768"
     },
     {
       "_callable": true,
@@ -658300,14 +658300,14 @@
           {
             "callee": "write",
             "lang": "swift",
-            "line": "L757",
+            "line": "L772",
             "receiver_type": "FileHandle"
           }
         ]
       },
       "norm_label": ".authenticate()",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L755"
+      "source_location": "L770"
     },
     {
       "_callable": true,
@@ -658319,7 +658319,7 @@
       "label": ".cancel()",
       "norm_label": ".cancel()",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L754"
+      "source_location": "L769"
     },
     {
       "_callable": true,
@@ -658528,20 +658528,20 @@
           {
             "callee": "PrivateKey",
             "lang": "swift",
-            "line": "L765",
+            "line": "L780",
             "receiver_type": "P256"
           },
           {
             "callee": "write",
             "lang": "swift",
-            "line": "L767",
+            "line": "L782",
             "receiver_type": "FileHandle"
           }
         ]
       },
       "norm_label": "phonetunnelpipe()",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L763"
+      "source_location": "L778"
     },
     {
       "_callable": true,
@@ -658554,7 +658554,7 @@
       "label": "PipeCall",
       "norm_label": "pipecall",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L712"
+      "source_location": "L727"
     },
     {
       "_callable": true,
@@ -658567,7 +658567,7 @@
       "label": "PipeReply",
       "norm_label": "pipereply",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L718"
+      "source_location": "L733"
     },
     {
       "_origin": "ast",
@@ -658657,7 +658657,7 @@
       "label": "TunnelPipe",
       "norm_label": "tunnelpipe",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L719"
+      "source_location": "L734"
     },
     {
       "_callable": true,
@@ -658669,7 +658669,7 @@
       "label": ".canInit()",
       "norm_label": ".caninit()",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L720"
+      "source_location": "L735"
     },
     {
       "_callable": true,
@@ -658681,7 +658681,7 @@
       "label": ".canonicalRequest()",
       "norm_label": ".canonicalrequest()",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L721"
+      "source_location": "L736"
     },
     {
       "_callable": true,
@@ -658696,14 +658696,14 @@
           {
             "callee": "write",
             "lang": "swift",
-            "line": "L740",
+            "line": "L755",
             "receiver_type": "FileHandle"
           }
         ]
       },
       "norm_label": ".startloading()",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L723"
+      "source_location": "L738"
     },
     {
       "_callable": true,
@@ -658715,7 +658715,7 @@
       "label": ".stopLoading()",
       "norm_label": ".stoploading()",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L722"
+      "source_location": "L737"
     },
     {
       "_callable": true,
@@ -658728,7 +658728,7 @@
       "label": "TunnelRoster",
       "norm_label": "tunnelroster",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L694"
+      "source_location": "L709"
     },
     {
       "_callable": true,
@@ -658740,7 +658740,7 @@
       "label": ".canInit()",
       "norm_label": ".caninit()",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L695"
+      "source_location": "L710"
     },
     {
       "_callable": true,
@@ -658752,7 +658752,7 @@
       "label": ".canonicalRequest()",
       "norm_label": ".canonicalrequest()",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L696"
+      "source_location": "L711"
     },
     {
       "_callable": true,
@@ -658764,7 +658764,7 @@
       "label": ".startLoading()",
       "norm_label": ".startloading()",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L698"
+      "source_location": "L713"
     },
     {
       "_callable": true,
@@ -658776,7 +658776,7 @@
       "label": ".stopLoading()",
       "norm_label": ".stoploading()",
       "source_file": "apple/Tests/LoginChecks/PhoneTunnelChecks.swift",
-      "source_location": "L697"
+      "source_location": "L712"
     },
     {
       "_callable": true,
@@ -675431,7 +675431,7 @@
       "label": "buildPhonePairArtifact()",
       "norm_label": "buildphonepairartifact()",
       "source_file": "scripts/build-phone-pair.ts",
-      "source_location": "L104"
+      "source_location": "L105"
     },
     {
       "_callable": true,
@@ -675443,7 +675443,7 @@
       "label": "bundled()",
       "norm_label": "bundled()",
       "source_file": "scripts/build-phone-pair.ts",
-      "source_location": "L72"
+      "source_location": "L73"
     },
     {
       "_callable": true,
@@ -675456,7 +675456,7 @@
       "label": "BundleItem",
       "norm_label": "bundleitem",
       "source_file": "scripts/build-phone-pair.ts",
-      "source_location": "L58"
+      "source_location": "L59"
     },
     {
       "_callable": true,
@@ -675468,7 +675468,7 @@
       "label": "launcher()",
       "norm_label": "launcher()",
       "source_file": "scripts/build-phone-pair.ts",
-      "source_location": "L45"
+      "source_location": "L46"
     },
     {
       "_callable": true,
@@ -675527,7 +675527,7 @@
       "label": "verifyPhonePairBundle()",
       "norm_label": "verifyphonepairbundle()",
       "source_file": "scripts/build-phone-pair.ts",
-      "source_location": "L59"
+      "source_location": "L60"
     },
     {
       "_origin": "ast",
@@ -726226,7 +726226,7 @@
       "label": "operator()",
       "norm_label": "operator()",
       "source_file": "server/phone-enrollment-command.test.ts",
-      "source_location": "L71"
+      "source_location": "L73"
     },
     {
       "_origin": "ast",
@@ -728029,7 +728029,7 @@
       "label": "approve()",
       "norm_label": "approve()",
       "source_file": "server/phone-enrollment-store.test.ts",
-      "source_location": "L78"
+      "source_location": "L81"
     },
     {
       "_origin": "ast",
@@ -728063,7 +728063,7 @@
       "label": "invitation()",
       "norm_label": "invitation()",
       "source_file": "server/phone-enrollment-store.test.ts",
-      "source_location": "L64"
+      "source_location": "L67"
     },
     {
       "_origin": "ast",
@@ -728120,7 +728120,7 @@
       "label": "propose()",
       "norm_label": "propose()",
       "source_file": "server/phone-enrollment-store.test.ts",
-      "source_location": "L69"
+      "source_location": "L72"
     },
     {
       "_callable": true,

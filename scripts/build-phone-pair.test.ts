@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdir, readFile, rm, symlink, writeFile, access, link } from 'node:fs/promises'
+import { mkdir, readFile, rm, symlink, writeFile, access, link, chmod, lstat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { buildPhonePairArtifact, verifyPhonePairBundle, phonePairNodeTrustShell } from './build-phone-pair.js'
@@ -20,7 +20,9 @@ async function shellFixture(header: string, nodePath: string, unsafe?: { path: s
 import { lstatSync } from 'node:fs';
 const p=process.argv.at(-1), s=lstatSync(p), unsafe=${JSON.stringify(unsafe ?? null)};
 const uid=unsafe?.path===p&&unsafe.kind==='owner'?1000:${realOwners ? 's.uid' : '0'};
-const mode=unsafe?.path===p&&unsafe.kind==='writable'?s.mode|16:s.mode;
+const inside=p===${JSON.stringify(directory)}||p.startsWith(${JSON.stringify(`${directory}/`)});
+const protectedMode=${realOwners ? 's.mode' : 'inside ? s.mode : s.mode & ~18'};
+const mode=unsafe?.path===p&&unsafe.kind==='writable'?protectedMode|16:protectedMode;
 console.log(process.argv[3]==='%d:%i'?s.dev+':'+s.ino:uid+' '+mode.toString(16)+' '+s.dev+':'+s.ino);
 `, { mode: 0o755 })
   await writeFile(launcher, header.replaceAll('/usr/bin/node', nodePath)
@@ -32,7 +34,7 @@ it.each(['home-folder', 'intermediate-link', 'writable-parent'] as const)('gener
   const built = await buildPhonePairArtifact(join(directory, 'guard'))
   const header = (await readFile(built.path, 'utf8')).split(/^const phonePairPayload = /m)[0]
   const folder = join(directory, 'home')
-  await mkdir(folder)
+  await mkdir(folder, { mode: 0o755 })
   const marker = join(directory, 'node-spawned'), target = join(kind === 'home-folder' ? folder : directory, 'stand-in-node')
   await writeFile(target, `#!/bin/sh\nprintf spawned >> '${marker}'\nexit 0\n`, { mode: 0o755 })
   const entry = join(directory, 'node'), intermediate = join(directory, 'intermediate')
@@ -47,7 +49,11 @@ it.each(['home-folder', 'intermediate-link', 'writable-parent'] as const)('gener
   await expect(access(marker)).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
-it('exported shell accepts the real root-owned /usr/bin/env system program without synthetic owners', async () => {
+it('exported shell accepts the real root-owned /usr/bin/env system program without synthetic owners', async context => {
+  // An unmapped root in Bubblewrap reports these real paths as non-root.
+  // Only this real-ownership test is inapplicable; synthetic cases still run.
+  if ((await Promise.all(['/', '/usr', '/usr/bin', '/usr/bin/env'].map(path => lstat(path))))
+    .some(stat => stat.uid !== 0)) return context.skip()
   const launcher = await shellFixture(phonePairNodeTrustShell('/usr/bin/env') + '\nprintf trusted\n', '/unused', undefined, true)
   const result = spawnSync('/bin/sh', [launcher], { env: {}, encoding: 'utf8', timeout: 30000 })
   expect(result.status, result.stderr).toBe(0)
@@ -58,7 +64,7 @@ it('generated shell follows relative alternatives and directory links and accept
   const built = await buildPhonePairArtifact(join(directory, 'protected'))
   const header = (await readFile(built.path, 'utf8')).split(/^const phonePairPayload = /m)[0]
   const binaries = join(directory, 'binaries'), alternatives = join(directory, 'alternatives')
-  await mkdir(binaries); await mkdir(alternatives)
+  await mkdir(binaries, { mode: 0o755 }); await mkdir(alternatives, { mode: 0o755 })
   const marker = join(directory, 'node-spawned'), target = join(binaries, 'node')
   await writeFile(target, `#!/bin/sh\nprintf spawned >> '${marker}'\nexit 0\n`, { mode: 0o755 })
   await Promise.all(Array.from({ length: 115 }, (_, index) => link(target, join(binaries, `alias-${index}`))))
@@ -68,6 +74,38 @@ it('generated shell follows relative alternatives and directory links and accept
   const result = spawnSync('/bin/sh', [launcher], { env: {}, encoding: 'utf8', timeout: 30000 })
   expect(result.status, result.stderr).toBe(0)
   expect(await readFile(marker, 'utf8')).toBe('spawnedspawned')
+})
+
+it.each([false, true])('generated shell preserves a trailing-newline link target (unsafe=%s)', async unsafeTarget => {
+  const built = await buildPhonePairArtifact(join(directory, 'exact-target'))
+  const header = (await readFile(built.path, 'utf8')).split(/^const phonePairPayload = /m)[0]
+  const checkedMarker = join(directory, 'checked-path-spawned'), exactMarker = join(directory, 'exact-path-spawned')
+  const normalized = join(directory, 'program'), exact = `${normalized}\n`, entry = join(directory, 'node')
+  await writeFile(normalized, `#!/bin/sh\nprintf normalized >> '${checkedMarker}'\nexit 0\n`, { mode: 0o755 })
+  await writeFile(exact, `#!/bin/sh\nprintf exact >> '${exactMarker}'\nexit 0\n`, { mode: 0o755 })
+  await symlink('program\n', entry)
+  const launcher = await shellFixture(header, entry, unsafeTarget ? { path: exact, kind: 'owner' } : undefined)
+  const result = spawnSync('/bin/sh', [launcher], { env: {}, encoding: 'utf8', timeout: 60000 })
+  expect(result.status, result.stderr).toBe(unsafeTarget ? 1 : 0)
+  await expect(access(checkedMarker)).rejects.toMatchObject({ code: 'ENOENT' })
+  if (unsafeTarget) await expect(access(exactMarker)).rejects.toMatchObject({ code: 'ENOENT' })
+  else expect(await readFile(exactMarker, 'utf8')).toBe('exactexact')
+})
+
+it('synthetic shell fixtures preserve real writable modes inside their own folder', async () => {
+  const built = await buildPhonePairArtifact(join(directory, 'umask002'))
+  const header = (await readFile(built.path, 'utf8')).split(/^const phonePairPayload = /m)[0]
+  const marker = join(directory, 'node-spawned'), target = join(directory, 'node')
+  await chmod(directory, 0o775)
+  await writeFile(target, `#!/bin/sh\nprintf spawned >> '${marker}'\nexit 0\n`, { mode: 0o775 })
+  const allowed = await shellFixture(header, target)
+  const accepted = spawnSync('/bin/sh', [allowed], { env: {}, encoding: 'utf8', timeout: 60000 })
+  expect(accepted.status, accepted.stderr).toBe(1)
+  await expect(access(marker)).rejects.toMatchObject({ code: 'ENOENT' })
+  const refused = await shellFixture(header, target, { path: directory, kind: 'writable' })
+  const denied = spawnSync('/bin/sh', [refused], { env: {}, encoding: 'utf8', timeout: 60000 })
+  expect(denied.status).toBe(1)
+  await expect(access(marker)).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
 it('generated shell stops bounded symlink cycles before invoking Node', async () => {
@@ -177,8 +215,8 @@ it('matches the reproducible artifact to the actual digest pinned in the GitHub-
 
 it('publishes the actual built root artifact with the normal immutable release assets', async () => {
   const source = join(directory, 'source'), stage = join(directory, 'stage')
-  await mkdir(source); await mkdir(stage)
-  for (const name of ['server', 'shared']) await mkdir(join(source, name))
+  await mkdir(source, { mode: 0o755 }); await mkdir(stage, { mode: 0o755 })
+  for (const name of ['server', 'shared']) await mkdir(join(source, name), { mode: 0o755 })
   for (const name of ['package.json', 'tsconfig.json', 'tsconfig.server.json']) await writeFile(join(source, name), '{}')
   const built = await buildPhonePairArtifact(join(source, 'phone-pair'))
   const script = await readFile('bin/agentic-remote', 'utf8')

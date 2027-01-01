@@ -50,10 +50,14 @@ beforeEach(async () => {
   }
   const ownership = (path: PathLike) => owners.get(String(actual(path))) ??
     { uid: String(path).includes('/proposals/') ? hubUid : 0, gid: hubGid }
+  // Policy bytes/modes remain real; only ancestors outside its fixture are synthetic.
+  const modeFor = (path: PathLike, mode: number) => String(actual(path)) === directory || String(actual(path)).startsWith(`${directory}/`) ? mode : mode & ~0o022
   vi.spyOn(process, 'getuid').mockReturnValue(0)
   vi.spyOn(process, 'geteuid').mockReturnValue(0)
-  vi.spyOn(fs, 'lstat').mockImplementation((async (path: PathLike) =>
-    Object.assign(await realLstat(actual(path)), ownership(path))) as typeof fs.lstat)
+  vi.spyOn(fs, 'lstat').mockImplementation((async (path: PathLike) => {
+    const stat = await realLstat(actual(path))
+    return Object.assign(stat, ownership(path), { mode: modeFor(path, stat.mode) })
+  }) as typeof fs.lstat)
   vi.spyOn(fs, 'readFile').mockImplementation(((path: PathLike, ...args: unknown[]) =>
     Reflect.apply(realRead, fs, [actual(path), ...args])) as typeof fs.readFile)
   vi.spyOn(fs, 'chown').mockImplementation(async (path, uid, gid) => { owners.set(String(path), { uid, gid }) })
@@ -64,7 +68,10 @@ beforeEach(async () => {
   })
   vi.spyOn(fs, 'open').mockImplementation((async (path: PathLike, flags: string | number, mode?: number) => {
     const handle = await realOpen(actual(path), flags, mode), stat = handle.stat.bind(handle)
-    vi.spyOn(handle, 'stat').mockImplementation((async () => Object.assign(await stat(), ownership(path))) as typeof handle.stat)
+    vi.spyOn(handle, 'stat').mockImplementation((async () => {
+      const result = await stat()
+      return Object.assign(result, ownership(path), { mode: modeFor(path, result.mode) })
+    }) as typeof handle.stat)
     vi.spyOn(handle, 'chown').mockImplementation(async (uid, gid) => { owners.set(String(path), { uid, gid }) })
     return handle
   }) as typeof fs.open)

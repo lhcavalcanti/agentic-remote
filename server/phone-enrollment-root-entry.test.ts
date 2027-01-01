@@ -42,12 +42,18 @@ beforeEach(async () => {
   const syntheticSystemPath = (path: PathLike) =>
     ['/usr/bin/node', '/usr/bin/getent', '/usr/bin/env', '/bin/sh'].includes(String(path)) ? node :
       ['/usr', '/usr/bin', '/bin'].includes(String(path)) ? directory : path
-  vi.spyOn(fs, 'lstat').mockImplementation((async (path: PathLike) =>
-    Object.assign(await realLstat(syntheticSystemPath(path)), { uid: owner(String(path)) })) as typeof fs.lstat)
+  // Keep real fixture modes, but isolate external writable checkout ancestors.
+  const modeFor = (path: PathLike, mode: number) => String(syntheticSystemPath(path)) === directory || String(syntheticSystemPath(path)).startsWith(`${directory}/`) ? mode : mode & ~0o022
+  vi.spyOn(fs, 'lstat').mockImplementation((async (path: PathLike) => {
+    const stat = await realLstat(syntheticSystemPath(path))
+    return Object.assign(stat, { uid: owner(String(path)), mode: modeFor(path, stat.mode) })
+  }) as typeof fs.lstat)
   vi.spyOn(fs, 'open').mockImplementation((async (path: PathLike, flags: string | number, mode?: number) => {
     const handle = await realOpen(syntheticSystemPath(path), flags, mode), stat = handle.stat.bind(handle)
-    vi.spyOn(handle, 'stat').mockImplementation((async () =>
-      Object.assign(await stat(), { uid: owner(String(path)) })) as typeof handle.stat)
+    vi.spyOn(handle, 'stat').mockImplementation((async () => {
+      const result = await stat()
+      return Object.assign(result, { uid: owner(String(path)), mode: modeFor(path, result.mode) })
+    }) as typeof handle.stat)
     return handle
   }) as typeof fs.open)
   vi.mocked(execFile).mockImplementation(((path: string, args: string[], _options: unknown, callback: Function) => {

@@ -41,16 +41,19 @@ beforeEach(async () => {
   vi.spyOn(fs, 'chown').mockResolvedValue(undefined)
   const owner = (path: string) => path.includes('/proposals/') || path.includes('/ledger') ? hubUid : 0
   const group = (path: string, gid: number) => path.includes('/run/') || path.startsWith(devicesPath) ? hubGid : gid
+  // Ancestors outside this synthetic root are not part of its trust model.
+  // Keep real modes within it so writable-path refusal tests stay meaningful.
+  const modeFor = (path: PathLike, mode: number) => String(path) === directory || String(path).startsWith(`${directory}/`) ? mode : mode & ~0o022
   vi.spyOn(fs, 'lstat').mockImplementation((async (path: PathLike) => {
     const stat = await realLstat(path)
-    return Object.assign(stat, { uid: owner(String(path)), gid: group(String(path), stat.gid) })
+    return Object.assign(stat, { uid: owner(String(path)), gid: group(String(path), stat.gid), mode: modeFor(path, stat.mode) })
   }) as typeof fs.lstat)
   vi.spyOn(fs, 'open').mockImplementation((async (path: PathLike, flags: string | number, mode?: number) => {
     const handle = await realOpen(path, flags, mode)
     const stat = handle.stat.bind(handle)
     vi.spyOn(handle, 'stat').mockImplementation((async () => {
       const result = await stat()
-      return Object.assign(result, { uid: owner(String(path)), gid: group(String(path), result.gid) })
+      return Object.assign(result, { uid: owner(String(path)), gid: group(String(path), result.gid), mode: modeFor(path, result.mode) })
     }) as typeof handle.stat)
     vi.spyOn(handle, 'chown').mockResolvedValue(undefined)
     return handle

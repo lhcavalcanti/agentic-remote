@@ -2,8 +2,8 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { Aes256Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from '@hpke/core'
 import {
-  phoneLoginCategories, phoneLoginSteps, type PhoneLoginCategory, type PhoneLoginIssuer, type PhoneLoginStep,
-  type PreparedPhoneGrant,
+  phoneLoginCategories, phoneLoginProblem, phoneLoginSteps, type PhoneLoginFailedStep, type PhoneLoginIssuer,
+  type PhoneLoginProblem, type PreparedPhoneGrant,
 } from './phone-login-issuer.js'
 
 const suite = new CipherSuite({ kem: new DhkemP256HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() })
@@ -14,11 +14,12 @@ const callback = 'agenticremote-login://phone/'
 const text = new TextEncoder()
 const lifetime = 120_000
 const maxAttempts = 32
-type Failure = { step: PhoneLoginStep | 'unknown'; category: PhoneLoginCategory }
 // `log` is a random id that only tags this attempt's log lines; the client never sees it.
 type Attempt = {
-  nonce: string; deadline: number; log: string; approval?: string; prepared?: PreparedPhoneGrant; failure?: Failure
-  claimed?: boolean
+  nonce: string; deadline: number; log: string; approval?: string; prepared?: PreparedPhoneGrant
+  failure?: PhoneLoginFailedStep; claimed?: boolean
+  // The app said it can read a sealed reason, so its browser need not stay open on this page.
+  readsFailure?: boolean
 }
 const event = 'phone-login.approval'
 // The attempt an approval request resolved to, for its response and close lines.
@@ -46,6 +47,30 @@ function unavailable(reply: FastifyReply, status: number) {
     : 'Native login could not be confirmed. Close this page and start a new login from the paired phone.')
 }
 
+const problems: Record<PhoneLoginProblem, string> = {
+  'owner-login': 'The hub computer is no longer signed in to Dev Tunnels as the owner of this tunnel.',
+  executable: 'The trusted Dev Tunnels program on the hub computer changed. Ask the hub’s owner to check the setup.',
+  'tunnel-policy': 'The private tunnel or its port settings changed. Ask the hub’s owner to check them.',
+  state: 'The hub’s sign-in records need repair. Ask the hub’s owner to check the hub.',
+  'sign-in-needed': 'This sign-in ran out of time. Start a new one in the app.',
+  unavailable: 'The hub couldn’t check its Dev Tunnels sign-in and tunnel. Try again in a moment. ' +
+    'If it keeps happening, ask the hub’s owner to check the hub.',
+}
+const escaped = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+
+// Nothing on this page leads anywhere: Safari has its own sign-in, which the app opens.
+function failurePage(reply: FastifyReply, problem: PhoneLoginProblem, command: string) {
+  const owner = problem === 'owner-login'
+  return reply.code(503).type('text/html; charset=utf-8').send(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Agentic Remote</title></head>
+<body><main><h1>${owner ? 'This hub needs its owner to sign in' : 'The hub couldn’t finish this sign-in'}</h1>
+<p>${problems[problem]}</p>${owner ? `
+<p>On that computer, run:</p><p><code>${escaped(command)}</code></p>
+<p>Then start a new sign-in in the app.</p>` : ''}
+<p>This iPhone is still paired.${problem === 'sign-in-needed' ? '' :
+    ' Meanwhile, you can close this page and choose Open web in the app. It may be under More options.'}</p></main></body></html>`)
+}
+
 /**
  * Records that a phone approval arrived, before anything can refuse it. The
  * hub registers this ahead of its origin policy, whose refusal would otherwise
@@ -70,7 +95,8 @@ export function tracePhoneLoginApprovals(app: FastifyInstance) {
 
 // Only the operator supplies the parties and origin. The browser is an
 // untrusted courier; it receives neither a plaintext grant nor a private key.
-export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLoginIssuer, now = () => performance.now()) {
+export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLoginIssuer, now = () => performance.now(),
+  shortenedStart?: (state: string, reply: FastifyReply) => Promise<boolean>) {
   await app.register(async routes => {
     routes.addHook('onRequest', async (_request, reply) => {
       reply.headers({
@@ -88,6 +114,7 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
       return
     }
     const { origin } = issuer
+    const ownerLoginCommand = issuer.v2?.ownerLoginCommand ?? '/usr/local/bin/devtunnel user login -d'
     if (!/^https:\/\/[a-z0-9-]+\.[a-z0-9]+\.devtunnels\.ms$/.test(origin)) throw new Error('Invalid phone login origin')
     const recipient = await suite.kem.importKey('raw', Uint8Array.from(Buffer.from(issuer.deviceKey, 'base64url')).buffer)
     const host = await suite.kem.importKey('jwk', issuer.issuerKey.export({ format: 'jwk' }), false)
@@ -108,6 +135,7 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
       if (typeof state !== 'string' || !statePattern.test(state) || request.url !== `${base}/start?state=${state}`) {
         return unavailable(reply, 400)
       }
+      if (await shortenedStart?.(state, reply)) return reply
       for (const [key, attempt] of attempts) if (now() >= attempt.deadline) attempts.delete(key)
       if (attempts.has(state)) return unavailable(reply, 429)
       if (attempts.size >= maxAttempts) {
@@ -142,6 +170,7 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
       }
       if (attempts.get(state) !== attempt || attempt.approval || now() >= attempt.deadline) return unavailable(reply, 403)
       attempt.approval = id()
+      attempt.readsFailure = request.headers['x-agentic-phone-failure'] === '1'
       // Only names from fixed lists reach the log; anything else is reduced to them.
       attempt.prepared = issuer.prepare((step, ms, outcome) => {
         const known = {
@@ -206,7 +235,11 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
           ? { step: 'seal', category: 'internal' }
           : attempt.failure ?? { step: 'unknown', category: 'internal' }
         app.log.info({ event, stage: 'failed', attempt: attempt.log, phase, step, category })
-        return unavailable(reply, 503)
+        const problem = phase === 'issuer' && attempt.failure ? phoneLoginProblem(attempt.failure) : 'unavailable'
+        if (!attempt.readsFailure) return failurePage(reply, problem, ownerLoginCommand)
+        return reply.code(303).header('location', await seal('failure', state, attempt.nonce, JSON.stringify({
+          code: problem, ...(problem === 'owner-login' ? { command: ownerLoginCommand } : {}),
+        }))).send()
       } finally {
         issuing = false
       }

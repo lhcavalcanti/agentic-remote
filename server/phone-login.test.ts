@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Aes256Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from '@hpke/core'
 import { registerPhoneLogin, tracePhoneLoginApprovals } from './phone-login.js'
-import type { PhoneLoginLiveness, PhoneLoginTrace } from './phone-login-issuer.js'
+import type { PhoneLoginLiveness, PhoneLoginTrace, PhoneLoginV2Issuer } from './phone-login-issuer.js'
 
 const origin = 'https://example-4317.usw2.devtunnels.ms'
 const suite = new CipherSuite({ kem: new DhkemP256HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() })
@@ -17,7 +17,7 @@ const keyPair = () => generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
 let server: ReturnType<typeof Fastify>
 afterEach(async () => { await server.close() })
 
-async function fixture(lines?: string[]) {
+async function fixture(lines?: string[], ownerLoginCommand = '/usr/local/bin/devtunnel user login -d') {
   server = Fastify({
     logger: lines ? { level: 'info', stream: { write: (line: string) => lines.push(line) } } : false,
   })
@@ -31,11 +31,12 @@ async function fixture(lines?: string[]) {
   tracePhoneLoginApprovals(server)
   await registerPhoneLogin(server, {
     origin, issuerKey: issuer.privateKey, deviceKey: point(device.publicKey).toString('base64url'), prepare,
+    v2: { ownerLoginCommand } as PhoneLoginV2Issuer,
   }, () => now)
   let state = randomBytes(32).toString('base64url')
   const start = () => server.inject({ url: `/api/phone-login/start?state=${state}` })
-  const confirm = (proof: string) => server.inject({
-    url: `/api/phone-login/confirm?state=${state}`, headers: { 'x-agentic-phone-proof': proof },
+  const confirm = (proof: string, headers = {}) => server.inject({
+    url: `/api/phone-login/confirm?state=${state}`, headers: { 'x-agentic-phone-proof': proof, ...headers },
   })
   const approve = (approval: string) => server.inject({
     method: 'POST', url: '/api/phone-login/approve',
@@ -66,8 +67,8 @@ async function fixture(lines?: string[]) {
     })
     return Buffer.concat([Buffer.from(context.enc), Buffer.from(await context.seal(Buffer.from('connect')))]).toString('base64url')
   }
-  async function consent(envelope: string) {
-    const page = await confirm(envelope)
+  async function consent(envelope: string, headers = {}) {
+    const page = await confirm(envelope, headers)
     expect(page.statusCode).toBe(200)
     expect(page.headers['content-security-policy']).toContain("frame-ancestors 'none'")
     expect(page.body).not.toContain(envelope)
@@ -209,6 +210,69 @@ describe('paired phone login', () => {
     expect(lines.join('')).not.toContain('private-issuer-error')
     expect((await f.approve(fresh)).statusCode).toBeGreaterThanOrEqual(400)
     expect(f.issue).toHaveBeenCalledOnce()
+  })
+
+  describe('when the hub cannot finish an approved sign-in', () => {
+    const fails = (...failure: Parameters<PhoneLoginTrace>) =>
+      async (_current: unknown, trace: PhoneLoginTrace): Promise<string> => {
+        trace(...failure)
+        throw new Error('private-cli-output')
+      }
+
+    it('tells the owner what to run, and the phone that it is still paired', async () => {
+      const f = await fixture(undefined, "'/opt/dev <tools>/devtunnel' user login -d")
+      const approval = await f.consent(await f.proof(await f.challenge()))
+      f.issue.mockImplementationOnce(fails('account', 1, 'signed-out'))
+      const failed = await f.approve(approval)
+      expect(failed.statusCode).toBe(503)
+      expect(failed.headers['content-type']).toContain('text/html')
+      expect(failed.body).toContain('needs its owner to sign in')
+      expect(failed.body).toContain("<code>'/opt/dev &lt;tools&gt;/devtunnel' user login -d</code>")
+      expect(failed.body).toContain('still paired')
+      // Safari has its own sign-in, so this page doesn't lead there: the app does.
+      // Some versions of the app keep it under More options.
+      expect(failed.body).toContain('Open web in the app')
+      expect(failed.body).toContain('More options')
+      expect(failed.body).not.toMatch(/<a |<form|<script|private-cli-output/)
+    })
+
+    it('does not send anyone to sign in when it only could not check', async () => {
+      const f = await fixture()
+      const approval = await f.consent(await f.proof(await f.challenge()))
+      f.issue.mockImplementationOnce(fails('account', 6000, 'timeout'))
+      const failed = await f.approve(approval)
+      expect(failed.statusCode).toBe(503)
+      expect(failed.body).not.toContain('user login')
+      expect(failed.body).toContain('still paired')
+      expect(failed.body).toContain('Open web in the app')
+    })
+
+    it('only asks for a new sign-in when this one ran out of time', async () => {
+      const f = await fixture()
+      const approval = await f.consent(await f.proof(await f.challenge()))
+      f.issue.mockImplementationOnce(fails('account', 1, 'deadline'))
+      const failed = await f.approve(approval)
+      expect(failed.statusCode).toBe(503)
+      expect(failed.body).toContain('Start a new one in the app')
+      expect(failed.body).toContain('still paired')
+      expect(failed.body).not.toContain('Open web')
+    })
+
+    it('gives an app that can read it the sealed reason, once', async () => {
+      const f = await fixture()
+      const nonce = await f.challenge()
+      const approval = await f.consent(await f.proof(nonce), { 'x-agentic-phone-failure': '1' })
+      f.issue.mockImplementationOnce(fails('recheck-account', 1, 'signed-out'))
+      const failed = await f.approve(approval)
+      expect(failed.statusCode).toBe(303)
+      const location = String(failed.headers.location)
+      expect(JSON.parse(await f.open(location, 'failure', nonce))).toEqual({
+        code: 'owner-login', command: '/usr/local/bin/devtunnel user login -d',
+      })
+      expect(location).not.toContain('owner-login')
+      expect((await f.approve(approval)).statusCode).toBe(403)
+      expect(f.issue).toHaveBeenCalledOnce()
+    })
   })
 
   it('starts the read-only pre-checks once the device proof verifies, and issues once per approval', async () => {

@@ -6,34 +6,143 @@ struct TunnelAccess: View {
     let phone: PhoneModel
     let entry: PhoneModel.TunnelEntry
     let pairing: PhonePairing
-    let settings: Bool
+    let compact: Bool
     @PhoneState private var anchor = LoginAnchor.Reference()
     @PhoneState private var reading = false
     @PhoneState private var showingPairing = false
     @PhoneState private var issue: String?
+    @PhoneState private var details = false
+    @PhoneState private var openWeb = false
+    @PhoneState private var enrollment: PhoneEnrollmentLaunch?
     @Theme private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let issue { Notice(text: issue) }
-            Button(action: login) {
-                ActionLabel(title: "Login", symbol: "person.badge.key", primary: true)
+        Group {
+            if compact, let updated = phone.space.lastRefresh {
+                resumeRow(updated)
+                    .sheet(isPresented: $details, onDismiss: {
+                        guard openWeb else { return }
+                        openWeb = false
+                        if phone.tunnelEntry == entry { phone.openSafari() }
+                    }) { connectionDetails(updated) }
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let issue { Notice(text: issue) }
+                    if phone.needsHubOwner { BrowserLink(phone: phone, title: "Open web", primary: true) }
+                    signIn
+                    TunnelOptions(phone: phone, entry: entry, pairing: pairing, openWeb: phone.openSafari)
+                }
+                .disabled(reading || phone.space.busy || phone.confirmingChange)
             }
-            .background(LoginAnchor(reference: anchor))
-            BrowserLink(phone: phone, title: "Open web")
-            if settings {
-                Button { showingPairing = true } label: {
-                    Label("Device pairing", systemImage: "key").frame(minHeight: 44)
+        }
+        .sheet(isPresented: $showingPairing, onDismiss: {
+            guard let next = enrollment else { return }
+            enrollment = nil
+            Task {
+                do { try await next.signIn(phone: phone, entry: entry, anchor: anchor) }
+                catch { if phone.tunnelEntry == entry { issue = error.localizedDescription } }
+            }
+        }) {
+            PairingSheet(phone: phone, entry: entry, pairing: pairing) { next in
+                enrollment = next
+                showingPairing = false
+            }
+        }
+        .onChange(of: phone.tunnelEntry) {
+            showingPairing = false
+            details = false
+        }
+    }
+
+    private var signIn: some View {
+        Button(action: login) {
+            if compact {
+                Text("Sign in").font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
+                    .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
+            } else {
+                ActionLabel(title: phone.tunnelSignInTitle, symbol: "person.badge.key", primary: !phone.needsHubOwner)
+            }
+        }
+        .background(LoginAnchor(reference: anchor))
+        .disabled(reading || phone.space.busy || phone.confirmingChange)
+    }
+
+    private func resumeRow(_ updated: Date) -> some View {
+        let time = updated.formatted(date: Calendar.current.isDateInToday(updated) ? .omitted : .abbreviated,
+                                     time: .shortened)
+        let delivery = phone.deliveryWarning != nil
+        let title = phone.tunnelNoticeTitle
+        return HStack(spacing: 0) {
+            Button { details = true } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: delivery ? "exclamationmark.triangle.fill" : "person.badge.clock")
+                        .foregroundStyle(theme.amber)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            Text(title).fontWeight(.semibold).fixedSize()
+                            Spacer(minLength: 0)
+                            Text("As of \(time)").fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title).fontWeight(.semibold)
+                            Text("As of \(time)")
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                }
+                .font(.caption).foregroundStyle(theme.muted)
+                .padding(.horizontal, 10).frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("connection-status")
+            .accessibilityLabel(delivery ? "\(title). Check delivery." : title)
+            .accessibilityValue("As of \(time)")
+            .accessibilityHint("Shows connection details and more options")
+            if phone.space.origin == nil {
+                Rectangle().fill(theme.line).frame(width: 1, height: 18)
+                if phone.loggingIn {
+                    Button("Cancel", action: phone.cancelLogin).padding(.horizontal, 10).frame(minHeight: 44)
+                } else {
+                    signIn.fixedSize(horizontal: true, vertical: false)
                 }
             }
-            Text("Login uses Microsoft sign-in, then confirms this iPhone in a second browser step. Open web stays in Safari.")
-                .font(.footnote).foregroundStyle(theme.muted)
         }
-        .disabled(reading || phone.space.busy || phone.confirmingChange)
-        .sheet(isPresented: $showingPairing) {
-            PairingSheet(phone: phone, entry: entry, pairing: pairing)
+        .background(theme.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func connectionDetails(_ updated: Date) -> some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let error = phone.space.error { Notice(text: error) }
+                    if let issue = issue ?? phone.issue { Notice(text: issue).textSelection(.enabled) }
+                    if phone.needsHubOwner {
+                        Button(action: leaveForWeb) { ActionLabel(title: "Open web", symbol: "safari", primary: true) }
+                        Text("Open web stays in Safari. It doesn’t sign in to native Sessions.")
+                            .font(.footnote).foregroundStyle(theme.muted)
+                    }
+                    Text(phone.space.origin == nil ? "Showing saved content. It may be out of date." :
+                            "Your current sign-in is retained. Sign in only when it expires or is refused.")
+                    Text("Last successful update: " + updated.formatted(date: .abbreviated, time: .standard))
+                        .font(.footnote).foregroundStyle(theme.muted)
+                    if phone.space.origin == nil {
+                        TunnelOptions(phone: phone, entry: entry, pairing: pairing, openWeb: leaveForWeb)
+                        .disabled(reading || phone.loggingIn || phone.space.busy || phone.confirmingChange)
+                    } else {
+                        RememberTunnel(phone: phone, visit: phone.visit)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+            }
+            .background(theme.page).foregroundStyle(theme.ink)
+            .navigationTitle("Connection details").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { details = false } }
         }
-        .onChange(of: phone.tunnelEntry) { showingPairing = false }
+        .tint(theme.accent)
+    }
+
+    /// Safari opens once the sheet is gone.
+    private func leaveForWeb() {
+        openWeb = true
+        details = false
     }
 
     private func login() {
@@ -48,9 +157,85 @@ struct TunnelAccess: View {
                 guard let keys else { showingPairing = true; return }
                 guard let window = anchor.view?.window, window.isKeyWindow else { throw PhoneSystemBrowser.Unavailable() }
                 let browser = PhoneSystemBrowser(anchor: window, origin: pairing.origin)
-                await phone.login(device: keys.device, issuer: keys.issuer, browser: browser)
-            } catch { issue = error.localizedDescription }
+                await phone.login(device: keys.device, issuer: keys.issuer, browser: browser, resumeInPlace: compact)
+                if compact, phone.tunnelEntry == entry, phone.current.problem != nil { details = true }
+            } catch {
+                guard phone.tunnelEntry == entry else { return }
+                issue = error.localizedDescription
+                if compact { details = true }
+            }
         }
+    }
+}
+
+private struct TunnelOptions: View {
+    let phone: PhoneModel
+    let entry: PhoneModel.TunnelEntry
+    let pairing: PhonePairing
+    let openWeb: () -> Void
+    @PhoneState private var expanded = false
+    @PhoneState private var showingPairing = false
+    @PhoneState private var enrollment: PhoneEnrollmentLaunch?
+    @PhoneState private var anchor = LoginAnchor.Reference()
+    @PhoneState private var issue: String?
+    @Theme private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let issue { Notice(text: issue) }
+            Button { expanded.toggle() } label: {
+                HStack {
+                    Text("More options")
+                    Spacer()
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down").accessibilityHidden(true)
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .foregroundStyle(theme.accent)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            if expanded {
+                if !phone.needsHubOwner {
+                    Button { if entry == phone.tunnelEntry { openWeb() } } label: {
+                        ActionLabel(title: "Open web", symbol: "safari")
+                    }
+                }
+                Button { showingPairing = true } label: {
+                    Label("Device pairing", systemImage: "key").frame(minHeight: 44)
+                }
+                .background(LoginAnchor(reference: anchor))
+                .sheet(isPresented: $showingPairing, onDismiss: {
+                    guard let next = enrollment else { return }
+                    enrollment = nil
+                    Task {
+                        do { try await next.signIn(phone: phone, entry: entry, anchor: anchor) }
+                        catch { if phone.tunnelEntry == entry { issue = error.localizedDescription } }
+                    }
+                }) {
+                    PairingSheet(phone: phone, entry: entry, pairing: pairing) { next in
+                        enrollment = next
+                        showingPairing = false
+                    }
+                }
+                RememberTunnel(phone: phone, visit: phone.visit)
+            }
+        }
+    }
+}
+
+struct RememberTunnel: View {
+    let phone: PhoneModel
+    let visit: UUID
+    @Theme private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("Remember this iPhone", isOn: Binding(
+                get: { phone.remembersTunnel },
+                set: { if phone.visit == visit { phone.rememberTunnel($0) } }
+            ))
+            Text("Reuse this sign-in until it expires. Turn off to limit reuse to one hour after sign-in.")
+                .font(.footnote).foregroundStyle(theme.muted)
+                .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(.trailing, 4)
     }
 }
 
@@ -68,6 +253,7 @@ private struct PairingSheet: View {
     let phone: PhoneModel
     let entry: PhoneModel.TunnelEntry
     let pairing: PhonePairing
+    let ready: (PhoneEnrollmentLaunch) -> Void
     @PhoneState private var saved: PublicKeys?
     @PhoneState private var pending: PhonePairing.DeviceKey?
     @PhoneState private var issuer = ""
@@ -77,6 +263,8 @@ private struct PairingSheet: View {
     @PhoneState private var issue: String?
     @PhoneState private var discarding = false
     @PhoneState private var forgetting = false
+    @PhoneState private var scanning = false
+    @PhoneState private var scanned: String?
     @Environment(\.dismiss) private var dismiss
     @Theme private var theme
 
@@ -94,10 +282,11 @@ private struct PairingSheet: View {
                     if working {
                         ProgressView("Checking device pairing…")
                     } else if let saved {
-                        Label("Paired on this iPhone", systemImage: "checkmark.shield").font(.headline)
+                        Label("Device key saved on this iPhone", systemImage: "key").font(.headline)
                         publicKey("iPhone public key", saved.device)
                         publicKey("Trusted issuer public key", saved.issuer)
-                        Text("Choose Login to connect. To change the trusted issuer, forget this pairing first.")
+                        Text("Tap Close, then sign in. To change the trusted issuer, forget this pairing first.")
+                        Button("Scan another pairing code") { scanning = true }.frame(minHeight: 44)
                     } else if !unreadable {
                         enrollment
                     }
@@ -138,6 +327,13 @@ private struct PairingSheet: View {
             catch { unreadable = true; issue = error.localizedDescription }
         }
         .onDisappear { pending = nil }
+        .sheet(isPresented: $scanning, onDismiss: {
+            guard let code = scanned else { return }
+            scanned = nil
+            scan(code)
+        }) {
+            PhoneQRCodeScanner { code in scanned = code; scanning = false }
+        }
     }
 
     private func publicKey(_ label: String, _ text: String) -> some View {
@@ -149,6 +345,15 @@ private struct PairingSheet: View {
     }
 
     @ViewBuilder private var enrollment: some View {
+        Button { scanning = true } label: {
+            ActionLabel(title: "Scan pairing code", symbol: "qrcode.viewfinder", primary: true)
+        }
+        Text("Ask the hub owner to show a pairing code on that computer. Scan it, sign in, then confirm the matching code on the computer.")
+            .font(.callout).foregroundStyle(theme.muted)
+        DisclosureGroup("Pair with public keys") { manualEnrollment }
+    }
+
+    @ViewBuilder private var manualEnrollment: some View {
         Text("Pair this iPhone before your first login. Exchange only public keys directly with your trusted Linux operator, outside the tunnel.")
         if let pending {
             let device = PhoneLoginKeys.encode(pending.publicKey)
@@ -178,6 +383,28 @@ private struct PairingSheet: View {
 
     private func generate() {
         perform { pending = try await PhonePairing.makeDeviceKey() }
+    }
+
+    private func scan(_ code: String) {
+        perform {
+            let invitation = try PhoneEnrollment(qr: code)
+            guard invitation.origin.url == pairing.origin else { throw PhoneEnrollmentSession.Failure.pairingChanged }
+            let existing = try await pairing.load()
+            guard current else { throw ProfileError.stale }
+            if let existing, existing.issuer != invitation.issuer { throw PhoneEnrollmentSession.Failure.issuerChanged }
+            let keys: PhonePairing.Keys
+            if let existing { keys = existing }
+            else {
+                keys = PhonePairing.Keys(device: try await PhonePairing.makeDeviceKey(), issuer: invitation.issuer)
+                guard current else { throw ProfileError.stale }
+                try await phone.changePairing(entry, changed: true) { try await pairing.save(keys) }
+            }
+            guard current else { throw ProfileError.stale }
+            saved = PublicKeys(keys)
+            pending = nil
+            ready(PhoneEnrollmentLaunch(invitation: invitation, keys: keys))
+            dismiss()
+        }
     }
 
     private func save(_ device: PhonePairing.DeviceKey) {

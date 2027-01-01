@@ -52,6 +52,8 @@ package struct Message: Decodable, Identifiable, Sendable {
 }
 
 package struct Session: Decodable, Sendable {
+    package struct Fork: Decodable, Sendable, Equatable { package let sessionId: String }
+    package var forkedFrom: Fork?
     package struct Runtime: Decodable, Sendable {
         package var model, mode, reasoningEffort, contextTier: String?
         package var allowAllPermissions: Bool?
@@ -143,10 +145,13 @@ package struct Snapshot: Sendable {
     package var categories: [Category] = []
     package var categoryRevision = -1
     package var collapsedShows = "attention-unread"
+    package var supportsGuardedReorder = false
     package var settings: HubSettings?
     package internal(set) var settingsTemporarilyUnavailable = false
     package var sessionAlerts: Bool { (settings?.values.notificationScope ?? "all") == "all" }
     package var manualOrder: Bool { (settings?.values.sessionSort ?? "custom") == "custom" }
+    // A missing sort key means custom. A missing settings response is only a display fallback.
+    package var canReorderSessions: Bool { settings != nil && !settingsTemporarilyUnavailable && manualOrder }
     var lastOpened: Key?
 
     mutating func apply(_ value: SessionOrder) {

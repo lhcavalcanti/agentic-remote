@@ -23,8 +23,10 @@ public struct PhoneRoot: View {
     @PhoneState private var page = Page.sessions
     @PhoneState private var foreground = false
     @PhoneState private var sessionChanged = false
-    @PhoneState private var attention = AttentionTracker()
-    @PhoneState private var attentionBanner = false
+    private var attentionBanner: Bool {
+        get { phone.current.attentionBanner }
+        nonmutating set { phone.current.attentionBanner = newValue }
+    }
     @PhoneState private var showingConnectionError = false
     @AppStorage("phoneAppearance") private var appearance = Profile.Appearance.system
     @PhoneState private var typing = false
@@ -34,7 +36,9 @@ public struct PhoneRoot: View {
 
     public init() {
         #if DEBUG && targetEnvironment(simulator)
-        if let pageName = ProcessInfo.processInfo.environment["AGENTIC_OFFLINE_SCREEN"],
+        if ProcessInfo.processInfo.environment["AGENTIC_TUNNEL_FIXTURE"] == "expiry" {
+            _phone = PhoneState(initialValue: TunnelExpiryFixture.phone())
+        } else if let pageName = ProcessInfo.processInfo.environment["AGENTIC_OFFLINE_SCREEN"],
            let page = Page(rawValue: pageName) {
             let model = PhoneModel(store: UserDefaults(suiteName: "local.agenticremote.synthetic")!)
             model.space.useSample(phone: true)
@@ -45,6 +49,13 @@ public struct PhoneRoot: View {
                   let port = UInt16(value), port != 0, let origin = try? Origin("http://127.0.0.1:\(port)") {
             let model = PhoneModel(store: UserDefaults(suiteName: "local.agenticremote.synthetic.\(UUID())")!)
             model.space.beginConnection(client: Hub(origin, policy: .phone))
+            if let second = ProcessInfo.processInfo.environment["AGENTIC_PERSONAL_FIXTURE_PORT"],
+               let port = UInt16(second), port != 0, let personal = try? Origin("http://127.0.0.1:\(port)") {
+                let work = model.profiles.active.id
+                model.pick(model.profiles.items[1].id)
+                model.space.beginConnection(client: Hub(personal, policy: .phone))
+                model.pick(work)
+            }
             _phone = PhoneState(initialValue: model)
         }
         #endif
@@ -79,27 +90,94 @@ public struct PhoneRoot: View {
     @ViewBuilder private var heading: some View {
         let space = phone.space
         VStack(spacing: 6) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    title.fixedSize()
-                    Spacer(minLength: 4)
-                    SourceTag(phone: phone).fixedSize()
+            if page == .settings && !space.isSample {
+                title.frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    if page != .sessions || phone.profiles.items.count <= 2 {
+                        HStack {
+                            title.fixedSize()
+                            Spacer(minLength: 4)
+                            SourceTag(phone: phone, switchable: page == .sessions).fixedSize()
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        title
+                        SourceTag(phone: phone, switchable: page == .sessions)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    title
-                    SourceTag(phone: phone)
-                }.frame(maxWidth: .infinity, alignment: .leading)
             }
             if attentionBanner && !(type.isAccessibilitySize && page == .oracle) {
                 requestBanner
             }
             if let warning = phone.loginWarning { Notice(text: warning) }
-            if page != .settings, space.lastRefresh != nil, let error = space.error,
+            if page != .settings, phone.pausedTunnel == nil, space.lastRefresh != nil, space.error != nil,
                !(type.isAccessibilitySize && page == .oracle) {
-                Notice(text: "Showing the last snapshot. " + error)
+                connectionStatus()
             }
         }
         .padding(.horizontal, 16).padding(.vertical, type.isAccessibilitySize ? 4 : 10)
+    }
+
+    @ViewBuilder private func resumeRow(_ entry: PhoneModel.TunnelEntry) -> some View {
+        #if os(iOS)
+        let pairing = PhonePairing(profile: phone.profiles.active.id, origin: entry.tunnel.origin.url)
+        TunnelAccess(phone: phone, entry: entry, pairing: pairing, compact: true).id(pairing)
+        #else
+        connectionStatus()
+        #endif
+    }
+
+    private var connectionTitle: String {
+        if phone.deliveryWarning != nil { return "Check delivery" }
+        if phone.space.origin == nil { return "Reconnect needed" }
+        return "Updates paused"
+    }
+
+    private var connectionSymbol: String {
+        if phone.deliveryWarning != nil { return "exclamationmark.triangle.fill" }
+        return phone.space.origin == nil ? "wifi.exclamationmark" : "pause.circle"
+    }
+
+    private func connectionStatus(iconOnly: Bool = false) -> some View {
+        Button { showingConnectionError = true } label: {
+            HStack(spacing: 8) {
+                Image(systemName: connectionSymbol).foregroundStyle(theme.amber)
+                if !iconOnly {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            Text(connectionTitle).fontWeight(.semibold).fixedSize()
+                            Spacer(minLength: 0)
+                            if let updated = phone.space.lastRefresh {
+                                let timestamp = updated.formatted(
+                                    date: Calendar.current.isDateInToday(updated) ? .omitted : .abbreviated,
+                                    time: .shortened
+                                )
+                                Text("As of \(timestamp)").fixedSize()
+                            }
+                        }
+                        Text(connectionTitle).fontWeight(.semibold)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                }
+            }
+            .font(iconOnly ? .system(size: 24) : .caption)
+            .foregroundStyle(theme.muted)
+            .padding(.horizontal, iconOnly ? 0 : 10)
+            .frame(minWidth: 44, minHeight: 44)
+            .background(iconOnly ? Color.clear : theme.raised.opacity(0.5),
+                        in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("connection-status")
+        .accessibilityLabel(connectionTitle + ". Showing saved content.")
+        .accessibilityValue(phone.space.lastRefresh.map {
+            "Last successful update: " + $0.formatted(date: .abbreviated, time: .standard)
+        } ?? "")
+        .accessibilityHint("Shows connection details")
+        .accessibilityShowsLargeContentViewer()
     }
 
     private var title: some View {
@@ -112,13 +190,9 @@ public struct PhoneRoot: View {
                 Text("\(phone.space.filtered(.all, "").count)")
                     .font(.subheadline.monospacedDigit().weight(.semibold)).foregroundStyle(theme.muted)
             }
-            if type.isAccessibilitySize && page == .oracle && phone.space.lastRefresh != nil,
+            if type.isAccessibilitySize && page == .oracle && phone.space.lastRefresh != nil, phone.pausedTunnel == nil,
                phone.space.error != nil {
-                Button { showingConnectionError = true } label: {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 24))
-                        .foregroundStyle(theme.amber).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Showing the last snapshot. Connection details")
+                connectionStatus(iconOnly: true)
             } else if type.isAccessibilitySize && page == .oracle && attentionBanner {
                 Button(action: showRequests) {
                     Image(systemName: "bell.badge.fill").font(.system(size: 24))
@@ -132,25 +206,34 @@ public struct PhoneRoot: View {
         if scrollHeader { heading }
     }
 
-    private var dock: PhoneDock { PhoneDock(phone: phone, page: $page, typing: typing) }
+    private var dock: PhoneDock { PhoneDock(phone: phone, visit: phone.visit, page: $page, typing: typing) }
 
     private var workspace: some View {
-        @Bindable var navigation = phone
         let space = phone.space
-        return NavigationStack(path: $navigation.path) {
+        let visit = phone.visit
+        let selection = space.selection
+        let path = Binding<[Target]>(
+            get: { page == .sessions && phone.visit == visit ? space.selection.map { [$0] } ?? [] : [] },
+            set: { if $0.isEmpty && page == .sessions { phone.pop(selection, visit: visit) } }
+        )
+        return NavigationStack(path: path) {
             VStack(spacing: 0) {
                 if !scrollHeader {
                     if typing && type.isAccessibilitySize {
-                        SourceTag(phone: phone).padding(.vertical, 4)
+                        SourceTag(phone: phone, switchable: page == .sessions).padding(.vertical, 4)
                     } else { heading }
                 }
+                if page != .settings, space.selection == nil, let entry = phone.pausedTunnel {
+                    resumeRow(entry).padding(.horizontal, 16).padding(.bottom, 6)
+                }
                 if page == .settings {
-                    PhoneSettings(phone: phone, header: scrollingHeading)
+                    PhoneSettings(phone: phone, visit: visit, header: scrollingHeading)
                 } else if space.isSample || space.lastRefresh != nil {
                     if page == .sessions {
-                        SessionList(phone: phone, header: scrollingHeading)
+                        SessionList(phone: phone, runtime: phone.current, visit: visit, header: scrollingHeading)
                     } else {
-                        OraclePage(phone: phone, typing: typing) { key in
+                        OraclePage(phone: phone, visit: visit, typing: typing) { key in
+                            guard phone.visit == visit, phone.space === space else { return }
                             page = .sessions
                             phone.show(key)
                         }
@@ -164,14 +247,18 @@ public struct PhoneRoot: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(theme.page.ignoresSafeArea())
-            .id(space.epoch)
+            // A background reconnect must not replace the Settings editor or its URL draft.
+            .id(page == .settings ? visit : space.epoch)
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
             #endif
             .navigationDestination(for: Target.self) { target in
                 VStack(spacing: 0) {
                     if attentionBanner { requestBanner.padding(.horizontal, 16) }
-                    Conversation(phone: phone, target: target, dock: dock)
+                    if let entry = phone.pausedTunnel {
+                        resumeRow(entry).padding(.horizontal, 16)
+                    }
+                    Conversation(phone: phone, visit: visit, target: target, dock: dock)
                 }.background(theme.page.ignoresSafeArea()).id(target)
             }
         }
@@ -180,7 +267,8 @@ public struct PhoneRoot: View {
     public var body: some View {
         @Bindable var navigation = phone
         let space = phone.space
-        let connection = foreground && space.origin != nil ? space.epoch : nil
+        let visit = phone.visit
+        let runtime = phone.current
         VStack(spacing: 0) {
             workspace
             if !space.chatCovered { dock }
@@ -188,9 +276,14 @@ public struct PhoneRoot: View {
         .background(theme.page.ignoresSafeArea())
         .foregroundStyle(theme.ink).tint(theme.accent).buttonStyle(Press())
         .preferredColorScheme(appearance == .system ? nil : appearance == .graphite ? .dark : .light)
-        .alert("Showing the last snapshot", isPresented: $showingConnectionError, presenting: space.error) { _ in
+        .alert(connectionTitle, isPresented: $showingConnectionError, presenting: space.error) { _ in
             Button("OK", role: .cancel) {}
-        } message: { error in Text(error) }
+        } message: { error in
+            Text("Showing saved content. It may be out of date.\n\n" + error +
+                 (space.lastRefresh.map {
+                     "\n\nLast successful update: " + $0.formatted(date: .abbreviated, time: .standard)
+                 } ?? ""))
+        }
         #if DEBUG && targetEnvironment(simulator)
         .task(id: space.selection) {
             guard space.isSample, let sample = ProcessInfo.processInfo.environment["AGENTIC_SAMPLE_BURST"] else { return }
@@ -212,63 +305,95 @@ public struct PhoneRoot: View {
         }
         #endif
         .alert("Close current workspace?", isPresented: Binding(
-            get: { phone.confirmingChange }, set: { if !$0 { phone.cancelChange() } }
+            get: { phone.visit == visit && phone.confirmingChange },
+            set: { if !$0 && phone.visit == visit { phone.cancelChange() } }
         )) {
-            Button("Continue", role: .destructive, action: phone.confirmChange)
-            Button("Cancel", role: .cancel, action: phone.cancelChange)
+            Button("Continue", role: .destructive) { if phone.visit == visit { phone.confirmChange() } }
+            Button("Cancel", role: .cancel) { if phone.visit == visit { phone.cancelChange() } }
         } message: { Text(phone.changeMessage) }
         .onChange(of: space.epoch) {
             attentionBanner = false
+            showingConnectionError = false
         }
-        .onChange(of: space.lastRefresh) {
-            guard space.ready else { return }
-            let keys = Set(phone.today(.needs).map(\.key))
-            if attention.observe(keys, epoch: space.epoch), phone.profiles.active.alerts, foreground {
-                attentionBanner = true
-            } else if keys.isEmpty { attentionBanner = false }
-        }
+        .onChange(of: space.error) { if space.error == nil { showingConnectionError = false } }
         .onChange(of: phone.profiles.active.alerts) { if !phone.profiles.active.alerts { attentionBanner = false } }
         .onChange(of: space.lastRefresh) { previous, current in
-            guard current != nil && space.ready else { return }
+            guard phone.visit == visit, current != nil && space.ready else { return }
             if phone.sessionsLoaded(first: previous == nil, inSettings: page == .settings) { page = .sessions }
         }
         .onChange(of: space.selection) { old, current in
-            if let old, current == nil, space.origin != nil, !space.stillPresent(old) {
+            if phone.visit == visit, page == .sessions, let old, current == nil, space.origin != nil, !space.stillPresent(old) {
                 sessionChanged = true
             }
         }
         .alert("This session is no longer available", isPresented: $sessionChanged) {
             Button("OK", role: .cancel) {}
         } message: { Text("The session or computer changed. Choose a session from the current list.") }
+        .id(visit)
+        .onChange(of: visit) {
+            showingConnectionError = false
+            sessionChanged = false
+            typing = false
+        }
+        // These task owners outlive the displayed navigation stack. Picking
+        // another profile neither cancels nor starts a connected hub's tasks.
+        .background {
+            ForEach(Array(phone.runtimes.values)) { item in
+                ProfileSync(runtime: item, foreground: foreground,
+                            alerts: item === runtime && phone.profiles.active.alerts)
+            }
+        }
         .onChange(of: phase, initial: true) { _, next in
             if next != .active {
-                space.voice?.interrupt(allowPermissionPrompt: next == .inactive)
-                space.flushDrafts()
-                space.conversation.stop()
+                for item in phone.runtimes.values {
+                    item.space.voice?.interrupt(allowPermissionPrompt: next == .inactive)
+                    item.space.flushDrafts()
+                    item.space.conversation.stop()
+                }
             }
             if next != .inactive { foreground = next == .active }
         }
-        .task(id: foreground ? space.epoch : nil) {
+        .task(id: foreground ? visit : nil) {
             guard foreground else { return }
-            while !Task.isCancelled {
+            while !Task.isCancelled, phone.visit == visit {
                 await phone.restore()
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
             }
         }
-        .task(id: connection) {
-            guard foreground, space.origin != nil else { return }
-            await space.followEvents()
-        }
-        .task(id: connection) {
-            guard foreground, space.origin != nil else { return }
-            let epoch = space.epoch
-            await phone.refreshConnection()
-            while !Task.isCancelled, space.epoch == epoch, space.origin != nil {
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
-                guard space.epoch == epoch else { return }
-                if !space.refreshing && !space.busy { await space.refresh(automatic: true) }
+    }
+}
+
+private struct ProfileSync: View {
+    let runtime: PhoneRuntime
+    let foreground: Bool
+    let alerts: Bool
+
+    var body: some View {
+        let space = runtime.space
+        let connection = foreground && space.origin != nil ? space.epoch : nil
+        Color.clear
+            .onChange(of: space.lastRefresh) {
+                guard space.ready else { return }
+                let keys = Set(space.filtered(.needs, "").filter { space.data.current($0.computerId) }.map(\.key))
+                if runtime.attention.observe(keys, epoch: space.epoch), alerts, foreground {
+                    runtime.attentionBanner = true
+                } else if keys.isEmpty { runtime.attentionBanner = false }
             }
-        }
+            .task(id: connection) {
+                guard !Task.isCancelled, connection == space.epoch else { return }
+                await space.followEvents()
+            }
+            .task(id: connection) {
+                guard !Task.isCancelled, connection == space.epoch else { return }
+                await runtime.refreshConnection()
+                while !Task.isCancelled, space.epoch == connection, space.origin != nil {
+                    do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                    guard space.epoch == connection, space.origin != nil else { return }
+                    if !space.refreshing && !space.busy { await space.refresh(automatic: true) }
+                    guard !Task.isCancelled, space.epoch == connection else { return }
+                    Task { await runtime.maintainTunnel?() }
+                }
+            }
     }
 }
 
@@ -279,6 +404,7 @@ struct PhoneDock: View {
     }
 
     let phone: PhoneModel
+    let visit: UUID
     @Binding var page: Page
     let typing: Bool
     @PhoneState private var launch: Launch?
@@ -288,7 +414,8 @@ struct PhoneDock: View {
     @Theme private var theme
 
     private func select(_ tab: Page) {
-        phone.chooseTab(changing: page != tab)
+        guard phone.visit == visit else { return }
+        phone.chooseTab(changing: page != tab, keepSelection: tab == .settings || (page == .settings && tab == .sessions))
         page = tab
     }
 
@@ -323,7 +450,11 @@ struct PhoneDock: View {
             if openSettings { openSettings = false; select(.settings) }
         }) { route in
             if route == .session {
-                NewPhoneSession(phone: phone) { page = .sessions; launch = nil }
+                NewPhoneSession(phone: phone, visit: visit) {
+                    guard phone.visit == visit else { return }
+                    page = .sessions
+                    launch = nil
+                }
                     .presentationDetents(type.isAccessibilitySize ? [.large] : [.height(550), .large])
                     .presentationDragIndicator(.visible)
             } else {
@@ -341,7 +472,7 @@ struct PhoneDock: View {
                                 } else {
                                     Text("Connect to start a session").font(.title2.bold())
                                     if phone.profiles.active.origin?.tunnel != nil {
-                                        Text("Choose Login in Settings to connect this iPhone to your tunnel.")
+                                        Text("Sign in from Settings to connect this iPhone to your tunnel.")
                                     } else {
                                         Text(phone.usesSafari ? "Open the hub in Safari from Settings." :
                                              "Choose a profile and connect to its HTTPS hub in Settings.")
@@ -369,7 +500,7 @@ struct PhoneDock: View {
         let count = phone.today(.needs).count
         return HStack(spacing: 2) {
             ForEach(Page.allCases, id: \.self) { tab in
-                let picked = (phone.space.selection == nil ? page : .sessions) == tab
+                let picked = page == tab
                 let badge = tab == .sessions && count > 0
                 Button { select(tab) } label: {
                     VStack(spacing: 3) {
@@ -456,7 +587,9 @@ private struct Welcome<Header: View>: View {
 private struct ConnectionIssue: View {
     let phone: PhoneModel
     var body: some View {
-        if let issue = phone.storageError ?? phone.issue { Notice(text: issue) }
+        if let issue = phone.storageError ?? (phone.pausedTunnel == nil || phone.needsHubOwner ? phone.issue : phone.current.problem) {
+            Notice(text: issue).textSelection(.enabled)
+        }
         if let error = phone.space.error { Notice(text: error) }
         if phone.loginRequired?.browserOnly == false {
             Text("Open web stays in Safari. It doesn’t sign in to native Sessions.").font(.footnote)
@@ -468,7 +601,7 @@ private struct SafariNote: View {
     let browserOnly: Bool
     @Theme private var theme
     var body: some View {
-        Text(browserOnly ? "Open web uses Safari only. For native Login, save the full HTTPS Dev Tunnel URL including its port and region." :
+        Text(browserOnly ? "Open web uses Safari only. To sign in here, save the full HTTPS Dev Tunnel URL including its port and region." :
              "Connect uses system sign-in for Cloudflare Access. Open web keeps your Safari login separate.")
             .font(.footnote).foregroundStyle(theme.muted)
     }
@@ -485,10 +618,11 @@ private struct SavedTunnel: View {
             Button("Cancel login", role: .cancel, action: phone.cancelLogin).frame(minHeight: 44)
         } else if let entry = phone.tunnelEntry {
             let pairing = PhonePairing(profile: phone.profiles.active.id, origin: entry.tunnel.origin.url)
-            TunnelAccess(phone: phone, entry: entry, pairing: pairing, settings: settings).id(pairing)
+            TunnelAccess(phone: phone, entry: entry, pairing: pairing, compact: false).id(pairing)
         } else {
             BrowserLink(phone: phone, title: "Open web")
             if settings, phone.space.tunnelConnected {
+                RememberTunnel(phone: phone, visit: phone.visit)
                 Text("Disconnect to manage this iPhone’s pairing.").font(.footnote)
             }
         }
@@ -500,26 +634,31 @@ private struct SavedTunnel: View {
 
 private struct PhoneSettings<Header: View>: View {
     let phone: PhoneModel
+    let visit: UUID
     let header: Header
     @Environment(\.dynamicTypeSize) private var type
     @PhoneState private var draft = ""
     @FocusState private var editingAddress: Bool
+    @PhoneState private var renaming: Profile?
     @PhoneState private var confirmingForget = false
     @AppStorage("phoneAppearance") private var appearance = Profile.Appearance.system
     @AppStorage("phoneAccent") private var accent = Accent.agentic
     @Theme private var theme
 
     private func connect(web: Bool) {
+        guard phone.visit == visit else { return }
         editingAddress = false
         phone.connect(draft, inSafari: web)
     }
 
     private func saveTunnel() {
+        guard phone.visit == visit else { return }
         editingAddress = false
         phone.saveTunnel(draft)
     }
 
     private func forget() {
+        guard phone.visit == visit else { return }
         #if os(iOS)
         if phone.profiles.active.origin?.tunnel != nil, PhonePairing.supported {
             confirmingForget = true
@@ -537,18 +676,24 @@ private struct PhoneSettings<Header: View>: View {
             header
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Hub profile").font(.headline)
                     options {
-                        ForEach(phone.profiles.items) { profile in
-                            let selected = profile.id == phone.profiles.active.id
-                            Button { if !selected { phone.pick(profile.id) } } label: {
-                                Text(profile.name).font(.callout.weight(.semibold))
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                                    .background(selected ? theme.raised : Color.clear, in: Capsule())
-                                    .foregroundStyle(selected ? theme.accent : theme.muted)
-                            }
-                            .accessibilityAddTraits(selected ? .isSelected : [])
+                        Text("Hub profile").font(.headline)
+                        if !type.isAccessibilitySize { Spacer() }
+                        Button {
+                            guard let profile = phone.beginProfileRename(from: visit) else { return }
+                            editingAddress = false
+                            renaming = profile
+                        } label: {
+                            Label("Edit name", systemImage: "pencil").font(.subheadline.weight(.semibold))
+                                .frame(minHeight: 44)
                         }
+                        .foregroundStyle(theme.accent)
+                        .accessibilityLabel("Edit profile name")
+                        .accessibilityInputLabels(["Edit name", "Edit profile name"])
+                        .accessibilityValue(phone.profiles.active.name)
+                    }
+                    if phone.storageError == nil {
+                        PhoneProfiles(phone: phone, visit: visit, settings: true)
                     }
                     Text("HTTPS hub URL").font(.subheadline.weight(.semibold))
                     TextField("Hub address", text: $draft, prompt: Text(verbatim: "https://hub.example"))
@@ -605,7 +750,7 @@ private struct PhoneSettings<Header: View>: View {
                         Button("Forget saved address", action: forget)
                             .foregroundStyle(theme.amber).frame(minHeight: 44).disabled(phone.loggingIn)
                             .alert("Forget this tunnel and its pairing?", isPresented: $confirmingForget) {
-                                Button("Forget", role: .destructive, action: phone.forget)
+                                Button("Forget", role: .destructive) { if phone.visit == visit { phone.forget() } }
                                 Button("Cancel", role: .cancel) {}
                             } message: {
                                 Text("This removes the device key and trusted issuer for this profile. Remove the iPhone public key on Linux too.")
@@ -642,7 +787,7 @@ private struct PhoneSettings<Header: View>: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Notifications", systemImage: "bell").font(.headline)
                     Toggle("Show new requests in the app", isOn: Binding(
-                        get: { phone.profiles.active.alerts }, set: phone.setAlerts
+                        get: { phone.profiles.active.alerts }, set: { if phone.visit == visit { phone.setAlerts($0) } }
                     )).disabled(phone.storageError != nil)
                     Text("While open only. No background push or lock-screen content.")
                         .font(.callout).foregroundStyle(theme.muted)
@@ -663,7 +808,7 @@ private struct PhoneSettings<Header: View>: View {
                         }
                     }
                     Text(phone.usesEncryptedDrafts ? "Drafts are encrypted on this device and scoped to the profile, hub and session." :
-                         "Drafts are in memory only. Leaving this workspace or quitting the app discards them.")
+                         "Drafts stay in memory when you switch profiles. Disconnecting or quitting discards them.")
                         .font(.callout).foregroundStyle(theme.muted)
                     if phone.usesEncryptedDrafts {
                         Button("Forget drafts for \(phone.profiles.active.name)", action: phone.forgetDrafts)
@@ -676,11 +821,80 @@ private struct PhoneSettings<Header: View>: View {
             .frame(maxWidth: 560).padding(.horizontal, 16).padding(.bottom, 16)
         }
         .scrollDismissesKeyboard(.interactively)
+        .sheet(item: $renaming) { profile in
+            ProfileNameEditor(phone: phone, visit: visit, profileID: profile.id, name: profile.name)
+                .presentationDetents(type.isAccessibilitySize ? [.large] : [.height(290), .large])
+                .presentationDragIndicator(.visible)
+        }
         .onChange(of: phone.profiles.active.origin, initial: true) { _, origin in
             draft = origin?.url.absoluteString ?? ""
         }
         .onChange(of: phone.profiles.active.id) {
             draft = phone.profiles.active.origin?.url.absoluteString ?? ""
+        }
+    }
+}
+
+private struct ProfileNameEditor: View {
+    let phone: PhoneModel
+    let visit: UUID
+    let profileID: UUID
+    @PhoneState var name: String
+    @PhoneState private var error: String?
+    @FocusState private var focused: Bool
+    @AccessibilityFocusState private var readingError: Bool
+    @Environment(\.dismiss) private var dismiss
+    @Theme private var theme
+
+    private func save() {
+        do {
+            try phone.renameProfile(name, id: profileID, from: visit)
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Profile name").font(.headline)
+                    HStack {
+                        TextField("Profile name", text: $name)
+                            .focused($focused).autocorrectionDisabled()
+                            .submitLabel(.done).onSubmit(save)
+                            .onChange(of: name) { error = nil }
+                        if !name.isEmpty {
+                            Button { name = ""; focused = true } label: {
+                                Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                            }.accessibilityLabel("Clear profile name").foregroundStyle(theme.muted)
+                        }
+                    }
+                    .padding(.leading, 12).frame(minHeight: 48)
+                    .background(theme.raised, in: RoundedRectangle(cornerRadius: 12))
+                    if let error {
+                        Notice(text: error).accessibilityFocused($readingError)
+                            .onAppear { readingError = true }
+                    }
+                    Text("Only the name on this iPhone changes. Your hub and sign-in stay the same.")
+                        .font(.footnote).foregroundStyle(theme.muted)
+                }.padding(20)
+            }
+            .background(theme.page)
+            .navigationTitle("Edit profile name")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save).fixedSize()
+                }
+            }
+            .onAppear { focused = true }
         }
     }
 }

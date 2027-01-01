@@ -62,13 +62,41 @@ These come from the providers and browsers, so the design works around them.
 2. **A Dev Tunnels sign-in on the hub lasts "several days"**
    ([CLI reference](https://learn.microsoft.com/azure/developer/dev-tunnels/cli-commands)).
    Someone then has to sign in again.
-3. **An iPhone's Dev Tunnels approval is short.** Microsoft's token lasts 24
+3. **An iPhone's Dev Tunnels approval has a provider deadline.** Microsoft's token lasts 24
    hours
    ([security](https://learn.microsoft.com/azure/developer/dev-tunnels/security)),
-   and with #985 the app reuses a saved approval for at most one hour. The hub
+   and the app reuses a saved approval until its finite token expiry or refusal.
+   The per-profile **Remember this iPhone** opt-out and unreadable expiry keep
+   a one-hour cap from original receipt, never reset by relaunch. The hub
    must also have phone login set up, and the phone must be paired to that exact
-   tunnel. On iPhone it is a backup you approve when needed, not one that is
-   always ready.
+   tunnel. Valid saved grants reopen quietly. A root-opted-in paired phone
+   can renew authorization older than one hour within its recorded valid
+   lifetime while foreground-connected, with the remember
+   setting and an accepted roster. This does not wake iOS or silently renew an
+   expired/refused grant. Explicit sign-in can finish in one system-browser
+   round on an opted-in new hub, with legacy fallback on an old hub.
+   Expired or refused grants need **Sign in to resume**. Relay acceptance through the full stated
+   lifetime still needs a real-tunnel check.
+   Bounded continuation can finish an existing exchange, never replay an
+   uncertain/spent one. Fresh attempts are capped at three in a rolling hour.
+   Inactive visits settle an accepted sign-in but send no connection checks
+   or challenges and do not delay the next active visit.
+   Foreground state is checked again immediately before renewal submission:
+   locking the phone cannot start a new renewal, but a submitted renewal
+   may finish in the background. A skipped renewal retries on the next
+   foreground visit without a warning. An API answer received after its dispatched
+   grant expires still stands; the next request requires sign-in.
+   A pre-v2 grant may need a fresh browser sign-in to initialize hub history
+   after root allows renewal; no new pairing key or QR is needed.
+   New pairing scans the computer owner's QR and waits for confirmation,
+   with no copied public keys. Microsoft relay admission may use browser
+   sign-in or a tunnel token; the hub does not independently establish
+   Microsoft browser identity. Pairing instead requires the one-time QR
+   secret, verified by the root tool before comparison, and owner confirmation. The invitation
+   lasts five minutes; an already-confirmed completion has a bounded extra
+   two minutes. Interrupted completion uses a fresh Connect attempt, never
+   replay. Root policy constrains the app and hub API; local hub-user code
+   remains trusted-admin equivalent with its existing CLI minting authority.
 4. **Dev Tunnels is a preview** without a service guarantee, with 5 GB of
    traffic a month and 16 MB per upload.
 5. **Cloudflare Access answers before the tunnel does.** Asking for the public
@@ -121,8 +149,9 @@ app offers a link.
   `AGENTIC_REMOTE_ALLOWED_ORIGINS`. `agentic-remote setup` gains `--address` and
   `--backup-address`, and writes both settings. A bad entry fails at startup,
   like the allowed origins do.
-- When an address is a Dev Tunnel, setup also allows `http://localhost`, because
-  that is the name the hub sees. Without it every request would be refused.
+- When an address is a Dev Tunnel, setup also allows `http://localhost` and
+  `http://localhost:PORT` for the forwarded port, because the tunnel rewrites
+  both `Host` and `Origin`. Without the matching origin, requests are refused.
 - Unset means today's behaviour, unchanged.
 - The provider comes from the hostname: `devtunnels.ms` is Dev Tunnels, and
   anything else is shown by its hostname. The main address can be of any kind.

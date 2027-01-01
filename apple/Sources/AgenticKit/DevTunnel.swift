@@ -36,6 +36,7 @@ package struct TunnelGrant: Sendable, CustomStringConvertible, CustomDebugString
     private let value: Data
     let account: Data?
     private let pairing: PhoneAuthorization?
+    private let rememberPhone: @MainActor @Sendable () -> Bool
     package var description: String { "<private tunnel authorization>" }
     package var debugDescription: String { description }
 
@@ -43,12 +44,15 @@ package struct TunnelGrant: Sendable, CustomStringConvertible, CustomDebugString
         (1...16384).contains(text.utf8.count) && text.wholeMatch(of: /[A-Za-z0-9._~+\/-]+=*/) != nil
     }
 
-    package init(_ tunnel: DevTunnel, data: Data, account: Data? = nil, pairing: PhoneAuthorization? = nil) throws {
-        guard let text = String(data: data, encoding: .utf8), Self.accepts(text) else { throw HubError.access }
+    package init(_ tunnel: DevTunnel, data: Data, account: Data? = nil, pairing: PhoneAuthorization? = nil,
+                 rememberPhone: @escaping @MainActor @Sendable () -> Bool = { true }) throws {
+        guard let text = String(data: data, encoding: .utf8), Self.accepts(text),
+              pairing.map({ $0.data == data }) ?? true else { throw HubError.access }
         self.tunnel = tunnel
         value = data
         self.account = account
         self.pairing = pairing
+        self.rememberPhone = rememberPhone
     }
 
     var saved: NativeAuthorization? {
@@ -57,48 +61,86 @@ package struct TunnelGrant: Sendable, CustomStringConvertible, CustomDebugString
         return nil
     }
 
+    var authorization: String { "tunnel " + String(decoding: value, as: UTF8.self) }
+
+    @MainActor func rotatedPhone(_ next: TunnelGrant) throws -> TunnelGrant {
+        guard rememberPhone(), tunnel == next.tunnel, let pairing, let replacement = next.pairing,
+              pairing.binding == replacement.binding, replacement.valid(remember: rememberPhone()) else { throw HubError.access }
+        return try TunnelGrant(tunnel, data: next.value, pairing: replacement, rememberPhone: rememberPhone)
+    }
+
     @MainActor package func authorizeEvents(_ request: inout URLRequest) throws {
-        guard pairing?.valid() != false, let host = tunnel.origin.url.host, request.httpMethod == "GET",
+        guard !expired, let host = tunnel.origin.url.host, request.httpMethod == "GET",
               request.url?.absoluteString == "wss://" + host + EventFeed.suffix else { throw HubError.access }
-        request.setValue("tunnel " + String(decoding: value, as: UTF8.self), forHTTPHeaderField: "X-Tunnel-Authorization")
+        request.setValue(authorization, forHTTPHeaderField: "X-Tunnel-Authorization")
     }
 
     /// Only an expired pairing refuses the saved grant itself.
-    var expired: Bool { pairing?.valid() == false }
-
-    package func authorize(_ request: inout URLRequest) throws {
-        guard pairing?.valid() != false, let url = request.url, url.scheme == "https", url.user == nil, url.password == nil,
-              url.port == nil, url.host == tunnel.origin.url.host, url.path.hasPrefix("/api/"),
-              url.fragment == nil else { throw HubError.access }
-        request.setValue("tunnel " + String(decoding: value, as: UTF8.self), forHTTPHeaderField: "X-Tunnel-Authorization")
+    @MainActor var expired: Bool { pairing?.valid(remember: rememberPhone()) == false }
+    @MainActor var retentionLimited: Bool {
+        expired && pairing?.valid(remember: true) == true
     }
 
-    package struct PhoneAuthorization: Codable, Sendable {
+    @MainActor package func authorize(_ request: inout URLRequest) throws {
+        guard !expired, let url = request.url, url.scheme == "https", url.user == nil, url.password == nil,
+              url.port == nil, url.host == tunnel.origin.url.host, url.path.hasPrefix("/api/"),
+              url.fragment == nil else { throw HubError.access }
+        request.setValue(authorization, forHTTPHeaderField: "X-Tunnel-Authorization")
+    }
+
+    package struct PhoneAuthorization: Codable, Equatable, Sendable {
         let data: Data
         let binding: Data
         let issued, expires: Date
+        let issuerExpires: Date?
 
         package static func binding(device: String, issuer: String) -> Data {
             Data(SHA256.hash(data: Data("\(device)|\(issuer)".utf8)))
         }
 
-        // Only the paired issuer can supply this grant. A provider expiry can
-        // shorten local retention, never extend it or establish authorization.
+        // Expiry is only a retention hint from a paired issuer, not proof of authorization.
         package init(data: Data, binding: Data, now: Date = .now) {
             self.data = data
             self.binding = binding
             issued = now
-            let limit = now.addingTimeInterval(3600)
+            expires = Self.providerExpiry(data, issued: now) ?? now.addingTimeInterval(3600)
+            issuerExpires = nil
+        }
+
+        package init(data: Data, binding: Data, issuerExpires: Date, now: Date = .now) throws {
+            guard issuerExpires.timeIntervalSince1970.isFinite,
+                  now < issuerExpires, issuerExpires <= now.addingTimeInterval(7 * 86_400) else { throw HubError.access }
+            self.data = data
+            self.binding = binding
+            issued = now
+            self.issuerExpires = issuerExpires
+            expires = min(Self.providerExpiry(data, issued: now) ?? issuerExpires, issuerExpires)
+        }
+
+        private static func providerExpiry(_ data: Data, issued: Date) -> Date? {
             let parts = String(decoding: data, as: UTF8.self).split(separator: ".")
             struct Lifetime: Decodable { let exp: TimeInterval }
             if parts.count == 3, let payload = try? Data(webValue: String(parts[1])),
-               let lifetime = try? JSONDecoder().decode(Lifetime.self, from: payload) {
-                expires = min(limit, Date(timeIntervalSince1970: lifetime.exp))
-            } else {
-                expires = limit
+               let lifetime = try? JSONDecoder().decode(Lifetime.self, from: payload),
+               lifetime.exp.isFinite, lifetime.exp <= issued.addingTimeInterval(7 * 86_400).timeIntervalSince1970 {
+                return Date(timeIntervalSince1970: lifetime.exp)
             }
+            return nil
         }
 
-        package func valid(at now: Date = .now) -> Bool { issued <= now && now < expires }
+        package func valid(at now: Date = .now, remember: Bool = true) -> Bool {
+            let hour = issued.addingTimeInterval(3600)
+            // Old records kept a one-hour cap. Recover only the token's expiry, never a new issue time.
+            let tokenExpiry = Self.providerExpiry(data, issued: issued)
+            let actual: Date
+            if let issuerExpires {
+                guard issuerExpires.timeIntervalSince1970.isFinite,
+                      issuerExpires <= issued.addingTimeInterval(7 * 86_400) else { return false }
+                actual = min(tokenExpiry ?? issuerExpires, issuerExpires)
+            } else {
+                actual = tokenExpiry ?? min(expires, hour)
+            }
+            return issued <= now && now < (remember ? actual : min(actual, hour))
+        }
     }
 }

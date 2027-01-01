@@ -10,15 +10,25 @@ import Security
 }
 
 struct DeviceLoginVault: LoginVault {
+    enum Purpose { case login, phoneTunnel, phoneEnrollment }
+    private let directory, scope: String
+    init(phoneTunnel: Bool = false) { self.init(purpose: phoneTunnel ? .phoneTunnel : .login) }
+    init(purpose: Purpose) {
+        switch purpose {
+        case .login: directory = "NativeLogins-v2"; scope = "login"
+        case .phoneTunnel: directory = "PhoneTunnel-v2"; scope = "phone-tunnel"
+        case .phoneEnrollment: directory = "PhoneEnrollment-v2"; scope = "phone-enrollment"
+        }
+    }
     #if os(macOS)
     // Ad hoc sandbox builds have no data-protection Keychain entitlement.
     // Classic Keychain ACLs may prompt again when the app's cdhash changes.
     private func file(_ id: UUID) -> URL {
-        URL.applicationSupportDirectory.appending(path: "NativeLogins-v2/\(id.uuidString).sealed")
+        URL.applicationSupportDirectory.appending(path: "\(directory)/\(id.uuidString).sealed")
     }
 
     private func seal(_ id: UUID) -> DeviceSeal {
-        DeviceSeal(context: Data("AgenticRemote/login/v2/\(id.uuidString)".utf8))
+        DeviceSeal(context: Data("AgenticRemote/\(scope)/v2/\(id.uuidString)".utf8))
     }
 
     func load(_ id: UUID) throws -> Data? {
@@ -40,7 +50,7 @@ struct DeviceLoginVault: LoginVault {
         context.interactionNotAllowed = true
         return [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Bundle.main.bundleIdentifier! + ".native-login.v2",
+            kSecAttrService as String: Bundle.main.bundleIdentifier! + (scope == "login" ? ".native-login.v2" : ".\(scope).v2"),
             kSecAttrAccount as String: id.uuidString,
             kSecAttrSynchronizable as String: false,
             kSecUseAuthenticationContext as String: context

@@ -1,6 +1,7 @@
 import type { ExecFileOptions } from 'node:child_process'
 import { createHash, createPrivateKey, generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto'
-import { unlink, writeFile } from 'node:fs/promises'
+import { writeFileSync } from 'node:fs'
+import { mkdtemp, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
@@ -10,8 +11,9 @@ import Fastify from 'fastify'
 import { registerPhoneLogin } from './phone-login.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  checkPhoneCredentials, loadPhoneLoginIssuer, phoneLoginCategories, phoneLoginSteps, precheckPhoneGrant, preflightPhoneLogin,
-  provisionPhoneLoginKey, verifiedPhoneGrant, type PhoneGrantProfile, type PhoneLoginTrace,
+  checkPhoneCredentials, loadPhoneLoginIssuer, phoneLoginCategories, phoneLoginProblem, phoneLoginSteps, precheckPhoneGrant, preflightPhoneLogin,
+  provisionPhoneLoginKey, verifiedPhoneGrant, verifiedPhoneGrantDetails, type PhoneGrantProfile, type PhoneLoginTrace,
+  type PhoneLoginV2Issuer,
 } from './phone-login-issuer.js'
 
 // Exercise real child processes, but never use a system Dev Tunnels installation,
@@ -20,6 +22,11 @@ const fixture = vi.hoisted(() => ({
   config: '/etc/agentic-remote/phone.json',
   cli: '',
   json: '',
+  devices: '/etc/agentic-remote/phone-devices.v2.json',
+  defaultDevices: '/etc/agentic-remote/phone-devices.json',
+  defaultMissing: true,
+  devicesJSON: '',
+  stateDirectory: '',
   platform: 'linux',
   calls: [] as string[][],
   running: 0,
@@ -36,16 +43,20 @@ vi.mock('node:os', async (load) => ({
 vi.mock('node:fs/promises', async (load) => ({
   ...await load<typeof import('node:fs/promises')>(),
   lstat: async (path: string) => {
-    const file = [fixture.config, fixture.cli, '/usr/bin/systemd-creds'].includes(path)
+    if (path === fixture.defaultDevices && fixture.defaultMissing) {
+      throw Object.assign(new Error('Synthetic absent sidecar'), { code: 'ENOENT' })
+    }
+    const file = [fixture.config, fixture.devices, fixture.defaultDevices, fixture.cli, '/usr/bin/systemd-creds'].includes(path)
     const override = fixture.permissions.get(path)
     return {
-      uid: 0, mode: path === fixture.config ? 0o640 : 0o755, size: 4096, ...override,
+      uid: 0, mode: [fixture.config, fixture.devices, fixture.defaultDevices].includes(path) ? 0o640 : 0o755, size: 4096, ...override,
       isFile: () => file && !override?.link, isDirectory: () => !file && !override?.link,
     }
   },
   readFile: async (path: string) => {
-    if (path !== fixture.config) throw new Error('Unexpected read')
-    return fixture.json
+    if (path === fixture.config) return fixture.json
+    if (path === fixture.devices || path === fixture.defaultDevices) return fixture.devicesJSON
+    throw new Error('Unexpected read')
   },
 }))
 vi.mock('node:child_process', async (load) => {
@@ -128,6 +139,8 @@ esac
 }
 
 beforeEach(() => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  fixture.defaultMissing = true
   fixture.platform = 'linux'
   fixture.calls.length = 0
   fixture.running = 0
@@ -141,14 +154,63 @@ beforeEach(() => {
   vi.stubEnv('DOTNET_STARTUP_HOOKS', 'not-inherited')
 })
 afterEach(async () => {
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   if (fixture.cli) await unlink(fixture.cli)
   fixture.cli = ''
   fixture.json = ''
+  fixture.devicesJSON = ''
+  if (fixture.stateDirectory) await rm(fixture.stateDirectory, { recursive: true, force: true })
+  fixture.stateDirectory = ''
   fixture.credential.mockReset()
 })
 
 describe('trusted Dev Tunnels CLI', () => {
+  describe('absolute provider deadlines for renewal', () => {
+    const now = Date.now()
+    const jwtExpiry = now + 86_400_000
+    const cliExpiry = now + 43_200_000
+    const jwt = (exp: unknown) => `synthetic.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.signature`
+
+    it('retains the earlier absolute CLI expiry without extending it by lifetime', async () => {
+      const profile = await fakeCli({ token: reply({
+        token: jwt(jwtExpiry / 1000), expiration: new Date(cliExpiry).toISOString(), lifeTime: '1.00:00:00',
+      }) })
+      const minted = await verifiedPhoneGrantDetails(profile)
+      expect(minted.expires).toBe(cliExpiry)
+      expect(fixture.calls).toEqual([...checks, grant, ...checks])
+    })
+
+    it('retains an earlier JWT expiry', async () => {
+      const profile = await fakeCli({ token: reply({
+        token: jwt(cliExpiry / 1000), expiration: new Date(jwtExpiry).toISOString(),
+      }) })
+      expect((await verifiedPhoneGrantDetails(profile)).expires).toBe(cliExpiry)
+    })
+
+    it('accepts the documented CLI UTC format for an opaque token', async () => {
+      const expiry = Math.floor(cliExpiry / 1000) * 1000
+      const expiration = new Date(expiry).toISOString().replace('T', ' ').replace('.000Z', ' UTC')
+      const profile = await fakeCli({ token: reply({ token: marker, expiration }) })
+      expect((await verifiedPhoneGrantDetails(profile)).expires).toBe(expiry)
+    })
+
+    it.each([
+      { token: marker, lifeTime: '1.00:00:00' },
+      { token: jwt('tomorrow') },
+      { token: jwt(jwtExpiry / 1000), expiration: 'not a date' },
+      { token: jwt(jwtExpiry / 1000), expiration: '2027-02-30 12:00:00 UTC' },
+      { token: jwt((now - 1000) / 1000) },
+      { token: jwt((now + 8 * 86_400_000) / 1000) },
+    ])('keeps legacy issuance but disables renewal without a sane absolute deadline: %j', async (body) => {
+      const profile = await fakeCli({ token: reply(body) })
+      const minted = await verifiedPhoneGrantDetails(profile)
+      expect(minted.token).toBe(body.token)
+      expect(minted.expires).toBeUndefined()
+      expect(fixture.calls).toEqual([...checks, grant, ...checks])
+    })
+  })
+
   it('uses only the pinned account, qualified tunnel, exact port and connect scope, checking both sides of issuance', async () => {
     const profile = await fakeCli({ account: `${reply(user)} >&2` })
     await expect(verifiedPhoneGrant(profile)).resolves.toBe(marker)
@@ -387,6 +449,13 @@ describe('issuer step tracing and pre-checks', () => {
 
   it.each([
     ['account', reply({ ...user, username: 'other' }), 'mismatch'],
+    // What CLI 1.0.2214 prints without a sign-in, and once it can't renew one.
+    ['account', reply({ status: 'Not logged in' }), 'signed-out'],
+    ['account', reply({ ...user, status: 'Login token expired' }), 'signed-out'],
+    ['account', 'exit 3', 'exit'],
+    // An answer the hub doesn't know says nothing about whose account it is.
+    ['account', reply({ ...user, status: 'Renewing' }), 'output'],
+    ['account', reply({ status: 'Logged in', provider: 'GitHub' }), 'output'],
     ['tunnel', reply({ tunnel: { ...details, isPublic: true } }), 'mismatch'],
     ['acl', 'echo malformed', 'output'],
     ['port-acl', 'exit 3', 'exit'],
@@ -397,6 +466,30 @@ describe('issuer step tracing and pre-checks', () => {
     await expect(verifiedPhoneGrant(await fakeCli({ [field]: body }), () => 'ok', { trace })).rejects.toThrow()
     expect(steps.at(-1)).toEqual([step, category])
     expect(fixture.calls).not.toContainEqual(grant)
+  })
+
+  it.each([
+    ['account', 'signed-out', 'owner-login'],
+    ['recheck-account', 'signed-out', 'owner-login'],
+    // Signed in as someone else: the same command puts it right.
+    ['account', 'mismatch', 'owner-login'],
+    // Nothing known about the sign-in, so the owner isn't sent to repeat it.
+    ['account', 'timeout', 'unavailable'],
+    ['account', 'exit', 'unavailable'],
+    ['account', 'output', 'unavailable'],
+    ['tunnel', 'mismatch', 'tunnel-policy'],
+    ['recheck-port-acl', 'mismatch', 'tunnel-policy'],
+    ['tunnel', 'exit', 'unavailable'],
+    ['acl', 'timeout', 'unavailable'],
+    ['cli', 'mismatch', 'executable'],
+    ['recheck-cli', 'io', 'executable'],
+    ['issue-state', 'internal', 'state'],
+    ['token', 'exit', 'unavailable'],
+    // The attempt ran out while a check waited its turn.
+    ['account', 'deadline', 'sign-in-needed'],
+    ['tunnel', 'deadline', 'sign-in-needed'],
+  ] as const)('names a failed %s step (%s) as %s', (step, category, problem) => {
+    expect(phoneLoginProblem({ step, category })).toBe(problem)
   })
 
   it.each(['deadline', 'closed'] as const)('stops before the token when the approval is %s', async (state) => {
@@ -478,6 +571,155 @@ describe('operator profile and host credentials', () => {
     }))
     return config
   }
+
+  async function configureV2(renewal = false) {
+    const config = await configure()
+    fixture.devicesJSON = JSON.stringify({
+      version: 2, origin, ...account, issuerPublicKey: config.issuerPublicKey,
+      devices: [{ key: deviceKey, epoch: 'a'.repeat(43), renewal }],
+    })
+    fixture.stateDirectory = await mkdtemp(resolve(tmpdir(), 'phone-issuer-state-'))
+    vi.stubEnv('AGENTIC_REMOTE_PHONE_DEVICES_CONFIG', fixture.devices)
+    vi.stubEnv('AGENTIC_REMOTE_DATA_DIR', fixture.stateDirectory)
+    return loadPhoneLoginIssuer()
+  }
+
+  it('discovers root policy added at the default path without restarting or editing environment', async () => {
+    const config = await configure()
+    fixture.stateDirectory = await mkdtemp(resolve(tmpdir(), 'phone-default-policy-'))
+    vi.stubEnv('AGENTIC_REMOTE_DATA_DIR', fixture.stateDirectory)
+    const loaded = (await loadPhoneLoginIssuer())!
+    expect(loaded.v2).toBeDefined()
+    expect(await loaded.v2!.devices!()).toEqual([])
+    await expect(loaded.prepare(() => {}, () => true).issue(() => 'ok')).resolves.toBe(marker)
+    fixture.devicesJSON = JSON.stringify({
+      version: 2, origin, ...account, issuerPublicKey: config.issuerPublicKey,
+      devices: [{ key: deviceKey, epoch: 'a'.repeat(43), renewal: true }],
+    })
+    fixture.defaultMissing = false
+    const id = createHash('sha256').update(deviceKey).digest('hex')
+    expect((await loaded.v2!.device(id))?.renewal).toBe(true)
+    await loaded.prepare(() => {}, () => true).issue(() => 'ok')
+    fixture.defaultMissing = true
+    expect(await loaded.v2!.device(id)).toBeUndefined()
+    expect(await loaded.v2!.devices!()).toEqual([])
+  })
+
+  it('reuses QR enrollment prechecks so only token and postchecks remain after confirmation', async () => {
+    const loaded = (await configureV2())!
+    const selected = (await loaded.v2!.devices!())[0]
+    const prechecked = loaded.v2!.precheck!(() => {}, () => true, () => false)
+    await prechecked
+    expect(fixture.calls).toEqual(checks)
+    const prepared = loaded.v2!.prepare(selected, () => {}, () => true, false, prechecked)
+    const issued = await prepared.issue(() => 'ok')
+    expect(issued.token).toBe(marker)
+    expect(fixture.calls).toEqual([...checks, grant, ...checks])
+    expect(fixture.overlapped).toBe(false)
+  })
+
+  it('reports the actual pinned executable in owner-login diagnostics', async () => {
+    const loaded = (await configureV2())!
+    expect(loaded.v2!.ownerLoginCommand).toBe(`${fixture.cli} user login -d -g`)
+  })
+
+  it.each([
+    [reply({ status: 'Login token expired' }), 'owner-login'],
+    [reply({ status: 'Not logged in' }), 'owner-login'],
+    ['exit 3', 'unavailable'],
+  ])('tells a phone whose grant still works about the owner sign-in only when that is known to be the problem (%#)', async (body, code) => {
+    const loaded = (await configureV2())!
+    const selected = (await loaded.v2!.devices!())[0]
+    expect(await loaded.v2!.inspect(selected)).toBe('ok')
+    await unlink(fixture.cli)
+    const config = { ...JSON.parse(fixture.json), ...await fakeCli({ account: body }) }
+    fixture.json = JSON.stringify(config)
+    const reloaded = (await loadPhoneLoginIssuer())!
+    expect(await reloaded.v2!.inspect(selected)).toBe(code)
+    expect(fixture.calls).not.toContainEqual(grant)
+  })
+
+  it('disables new authority but preserves startup and legacy sign-in with malformed or unsafe sidecar', async () => {
+    await configure()
+    fixture.defaultMissing = false
+    fixture.devicesJSON = 'private malformed fixture contents'
+    const loaded = (await loadPhoneLoginIssuer())!
+    expect(await loaded.v2!.devices!()).toEqual([])
+    await expect(loaded.prepare(() => {}, () => true).issue(() => 'ok')).resolves.toBe(marker)
+    expect(console.warn).toHaveBeenCalled()
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(fixture.devicesJSON)
+    fixture.permissions.set(fixture.defaultDevices, { mode: 0o644 })
+    await expect(loadPhoneLoginIssuer()).resolves.toBeDefined()
+    expect(await loaded.v2!.devices!()).toEqual([])
+  })
+
+  it('records legacy mints for the paired device without changing legacy delivery', async () => {
+    const loaded = (await configureV2())!
+    expect(loaded.v2).toBeDefined()
+    const authority = await loaded.v2!.device(createHash('sha256').update(deviceKey).digest('hex'))
+    expect(authority?.renewal).toBe(false)
+    await expect(loaded.prepare(() => {}, () => true).issue(() => 'ok')).resolves.toBe(marker)
+    const state = await loaded.v2!.ledger.snapshot(authority!.binding)
+    expect(state?.sequence).toBe(0)
+    expect(state?.generation).toHaveLength(43)
+    expect(state?.deadline).toBeUndefined()
+    expect(fixture.calls).toEqual([...checks, grant, ...checks])
+  })
+
+  it('keeps the original phone signing in without renewal when a valid sidecar does not list it', async () => {
+    await configureV2()
+    fixture.devicesJSON = fixture.devicesJSON.replace(deviceKey, point(generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey))
+    const loaded = (await loadPhoneLoginIssuer())!
+    const id = createHash('sha256').update(deviceKey).digest('hex')
+    expect(await loaded.v2!.device(id)).toBeUndefined()
+    await expect(loaded.prepare(() => {}, () => true).issue(() => 'ok')).resolves.toBe(marker)
+    expect(await loaded.v2!.device(id)).toBeUndefined()
+    expect(fixture.calls).toEqual([...checks, grant, ...checks])
+  })
+
+  it('refuses unavailable replay storage before invoking the mint command', async () => {
+    await configureV2()
+    const loaded = (await loadPhoneLoginIssuer())!
+    const authority = (await loaded.v2!.device(createHash('sha256').update(deviceKey).digest('hex')))!
+    vi.spyOn(loaded.v2!.ledger, 'assertReady').mockRejectedValue(new Error('Synthetic storage refusal'))
+    const prepared = loaded.v2!.prepare(authority, () => {}, () => true, false)
+    await expect(prepared.issue(() => 'ok')).rejects.toThrow('Phone login unavailable')
+    expect(fixture.calls.some(args => args[0] === 'token')).toBe(false)
+    expect(prepared.attempted?.()).toBe(false)
+  })
+
+  it('refuses renewal without root permission and without a recorded current deadline', async () => {
+    const loaded = (await configureV2())!
+    const authority = (await loaded.v2!.device(createHash('sha256').update(deviceKey).digest('hex')))!
+    await loaded.v2!.ledger.record(authority.binding, Date.now() + 60_000)
+    await expect(loaded.v2!.prepare(authority, () => {}, () => true, true).issue(() => 'ok')).rejects.toThrow()
+    fixture.devicesJSON = fixture.devicesJSON.replace('"renewal":false', '"renewal":true')
+    const permitted = (await loaded.v2!.device(authority.id))!
+    await loaded.v2!.ledger.record(authority.binding, undefined)
+    await expect(loaded.v2!.prepare(permitted, () => {}, () => true, true).issue(() => 'ok')).rejects.toThrow()
+    expect(fixture.calls).toHaveLength(0)
+  })
+
+  it('discards an in-flight renewal when root removes the device after minting', async () => {
+    const loaded = (await configureV2(true))!
+    const authority = (await loaded.v2!.device(createHash('sha256').update(deviceKey).digest('hex')))!
+    const before = await loaded.v2!.ledger.record(authority.binding, Date.now() + 60_000)
+    const prepared = loaded.v2!.prepare(authority, (step) => {
+      if (step === 'token') fixture.devicesJSON = fixture.devicesJSON.replace(/"devices":\[.*\]/, '"devices":[]')
+    }, () => true, true)
+    await expect(prepared.issue(() => 'ok')).rejects.toThrow(/^Phone login unavailable$/)
+    expect(await loaded.v2!.ledger.snapshot(authority.binding)).toEqual(before)
+    expect(fixture.calls).toEqual([...checks, grant, ...checks])
+  })
+
+  it('refuses hub-user-owned renewal authority without taking legacy sign-in down', async () => {
+    await configureV2()
+    fixture.credential.mockClear()
+    fixture.permissions.set(fixture.devices, { uid: 1977 })
+    const loaded = (await loadPhoneLoginIssuer())!
+    expect(await loaded.v2!.devices!()).toEqual([])
+    await expect(loaded.prepare(() => {}, () => true).issue(() => 'ok')).resolves.toBe(marker)
+  })
 
   it('stays inert by default and rejects a relative or worker-controlled configuration', async () => {
     vi.stubEnv('AGENTIC_REMOTE_PHONE_LOGIN_CONFIG', undefined)
@@ -639,12 +881,14 @@ describe('operator profile and host credentials', () => {
 
 // Explicit Mac-only integration target. Neither a Swift toolchain nor a built
 // client is required by the hub's regular Linux test run.
-it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('returns from the paired CLI flow into the native Swift roster', async () => {
-  const profile = await fakeCli()
+it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('returns from the paired CLI flow into the native Swift roster, also after the owner had to sign in', async () => {
+  const profile = await fakeCli({ account: 'cat "$0.account"' })
+  const signIn = [{ status: 'Not logged in' }, user, { ...user, status: 'Login token expired' }, user,
+    { status: 'Not logged in' }, { status: 'Not logged in' }]
   const issuer = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
   const app = Fastify()
   const phone = spawn(resolve('apple/.build/debug/PhoneChecks'), ['paired', point(issuer.publicKey)], {
-    stdio: ['pipe', 'pipe', 'inherit'], timeout: 12_000,
+    stdio: ['pipe', 'pipe', 'inherit'], timeout: 20_000,
   })
   const exit = once(phone, 'close')
   try {
@@ -654,7 +898,10 @@ it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('returns from the paired CLI fl
       if (!enrolled) {
         expect(line).toMatch(/^B[A-Za-z0-9_-]{86}$/)
         await registerPhoneLogin(app, {
-          origin, deviceKey: line, issuerKey: issuer.privateKey, prepare: (trace) => {
+          origin, deviceKey: line, issuerKey: issuer.privateKey,
+          v2: { ownerLoginCommand: '/usr/local/bin/devtunnel user login -d' } as PhoneLoginV2Issuer,
+          prepare: (trace) => {
+            writeFileSync(`${fixture.cli}.account`, JSON.stringify(signIn.shift()))
             const prechecked = precheckPhoneGrant(profile, trace)
             prechecked.catch(() => {})
             return { issue: current => verifiedPhoneGrant(profile, current, { trace, prechecked }) }
@@ -663,13 +910,13 @@ it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('returns from the paired CLI fl
         enrolled = true
         continue
       }
-      const { url, proof } = JSON.parse(line) as { url: string; proof: string }
+      const { url, headers } = JSON.parse(line) as { url: string; headers: Record<string, string> }
       const request = new URL(url)
       expect(request.origin).toBe(origin)
       const result = await app.inject({
-        url: request.pathname + request.search, headers: proof ? { 'x-agentic-phone-proof': proof } : {},
+        url: request.pathname + request.search, headers,
       })
-      if (!proof) {
+      if (!headers['X-Agentic-Phone-Proof']) {
         expect(result.statusCode).toBe(302)
         phone.stdin.write(`${result.headers.location}\n`)
         continue
@@ -685,9 +932,11 @@ it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('returns from the paired CLI fl
       phone.stdin.write(`${confirmed.headers.location}\n`)
     }
     expect((await exit)[0]).toBe(0)
-    expect(fixture.calls).toEqual([...checks, grant, ...checks])
+    expect(fixture.calls).toEqual([checks[0], ...checks, grant, ...checks, checks[0], ...checks, grant, ...checks,
+      checks[0], checks[0]])
   } finally {
     phone.stdin.end()
     await app.close()
+    await rm(`${fixture.cli}.account`, { force: true })
   }
-}, 15_000)
+}, 25_000)

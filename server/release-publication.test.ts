@@ -35,13 +35,14 @@ async function publicationFixture() {
   directories.push(directory)
   const repository = path.join(directory, 'source')
   const config = path.join(directory, 'config')
-  for (const name of ['dist', 'server', 'shared', 'node_modules']) {
+  for (const name of ['dist', 'server', 'shared', 'node_modules', 'phone-pair']) {
     await mkdir(path.join(repository, name), { recursive: true })
   }
   for (const name of ['package.json', 'tsconfig.json', 'tsconfig.server.json']) {
     await writeFile(path.join(repository, name), '{}')
   }
   await writeFile(path.join(repository, 'dist', 'sw.js'), '// unchanged worker')
+  await writeFile(path.join(repository, 'phone-pair', 'agentic-remote-phone-pair'), 'synthetic published root tool')
   const script = await readFile(new URL('../bin/agentic-remote', import.meta.url), 'utf8')
   const functions = [
     'config_value', 'validate_host', 'validate_port', 'validate_role', 'validate_name', 'validate_release_id',

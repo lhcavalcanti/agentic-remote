@@ -11,7 +11,7 @@ import time
 
 from fixture import Handler, machine, session, message, base
 
-actions = {"interactive", "uncertain", "deniedSend", "expiredSend", "expiredCreate",
+actions = {"interactive", "uncertain", "organizationOffline", "deniedSend", "expiredSend", "expiredCreate",
            "question", "changed", "permission", "plan", "mcp", "queued",
            "terminal", "terminalRetry", "legacy", "becameBusy", "waitingRace", "archiveKeep", "archiveClear"}
 
@@ -48,6 +48,26 @@ class PhoneHandler(Handler):
         url = urlsplit(self.path)
         mode = self.server.mode
         self.server.reads.append(url.path)
+        if mode == "organizationCurrentHub":
+            if url.path == "/api/session-order":
+                self.common()
+                return self.reply(dict(sessionOrder=dict(revision=1, order={"forge": ["forge:s-1", "forge:s-2"]})))
+            if url.path == "/api/session-categories":
+                self.common()
+                return self.categories(bool(self.server.writes))
+        if mode == "organizationOffline":
+            if url.path in ("/api/fixture/offline", "/api/fixture/online"):
+                self.common()
+                self.server.offline = url.path.endswith("/offline")
+                return self.reply({})
+            if self.server.offline:
+                self.common()
+                return self.reply({}, 503)
+            if url.path == "/api/session-categories":
+                self.common()
+                return self.reply(dict(sessionCategories=dict(revision=1, collapsedShows="none", categories=[
+                    dict(id="field", name="Fieldwork", collapsed=True,
+                         sessions=["forge:s-2", "forge:s-1", "forge:unknown"])])))
         if mode in actions:
             if url.path == "/api/sessions" and base in self.server.writes:
                 self.common()
@@ -217,7 +237,7 @@ class PhoneHandler(Handler):
         if mode == "interactive" and self.path in (base, "/api/manager/messages"):
             return super().do_POST()
         if not ((mode == "question" and self.path == base + "/s-1/user-input/q") or
-                (mode in ("queued", "uncertain", "deniedSend", "interactive", "terminal", "terminalRetry", "becameBusy", "archiveKeep", "archiveClear")
+                (mode in ("queued", "uncertain", "organizationOffline", "deniedSend", "interactive", "terminal", "terminalRetry", "becameBusy", "archiveKeep", "archiveClear")
                  and self.path == base + "/s-1/messages")):
             return self.refuse()
         self.common()
@@ -232,7 +252,7 @@ class PhoneHandler(Handler):
             self.check(str(uuid.UUID(delivery)) == delivery.lower(), "delivery identity")
         self.check(body == dict(enqueue=True, content="Hello"), "unexpected steer")
         if mode == "deniedSend": return self.reply({}, 403)
-        if mode in ("uncertain", "archiveKeep", "archiveClear"): return self.reply({}, 502)
+        if mode in ("uncertain", "organizationOffline", "archiveKeep", "archiveClear"): return self.reply({}, 502)
         if mode == "terminalRetry":
             if len(self.server.writes) == 1:
                 self.server.first_delivery = delivery
@@ -242,7 +262,24 @@ class PhoneHandler(Handler):
             return self.reply(dict(session=session, receipt=dict(deliveryId=delivery, sessionId="s-1", state="queued")))
         return self.reply(dict(session=session))
 
-    do_PUT = do_PATCH = do_DELETE = refuse
+    def categories(self, collapsed):
+        return self.reply(dict(sessionCategories=dict(revision=2 if collapsed else 1, collapsedShows="none",
+            categories=[dict(id="field", name="Fieldwork", collapsed=collapsed, sessions=["forge:s-1"])])))
+
+    def do_PATCH(self):
+        if self.server.mode != "organizationCurrentHub" or self.path != "/api/session-categories/field":
+            return self.refuse()
+        self.common()
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.server.writes:
+            self.check(body == dict(revision=2, collapsed=False), "wrong second revision")
+            self.server.writes.append(self.path)
+            return self.reply({}, 503)
+        self.check(body == dict(revision=1, collapsed=True), "expected one revision-checked collapse")
+        self.server.writes.append(self.path)
+        self.categories(True)
+
+    do_PUT = do_DELETE = refuse
 
 
 def check(binary, mode):
@@ -251,6 +288,7 @@ def check(binary, mode):
         server.origin = "http://127.0.0.1:" + str(server.server_port)
         server.errors, server.reads, server.writes, server.preview_reads = [], [], [], []
         server.snapshots = 0
+        server.offline = False
         thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
         thread.start()
         try:
@@ -279,8 +317,10 @@ def check(binary, mode):
             assert details == ["/api/computers/forge/sessions/s-1",
                                "/api/computers/forge/sessions/s-1/knowledge-root"], details
         expected = {"interactive": [base + "/s-1/messages", "/api/manager/messages", base],
+                    "organizationCurrentHub": ["/api/session-categories/field"] * 2,
                     "deniedSend": [base + "/s-1/messages"],
-                    "uncertain": [base + "/s-1/messages"], "expiredSend": [base + "/s-1/messages"],
+                    "uncertain": [base + "/s-1/messages"], "organizationOffline": [base + "/s-1/messages"],
+                    "expiredSend": [base + "/s-1/messages"],
                     "expiredCreate": [base], "question": [base + "/s-1/user-input/q"],
                     "archiveKeep": [base + "/s-1/messages"], "archiveClear": [base + "/s-1/messages"],
                     "queued": [base + "/s-1/messages"], "terminal": [base + "/s-1/messages"],
@@ -293,7 +333,8 @@ def check(binary, mode):
 def main(args):
     scenarios = ("success", "local", "newer", "cached", "old", "missing", "offline", "prerelease",
                  "mismatch", "replaced", "replacement", "401", "403", "307", "html", "reader", "expired",
-                 "networkRecovery", *sorted(actions), *reader_scenarios)
+                 "networkRecovery", "organizationProjection", "organizationDrag", "organizationCurrentHub",
+                 *sorted(actions), *reader_scenarios)
     if not args or set(args[1:]) - set(scenarios):
         raise SystemExit("usage: phone_fixture.py PHONE_CHECKS [SCENARIO ...]\n" + " ".join(scenarios))
     binary, *selected = args
